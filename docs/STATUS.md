@@ -1,6 +1,28 @@
 # Status
 
-## G0 foundation (village from scratch): ready for Kevin's gate review
+## Section 2: geography and road networks (SYS-01/02): in progress
+
+Branch `sys02/networks`. G0 merged to main as PR #1.
+
+1. Roads are objects (`ROAD` ids, names, kind, ends, bend, raised). Graph edges point back to their
+   road, so a road keeps its identity when other roads split it. Graph save tag `graph2`; old saves load.
+2. Curved roads: a quadratic bend laid out in 8 m steps. Bridges: 5 m deck, 20 m ramps, 4.5 m clearance;
+   a raised road passes over what it crosses instead of making a junction.
+3. Junctions as objects (T-30 G0): junction = ground node with 3+ street or service-lane arms.
+   Approaches, movements (ordered pairs), crossings (one per arm) and the conflict graph for left-hand
+   traffic (crossing and merging pairs). Defaults: the straightest pair of arms has priority, the rest
+   Give Way. Ids survive nearby edits and journal replay; tombstones are never reused.
+4. `RemoveRoad`: preview lists places cut off, goods-ins losing cart access, walkers rerouted or turned
+   back. Refused if anyone on it would be stranded.
+5. Junction controls: `SetApproachSign`, `SetCrossing`, `ResetJunction`. Manual controls persist,
+   survive nearby edits and saves, and replay from the journal.
+6. Builder tools (`--blank`): curved roads, bridges, bulldozer with removal preview, junction
+   inspector. Screenshot: `evidence/sys02_builder_tools.png`.
+
+Not yet: vehicles do not use the junction controls (that is SYS-10 transport). The midnight
+planning hotspot is still open (cloud ladder max tick 54 ms at 10k).
+
+## G0 foundation (village from scratch): merged to main (PR #1)
 
 Branch `g0/blank-start`. All sim tests, clippy (-D warnings) and the 23 acceptance checks pass.
 
