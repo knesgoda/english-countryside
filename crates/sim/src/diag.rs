@@ -1,0 +1,369 @@
+//! Player-facing diagnostics ("cause before metric") and invariant checks.
+
+use crate::geo::{EdgeKind, Mode};
+use crate::model::*;
+use crate::world::World;
+use ec_sim_core::ids::*;
+use ec_sim_core::time::fmt_hm;
+use ec_sim_core::PosMm;
+
+/// The four blocking/terminal states the brief asks us to distinguish.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DeliveryState {
+    NotYetDue,
+    InProgress,
+    /// The cart's way is closed by a known closure.
+    RouteClosed,
+    /// No working cart access reaches the destination's service approach.
+    DestinationInaccessible,
+    /// Holding (at depot or en route) until working access exists.
+    WaitingForWorkingAccess,
+    DeliveryCommitted,
+}
+
+impl DeliveryState {
+    pub fn label(self) -> &'static str {
+        match self {
+            DeliveryState::NotYetDue => "Not yet due",
+            DeliveryState::InProgress => "In progress",
+            DeliveryState::RouteClosed => "Route closed",
+            DeliveryState::DestinationInaccessible => "Destination inaccessible",
+            DeliveryState::WaitingForWorkingAccess => "Waiting for working access",
+            DeliveryState::DeliveryCommitted => "Delivery committed",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Diagnosis {
+    pub shipment: ShipmentId,
+    /// Headline state.
+    pub state: DeliveryState,
+    /// Cause chain, most immediate first. Each entry is (state, sentence).
+    pub causes: Vec<(DeliveryState, String)>,
+    /// Facts that rule out wrong guesses ("the shop front is open").
+    pub context: Vec<String>,
+    pub payload_owner: String,
+}
+
+impl World {
+    pub fn describe_support(&self, s: Support) -> String {
+        match s {
+            Support::DepotBench(p) => format!("on the bench at {}", self.place(p).name),
+            Support::Hands(r) => format!("in the hands of {} ({r})", self.resident(r).name),
+            Support::Cart(c) => format!("on {} ({c})", self.cart(c).name),
+            Support::ReceivingPlatform(s) => {
+                format!("on the receiving platform at {}", self.shop(s).name)
+            }
+        }
+    }
+
+    pub fn diagnose(&self, sid: ShipmentId) -> Diagnosis {
+        let sh = self.shipment(sid);
+        let shop = self.shop(sh.shop);
+        let svc = self.access(shop.service_access);
+        let payload_owner = self.describe_support(self.payload(sh.payload).support);
+        let mut causes = Vec::new();
+        let mut context = Vec::new();
+
+        // Context that separates service access from the front and the home.
+        for a in &self.buildings[svc.building.index()].accesses {
+            let ap = self.access(*a);
+            let open = self.access_reachable(
+                ap.node,
+                if ap.kind == AccessKind::Service {
+                    Mode::Cart
+                } else {
+                    Mode::Walk
+                },
+            );
+            context.push(format!(
+                "{} ({}): {}",
+                ap.label,
+                ap.kind.label(),
+                if open { "open" } else { "unreachable" }
+            ));
+        }
+
+        let state = if sh.committed_at.is_some() {
+            DeliveryState::DeliveryCommitted
+        } else if sh.phase == Phase::Scheduled && self.tick < sh.dispatch_at {
+            DeliveryState::NotYetDue
+        } else if sh.blocked.is_some()
+            && matches!(sh.phase, Phase::Scheduled | Phase::WaitingForAccess)
+        {
+            DeliveryState::WaitingForWorkingAccess
+        } else {
+            DeliveryState::InProgress
+        };
+
+        if state == DeliveryState::WaitingForWorkingAccess {
+            if let Some(b) = &sh.blocked {
+                causes.push((
+                    DeliveryState::WaitingForWorkingAccess,
+                    format!("{sid} is holding: {b}"),
+                ));
+            }
+            if !self.access_reachable(svc.node, Mode::Cart) {
+                causes.push((
+                    DeliveryState::DestinationInaccessible,
+                    format!(
+                        "No working cart access reaches {} at {}.",
+                        svc.label, shop.name
+                    ),
+                ));
+            }
+            for r in self
+                .repairs
+                .iter()
+                .filter(|r| r.state == RepairState::Active)
+            {
+                let e = self.graph.edge(r.edge);
+                if e.kind == EdgeKind::ServiceLane || e.kind == EdgeKind::Street {
+                    causes.push((
+                        DeliveryState::RouteClosed,
+                        format!(
+                            "{} closed for {} ({}) until {}.",
+                            e.label,
+                            r.label.to_lowercase(),
+                            r.id,
+                            fmt_hm(r.end)
+                        ),
+                    ));
+                }
+            }
+        }
+        if state == DeliveryState::DeliveryCommitted {
+            let units = self.payload(sh.payload).units;
+            causes.push((
+                DeliveryState::DeliveryCommitted,
+                format!(
+                    "{units} units committed to {} at {}.",
+                    shop.name,
+                    fmt_hm(sh.committed_at.unwrap())
+                ),
+            ));
+        }
+        Diagnosis {
+            shipment: sid,
+            state,
+            causes,
+            context,
+            payload_owner,
+        }
+    }
+
+    /// Is `node` reachable for `mode` from the High Street (node 0)?
+    pub fn access_reachable(&self, node: NodeId, mode: Mode) -> bool {
+        self.graph.reachable(NodeId(0), node, mode)
+    }
+
+    /// Shop inspector lines, cause first.
+    pub fn shop_report(&self, s: ShopId) -> Vec<String> {
+        let shop = self.shop(s);
+        let mut out = vec![
+            format!("{} ({})", shop.name, s),
+            format!("Shelf stock: {} units", shop.shelf_units),
+        ];
+        if shop.shelf_units == 0 {
+            let waiting: Vec<&Shipment> = self
+                .shipments
+                .iter()
+                .filter(|x| x.shop == s && x.committed_at.is_none() && x.blocked.is_some())
+                .collect();
+            if let Some(w) = waiting.first() {
+                out.push(format!(
+                    "Why empty: delivery {} is waiting for working access.",
+                    w.id
+                ));
+            } else {
+                out.push("Why empty: sold out; next delivery not yet arrived.".into());
+            }
+        }
+        out.push(format!(
+            "Sold {} units; {} visits left empty-handed",
+            shop.sales_units, shop.unmet_visits
+        ));
+        if let Some((t, why)) = &shop.last_unmet {
+            out.push(format!(
+                "Last disappointed customer: {} ({why})",
+                fmt_hm(*t)
+            ));
+        }
+        out
+    }
+
+    pub fn resident_pos(&self, r: ResidentId) -> PosMm {
+        self.resident_pos_at(r, self.tick)
+    }
+
+    /// Position as of `tick` given current state (read-only; for display interpolation).
+    pub fn resident_pos_at(&self, r: ResidentId, tick: u64) -> PosMm {
+        match &self.resident(r).state {
+            ResState::At(p) => self.graph.node(self.place(*p).node).pos,
+            ResState::Walking(t) => {
+                let d = (tick.saturating_sub(t.depart) as i64) * crate::folk::WALK_MM_PER_TICK;
+                self.graph
+                    .pos_along(&t.route.nodes, d.min(t.route.length_mm))
+            }
+            ResState::WithCart { cart, .. } => self.cart_pos_at(*cart, tick),
+        }
+    }
+
+    pub fn cart_pos(&self, c: CartId) -> PosMm {
+        self.cart_pos_at(c, self.tick)
+    }
+
+    pub fn cart_pos_at(&self, c: CartId, tick: u64) -> PosMm {
+        let cart = self.cart(c);
+        match &cart.leg {
+            None => self.graph.node(cart.node).pos,
+            Some(l) => {
+                let e = self.graph.edge(l.route.edges[l.idx as usize]);
+                let from = l.route.nodes[l.idx as usize];
+                let to = e.other(from);
+                let span = (l.edge_end - l.edge_start).max(1) as i64;
+                let done = (tick.saturating_sub(l.edge_start) as i64).min(span);
+                self.graph
+                    .node(from)
+                    .pos
+                    .lerp(self.graph.node(to).pos, done, span)
+            }
+        }
+    }
+
+    pub fn payload_pos(&self, p: PayloadId) -> PosMm {
+        self.payload_pos_at(p, self.tick)
+    }
+
+    /// The payload is drawn wherever its single authoritative owner is.
+    pub fn payload_pos_at(&self, p: PayloadId, tick: u64) -> PosMm {
+        match self.payload(p).support {
+            Support::DepotBench(pl) => self.graph.node(self.place(pl).node).pos,
+            Support::Hands(r) => self.resident_pos_at(r, tick),
+            Support::Cart(c) => self.cart_pos_at(c, tick),
+            Support::ReceivingPlatform(s) => {
+                self.graph
+                    .node(self.access(self.shop(s).service_access).node)
+                    .pos
+            }
+        }
+    }
+
+    pub fn stock_total(&self) -> i64 {
+        self.depot_stock
+            + self
+                .payloads
+                .iter()
+                .filter(|p| !p.contents_committed)
+                .map(|p| p.units)
+                .sum::<i64>()
+            + self.shops.iter().map(|s| s.shelf_units).sum::<i64>()
+            + self.households.iter().map(|h| h.pantry_units).sum::<i64>()
+    }
+
+    pub fn money_total(&self) -> i64 {
+        self.shops.iter().map(|s| s.till_p).sum::<i64>()
+            + self.households.iter().map(|h| h.cash_p).sum::<i64>()
+    }
+
+    /// Returns every violated invariant (empty = healthy).
+    pub fn check_invariants(&self) -> Vec<String> {
+        let mut v = Vec::new();
+        if self.residents.len() != crate::fixture::RESIDENT_COUNT {
+            v.push(format!(
+                "resident count {} != {}",
+                self.residents.len(),
+                crate::fixture::RESIDENT_COUNT
+            ));
+        }
+        // Ledger replays to the stored balances (double entry, nothing appears from nowhere).
+        let mut stock_in = 0i64;
+        let mut money_in = 0i64;
+        let mut bal: std::collections::BTreeMap<Account, i64> = Default::default();
+        for e in &self.ledger {
+            *bal.entry(e.from).or_default() -= e.amount;
+            *bal.entry(e.to).or_default() += e.amount;
+            if e.from == Account::External {
+                match e.ledger {
+                    Ledger::Stock => stock_in += e.amount,
+                    Ledger::Money => money_in += e.amount,
+                }
+            }
+        }
+        if self.stock_total() != stock_in {
+            v.push(format!(
+                "stock not conserved: {} held vs {} supplied",
+                self.stock_total(),
+                stock_in
+            ));
+        }
+        if self.money_total() != money_in {
+            v.push(format!(
+                "money not conserved: {} held vs {} supplied",
+                self.money_total(),
+                money_in
+            ));
+        }
+        for s in &self.shops {
+            if bal.get(&Account::Shelf(s.id)).copied().unwrap_or(0) != s.shelf_units {
+                v.push(format!("{} shelf disagrees with ledger", s.id));
+            }
+        }
+        if bal.get(&Account::DepotStock).copied().unwrap_or(0) != self.depot_stock {
+            v.push("depot stock disagrees with ledger".into());
+        }
+        for h in &self.households {
+            if bal.get(&Account::Household(h.id)).copied().unwrap_or(0) != h.cash_p {
+                v.push(format!("{} cash disagrees with ledger", h.id));
+            }
+        }
+        // Exactly one commit per committed shipment; none otherwise.
+        for s in &self.shipments {
+            let n = self
+                .ledger
+                .iter()
+                .filter(|e| e.reference == Some(s.id) && e.reason == "delivery")
+                .count();
+            let want = usize::from(s.committed_at.is_some());
+            if n != want {
+                v.push(format!(
+                    "{} has {n} delivery commits, expected {want}",
+                    s.id
+                ));
+            }
+            let p = self.payload(s.payload);
+            if p.contents_committed != s.committed_at.is_some() {
+                v.push(format!(
+                    "{} payload commit flag disagrees with shipment",
+                    s.id
+                ));
+            }
+        }
+        // Payload ownership is coherent with who could be holding it.
+        for p in &self.payloads {
+            match p.support {
+                Support::Hands(r)
+                    if !matches!(self.resident(r).state, ResState::WithCart { .. }) =>
+                {
+                    v.push(format!("{} held by {r} who is not on a delivery", p.id));
+                }
+                Support::Cart(c) if self.cart(c).shipment.is_none() => {
+                    v.push(format!("{} on {c} with no shipment", p.id));
+                }
+                _ => {}
+            }
+        }
+        // No resident is in two places: walking trips start and end at place nodes.
+        for r in &self.residents {
+            if let ResState::Walking(t) = &r.state {
+                if t.route.nodes.first() != Some(&self.place(t.from).node)
+                    || t.route.nodes.last() != Some(&self.place(t.to).node)
+                {
+                    v.push(format!("{} trip endpoints do not match places", r.id));
+                }
+            }
+        }
+        v
+    }
+}

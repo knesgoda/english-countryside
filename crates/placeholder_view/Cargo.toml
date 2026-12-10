@@ -1,0 +1,10 @@
+[package]
+name = "ec_placeholder_view"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+ec_sim = { path = "../sim" }
+ec_sim_core = { path = "../sim_core" }

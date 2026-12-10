@@ -1,0 +1,239 @@
+//! PLACEHOLDER VIEW ADAPTER.
+//!
+//! Turns read-only simulation state into simple visual records (positions in
+//! metres, colours, labels) for any front end. It never mutates the world and
+//! nothing in the simulation depends on it. Motion shown through this adapter is
+//! the deterministic stand-in, not authored animation.
+
+pub mod seam;
+
+use ec_sim::geo::EdgeKind;
+use ec_sim::model::*;
+use ec_sim::World;
+use ec_sim_core::ids::*;
+use ec_sim_core::PosMm;
+
+pub const PLACEHOLDER_BANNER: &str =
+    "PLACEHOLDER VIEW: boxes and capsules stand in for art; motion is a deterministic stand-in, not authored animation";
+
+/// Ground-plane position in metres: x east, y north, z up.
+#[derive(Clone, Copy, Debug, PartialEq, Default)]
+pub struct P3 {
+    pub x: f32,
+    pub y: f32,
+    pub z: f32,
+}
+
+pub fn p3(p: PosMm) -> P3 {
+    P3 {
+        x: p.x as f32 / 1000.0,
+        y: p.y as f32 / 1000.0,
+        z: p.z as f32 / 1000.0,
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EdgeLook {
+    Street,
+    Footpath,
+    ServiceLane,
+    Yard,
+    Temporary,
+    Closed,
+    Removed,
+}
+
+#[derive(Clone, Debug)]
+pub struct EdgeVisual {
+    pub id: EdgeId,
+    pub a: P3,
+    pub b: P3,
+    pub look: EdgeLook,
+    pub label: String,
+}
+
+#[derive(Clone, Debug)]
+pub struct BuildingVisual {
+    pub id: BuildingId,
+    pub min: P3,
+    pub max: P3,
+    pub name: String,
+    pub storeys: u32,
+    pub is_shop: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ResidentLook {
+    Indoors,
+    Walking,
+    Working,
+}
+
+#[derive(Clone, Debug)]
+pub struct ResidentVisual {
+    pub id: ResidentId,
+    pub pos: P3,
+    pub look: ResidentLook,
+}
+
+#[derive(Clone, Debug)]
+pub struct PayloadVisual {
+    pub id: PayloadId,
+    pub pos: P3,
+    pub owner: Support,
+    pub committed: bool,
+}
+
+#[derive(Clone, Debug)]
+pub struct AccessVisual {
+    pub id: AccessId,
+    pub pos: P3,
+    pub kind: AccessKind,
+}
+
+#[derive(Clone, Debug)]
+pub struct VisualFrame {
+    pub banner: &'static str,
+    pub edges: Vec<EdgeVisual>,
+    pub buildings: Vec<BuildingVisual>,
+    pub accesses: Vec<AccessVisual>,
+    pub residents: Vec<ResidentVisual>,
+    pub carts: Vec<(CartId, P3)>,
+    pub payloads: Vec<PayloadVisual>,
+}
+
+/// Static scenery: edges, buildings and access points.
+pub fn scenery(w: &World) -> (Vec<EdgeVisual>, Vec<BuildingVisual>, Vec<AccessVisual>) {
+    let edges = w
+        .graph
+        .edges
+        .iter()
+        .map(|e| EdgeVisual {
+            id: e.id,
+            a: p3(w.graph.node(e.a).pos),
+            b: p3(w.graph.node(e.b).pos),
+            look: if e.removed {
+                EdgeLook::Removed
+            } else if e.closed_by.is_some() {
+                EdgeLook::Closed
+            } else {
+                match e.kind {
+                    EdgeKind::Street => EdgeLook::Street,
+                    EdgeKind::Footpath => EdgeLook::Footpath,
+                    EdgeKind::ServiceLane => EdgeLook::ServiceLane,
+                    EdgeKind::Yard => EdgeLook::Yard,
+                    EdgeKind::TemporaryServiceAccess => EdgeLook::Temporary,
+                }
+            },
+            label: e.label.clone(),
+        })
+        .collect();
+    let buildings = w
+        .graph
+        .footprints
+        .iter()
+        .map(|f| {
+            let b = &w.buildings[f.building.index()];
+            BuildingVisual {
+                id: b.id,
+                min: p3(f.min),
+                max: p3(f.max),
+                name: b.name.clone(),
+                storeys: b
+                    .units
+                    .iter()
+                    .map(|u| w.units[u.index()].floor + 1)
+                    .max()
+                    .unwrap_or(1)
+                    .max(1),
+                is_shop: w
+                    .shops
+                    .iter()
+                    .any(|s| w.units[s.unit.index()].building == b.id),
+            }
+        })
+        .collect();
+    let accesses = w
+        .accesses
+        .iter()
+        .map(|a| AccessVisual {
+            id: a.id,
+            pos: p3(w.graph.node(a.node).pos),
+            kind: a.kind,
+        })
+        .collect();
+    (edges, buildings, accesses)
+}
+
+/// Dynamic state at the current tick. `alpha` in [0,1) interpolates toward the
+/// next tick for display only.
+pub fn frame(w: &World, alpha: f32) -> VisualFrame {
+    let (edges, buildings, accesses) = scenery(w);
+    let lerp = |a: P3, b: P3| P3 {
+        x: a.x + (b.x - a.x) * alpha,
+        y: a.y + (b.y - a.y) * alpha,
+        z: a.z + (b.z - a.z) * alpha,
+    };
+    let (t0, t1) = (w.tick, w.tick + 1);
+    let residents = w
+        .residents
+        .iter()
+        .map(|r| {
+            let (a, b) = (
+                p3(w.resident_pos_at(r.id, t0)),
+                p3(w.resident_pos_at(r.id, t1)),
+            );
+            let look = match r.state {
+                ResState::At(_) => ResidentLook::Indoors,
+                ResState::Walking(_) => ResidentLook::Walking,
+                ResState::WithCart { .. } => ResidentLook::Working,
+            };
+            ResidentVisual {
+                id: r.id,
+                pos: lerp(a, b),
+                look,
+            }
+        })
+        .collect();
+    let carts = w
+        .carts
+        .iter()
+        .map(|c| {
+            let (a, b) = (p3(w.cart_pos_at(c.id, t0)), p3(w.cart_pos_at(c.id, t1)));
+            (c.id, lerp(a, b))
+        })
+        .collect();
+    let payloads = w
+        .payloads
+        .iter()
+        .map(|p| {
+            let (a, b) = (
+                p3(w.payload_pos_at(p.id, t0)),
+                p3(w.payload_pos_at(p.id, t1)),
+            );
+            let mut pos = lerp(a, b);
+            // Placeholder heights only (not authored clip constants).
+            pos.z += match p.support {
+                Support::DepotBench(_) => 0.5,
+                Support::Hands(_) => 1.0,
+                Support::Cart(_) => 0.7,
+                Support::ReceivingPlatform(_) => 0.75,
+            };
+            PayloadVisual {
+                id: p.id,
+                pos,
+                owner: p.support,
+                committed: p.contents_committed,
+            }
+        })
+        .collect();
+    VisualFrame {
+        banner: PLACEHOLDER_BANNER,
+        edges,
+        buildings,
+        accesses,
+        residents,
+        carts,
+        payloads,
+    }
+}

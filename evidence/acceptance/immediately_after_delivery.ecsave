@@ -1,0 +1,730 @@
+ECSAVE 1 1013612371693 45244 0 144 10242
+graph 66 0 -200000 0 0 "High%20Street%20@-200m 1 -150000 0 0 "High%20Street%20@-150m 2 -100000 0 0 "High%20Street%20@-100m 3 -50000 0 0 "High%20Street%20@-50m 4 -25000 0 0 "High%20Street%20@-25m 5 -11000 0 0 "High%20Street%20@-11m 6 0 0 0 "High%20Street%20@0m 7 25000 0 0 "High%20Street%20@25m 8 50000 0 0 "High%20Street%20@50m 9 100000 0 0 "High%20Street%20@100m 10 150000 0 0 "High%20Street%20@150m 11 200000 0 0 "High%20Street%20@200m 12 -100000 -50000 0 "Church%20Lane%20@50m 13 -100000 -100000 0 "Church%20Lane%20@100m 14 -100000 -150000 0 "Church%20Lane%20@150m 15 -100000 -200000 0 "Church%20Lane%20@200m 16 -2000 6000 0 "Stores%20front%20door 17 5000 6000 0 "Flat%20street%20door 18 0 26000 0 "Stores%20rear%20yard%20(goods%20in) 19 -11000 24000 0 "Stores%20yard%20side%20gate 20 50000 26000 0 "Rear%20lane%20east%20end 21 -22000 6000 0 "No.%202%20High%20Street%20door 22 17000 6000 0 "No.%206%20High%20Street%20door 23 190000 26000 0 "Depot%20yard 24 -50000 -6000 0 "The%20Wren%20&%20Pickle%20door 25 25000 -6000 0 "Avon%20&%20Row%20Post%20Office%20door 26 -150000 -6000 0 "Village%20School%20door 27 -200000 20000 0 "Manor%20Farm%20door 28 -90000 -50000 0 "St%20Aldhelm's%20Church%20door 29 -190000 -6000 0 "9%20High%20Street%20door 30 -170000 6000 0 "11%20High%20Street%20door 31 -170000 -6000 0 "13%20High%20Street%20door 32 -150000 6000 0 "15%20High%20Street%20door 33 -130000 6000 0 "17%20High%20Street%20door 34 -130000 -6000 0 "19%20High%20Street%20door 35 -110000 6000 0 "21%20High%20Street%20door 36 -110000 -6000 0 "23%20High%20Street%20door 37 -90000 6000 0 "25%20High%20Street%20door 38 -90000 -6000 0 "27%20High%20Street%20door 39 -70000 6000 0 "29%20High%20Street%20door 40 -70000 -6000 0 "31%20High%20Street%20door 41 -50000 6000 0 "33%20High%20Street%20door 42 -30000 -6000 0 "35%20High%20Street%20door 43 -10000 -6000 0 "37%20High%20Street%20door 44 50000 6000 0 "39%20High%20Street%20door 45 50000 -6000 0 "41%20High%20Street%20door 46 70000 6000 0 "43%20High%20Street%20door 47 70000 -6000 0 "45%20High%20Street%20door 48 90000 6000 0 "47%20High%20Street%20door 49 90000 -6000 0 "49%20High%20Street%20door 50 110000 6000 0 "51%20High%20Street%20door 51 110000 -6000 0 "53%20High%20Street%20door 52 130000 6000 0 "55%20High%20Street%20door 53 130000 -6000 0 "57%20High%20Street%20door 54 150000 6000 0 "59%20High%20Street%20door 55 150000 -6000 0 "61%20High%20Street%20door 56 170000 6000 0 "63%20High%20Street%20door 57 170000 -6000 0 "65%20High%20Street%20door 58 -94000 -30000 0 "30%20Church%20Lane%20door 59 -106000 -30000 0 "31%20Church%20Lane%20door 60 -94000 -70000 0 "32%20Church%20Lane%20door 61 -106000 -70000 0 "33%20Church%20Lane%20door 62 -94000 -120000 0 "34%20Church%20Lane%20door 63 -106000 -120000 0 "35%20Church%20Lane%20door 64 -94000 -170000 0 "36%20Church%20Lane%20door 65 -106000 -170000 0 "37%20Church%20Lane%20door
+66 0 0 1 0 50000 "High%20Street - 0 1 1 2 0 50000 "High%20Street - 0 2 2 3 0 50000 "High%20Street - 0 3 3 4 0 25000 "High%20Street - 0 4 4 5 0 14000 "High%20Street - 0 5 5 6 0 11000 "High%20Street - 0 6 6 7 0 25000 "High%20Street - 0 7 7 8 0 25000 "High%20Street - 0 8 8 9 0 50000 "High%20Street - 0 9 9 10 0 50000 "High%20Street - 0 10 10 11 0 50000 "High%20Street - 0 11 2 12 0 50000 "Church%20Lane - 0 12 12 13 0 50000 "Church%20Lane - 0 13 13 14 0 50000 "Church%20Lane - 0 14 14 15 0 50000 "Church%20Lane - 0 15 16 6 1 6324 "Stores%20front%20step - 0 16 17 6 1 7810 "Flat%20door%20step - 0 17 19 18 3 11180 "Stores%20rear%20yard - 0 18 8 20 0 26000 "Mill%20Lane - 0 19 20 18 2 50000 "Rear%20service%20lane + 0 0 20 21 4 1 6708 "No.%202%20High%20Street%20path - 0 21 22 7 1 10000 "No.%206%20High%20Street%20path - 0 22 23 11 3 27856 "Depot%20yard%20entrance - 0 23 24 3 1 6000 "The%20Wren%20&%20Pickle%20path - 0 24 25 7 1 6000 "Avon%20&%20Row%20Post%20Office%20path - 0 25 26 1 1 6000 "Village%20School%20path - 0 26 27 0 1 20000 "Manor%20Farm%20path - 0 27 28 12 1 10000 "St%20Aldhelm's%20Church%20path - 0 28 29 0 1 11661 "9%20High%20Street%20path - 0 29 30 1 1 20880 "11%20High%20Street%20path - 0 30 31 1 1 20880 "13%20High%20Street%20path - 0 31 32 1 1 6000 "15%20High%20Street%20path - 0 32 33 1 1 20880 "17%20High%20Street%20path - 0 33 34 1 1 20880 "19%20High%20Street%20path - 0 34 35 2 1 11661 "21%20High%20Street%20path - 0 35 36 2 1 11661 "23%20High%20Street%20path - 0 36 37 2 1 11661 "25%20High%20Street%20path - 0 37 38 2 1 11661 "27%20High%20Street%20path - 0 38 39 3 1 20880 "29%20High%20Street%20path - 0 39 40 3 1 20880 "31%20High%20Street%20path - 0 40 41 3 1 6000 "33%20High%20Street%20path - 0 41 42 4 1 7810 "35%20High%20Street%20path - 0 42 43 5 1 6082 "37%20High%20Street%20path - 0 43 44 8 1 6000 "39%20High%20Street%20path - 0 44 45 8 1 6000 "41%20High%20Street%20path - 0 45 46 8 1 20880 "43%20High%20Street%20path - 0 46 47 8 1 20880 "45%20High%20Street%20path - 0 47 48 9 1 11661 "47%20High%20Street%20path - 0 48 49 9 1 11661 "49%20High%20Street%20path - 0 49 50 9 1 11661 "51%20High%20Street%20path - 0 50 51 9 1 11661 "53%20High%20Street%20path - 0 51 52 10 1 20880 "55%20High%20Street%20path - 0 52 53 10 1 20880 "57%20High%20Street%20path - 0 53 54 10 1 6000 "59%20High%20Street%20path - 0 54 55 10 1 6000 "61%20High%20Street%20path - 0 55 56 10 1 20880 "63%20High%20Street%20path - 0 56 57 10 1 20880 "65%20High%20Street%20path - 0 57 58 12 1 20880 "30%20Church%20Lane%20path - 0 58 59 12 1 20880 "31%20Church%20Lane%20path - 0 59 60 12 1 20880 "32%20Church%20Lane%20path - 0 60 61 12 1 20880 "33%20Church%20Lane%20path - 0 61 62 13 1 20880 "34%20Church%20Lane%20path - 0 62 63 13 1 20880 "35%20Church%20Lane%20path - 0 63 64 14 1 20880 "36%20Church%20Lane%20path - 0 64 65 14 1 20880 "37%20Church%20Lane%20path - 0 65 5 19 4 24000 "Temporary%20service%20access - 0
+46 0 -8000 6000 0 8000 18000 0 1 -30000 6000 0 -14000 18000 0 2 10000 6000 0 24000 18000 0 3 180000 30000 0 200000 45000 0 4 -60000 -20000 0 -40000 -7000 0 5 17000 -18000 0 33000 -7000 0 6 -165000 -25000 0 -135000 -7000 0 7 -215000 22000 0 -185000 40000 0 8 -89000 -62000 0 -75000 -40000 0 9 -196000 -17000 0 -184000 -7000 0 10 -176000 7000 0 -164000 17000 0 11 -176000 -17000 0 -164000 -7000 0 12 -156000 7000 0 -144000 17000 0 13 -136000 7000 0 -124000 17000 0 14 -136000 -17000 0 -124000 -7000 0 15 -116000 7000 0 -104000 17000 0 16 -116000 -17000 0 -104000 -7000 0 17 -96000 7000 0 -84000 17000 0 18 -96000 -17000 0 -84000 -7000 0 19 -76000 7000 0 -64000 17000 0 20 -76000 -17000 0 -64000 -7000 0 21 -56000 7000 0 -44000 17000 0 22 -36000 -17000 0 -24000 -7000 0 23 -16000 -17000 0 -4000 -7000 0 24 44000 7000 0 56000 17000 0 25 44000 -17000 0 56000 -7000 0 26 64000 7000 0 76000 17000 0 27 64000 -17000 0 76000 -7000 0 28 84000 7000 0 96000 17000 0 29 84000 -17000 0 96000 -7000 0 30 104000 7000 0 116000 17000 0 31 104000 -17000 0 116000 -7000 0 32 124000 7000 0 136000 17000 0 33 124000 -17000 0 136000 -7000 0 34 144000 7000 0 156000 17000 0 35 144000 -17000 0 156000 -7000 0 36 164000 7000 0 176000 17000 0 37 164000 -17000 0 176000 -7000 0 38 -93000 -35000 0 -82000 -25000 0 39 -118000 -35000 0 -107000 -25000 0 40 -93000 -75000 0 -82000 -65000 0 41 -118000 -75000 0 -107000 -65000 0 42 -93000 -125000 0 -82000 -115000 0 43 -118000 -125000 0 -107000 -115000 0 44 -93000 -175000 0 -82000 -165000 0 45 -118000 -175000 0 -107000 -165000 0 70
+buildings 46 Building 0 "Avon%20&%20Row%20Stores 2 0 1 3 0 1 2
+Building 1 "No.%202%20High%20Street 1 2 1 3
+Building 2 "No.%206%20High%20Street 1 3 1 4
+Building 3 "Receiving%20Depot 1 4 1 5
+Building 4 "The%20Wren%20&%20Pickle 1 5 1 6
+Building 5 "Avon%20&%20Row%20Post%20Office 1 6 1 7
+Building 6 "Village%20School 1 7 1 8
+Building 7 "Manor%20Farm 1 8 1 9
+Building 8 "St%20Aldhelm's%20Church 1 9 1 10
+Building 9 "9%20High%20Street 1 10 1 11
+Building 10 "11%20High%20Street 1 11 1 12
+Building 11 "13%20High%20Street 1 12 1 13
+Building 12 "15%20High%20Street 1 13 1 14
+Building 13 "17%20High%20Street 1 14 1 15
+Building 14 "19%20High%20Street 1 15 1 16
+Building 15 "21%20High%20Street 1 16 1 17
+Building 16 "23%20High%20Street 1 17 1 18
+Building 17 "25%20High%20Street 1 18 1 19
+Building 18 "27%20High%20Street 1 19 1 20
+Building 19 "29%20High%20Street 1 20 1 21
+Building 20 "31%20High%20Street 1 21 1 22
+Building 21 "33%20High%20Street 1 22 1 23
+Building 22 "35%20High%20Street 1 23 1 24
+Building 23 "37%20High%20Street 1 24 1 25
+Building 24 "39%20High%20Street 1 25 1 26
+Building 25 "41%20High%20Street 1 26 1 27
+Building 26 "43%20High%20Street 1 27 1 28
+Building 27 "45%20High%20Street 1 28 1 29
+Building 28 "47%20High%20Street 1 29 1 30
+Building 29 "49%20High%20Street 1 30 1 31
+Building 30 "51%20High%20Street 1 31 1 32
+Building 31 "53%20High%20Street 1 32 1 33
+Building 32 "55%20High%20Street 1 33 1 34
+Building 33 "57%20High%20Street 1 34 1 35
+Building 34 "59%20High%20Street 1 35 1 36
+Building 35 "61%20High%20Street 1 36 1 37
+Building 36 "63%20High%20Street 1 37 1 38
+Building 37 "65%20High%20Street 1 38 1 39
+Building 38 "30%20Church%20Lane 1 39 1 40
+Building 39 "31%20Church%20Lane 1 40 1 41
+Building 40 "32%20Church%20Lane 1 41 1 42
+Building 41 "33%20Church%20Lane 1 42 1 43
+Building 42 "34%20Church%20Lane 1 43 1 44
+Building 43 "35%20Church%20Lane 1 44 1 45
+Building 44 "36%20Church%20Lane 1 45 1 46
+Building 45 "37%20Church%20Lane 1 46 1 47
+
+units 47 Unit 0 0 0 1 "Stores%20(ground%20floor)
+Unit 1 0 1 0 "Flat%20above%20the%20Stores
+Unit 2 1 0 0 "No.%202%20High%20Street
+Unit 3 2 0 0 "No.%206%20High%20Street
+Unit 4 3 0 2 "Receiving%20Depot
+Unit 5 4 0 2 "The%20Wren%20&%20Pickle
+Unit 6 5 0 2 "Avon%20&%20Row%20Post%20Office
+Unit 7 6 0 2 "Village%20School
+Unit 8 7 0 2 "Manor%20Farm
+Unit 9 8 0 2 "St%20Aldhelm's%20Church
+Unit 10 9 0 0 "9%20High%20Street
+Unit 11 10 0 0 "11%20High%20Street
+Unit 12 11 0 0 "13%20High%20Street
+Unit 13 12 0 0 "15%20High%20Street
+Unit 14 13 0 0 "17%20High%20Street
+Unit 15 14 0 0 "19%20High%20Street
+Unit 16 15 0 0 "21%20High%20Street
+Unit 17 16 0 0 "23%20High%20Street
+Unit 18 17 0 0 "25%20High%20Street
+Unit 19 18 0 0 "27%20High%20Street
+Unit 20 19 0 0 "29%20High%20Street
+Unit 21 20 0 0 "31%20High%20Street
+Unit 22 21 0 0 "33%20High%20Street
+Unit 23 22 0 0 "35%20High%20Street
+Unit 24 23 0 0 "37%20High%20Street
+Unit 25 24 0 0 "39%20High%20Street
+Unit 26 25 0 0 "41%20High%20Street
+Unit 27 26 0 0 "43%20High%20Street
+Unit 28 27 0 0 "45%20High%20Street
+Unit 29 28 0 0 "47%20High%20Street
+Unit 30 29 0 0 "49%20High%20Street
+Unit 31 30 0 0 "51%20High%20Street
+Unit 32 31 0 0 "53%20High%20Street
+Unit 33 32 0 0 "55%20High%20Street
+Unit 34 33 0 0 "57%20High%20Street
+Unit 35 34 0 0 "59%20High%20Street
+Unit 36 35 0 0 "61%20High%20Street
+Unit 37 36 0 0 "63%20High%20Street
+Unit 38 37 0 0 "65%20High%20Street
+Unit 39 38 0 0 "30%20Church%20Lane
+Unit 40 39 0 0 "31%20Church%20Lane
+Unit 41 40 0 0 "32%20Church%20Lane
+Unit 42 41 0 0 "33%20Church%20Lane
+Unit 43 42 0 0 "34%20Church%20Lane
+Unit 44 43 0 0 "35%20Church%20Lane
+Unit 45 44 0 0 "36%20Church%20Lane
+Unit 46 45 0 0 "37%20Church%20Lane
+
+accesses 48 AccessPoint 0 0 0 0 16 "Stores%20shop%20front
+AccessPoint 1 0 1 1 17 "Flat%20street%20door
+AccessPoint 2 0 0 2 18 "Stores%20rear%20service%20approach
+AccessPoint 3 1 2 1 21 "No.%202%20High%20Street%20residential%20entrance
+AccessPoint 4 2 3 1 22 "No.%206%20High%20Street%20residential%20entrance
+AccessPoint 5 3 4 2 23 "Depot%20loading%20bench
+AccessPoint 6 4 5 0 24 "The%20Wren%20&%20Pickle%20public%20entrance
+AccessPoint 7 5 6 0 25 "Avon%20&%20Row%20Post%20Office%20public%20entrance
+AccessPoint 8 6 7 0 26 "Village%20School%20public%20entrance
+AccessPoint 9 7 8 0 27 "Manor%20Farm%20public%20entrance
+AccessPoint 10 8 9 0 28 "St%20Aldhelm's%20Church%20public%20entrance
+AccessPoint 11 9 10 1 29 "9%20High%20Street%20residential%20entrance
+AccessPoint 12 10 11 1 30 "11%20High%20Street%20residential%20entrance
+AccessPoint 13 11 12 1 31 "13%20High%20Street%20residential%20entrance
+AccessPoint 14 12 13 1 32 "15%20High%20Street%20residential%20entrance
+AccessPoint 15 13 14 1 33 "17%20High%20Street%20residential%20entrance
+AccessPoint 16 14 15 1 34 "19%20High%20Street%20residential%20entrance
+AccessPoint 17 15 16 1 35 "21%20High%20Street%20residential%20entrance
+AccessPoint 18 16 17 1 36 "23%20High%20Street%20residential%20entrance
+AccessPoint 19 17 18 1 37 "25%20High%20Street%20residential%20entrance
+AccessPoint 20 18 19 1 38 "27%20High%20Street%20residential%20entrance
+AccessPoint 21 19 20 1 39 "29%20High%20Street%20residential%20entrance
+AccessPoint 22 20 21 1 40 "31%20High%20Street%20residential%20entrance
+AccessPoint 23 21 22 1 41 "33%20High%20Street%20residential%20entrance
+AccessPoint 24 22 23 1 42 "35%20High%20Street%20residential%20entrance
+AccessPoint 25 23 24 1 43 "37%20High%20Street%20residential%20entrance
+AccessPoint 26 24 25 1 44 "39%20High%20Street%20residential%20entrance
+AccessPoint 27 25 26 1 45 "41%20High%20Street%20residential%20entrance
+AccessPoint 28 26 27 1 46 "43%20High%20Street%20residential%20entrance
+AccessPoint 29 27 28 1 47 "45%20High%20Street%20residential%20entrance
+AccessPoint 30 28 29 1 48 "47%20High%20Street%20residential%20entrance
+AccessPoint 31 29 30 1 49 "49%20High%20Street%20residential%20entrance
+AccessPoint 32 30 31 1 50 "51%20High%20Street%20residential%20entrance
+AccessPoint 33 31 32 1 51 "53%20High%20Street%20residential%20entrance
+AccessPoint 34 32 33 1 52 "55%20High%20Street%20residential%20entrance
+AccessPoint 35 33 34 1 53 "57%20High%20Street%20residential%20entrance
+AccessPoint 36 34 35 1 54 "59%20High%20Street%20residential%20entrance
+AccessPoint 37 35 36 1 55 "61%20High%20Street%20residential%20entrance
+AccessPoint 38 36 37 1 56 "63%20High%20Street%20residential%20entrance
+AccessPoint 39 37 38 1 57 "65%20High%20Street%20residential%20entrance
+AccessPoint 40 38 39 1 58 "30%20Church%20Lane%20residential%20entrance
+AccessPoint 41 39 40 1 59 "31%20Church%20Lane%20residential%20entrance
+AccessPoint 42 40 41 1 60 "32%20Church%20Lane%20residential%20entrance
+AccessPoint 43 41 42 1 61 "33%20Church%20Lane%20residential%20entrance
+AccessPoint 44 42 43 1 62 "34%20Church%20Lane%20residential%20entrance
+AccessPoint 45 43 44 1 63 "35%20Church%20Lane%20residential%20entrance
+AccessPoint 46 44 45 1 64 "36%20Church%20Lane%20residential%20entrance
+AccessPoint 47 45 46 1 65 "37%20Church%20Lane%20residential%20entrance
+
+places 47 Place 0 "Avon%20&%20Row%20Stores 1 0 0 0 16
+Place 1 "Flat%20above%20the%20Stores 0 0 1 1 17
+Place 2 "No.%202%20High%20Street 0 1 2 3 21
+Place 3 "No.%206%20High%20Street 0 2 3 4 22
+Place 4 "Receiving%20Depot 2 3 4 5 23
+Place 5 "The%20Wren%20&%20Pickle 3 4 5 6 24
+Place 6 "Avon%20&%20Row%20Post%20Office 4 5 6 7 25
+Place 7 "Village%20School 5 6 7 8 26
+Place 8 "Manor%20Farm 6 7 8 9 27
+Place 9 "St%20Aldhelm's%20Church 7 8 9 10 28
+Place 10 "9%20High%20Street 0 9 10 11 29
+Place 11 "11%20High%20Street 0 10 11 12 30
+Place 12 "13%20High%20Street 0 11 12 13 31
+Place 13 "15%20High%20Street 0 12 13 14 32
+Place 14 "17%20High%20Street 0 13 14 15 33
+Place 15 "19%20High%20Street 0 14 15 16 34
+Place 16 "21%20High%20Street 0 15 16 17 35
+Place 17 "23%20High%20Street 0 16 17 18 36
+Place 18 "25%20High%20Street 0 17 18 19 37
+Place 19 "27%20High%20Street 0 18 19 20 38
+Place 20 "29%20High%20Street 0 19 20 21 39
+Place 21 "31%20High%20Street 0 20 21 22 40
+Place 22 "33%20High%20Street 0 21 22 23 41
+Place 23 "35%20High%20Street 0 22 23 24 42
+Place 24 "37%20High%20Street 0 23 24 25 43
+Place 25 "39%20High%20Street 0 24 25 26 44
+Place 26 "41%20High%20Street 0 25 26 27 45
+Place 27 "43%20High%20Street 0 26 27 28 46
+Place 28 "45%20High%20Street 0 27 28 29 47
+Place 29 "47%20High%20Street 0 28 29 30 48
+Place 30 "49%20High%20Street 0 29 30 31 49
+Place 31 "51%20High%20Street 0 30 31 32 50
+Place 32 "53%20High%20Street 0 31 32 33 51
+Place 33 "55%20High%20Street 0 32 33 34 52
+Place 34 "57%20High%20Street 0 33 34 35 53
+Place 35 "59%20High%20Street 0 34 35 36 54
+Place 36 "61%20High%20Street 0 35 36 37 55
+Place 37 "63%20High%20Street 0 36 37 38 56
+Place 38 "65%20High%20Street 0 37 38 39 57
+Place 39 "30%20Church%20Lane 0 38 39 40 58
+Place 40 "31%20Church%20Lane 0 39 40 41 59
+Place 41 "32%20Church%20Lane 0 40 41 42 60
+Place 42 "33%20Church%20Lane 0 41 42 43 61
+Place 43 "34%20Church%20Lane 0 42 43 44 62
+Place 44 "35%20Church%20Lane 0 43 44 45 63
+Place 45 "36%20Church%20Lane 0 44 45 46 64
+Place 46 "37%20Church%20Lane 0 45 46 47 65
+
+shops 1 Shop 0 "Avon%20&%20Row%20Stores 0 0 2 24 4320 240 27000 64800 18 1 + 44131 "shelf%20empty
+
+households 40 Household 0 "Ashby%20household 1 3 0 1 2 8823 0
+Household 1 "Bramley%20household 2 3 3 4 5 10681 0
+Household 2 "Cotter%20household 3 1 6 8214 0
+Household 3 "Dunmore%20household 10 1 7 10302 0
+Household 4 "Ellery%20household 11 1 8 12622 0
+Household 5 "Fairbairn%20household 12 1 9 19245 3
+Household 6 "Gosling%20household 13 3 10 11 12 8029 1
+Household 7 "Hartley%20household 14 2 13 14 13920 0
+Household 8 "Ingram%20household 15 3 15 16 17 11108 3
+Household 9 "Jessop%20household 16 3 18 19 20 18919 3
+Household 10 "Kemble%20household 17 1 21 16693 0
+Household 11 "Lacey%20household 18 1 22 12252 0
+Household 12 "Marlow%20household 19 3 23 24 25 17830 0
+Household 13 "Nettleton%20household 20 2 26 27 18372 0
+Household 14 "Oakes%20household 21 2 28 29 8453 0
+Household 15 "Pennock%20household 22 2 30 31 9692 0
+Household 16 "Quarrie%20household 23 4 32 33 34 35 15738 0
+Household 17 "Rudd%20household 24 3 36 37 38 9859 0
+Household 18 "Selwood%20household 25 3 39 40 41 14090 1
+Household 19 "Tarrant%20household 26 4 42 43 44 45 14682 0
+Household 20 "Underhill%20household 27 3 46 47 48 14164 0
+Household 21 "Vowles%20household 28 1 49 10452 0
+Household 22 "Whitlock%20household 29 3 50 51 52 15588 0
+Household 23 "Yeoman%20household 30 4 53 54 55 56 12373 1
+Household 24 "Abbott%20household 31 4 57 58 59 60 8535 0
+Household 25 "Bellamy%20household 32 3 61 62 63 15819 0
+Household 26 "Coombe%20household 33 4 64 65 66 67 10649 1
+Household 27 "Daubeney%20household 34 4 68 69 70 71 14548 3
+Household 28 "Elsworth%20household 35 3 72 73 74 12056 0
+Household 29 "Froome%20household 36 3 75 76 77 19697 0
+Household 30 "Gaunt%20household 37 1 78 16209 0
+Household 31 "Heddle%20household 38 1 79 16330 0
+Household 32 "Ivey%20household 39 3 80 81 82 16651 0
+Household 33 "Juby%20household 40 3 83 84 85 14827 1
+Household 34 "Kittow%20household 41 3 86 87 88 13910 1
+Household 35 "Lugg%20household 42 1 89 19450 0
+Household 36 "Moxey%20household 43 1 90 17789 0
+Household 37 "Norris%20household 44 4 91 92 93 94 13530 0
+Household 38 "Orchard%20household 45 3 95 96 97 8324 0
+Household 39 "Pitman%20household 46 2 98 99 16380 0
+
+residents 100 Resident 0 "Olive%20Ashby 44 0 1 + 0 at 0 2 Activity 25320 0 1
+Activity 64800 1 0
+1 1 1 "going%20to%20work%20to%20Avon%20&%20Row%20Stores
+Resident 1 "Walter%20Ashby 42 0 1 - at 1 2 Activity 53160 0 2
+Activity 54660 1 0
+1 0 0 "
+Resident 2 "Jack%20Ashby 9 0 1 - at 7 2 Activity 30840 7 3
+Activity 55440 1 0
+1 1 1 "going%20to%20school%20to%20Village%20School
+Resident 3 "Walter%20Bramley 26 1 2 + 18 at 9 2 Activity 31920 9 1
+Activity 46800 2 0
+1 1 1 "going%20to%20work%20to%20St%20Aldhelm's%20Church
+Resident 4 "Edith%20Bramley 25 1 2 + 5 at 5 2 Activity 38760 5 1
+Activity 82800 2 0
+1 1 1 "going%20to%20work%20to%20The%20Wren%20&%20Pickle
+Resident 5 "Bertie%20Bramley 16 1 2 - at 7 2 Activity 30840 7 3
+Activity 55080 2 0
+1 1 1 "going%20to%20school%20to%20Village%20School
+Resident 6 "Hazel%20Cotter 41 2 3 - at 3 0 1 0 0 "
+Resident 7 "Violet%20Dunmore 53 3 10 + 7 at 10 2 Activity 60480 5 1
+Activity 82800 10 0
+1 0 0 "
+Resident 8 "Winifred%20Ellery 31 4 11 + 14 at 8 2 Activity 21120 8 1
+Activity 61200 11 0
+1 1 1 "going%20to%20work%20to%20Manor%20Farm
+Resident 9 "Ernest%20Fairbairn 48 5 12 - at 12 4 Activity 35400 0 2
+Activity 36900 12 0
+Activity 70200 5 4
+Activity 78300 12 0
+1 2 2 "going%20home%20to%2013%20High%20Street
+Resident 10 "Joan%20Gosling 61 6 13 - at 13 2 Activity 47100 0 2
+Activity 48600 13 0
+1 0 0 "
+Resident 11 "Daisy%20Gosling 47 6 13 - at 13 2 Activity 36840 0 2
+Activity 38340 13 0
+1 2 2 "going%20home%20to%2015%20High%20Street
+Resident 12 "Amos%20Gosling 8 6 13 - at 7 2 Activity 30720 7 3
+Activity 55740 13 0
+1 1 1 "going%20to%20school%20to%20Village%20School
+Resident 13 "Albert%20Hartley 25 7 14 - at 14 0 1 0 0 "
+Resident 14 "Olive%20Hartley 42 7 14 - at 14 2 Activity 66000 9 4
+Activity 68400 14 0
+1 0 0 "
+Resident 15 "Cyril%20Ingram 38 8 15 + 4 at 4 3 Activity 24720 4 1
+Activity 54000 0 2
+Activity 54000 15 0
+1 1 1 "going%20to%20work%20to%20Receiving%20Depot
+Resident 16 "Neville%20Ingram 57 8 15 - at 15 4 Activity 36120 0 2
+Activity 37620 15 0
+Activity 65040 9 4
+Activity 68400 15 0
+1 2 2 "going%20home%20to%2019%20High%20Street
+Resident 17 "Edwin%20Ingram 6 8 15 - at 7 2 Activity 30720 7 3
+Activity 55500 15 0
+1 1 1 "going%20to%20school%20to%20Village%20School
+Resident 18 "Bertie%20Jessop 71 9 16 - at 16 2 Activity 42780 0 2
+Activity 44280 16 0
+1 2 2 "going%20home%20to%2021%20High%20Street
+Resident 19 "Stanley%20Jessop 67 9 16 - at 16 2 Activity 31200 0 2
+Activity 32700 16 0
+1 2 2 "going%20home%20to%2021%20High%20Street
+Resident 20 "Amos%20Jessop 8 9 16 - at 7 2 Activity 30480 7 3
+Activity 55500 16 0
+1 1 1 "going%20to%20school%20to%20Village%20School
+Resident 21 "Arthur%20Kemble 54 10 17 - at 17 2 Activity 50400 0 2
+Activity 51900 17 0
+1 0 0 "
+Resident 22 "Alice%20Lacey 81 11 18 - at 18 0 1 0 0 "
+Resident 23 "Martha%20Marlow 30 12 19 - at 19 0 1 0 0 "
+Resident 24 "Bertie%20Marlow 38 12 19 - at 19 2 Activity 56760 0 2
+Activity 58260 19 0
+1 0 0 "
+Resident 25 "Jack%20Marlow 10 12 19 - at 7 2 Activity 30180 7 3
+Activity 54900 19 0
+1 1 1 "going%20to%20school%20to%20Village%20School
+Resident 26 "Imogen%20Nettleton 49 13 20 + 15 at 8 3 Activity 22680 8 1
+Activity 59400 0 2
+Activity 59400 20 0
+1 1 1 "going%20to%20work%20to%20Manor%20Farm
+Resident 27 "Ada%20Nettleton 39 13 20 - at 20 2 Activity 56880 0 2
+Activity 58380 20 0
+1 0 0 "
+Resident 28 "Arthur%20Oakes 82 14 21 - at 21 2 Activity 45420 0 2
+Activity 46920 21 0
+1 0 0 "
+Resident 29 "Grace%20Oakes 80 14 21 - at 21 0 1 0 0 "
+Resident 30 "Leonard%20Pennock 28 15 22 + 13 at 7 2 Activity 29820 7 1
+Activity 55800 22 0
+1 1 1 "going%20to%20work%20to%20Village%20School
+Resident 31 "Ada%20Pennock 54 15 22 - at 22 4 Activity 56040 0 2
+Activity 57540 22 0
+Activity 70200 5 4
+Activity 78300 22 0
+1 0 0 "
+Resident 32 "Leonard%20Quarrie 44 16 23 + 12 at 7 5 Activity 28020 7 1
+Activity 57600 0 2
+Activity 57600 23 0
+Activity 69420 5 4
+Activity 78420 23 0
+1 1 1 "going%20to%20work%20to%20Village%20School
+Resident 33 "Neville%20Quarrie 40 16 23 + 10 at 7 4 Activity 28140 7 1
+Activity 57600 23 0
+Activity 70440 5 4
+Activity 77940 23 0
+1 1 1 "going%20to%20work%20to%20Village%20School
+Resident 34 "Wilf%20Quarrie 12 16 23 - at 7 2 Activity 30060 7 3
+Activity 55380 23 0
+1 1 1 "going%20to%20school%20to%20Village%20School
+Resident 35 "Beatrice%20Quarrie 15 16 23 - at 7 2 Activity 30780 7 3
+Activity 55740 23 0
+1 1 1 "going%20to%20school%20to%20Village%20School
+Resident 36 "Martha%20Rudd 52 17 24 - at 24 2 Activity 55680 0 2
+Activity 57180 24 0
+1 0 0 "
+Resident 37 "Albert%20Rudd 44 17 24 - at 24 4 Activity 55920 0 2
+Activity 57420 24 0
+Activity 65280 9 4
+Activity 68400 24 0
+1 0 0 "
+Resident 38 "Phyllis%20Rudd 7 17 24 - at 7 2 Activity 30780 7 3
+Activity 55020 24 0
+1 1 1 "going%20to%20school%20to%20Village%20School
+Resident 39 "Ernest%20Selwood 81 18 25 - at 25 2 Activity 33960 0 2
+Activity 35460 25 0
+1 2 2 "going%20home%20to%2039%20High%20Street
+Resident 40 "Nell%20Selwood 75 18 25 - at 25 4 Activity 51840 0 2
+Activity 53340 25 0
+Activity 65400 9 4
+Activity 68400 25 0
+1 0 0 "
+Resident 41 "Grace%20Selwood 7 18 25 - at 7 2 Activity 30360 7 3
+Activity 55260 25 0
+1 1 1 "going%20to%20school%20to%20Village%20School
+Resident 42 "Joan%20Tarrant 74 19 26 - at 26 0 1 0 0 "
+Resident 43 "Stanley%20Tarrant 76 19 26 - at 26 4 Activity 56520 0 2
+Activity 58020 26 0
+Activity 70200 5 4
+Activity 78300 26 0
+1 0 0 "
+Resident 44 "Amos%20Tarrant 3 19 26 - at 26 0 1 0 0 "
+Resident 45 "Phyllis%20Tarrant 3 19 26 - at 26 0 1 0 0 "
+Resident 46 "Walter%20Underhill 45 20 27 - at 27 2 Activity 65820 9 4
+Activity 68400 27 0
+1 0 0 "
+Resident 47 "Mabel%20Underhill 46 20 27 - at 27 4 Activity 55380 0 2
+Activity 56880 27 0
+Activity 66300 9 4
+Activity 68400 27 0
+1 0 0 "
+Resident 48 "Florence%20Underhill 3 20 27 - at 27 0 1 0 0 "
+Resident 49 "Hazel%20Vowles 37 21 28 - at 28 2 Activity 65580 9 4
+Activity 68400 28 0
+1 0 0 "
+Resident 50 "Rose%20Whitlock 41 22 29 + 11 at 7 3 Activity 28080 7 1
+Activity 57600 0 2
+Activity 57600 29 0
+1 1 1 "going%20to%20work%20to%20Village%20School
+Resident 51 "Martha%20Whitlock 58 22 29 + 2 cart 0 4 2 Activity 24780 4 1
+Activity 57600 29 0
+1 1 1 "delivering%20SHP-0001
+Resident 52 "Wilf%20Whitlock 3 22 29 - at 29 0 1 0 0 "
+Resident 53 "Ada%20Yeoman 30 23 30 - at 30 4 Activity 34860 0 2
+Activity 36360 30 0
+Activity 66540 9 4
+Activity 68400 30 0
+1 2 2 "going%20home%20to%2049%20High%20Street
+Resident 54 "Bertie%20Yeoman 50 23 30 + 16 at 8 4 Activity 22860 8 1
+Activity 59400 30 0
+Activity 68580 5 4
+Activity 79860 30 0
+1 1 1 "going%20to%20work%20to%20Manor%20Farm
+Resident 55 "Daisy%20Yeoman 8 23 30 - at 7 2 Activity 30060 7 3
+Activity 55560 30 0
+1 1 1 "going%20to%20school%20to%20Village%20School
+Resident 56 "Frank%20Yeoman 4 23 30 - at 30 0 1 0 0 "
+Resident 57 "Rose%20Abbott 43 24 31 - at 31 2 Activity 66480 9 4
+Activity 68400 31 0
+1 0 0 "
+Resident 58 "Percy%20Abbott 25 24 31 - at 0 4 Activity 44040 0 2
+Activity 45540 31 0
+Activity 70200 5 4
+Activity 78300 31 0
+1 1 1 "left%20Avon%20&%20Row%20Stores%20empty-handed:%20shelf%20empty
+Resident 59 "Thea%20Abbott 13 24 31 - at 7 2 Activity 30780 7 3
+Activity 55680 31 0
+1 1 1 "going%20to%20school%20to%20Village%20School
+Resident 60 "Walter%20Abbott 3 24 31 - at 31 0 1 0 0 "
+Resident 61 "Sidney%20Bellamy 32 25 32 - at 32 2 Activity 65340 9 4
+Activity 68400 32 0
+1 0 0 "
+Resident 62 "Rose%20Bellamy 35 25 32 + 1 at 0 2 Activity 31740 0 1
+Activity 63000 32 0
+1 1 1 "going%20to%20work%20to%20Avon%20&%20Row%20Stores
+Resident 63 "Hazel%20Bellamy 7 25 32 - at 7 2 Activity 30120 7 3
+Activity 55080 32 0
+1 1 1 "going%20to%20school%20to%20Village%20School
+Resident 64 "Edith%20Coombe 77 26 33 - at 33 2 Activity 29820 0 2
+Activity 31320 33 0
+1 2 2 "going%20home%20to%2055%20High%20Street
+Resident 65 "Alice%20Coombe 81 26 33 - at 33 0 1 0 0 "
+Resident 66 "Albert%20Coombe 8 26 33 - at 7 2 Activity 30360 7 3
+Activity 54960 33 0
+1 1 1 "going%20to%20school%20to%20Village%20School
+Resident 67 "Stanley%20Coombe 15 26 33 - at 7 2 Activity 30240 7 3
+Activity 55440 33 0
+1 1 1 "going%20to%20school%20to%20Village%20School
+Resident 68 "Walter%20Daubeney 34 27 34 - at 34 0 1 0 0 "
+Resident 69 "Daisy%20Daubeney 26 27 34 - at 34 4 Activity 29700 0 2
+Activity 31200 34 0
+Activity 70200 5 4
+Activity 78300 34 0
+1 2 2 "going%20home%20to%2057%20High%20Street
+Resident 70 "Walter%20Daubeney 6 27 34 - at 7 2 Activity 30780 7 3
+Activity 55260 34 0
+1 1 1 "going%20to%20school%20to%20Village%20School
+Resident 71 "Clara%20Daubeney 11 27 34 - at 7 2 Activity 30060 7 3
+Activity 54960 34 0
+1 1 1 "going%20to%20school%20to%20Village%20School
+Resident 72 "Harold%20Elsworth 74 28 35 - at 35 4 Activity 45420 0 2
+Activity 46920 35 0
+Activity 70200 5 4
+Activity 78300 35 0
+1 0 0 "
+Resident 73 "Violet%20Elsworth 77 28 35 - at 35 2 Activity 56820 0 2
+Activity 58320 35 0
+1 0 0 "
+Resident 74 "Mabel%20Elsworth 3 28 35 - at 35 0 1 0 0 "
+Resident 75 "Mabel%20Froome 38 29 36 + 9 at 6 2 Activity 31980 6 1
+Activity 61200 36 0
+1 1 1 "going%20to%20work%20to%20Avon%20&%20Row%20Post%20Office
+Resident 76 "Hazel%20Froome 50 29 36 - at 36 2 Activity 65520 9 4
+Activity 68400 36 0
+1 0 0 "
+Resident 77 "Imogen%20Froome 12 29 36 - at 7 2 Activity 30060 7 3
+Activity 55260 36 0
+1 1 1 "going%20to%20school%20to%20Village%20School
+Resident 78 "Leonard%20Gaunt 35 30 37 + 3 at 4 2 Activity 24660 4 1
+Activity 57600 37 0
+1 1 1 "going%20to%20work%20to%20Receiving%20Depot
+Resident 79 "Lily%20Heddle 57 31 38 - at 38 4 Activity 45600 0 2
+Activity 47100 38 0
+Activity 64920 9 4
+Activity 68400 38 0
+1 0 0 "
+Resident 80 "Lily%20Ivey 38 32 39 + 17 at 8 3 Activity 22620 8 1
+Activity 59400 0 2
+Activity 59400 39 0
+1 1 1 "going%20to%20work%20to%20Manor%20Farm
+Resident 81 "Ralph%20Ivey 32 32 39 + 8 at 6 2 Activity 30120 6 1
+Activity 63000 39 0
+1 1 1 "going%20to%20work%20to%20Avon%20&%20Row%20Post%20Office
+Resident 82 "Bertie%20Ivey 13 32 39 - at 7 2 Activity 30180 7 3
+Activity 55440 39 0
+1 1 1 "going%20to%20school%20to%20Village%20School
+Resident 83 "Neville%20Juby 79 33 40 - at 40 2 Activity 42240 0 2
+Activity 43740 40 0
+1 2 2 "going%20home%20to%2031%20Church%20Lane
+Resident 84 "Imogen%20Juby 86 33 40 - at 40 2 Activity 51240 0 2
+Activity 52740 40 0
+1 0 0 "
+Resident 85 "Percy%20Juby 8 33 40 - at 7 2 Activity 30120 7 3
+Activity 55620 40 0
+1 1 1 "going%20to%20school%20to%20Village%20School
+Resident 86 "Leonard%20Kittow 22 34 41 - at 41 2 Activity 29100 0 2
+Activity 30600 41 0
+1 2 2 "going%20home%20to%2032%20Church%20Lane
+Resident 87 "Amos%20Kittow 52 34 41 + 6 at 41 2 Activity 60600 5 1
+Activity 82800 41 0
+1 0 0 "
+Resident 88 "Ivy%20Kittow 4 34 41 - at 41 0 1 0 0 "
+Resident 89 "Joan%20Lugg 86 35 42 - at 42 2 Activity 46140 0 2
+Activity 47640 42 0
+1 0 0 "
+Resident 90 "Clara%20Moxey 68 36 43 - at 43 2 Activity 59580 0 2
+Activity 61080 43 0
+1 0 0 "
+Resident 91 "Frank%20Norris 43 37 44 - at 44 2 Activity 59640 0 2
+Activity 61140 44 0
+1 0 0 "
+Resident 92 "Florence%20Norris 29 37 44 - at 44 0 1 0 0 "
+Resident 93 "Grace%20Norris 13 37 44 - at 7 2 Activity 30780 7 3
+Activity 54900 44 0
+1 1 1 "going%20to%20school%20to%20Village%20School
+Resident 94 "Clara%20Norris 15 37 44 - at 7 2 Activity 30480 7 3
+Activity 55560 44 0
+1 1 1 "going%20to%20school%20to%20Village%20School
+Resident 95 "Nell%20Orchard 25 38 45 - at 45 4 Activity 58200 0 2
+Activity 59700 45 0
+Activity 66120 9 4
+Activity 68400 45 0
+1 0 0 "
+Resident 96 "Jack%20Orchard 55 38 45 - at 45 2 Activity 49200 0 2
+Activity 50700 45 0
+1 0 0 "
+Resident 97 "Phyllis%20Orchard 10 38 45 - at 7 2 Activity 30060 7 3
+Activity 55740 45 0
+1 1 1 "going%20to%20school%20to%20Village%20School
+Resident 98 "Arthur%20Pitman 61 39 46 - at 46 2 Activity 70200 5 4
+Activity 78300 46 0
+1 0 0 "
+Resident 99 "Winifred%20Pitman 42 39 46 - at 46 2 Activity 58320 0 2
+Activity 59820 46 0
+1 0 0 "
+
+jobs 19 Job 0 0 "Shopkeeper + 0 26100 64800
+Job 1 0 "Shop%20assistant + 62 32400 63000
+Job 2 4 "Carter + 51 25200 57600
+Job 3 4 "Carter + 78 25200 57600
+Job 4 4 "Depot%20hand + 15 25200 54000
+Job 5 5 "Landlord + 4 39600 82800
+Job 6 5 "Bar%20staff + 87 61200 82800
+Job 7 5 "Bar%20staff + 7 61200 82800
+Job 8 6 "Postmaster + 81 30600 63000
+Job 9 6 "Counter%20clerk + 75 32400 61200
+Job 10 7 "Teacher + 33 28800 57600
+Job 11 7 "Teacher + 50 28800 57600
+Job 12 7 "Teacher + 32 28800 57600
+Job 13 7 "Teaching%20assistant + 30 30600 55800
+Job 14 8 "Farmer + 8 21600 61200
+Job 15 8 "Farm%20hand + 26 23400 59400
+Job 16 8 "Farm%20hand + 54 23400 59400
+Job 17 8 "Farm%20hand + 80 23400 59400
+Job 18 9 "Verger + 3 32400 46800
+
+carts 1 Cart 0 "Depot%20handcart 4 18 - + 51 + 1 23
+
+payloads 3 Payload 0 "Provisions%20crate%201 12 platform 0 1
+Payload 1 "Provisions%20crate%202 24 platform 0 1
+Payload 2 "Provisions%20crate%203 20 bench 4 0
+
+shipments 3 Shipment 0 0 4 0 0 + 51 28800 13 1 0 + 29074 - 12 28800 "Dispatched%20(attempt%201)%20with%20RES-0051%20and%20CART-0000 28820 "approach%20complete%20(stand-in) 28823 "grip%20complete%20(stand-in) 28826 "source%20leaves%20support%20complete%20(stand-in) 28830 "receives%20onto%20cart%20complete%20(stand-in) 29064 "Arrived%20at%20the%20service%20approach 29067 "stop%20complete%20(stand-in) 29071 "crate%20rises%20from%20cart%20complete%20(stand-in) 29074 "Delivery%20committed:%2012%20units%20onto%20the%20shelf%20of%20Avon%20&%20Row%20Stores 29074 "crate%20supported%20at%20destination%20complete%20(stand-in) 29076 "hands%20release%20complete%20(stand-in) 29310 "Cart%20back%20at%20the%20depot
+Shipment 1 0 4 1 0 + 51 32280 10 1 0 + 45243 - 12 32280 "Dispatched%20(attempt%201)%20with%20RES-0051%20and%20CART-0000 32300 "approach%20complete%20(stand-in) 32303 "grip%20complete%20(stand-in) 32306 "source%20leaves%20support%20complete%20(stand-in) 32310 "receives%20onto%20cart%20complete%20(stand-in) 32498 "Cart%20stopped%20at%20Rear%20lane%20east%20end;%20crate%20stays%20on%20the%20cart.%20Route%20closed:%20Rear%20service%20lane%20closed%20for%20rear%20lane%20resurfacing%20until%20Day%203%2017:00.%20No%20other%20cart%20route%20reaches%20Stores%20rear%20service%20approach. 45120 "Replanned%20same%20shipment%20via%20Mill%20Lane%20>%20High%20Street%20>%20Temporary%20service%20access%20>%20Stores%20rear%20yard 45233 "Arrived%20at%20the%20service%20approach 45236 "stop%20complete%20(stand-in) 45240 "crate%20rises%20from%20cart%20complete%20(stand-in) 45243 "Delivery%20committed:%2024%20units%20onto%20the%20shelf%20of%20Avon%20&%20Row%20Stores 45243 "crate%20supported%20at%20destination%20complete%20(stand-in)
+Shipment 2 0 4 2 0 - 115200 0 1 0 - - 0
+
+repairs 1 Repair 0 "Rear%20lane%20resurfacing 19 32400 234000 1
+
+ledger 69 LedgerEntry 0 1 ext shelf 0 6 "opening%20shelf%20stock -
+LedgerEntry 0 0 ext hh 0 8823 "opening%20savings -
+LedgerEntry 0 0 ext hh 1 10681 "opening%20savings -
+LedgerEntry 0 0 ext hh 2 8214 "opening%20savings -
+LedgerEntry 0 0 ext hh 3 10302 "opening%20savings -
+LedgerEntry 0 0 ext hh 4 12622 "opening%20savings -
+LedgerEntry 0 0 ext hh 5 19965 "opening%20savings -
+LedgerEntry 0 0 ext hh 6 8269 "opening%20savings -
+LedgerEntry 0 0 ext hh 7 13920 "opening%20savings -
+LedgerEntry 0 0 ext hh 8 11828 "opening%20savings -
+LedgerEntry 0 0 ext hh 9 19639 "opening%20savings -
+LedgerEntry 0 0 ext hh 10 16693 "opening%20savings -
+LedgerEntry 0 0 ext hh 11 12252 "opening%20savings -
+LedgerEntry 0 0 ext hh 12 17830 "opening%20savings -
+LedgerEntry 0 0 ext hh 13 18372 "opening%20savings -
+LedgerEntry 0 0 ext hh 14 8453 "opening%20savings -
+LedgerEntry 0 0 ext hh 15 9692 "opening%20savings -
+LedgerEntry 0 0 ext hh 16 15738 "opening%20savings -
+LedgerEntry 0 0 ext hh 17 9859 "opening%20savings -
+LedgerEntry 0 0 ext hh 18 14330 "opening%20savings -
+LedgerEntry 0 0 ext hh 19 14682 "opening%20savings -
+LedgerEntry 0 0 ext hh 20 14164 "opening%20savings -
+LedgerEntry 0 0 ext hh 21 10452 "opening%20savings -
+LedgerEntry 0 0 ext hh 22 15588 "opening%20savings -
+LedgerEntry 0 0 ext hh 23 12613 "opening%20savings -
+LedgerEntry 0 0 ext hh 24 8535 "opening%20savings -
+LedgerEntry 0 0 ext hh 25 15819 "opening%20savings -
+LedgerEntry 0 0 ext hh 26 10889 "opening%20savings -
+LedgerEntry 0 0 ext hh 27 15268 "opening%20savings -
+LedgerEntry 0 0 ext hh 28 12056 "opening%20savings -
+LedgerEntry 0 0 ext hh 29 19697 "opening%20savings -
+LedgerEntry 0 0 ext hh 30 16209 "opening%20savings -
+LedgerEntry 0 0 ext hh 31 16330 "opening%20savings -
+LedgerEntry 0 0 ext hh 32 16651 "opening%20savings -
+LedgerEntry 0 0 ext hh 33 15067 "opening%20savings -
+LedgerEntry 0 0 ext hh 34 14150 "opening%20savings -
+LedgerEntry 0 0 ext hh 35 19450 "opening%20savings -
+LedgerEntry 0 0 ext hh 36 17789 "opening%20savings -
+LedgerEntry 0 0 ext hh 37 13530 "opening%20savings -
+LedgerEntry 0 0 ext hh 38 8324 "opening%20savings -
+LedgerEntry 0 0 ext hh 39 16380 "opening%20savings -
+LedgerEntry 0 1 ext depot 200 "regional%20wholesale%20supply -
+LedgerEntry 0 1 depot pay 0 12 "packed%20crate -
+LedgerEntry 0 1 depot pay 1 24 "packed%20crate -
+LedgerEntry 0 1 depot pay 2 20 "packed%20crate -
+LedgerEntry 29074 1 pay 0 shelf 0 12 "delivery + 0
+LedgerEntry 29237 1 shelf 0 pantry 34 1 "retail%20sale -
+LedgerEntry 29237 0 hh 34 till 0 240 "retail%20sale -
+LedgerEntry 29837 1 shelf 0 pantry 27 3 "retail%20sale -
+LedgerEntry 29837 0 hh 27 till 0 720 "retail%20sale -
+LedgerEntry 29957 1 shelf 0 pantry 26 1 "retail%20sale -
+LedgerEntry 29957 0 hh 26 till 0 240 "retail%20sale -
+LedgerEntry 31291 1 shelf 0 pantry 9 1 "retail%20sale -
+LedgerEntry 31291 0 hh 9 till 0 240 "retail%20sale -
+LedgerEntry 34008 1 shelf 0 pantry 18 1 "retail%20sale -
+LedgerEntry 34008 0 hh 18 till 0 240 "retail%20sale -
+LedgerEntry 34951 1 shelf 0 pantry 23 1 "retail%20sale -
+LedgerEntry 34951 0 hh 23 till 0 240 "retail%20sale -
+LedgerEntry 35537 1 shelf 0 pantry 5 3 "retail%20sale -
+LedgerEntry 35537 0 hh 5 till 0 720 "retail%20sale -
+LedgerEntry 36257 1 shelf 0 pantry 8 3 "retail%20sale -
+LedgerEntry 36257 0 hh 8 till 0 720 "retail%20sale -
+LedgerEntry 36965 1 shelf 0 pantry 6 1 "retail%20sale -
+LedgerEntry 36965 0 hh 6 till 0 240 "retail%20sale -
+LedgerEntry 42377 1 shelf 0 pantry 33 1 "retail%20sale -
+LedgerEntry 42377 0 hh 33 till 0 240 "retail%20sale -
+LedgerEntry 42871 1 shelf 0 pantry 9 2 "retail%20sale -
+LedgerEntry 42871 0 hh 9 till 0 480 "retail%20sale -
+LedgerEntry 45243 1 pay 1 shelf 0 24 "delivery + 1
+
+journal 2 JournalEntry 0 45000 place_temp 6 18 0 "Blocked:%20it%20would%20pass%20through%20Avon%20&%20Row%20Stores.
+JournalEntry 1 45120 place_temp 5 19 1 "Placed%20E-0065:%20temporary%20service%20access%2024.0%20m%20from%20High%20Street%20@-11m%20to%20Stores%20yard%20side%20gate
+
+events 80
+45245 10242 motion 1 10 1
+45420 10026 depart 28 1 0
+45420 10060 depart 72 1 0
+45540 10231 depart 58 1 1
+45600 10066 depart 79 1 0
+46140 10075 depart 89 1 0
+46800 10193 depart 3 1 1
+47100 10011 depart 10 1 0
+49200 10081 depart 96 1 0
+50400 10021 depart 21 1 0
+51240 10071 depart 84 1 0
+51840 10037 depart 40 1 0
+53160 10003 depart 1 1 0
+54000 10098 depart 15 1 1
+54900 10147 depart 25 1 1
+54900 10179 depart 93 1 1
+54960 10154 depart 71 1 1
+54960 10164 depart 66 1 1
+55020 10178 depart 38 1 1
+55080 10155 depart 63 1 1
+55080 10180 depart 5 1 1
+55260 10153 depart 77 1 1
+55260 10161 depart 41 1 1
+55260 10183 depart 70 1 1
+55380 10041 depart 47 1 0
+55380 10143 depart 34 1 1
+55440 10152 depart 82 1 1
+55440 10160 depart 67 1 1
+55440 10181 depart 2 1 1
+55500 10162 depart 20 1 1
+55500 10169 depart 17 1 1
+55560 10150 depart 55 1 1
+55560 10165 depart 94 1 1
+55620 10146 depart 85 1 1
+55680 10033 depart 36 1 0
+55680 10182 depart 59 1 1
+55740 10148 depart 97 1 1
+55740 10168 depart 12 1 1
+55740 10177 depart 35 1 1
+55800 10133 depart 30 1 1
+55920 10034 depart 37 1 0
+56040 10028 depart 31 1 0
+56520 10039 depart 43 1 0
+56760 10022 depart 24 1 0
+56820 10061 depart 73 1 0
+56880 10025 depart 27 1 0
+57600 10095 depart 78 1 1
+57600 10097 depart 51 1 1
+57600 10103 depart 32 1 1
+57600 10105 depart 33 1 1
+57600 10106 depart 50 1 1
+58200 10080 depart 95 1 0
+58320 10084 depart 99 1 0
+59400 10089 depart 80 1 1
+59400 10090 depart 26 1 1
+59400 10092 depart 54 1 1
+59580 10076 depart 90 1 0
+59640 10077 depart 91 1 0
+60480 10008 depart 7 1 0
+60600 10074 depart 87 1 0
+61200 10086 depart 8 1 1
+61200 10194 depart 75 1 1
+63000 10151 depart 81 1 1
+63000 10190 depart 62 1 1
+64800 10100 depart 0 1 1
+65040 10221 depart 16 1 2
+65340 10051 depart 61 1 0
+65520 10063 depart 76 1 0
+65580 10042 depart 49 1 0
+65820 10040 depart 46 1 0
+66000 10014 depart 14 1 0
+66480 10048 depart 57 1 0
+66540 10215 depart 53 1 2
+70200 10083 depart 98 1 0
+70200 10188 depart 69 1 2
+70200 10219 depart 9 1 2
+82800 10224 depart 4 1 1
+86400 10001 plan 2
+115200 1002 due 2
+234000 2001 repend 0
+end

@@ -1,0 +1,20 @@
+# Headless benchmark
+fixture: village100-rear-lane-repair v1
+seed: 0xEC00015EED
+build: ec_headless 0.1.0 (nogit, release, linux x86_64)
+host_os: linux x86_64
+residents: 100
+sim_days: 3
+ticks: 259200
+wall_s: 0.020
+sim_seconds_per_wall_second: 12826893
+tick_ns_all: p50=31 p95=32 p99=33 max=31124
+tick_ns_busy(1057 ticks with events): p50=600 p95=4465 p99=12488 max=31124
+path_requests: 627 p50_ns=940 p95_ns=1531 p99_ns=1956 max_ns=13844
+rss_kb_start: Some(2780)
+rss_kb_end: Some(7056)
+save_bytes: 41723
+ledger_entries: 108
+final_tick: 259200
+final_state_hash: 418c2b13c49376f5
+invariant_violations: 0

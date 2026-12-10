@@ -1,0 +1,60 @@
+# English Countryside: first playable village
+
+Status: first production slice, placeholder visuals. Rust, Bevy 0.20.1 for the view only.
+
+This workspace implements the starter brief "first playable English village": a
+deterministic 100-resident village where a scheduled repair closes the shop's rear
+delivery lane, the player diagnoses why the shelf is empty, places a temporary
+service access, and the same pending shipment is replanned and delivered.
+
+## Layout
+
+| Crate | Purpose | Engine dependency |
+|---|---|---|
+| `crates/sim_core` | Ticks, typed stable IDs, seeded RNG, text codec, state hashing | none (std only) |
+| `crates/sim` | Authoritative world: graph and routing, folk, shop, deliveries, repairs, commands, journal, save/load, diagnostics, invariants, frozen fixture, acceptance run | none (std only) |
+| `crates/placeholder_view` | PLACEHOLDER view adapter (read-only) and the art seam map | none |
+| `crates/headless` | `ec_headless acceptance` and `ec_headless bench` | none |
+| `crates/game` | Bevy app: placeholder 3D view, inspector, temporary-access tool, frame benchmark | Bevy 0.20.1 |
+
+The simulation never reads the wall clock, scene nodes or animation names. Bevy reads
+state and submits validated commands; it never writes stock.
+
+## Run on a Mac
+
+One-time: install Rust from https://rustup.rs (this installs a toolchain; nothing else is needed for the headless crates).
+
+```sh
+cd EnglishCountryside
+cargo test                                         # unit + acceptance tests (no Bevy build)
+cargo run --release -p ec_headless -- acceptance   # writes out/acceptance_report.md, trace, 3 saves
+cargo run --release -p ec_headless -- bench        # headless tick + path-request p50/p95/p99, RSS, hash
+cargo run --release -p ec_game                     # play the placeholder village
+cargo run --release -p ec_game -- --bench-frames   # fixed camera route, 1920x1080, no vsync
+```
+
+The first `ec_game` build compiles Bevy and takes several minutes.
+
+## Playing the 15-20 minute test
+
+The game starts on Day 1 at 07:50 at 60x. At 08:58 a handcart leaves the depot with
+crate 2; at 09:00 the rear lane behind Avon & Row Stores closes for resurfacing. The
+cart stops at the lane end with the crate still on it, and the shelf runs out around
+noon. Customers start leaving empty-handed.
+
+The player is expected to: notice the messages, press `I` (or click the cart) to read
+the cause chain, see that the shop front and the flat door are open but the goods-in
+approach is unreachable, press `T`, and join a street point to the shop's yard side
+gate through the gap beside the shop. The same shipment replans and delivers.
+
+Controls are shown on screen. Each successful recovery writes `out/playtest_<time>.txt`
+with seed, build, time to first inspection, first placement attempt, first valid
+placement, recovery time and rejected attempts.
+
+## Evidence
+
+- `evidence/acceptance/`: report (23 checks), one saved trace, saves taken mid-route, mid-repair and immediately after delivery.
+- `evidence/bench_cloud_container/`: headless numbers from the Linux build container. They are not Mac numbers.
+- `evidence/placeholder_blocked_delivery.png`: placeholder view with the delivery blocked.
+
+See `docs/STATUS.md` for what is done, what is not and the open questions.
