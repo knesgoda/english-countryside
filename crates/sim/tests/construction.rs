@@ -152,14 +152,14 @@ fn unreachable_home_explains_itself_until_connected() {
         max_households: 10,
     })
     .unwrap();
-    w.run_until(at(1, 2, 0));
+    w.run_until(at(1, 1, 0));
     assert!(w.households.is_empty());
     let why = w.settlement.last_block.clone().unwrap();
     assert!(why.contains("none can be reached on foot"), "{why}");
     // Connect the village to the regional road.
     road(&mut w, (-150, 100), (60, 100), EdgeKind::Street).unwrap();
     road(&mut w, (60, 100), (300, 0), EdgeKind::Street).unwrap();
-    w.run_until(at(1, 4, 0));
+    w.run_until(at(1, 1, 30));
     assert_eq!(w.households.len(), 1);
     assert!(w.settlement.last_block.as_deref() == Some("no empty homes"));
 }
@@ -200,7 +200,7 @@ fn deterministic_and_replayable_with_saves() {
         max_households: 50,
     })
     .unwrap();
-    x.run_until(at(1, 3, 2));
+    x.run_until(at(1, 0, 42));
     assert!(x
         .residents
         .iter()

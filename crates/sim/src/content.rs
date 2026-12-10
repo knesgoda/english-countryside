@@ -84,7 +84,7 @@ pub fn catalogue() -> Vec<BuildingDef> {
         },
         BuildingDef {
             id: "ec.terrace_pair",
-            name: "Pair of terraced houses",
+            name: "Terrace pair",
             width_mm: 12_000,
             depth_mm: 9_000,
             units: vec![dwelling("Left house", 0, 4), dwelling("Right house", 0, 4)],
@@ -109,7 +109,7 @@ pub fn catalogue() -> Vec<BuildingDef> {
         },
         BuildingDef {
             id: "ec.shop_with_flat",
-            name: "Village shop with flat above",
+            name: "Village shop",
             width_mm: 12_000,
             depth_mm: 12_000,
             units: vec![

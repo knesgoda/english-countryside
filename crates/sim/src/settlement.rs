@@ -8,10 +8,12 @@ use crate::geo::Mode;
 use crate::model::*;
 use crate::world::{Event, World};
 use ec_sim_core::ids::*;
-use ec_sim_core::{persist_struct, SimRng, Tick, TICKS_PER_HOUR};
+use ec_sim_core::{persist_struct, SimRng, Tick, TICKS_PER_MINUTE};
 
 /// Cash a new household brings with it, in pence.
 pub const ARRIVAL_CASH_P: i64 = 50_000;
+/// How often the region sends a household when there is room.
+pub const SETTLE_INTERVAL: Tick = 20 * TICKS_PER_MINUTE;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Settlement {
@@ -19,7 +21,7 @@ pub struct Settlement {
     pub enabled: bool,
     /// Upper limit on households (player setting).
     pub max_households: u32,
-    /// True once the hourly settlement check is scheduled.
+    /// True once the periodic settlement check is scheduled.
     pub ticking: bool,
     pub arrivals: u32,
     /// Plain-language reason the last check could not move anyone in.
@@ -73,7 +75,7 @@ impl World {
     }
 
     pub(crate) fn on_settlement_tick(&mut self) {
-        let next = self.tick + TICKS_PER_HOUR;
+        let next = self.tick + SETTLE_INTERVAL;
         self.schedule(next, Event::SettlementTick);
         if !self.settlement.enabled {
             return;

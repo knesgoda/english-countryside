@@ -54,7 +54,7 @@ pub enum Event {
     RepairEnd {
         repair: RepairId,
     },
-    /// Hourly check for households arriving from the region.
+    /// Periodic check for households arriving from the region.
     SettlementTick,
 }
 

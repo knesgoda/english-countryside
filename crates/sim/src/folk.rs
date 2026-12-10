@@ -16,6 +16,15 @@ impl World {
     pub(crate) fn plan_day(&mut self, day: u64) {
         let day_start = (day - 1) * TICKS_PER_DAY;
         self.schedule(day_start + TICKS_PER_DAY, Event::PlanDay { day: day + 1 });
+        for i in 0..self.residents.len() {
+            self.plan_resident(i, day, 0);
+        }
+    }
+
+    /// Plan one resident's day. Activities due before `not_before` are dropped
+    /// (used for people who arrive part way through a day).
+    pub(crate) fn plan_resident(&mut self, i: usize, day: u64, not_before: Tick) {
+        let day_start = (day - 1) * TICKS_PER_DAY;
         let shop_place = self.shops.first().map(|s| s.place);
         let pub_place = self
             .places
@@ -32,7 +41,7 @@ impl World {
             .iter()
             .find(|p| p.kind == PlaceKind::Church)
             .map(|p| p.id);
-        for i in 0..self.residents.len() {
+        {
             let r = &self.residents[i];
             let mut rng = SimRng::stream(self.seed, "plan", ((r.id.0 as u64) << 20) | day);
             let home = r.home;
@@ -111,6 +120,7 @@ impl World {
                     }
                 }
             }
+            plan.retain(|a| a.depart_at >= not_before);
             // Drop consecutive duplicates (e.g. home -> home).
             plan.dedup_by(|b, a| a.dest == b.dest);
             let r = &mut self.residents[i];
@@ -234,6 +244,13 @@ impl World {
         self.residents[rid.index()].state = ResState::At(trip.to);
         if trip.purpose == Purpose::Shopping {
             self.purchase(rid, trip.to, seq);
+        }
+        if self.residents[rid.index()].plan_day == 0 {
+            // Just moved in: plan the rest of today.
+            let day = self.tick / TICKS_PER_DAY + 1;
+            let now = self.tick;
+            self.plan_resident(rid.index(), day, now + 10 * TICKS_PER_MINUTE);
+            return;
         }
         self.residents[rid.index()].plan_idx += 1;
         self.schedule_next(rid);

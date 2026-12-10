@@ -157,8 +157,38 @@ pub struct BuildingPreview {
 impl World {
     // ------------------------------------------------------------ roads
 
+    /// Where a road end placed at `p` would land after snapping.
+    pub fn road_snap(&self, p: PosMm) -> PosMm {
+        match resolve(&self.graph, p) {
+            Anchor::Node(n) => self.graph.node(n).pos,
+            Anchor::OnEdge(_, q) => q,
+            Anchor::Free(p) => p,
+        }
+    }
+
+    /// Check a road without building it. Ok carries the message the build
+    /// would report.
+    pub fn preview_road(&self, a: PosMm, b: PosMm, kind: EdgeKind) -> Result<String, String> {
+        let mut g = self.graph.clone();
+        self.plan_road(&mut g, a, b, kind)
+    }
+
     pub(crate) fn cmd_build_road(
         &mut self,
+        a: PosMm,
+        b: PosMm,
+        kind: EdgeKind,
+    ) -> Result<String, String> {
+        let mut g = self.graph.clone();
+        let msg = self.plan_road(&mut g, a, b, kind)?;
+        self.graph = g;
+        self.network_changed();
+        Ok(msg)
+    }
+
+    fn plan_road(
+        &self,
+        g: &mut Graph,
         a: PosMm,
         b: PosMm,
         kind: EdgeKind,
@@ -180,11 +210,10 @@ impl World {
             })
             .count();
         let label = format!("{} {}", kind_name(kind), built_before + 1);
-        let mut g = self.graph.clone();
-        let ra = resolve(&g, a);
-        let na = apply_anchor(&mut g, ra, "junction")?;
-        let rb = resolve(&g, b);
-        let nb = apply_anchor(&mut g, rb, "junction")?;
+        let ra = resolve(g, a);
+        let na = apply_anchor(g, ra, "junction")?;
+        let rb = resolve(g, b);
+        let nb = apply_anchor(g, rb, "junction")?;
         if na == nb {
             return Err("both ends meet at the same point".into());
         }
@@ -231,7 +260,7 @@ impl World {
         crossings.sort_by(|x, y| (x.0 * y.1).cmp(&(y.0 * x.1)).then(x.2.cmp(&y.2)));
         let mut chain = vec![na];
         for (_, _, e, pt) in &crossings {
-            let n = join_at(&mut g, *e, *pt, "junction")?;
+            let n = join_at(g, *e, *pt, "junction")?;
             if n != *chain.last().unwrap() && n != nb {
                 chain.push(n);
             }
@@ -247,8 +276,6 @@ impl World {
         if sections == 0 {
             return Err("that road already exists".into());
         }
-        self.graph = g;
-        self.network_changed();
         let junctions = chain.len().saturating_sub(2);
         Ok(format!(
             "built {label}: {} m{}",
@@ -432,10 +459,11 @@ impl World {
                 continue;
             };
             let pid = PlaceId(self.places.len() as u32);
-            let pname = if def.units.len() > 1 {
-                format!("{name} {}", u.label.to_lowercase())
-            } else {
+            // The first unit carries the building's name; others add their own.
+            let pname = if ui == 0 && (def.units.len() == 1 || u.usage != UnitUse::Dwelling) {
                 name.clone()
+            } else {
+                format!("{name}, {}", u.label.to_lowercase())
             };
             self.places.push(Place {
                 id: pid,
