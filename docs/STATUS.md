@@ -24,8 +24,10 @@ Branch `g0/blank-start`. All sim tests, clippy (-D warnings) and the 23 acceptan
 6. Benchmark ladder: `ec_headless ladder --sizes 100,1000,10000`. Cloud container results in
    `evidence/bench_cloud_container/ladder_runs.md`. Not Mac numbers yet.
 
+Mac ladder (reference M5): evidence/bench_mac/ladder_g0.md. Hashes match Linux at every rung.
+
 Known hotspot found by the ladder: every resident plans their day in the single midnight tick.
-Max tick was 44 ms at 10k residents and 224 ms at 30k in the cloud container. Fix: spread planning
+Max tick on the Mac was 17.8 ms at 10k residents and 86 ms at 30k (busy-tick p99 0.08 ms and 0.3 ms). Fix: spread planning
 across the evening. Not done yet because it changes the frozen fixture's event order.
 
 # First playable village slice
