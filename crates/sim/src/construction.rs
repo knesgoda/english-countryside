@@ -156,6 +156,25 @@ fn join_at(g: &mut Graph, e: EdgeId, q: PosMm, label: &str) -> Result<NodeId, St
     Ok(g.split_edge(e, q, label))
 }
 
+/// The first joinable road (other than this one, and not already meeting
+/// `cur`) whose plan line passes exactly through `q`, with its height there.
+fn vertex_on_road(g: &Graph, q: PosMm, rid: RoadId, cur: NodeId) -> Option<(EdgeId, i64)> {
+    g.edges.iter().find_map(|e| {
+        if e.removed || !joinable(e.kind) || e.road == Some(rid) || e.a == cur || e.b == cur {
+            return None;
+        }
+        let (qa, qb) = (g.node(e.a).pos, g.node(e.b).pos);
+        let (dx, dy) = ((qb.x - qa.x) as i128, (qb.y - qa.y) as i128);
+        let (wx, wy) = ((q.x - qa.x) as i128, (q.y - qa.y) as i128);
+        let len2 = dx * dx + dy * dy;
+        let dot = dx * wx + dy * wy;
+        if len2 == 0 || dx * wy - dy * wx != 0 || dot < 0 || dot > len2 {
+            return None;
+        }
+        Some((e.id, qa.z + ((qb.z - qa.z) as i128 * dot / len2) as i64))
+    })
+}
+
 fn apply_anchor(g: &mut Graph, a: Anchor, label: &str) -> Result<NodeId, String> {
     match a {
         Anchor::Node(n) => Ok(n),
@@ -380,8 +399,9 @@ impl World {
                     continue;
                 };
                 let z_new = p.z + ((q.z - p.z) as i128 * t / den) as i64;
-                let el = qa.dist_mm(qb).max(1);
-                let z_old = qa.z + (qb.z - qa.z) * qa.dist_mm(pt).min(el) / el;
+                // The existing road's height where it is crossed, from its
+                // own plan position (not a 3D distance).
+                let z_old = closest_on_segment(pt, qa, qb).0.z;
                 if (z_new - z_old).abs() >= CLEARANCE_MM {
                     if !over.contains(&e.label) {
                         over.push(e.label.clone());
@@ -408,9 +428,33 @@ impl World {
             }
             let next = match end_node {
                 Some(n) => n,
-                None => g.add_node(q, if q.z > 0 { "bridge" } else { "bend" }),
+                // A bend or bridge vertex that falls exactly on an existing
+                // road: neither neighbouring piece sees a strict crossing.
+                None => match vertex_on_road(g, q, rid, cur) {
+                    Some((e, z_old)) if (q.z - z_old).abs() >= CLEARANCE_MM => {
+                        let l = g.edge(e).label.clone();
+                        if !over.contains(&l) {
+                            over.push(l);
+                        }
+                        g.add_node(q, "bridge")
+                    }
+                    Some((e, z_old)) if q.z.abs() > 500 || z_old.abs() > 500 => {
+                        return Err(format!(
+                            "would meet {} part way up a slope; raise it fully or keep both at ground level",
+                            g.edge(e).label
+                        ));
+                    }
+                    Some((e, _)) => {
+                        let n = join_at(g, e, PosMm::new(q.x, q.y, 0), "junction")?;
+                        if n != cur {
+                            junctions += 1;
+                        }
+                        n
+                    }
+                    None => g.add_node(q, if q.z > 0 { "bridge" } else { "bend" }),
+                },
             };
-            if !g.connected_directly(cur, next) {
+            if next != cur && !g.connected_directly(cur, next) {
                 g.add_road_edge(cur, next, kind, &label, Some(rid));
             }
             cur = next;

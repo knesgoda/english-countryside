@@ -421,3 +421,73 @@ fn junction_controls_edit_persist_and_reset() {
     let r = replay(World::blank(9), &w.journal);
     assert_eq!(r.save_string(), w.save_string());
 }
+
+/// Review finding: a curve whose sampled vertex lands exactly on an existing
+/// road must still join it.
+#[test]
+fn curve_vertex_on_a_road_makes_a_junction() {
+    let mut w = World::blank(9);
+    road(&mut w, (200, -20), (200, 100)).unwrap();
+    let msg = w
+        .submit(Command::BuildRoad {
+            a: m(300, 0),
+            b: m(100, 0),
+            kind: EdgeKind::Street,
+            bend: Some(m(200, 80)),
+            raised: false,
+        })
+        .unwrap();
+    assert!(msg.contains("1 new junction"), "{msg}");
+    let live: Vec<_> = w
+        .junctions
+        .junctions
+        .iter()
+        .filter(|j| !j.removed)
+        .collect();
+    assert_eq!(live.len(), 1);
+    assert_eq!(w.graph.node(live[0].node).pos, m(200, 40));
+    assert!(w
+        .graph
+        .reachable(node_at(&w, 100, 0), node_at(&w, 200, 100), Mode::Walk));
+}
+
+/// Review finding: clearance under a bridge ramp uses the ramp's height at
+/// the crossing point, and a bridge vertex over a road counts as passing over.
+#[test]
+fn bridge_ramp_clearance_uses_its_height_where_crossed() {
+    let mut w = World::blank(9);
+    let msg = w
+        .submit(Command::BuildRoad {
+            a: m(100, 40),
+            b: m(300, 40),
+            kind: EdgeKind::Street,
+            bend: None,
+            raised: true,
+        })
+        .unwrap();
+    assert!(msg.contains("on a bridge"), "{msg}");
+    // 21 m from the east end the ramp is 4.625 m up: enough to pass under.
+    road(&mut w, (279, 10), (279, 70)).unwrap();
+    assert!(w.junctions.junctions.iter().all(|j| j.removed));
+    assert!(!w
+        .graph
+        .reachable(node_at(&w, 279, 10), node_at(&w, 100, 40), Mode::Walk));
+    // 17 m from the west end it is only 4.25 m up: refused.
+    let e = road(&mut w, (117, 10), (117, 70)).unwrap_err();
+    assert!(e.contains("slope"), "{e}");
+
+    // A later bridge whose deck vertex sits exactly over a street.
+    let mut w = World::blank(9);
+    road(&mut w, (196, 10), (196, 70)).unwrap();
+    let msg = w
+        .submit(Command::BuildRoad {
+            a: m(100, 40),
+            b: m(300, 40),
+            kind: EdgeKind::Street,
+            bend: None,
+            raised: true,
+        })
+        .unwrap();
+    assert!(msg.contains("over Road 1"), "{msg}");
+    assert!(w.junctions.junctions.iter().all(|j| j.removed));
+}
