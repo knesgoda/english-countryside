@@ -1,4 +1,34 @@
-# Status: first playable village slice
+# Status
+
+## G0 foundation (village from scratch): ready for Kevin's gate review
+
+Branch `g0/blank-start`. All sim tests, clippy (-D warnings) and the 23 acceptance checks pass.
+
+1. Crate split: `sim_core`, `sim_geography`, `sim_economy`, `sim_folk`, `sim_logistics`, facade `sim`.
+   The acceptance hash was unchanged by the split.
+2. Chunked v2 saves: per-chunk FNV hashes, damaged chunk named on load, v1 migration, atomic write
+   with `.bak`. New optional `construction` chunk (building definitions, settlement state).
+3. Blank-start world (`World::blank`): open country with one regional road and a gateway place.
+   - `BuildRoad`: snaps to roads within 3 m, splits edges, crossings become junctions, 3 to 300 m,
+     refuses to run through buildings or join a road under repair. Validated on a copy, committed whole.
+   - `PlaceBuilding`: catalogue definitions (cottage, terrace pair, village shop with flat, pub, school,
+     block of flats, corner shop with flats above). Footprint and road checks, front doors joined to a
+     street within 25 m, goods-in joined to a cart way or a warning. Upper-floor doors sit on stair
+     landings joined by walk-only `Stair` edges with real elevation.
+   - `SetSettlement` + periodic check: households appear only at the gateway and walk to an empty home
+     they can reach; adults take vacant jobs; the reason is shown when nobody can move in.
+   - Residents use the nearest shop, pub, school and church. Newcomers plan the rest of their first day.
+4. Village builder mode in the placeholder view: `cargo run --release -p ec_game -- --blank`.
+5. Dense district fixture: `town::build_town(.., Mix::Dense)` builds stacked flats, stairs and shops
+   with homes above through ordinary commands (test `dense_district_fixture_builds_by_commands`).
+6. Benchmark ladder: `ec_headless ladder --sizes 100,1000,10000`. Cloud container results in
+   `evidence/bench_cloud_container/ladder_runs.md`. Not Mac numbers yet.
+
+Known hotspot found by the ladder: every resident plans their day in the single midnight tick.
+Max tick was 44 ms at 10k residents and 224 ms at 30k in the cloud container. Fix: spread planning
+across the evening. Not done yet because it changes the frozen fixture's event order.
+
+# First playable village slice
 
 Updated 2026-12-10. Owner of production code: Claude. Decisions: Kevin.
 

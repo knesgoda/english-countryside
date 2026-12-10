@@ -17,10 +17,12 @@ pub const MAX_ROAD_MM: i64 = 300_000;
 pub const DOOR_REACH_MM: i64 = 25_000;
 /// Points closer than this to a road end use that end instead of a new junction.
 const MERGE_MM: i64 = 1_000;
+/// Height of one storey, for stair landings.
+pub const STOREY_MM: i64 = 3_000;
 
 /// Can a new road or path join an edge of this kind?
 fn joinable(k: EdgeKind) -> bool {
-    !matches!(k, EdgeKind::TemporaryServiceAccess)
+    !matches!(k, EdgeKind::TemporaryServiceAccess | EdgeKind::Stair)
 }
 
 fn kind_name(k: EdgeKind) -> &'static str {
@@ -30,6 +32,7 @@ fn kind_name(k: EdgeKind) -> &'static str {
         EdgeKind::ServiceLane => "Service lane",
         EdgeKind::Yard => "Yard",
         EdgeKind::TemporaryServiceAccess => "Temporary access",
+        EdgeKind::Stair => "Stair",
     }
 }
 
@@ -362,9 +365,36 @@ impl World {
         g.footprints.push(fp);
         let mut nodes = Vec::new();
         let mut warnings = Vec::new();
+        // Door and landing nodes by (x, y, floor), shared by doors at one spot.
+        let mut spots: std::collections::BTreeMap<(i64, i64, u32), NodeId> = Default::default();
         for a in &def.accesses {
             let p = access_pos(a, front, rot);
+            if a.floor > 0 {
+                let Some(&ground) = spots.get(&(a.x, a.y, 0)) else {
+                    return Err(format!("{}: upper door has no stair door below it", def.id));
+                };
+                let mut below = ground;
+                for f in 1..=a.floor {
+                    below = match spots.get(&(a.x, a.y, f)) {
+                        Some(n) => *n,
+                        None => {
+                            let pz = PosMm::new(p.x, p.y, f as i64 * STOREY_MM);
+                            let n = g.add_node(pz, &format!("floor {f} landing"));
+                            g.add_edge(below, n, EdgeKind::Stair, &format!("{} stair", def.name));
+                            spots.insert((a.x, a.y, f), n);
+                            n
+                        }
+                    };
+                }
+                nodes.push(below);
+                continue;
+            }
+            if let Some(n) = spots.get(&(a.x, a.y, 0)) {
+                nodes.push(*n);
+                continue;
+            }
             let n = g.add_node(p, a.label);
+            spots.insert((a.x, a.y, 0), n);
             let (filter, kind): (fn(EdgeKind) -> bool, EdgeKind) = match a.kind {
                 AccessKind::Service => (
                     |k| matches!(k, EdgeKind::Street | EdgeKind::ServiceLane | EdgeKind::Yard),
@@ -450,9 +480,13 @@ impl World {
         let mut unit_places = Vec::new();
         for (ui, u) in def.units.iter().enumerate() {
             let pick = |svc: bool| {
+                let mine = |a: &&content::AccessDef| {
+                    a.unit == ui && (a.kind == AccessKind::Service) == svc
+                };
                 def.accesses
                     .iter()
-                    .position(|a| a.unit == ui && (a.kind == AccessKind::Service) == svc)
+                    .position(|a| mine(&a) && a.floor == u.floor)
+                    .or_else(|| def.accesses.iter().position(|a| mine(&a)))
             };
             let Some(ai) = pick(false).or_else(|| pick(true)) else {
                 unit_places.push(None);

@@ -13,6 +13,7 @@ pub mod logistics;
 pub mod model;
 pub mod persist;
 pub mod settlement;
+pub mod town;
 pub mod world;
 
 pub use diag::{DeliveryState, Diagnosis};

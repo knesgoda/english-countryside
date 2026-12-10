@@ -211,3 +211,47 @@ fn deterministic_and_replayable_with_saves() {
     y.run_until(at(2, 0, 0));
     assert_eq!(x.state_hash(), y.state_hash());
 }
+
+#[test]
+fn dense_district_fixture_builds_by_commands() {
+    use ec_sim::town::{build_town, Mix};
+    let (w, b) = build_town(21, 120, Mix::Dense, 5);
+    assert!(b.rejected.is_empty(), "{:?}", b.rejected);
+    assert!(
+        w.vacant_homes().is_empty(),
+        "filled in {} days",
+        b.days_to_fill
+    );
+    assert!(
+        w.check_invariants().is_empty(),
+        "{:?}",
+        w.check_invariants()
+    );
+    // Stacked flats: someone lives on the second floor and their home is
+    // reached by stairs.
+    let up = w
+        .households
+        .iter()
+        .find(|h| w.graph.node(w.place(h.home).node).pos.z == 6_000)
+        .expect("a second-floor household");
+    let home = w.place(up.home).node;
+    let gw = w.place(w.gateway_place().unwrap()).node;
+    let mut g = w.graph.clone();
+    let r = g.route(gw, home, Mode::Walk).unwrap();
+    assert!(
+        r.edges
+            .iter()
+            .filter(|e| w.graph.edge(**e).kind == EdgeKind::Stair)
+            .count()
+            == 2
+    );
+    // A shop with homes above, and its goods-in reachable by cart.
+    let shop = &w.shops[0];
+    assert!(w
+        .places
+        .iter()
+        .any(|p| p.building == w.place(shop.place).building && p.kind == PlaceKind::Home));
+    assert!(w
+        .graph
+        .reachable(gw, w.access(shop.service_access).node, Mode::Cart));
+}

@@ -517,6 +517,7 @@ fn draw(v: Res<Village>, mut gizmos: Gizmos) {
             EdgeLook::ServiceLane => Color::srgb(0.55, 0.35, 0.15),
             EdgeLook::Yard => Color::srgb(0.5, 0.45, 0.35),
             EdgeLook::Temporary => Color::srgb(1.0, 0.85, 0.1),
+            EdgeLook::Stair => Color::srgb(0.85, 0.85, 0.9),
             EdgeLook::Closed => Color::srgb(0.95, 0.1, 0.1),
             EdgeLook::Removed => continue,
         };

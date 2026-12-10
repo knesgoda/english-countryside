@@ -26,6 +26,9 @@ pub struct AccessDef {
     pub unit: usize,
     pub x: i64,
     pub y: i64,
+    /// Floor of the door. Doors above the ground sit on a stair landing at the
+    /// same (x, y), reached by stairs from the ground-floor door there.
+    pub floor: u32,
     pub label: &'static str,
 }
 
@@ -77,6 +80,7 @@ pub fn catalogue() -> Vec<BuildingDef> {
                 unit: 0,
                 x: 0,
                 y: 0,
+                floor: 0,
                 label: "front door",
             }],
             jobs: vec![],
@@ -94,6 +98,7 @@ pub fn catalogue() -> Vec<BuildingDef> {
                     unit: 0,
                     x: -3_000,
                     y: 0,
+                    floor: 0,
                     label: "left front door",
                 },
                 AccessDef {
@@ -101,6 +106,7 @@ pub fn catalogue() -> Vec<BuildingDef> {
                     unit: 1,
                     x: 3_000,
                     y: 0,
+                    floor: 0,
                     label: "right front door",
                 },
             ],
@@ -128,6 +134,7 @@ pub fn catalogue() -> Vec<BuildingDef> {
                     unit: 0,
                     x: -2_000,
                     y: 0,
+                    floor: 0,
                     label: "shop front",
                 },
                 AccessDef {
@@ -135,6 +142,7 @@ pub fn catalogue() -> Vec<BuildingDef> {
                     unit: 1,
                     x: 4_500,
                     y: 0,
+                    floor: 0,
                     label: "flat door",
                 },
                 AccessDef {
@@ -142,6 +150,7 @@ pub fn catalogue() -> Vec<BuildingDef> {
                     unit: 0,
                     x: 0,
                     y: 12_000,
+                    floor: 0,
                     label: "goods-in",
                 },
             ],
@@ -179,6 +188,7 @@ pub fn catalogue() -> Vec<BuildingDef> {
                     unit: 0,
                     x: 0,
                     y: 0,
+                    floor: 0,
                     label: "pub door",
                 },
                 AccessDef {
@@ -186,6 +196,7 @@ pub fn catalogue() -> Vec<BuildingDef> {
                     unit: 0,
                     x: 5_000,
                     y: 12_000,
+                    floor: 0,
                     label: "cellar drop",
                 },
             ],
@@ -222,6 +233,7 @@ pub fn catalogue() -> Vec<BuildingDef> {
                 unit: 0,
                 x: 0,
                 y: 0,
+                floor: 0,
                 label: "school gate",
             }],
             jobs: vec![
@@ -239,6 +251,105 @@ pub fn catalogue() -> Vec<BuildingDef> {
                 },
             ],
             opening_stock: 0,
+        },
+        BuildingDef {
+            id: "ec.flats_block",
+            name: "Block of flats",
+            width_mm: 14_000,
+            depth_mm: 10_000,
+            units: vec![
+                dwelling("Ground floor flat A", 0, 3),
+                dwelling("Ground floor flat B", 0, 3),
+                dwelling("First floor flat A", 1, 3),
+                dwelling("First floor flat B", 1, 3),
+                dwelling("Second floor flat A", 2, 3),
+                dwelling("Second floor flat B", 2, 3),
+            ],
+            accesses: (0..6)
+                .map(|u| AccessDef {
+                    kind: AccessKind::Residential,
+                    unit: u,
+                    x: 0,
+                    y: 0,
+                    floor: (u / 2) as u32,
+                    label: [
+                        "stair door",
+                        "stair door",
+                        "first floor landing",
+                        "first floor landing",
+                        "second floor landing",
+                        "second floor landing",
+                    ][u],
+                })
+                .collect(),
+            jobs: vec![],
+            opening_stock: 0,
+        },
+        BuildingDef {
+            id: "ec.shop_with_flats",
+            name: "Corner shop",
+            width_mm: 12_000,
+            depth_mm: 12_000,
+            units: vec![
+                UnitDef {
+                    floor: 0,
+                    usage: UnitUse::Retail,
+                    label: "Shop",
+                    place: PlaceKind::Shop,
+                    capacity: 0,
+                },
+                dwelling("First floor flat", 1, 3),
+                dwelling("Second floor flat", 2, 3),
+            ],
+            accesses: vec![
+                AccessDef {
+                    kind: AccessKind::Public,
+                    unit: 0,
+                    x: -2_000,
+                    y: 0,
+                    floor: 0,
+                    label: "shop front",
+                },
+                AccessDef {
+                    kind: AccessKind::Residential,
+                    unit: 1,
+                    x: 4_500,
+                    y: 0,
+                    floor: 0,
+                    label: "flats door",
+                },
+                AccessDef {
+                    kind: AccessKind::Residential,
+                    unit: 1,
+                    x: 4_500,
+                    y: 0,
+                    floor: 1,
+                    label: "first floor landing",
+                },
+                AccessDef {
+                    kind: AccessKind::Residential,
+                    unit: 2,
+                    x: 4_500,
+                    y: 0,
+                    floor: 2,
+                    label: "second floor landing",
+                },
+                AccessDef {
+                    kind: AccessKind::Service,
+                    unit: 0,
+                    x: 0,
+                    y: 12_000,
+                    floor: 0,
+                    label: "goods-in",
+                },
+            ],
+            jobs: vec![JobDef {
+                unit: 0,
+                title: "Shopkeeper",
+                start: hm(7, 15),
+                end: hm(18, 0),
+            }],
+            opening_stock: 20,
         },
     ]
 }

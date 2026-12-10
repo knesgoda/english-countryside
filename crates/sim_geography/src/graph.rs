@@ -25,6 +25,8 @@ pub enum EdgeKind {
     Yard,
     /// Player-placed temporary service access: carts only.
     TemporaryServiceAccess,
+    /// Internal stair between floors of one building: walkers only.
+    Stair,
 }
 
 impl EdgeKind {
@@ -38,6 +40,8 @@ impl EdgeKind {
             (EdgeKind::ServiceLane, Mode::Walk) => false,
             (EdgeKind::TemporaryServiceAccess, Mode::Cart) => true,
             (EdgeKind::TemporaryServiceAccess, Mode::Walk) => false,
+            (EdgeKind::Stair, Mode::Walk) => true,
+            (EdgeKind::Stair, Mode::Cart) => false,
         }
     }
     pub fn label(self) -> &'static str {
@@ -47,6 +51,7 @@ impl EdgeKind {
             EdgeKind::ServiceLane => "service lane",
             EdgeKind::Yard => "yard",
             EdgeKind::TemporaryServiceAccess => "temporary service access",
+            EdgeKind::Stair => "stair",
         }
     }
     pub fn code(self) -> u32 {
@@ -56,6 +61,7 @@ impl EdgeKind {
             EdgeKind::ServiceLane => 2,
             EdgeKind::Yard => 3,
             EdgeKind::TemporaryServiceAccess => 4,
+            EdgeKind::Stair => 5,
         }
     }
     pub fn from_code(c: u32) -> Result<Self, DecodeError> {
@@ -65,6 +71,7 @@ impl EdgeKind {
             2 => EdgeKind::ServiceLane,
             3 => EdgeKind::Yard,
             4 => EdgeKind::TemporaryServiceAccess,
+            5 => EdgeKind::Stair,
             _ => return Err(DecodeError(format!("bad edge kind {c}"))),
         })
     }
@@ -293,6 +300,27 @@ impl Graph {
             }
             None => Err(RouteFail::NoConnection),
         }
+    }
+
+    /// Every node reachable from `from` for a mode over open edges (diagnostics
+    /// and settlement; not a path request).
+    pub fn reachable_from(&self, from: NodeId, mode: Mode) -> Vec<bool> {
+        let mut seen = vec![false; self.nodes.len()];
+        let mut stack = vec![from];
+        seen[from.index()] = true;
+        while let Some(u) = stack.pop() {
+            for &eid in &self.adjacency[u.index()] {
+                let e = &self.edges[eid.index()];
+                if e.usable(mode) {
+                    let v = e.other(u);
+                    if !seen[v.index()] {
+                        seen[v.index()] = true;
+                        stack.push(v);
+                    }
+                }
+            }
+        }
+        seen
     }
 
     /// Reachability probe that does not count as a path request (diagnostics only).

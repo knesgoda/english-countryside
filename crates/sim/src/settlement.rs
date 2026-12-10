@@ -45,12 +45,16 @@ impl World {
 
     /// Dwellings nobody lives in, in ID order.
     pub fn vacant_homes(&self) -> Vec<PlaceId> {
+        let mut taken = vec![false; self.places.len()];
+        for h in &self.households {
+            taken[h.home.index()] = true;
+        }
         self.places
             .iter()
             .filter(|p| {
                 p.kind == PlaceKind::Home
+                    && !taken[p.id.index()]
                     && self.units[p.unit.index()].usage == UnitUse::Dwelling
-                    && !self.households.iter().any(|h| h.home == p.id)
             })
             .map(|p| p.id)
             .collect()
@@ -93,23 +97,29 @@ impl World {
             self.settlement.last_block = Some("no empty homes".into());
             return;
         }
-        let Some(home) = vacant
+        let reach = self.graph.reachable_from(gnode, Mode::Walk);
+        let open: Vec<PlaceId> = vacant
             .iter()
             .copied()
-            .find(|h| self.graph.reachable(gnode, self.place(*h).node, Mode::Walk))
-        else {
+            .filter(|h| reach[self.place(*h).node.index()])
+            .collect();
+        if open.is_empty() {
             self.settlement.last_block = Some(format!(
                 "{} empty home(s), but none can be reached on foot from the main road",
                 vacant.len()
             ));
             return;
-        };
-        let route = match self.graph.route(gnode, self.place(home).node, Mode::Walk) {
-            Ok(r) => r,
-            Err(_) => return,
-        };
+        }
         self.settlement.last_block = None;
-        self.move_in(gw, home, route);
+        // More empty homes draw more people: 1 + 1 per 20 reachable vacancies.
+        let room = (self.settlement.max_households as usize).saturating_sub(self.households.len());
+        let batch = (1 + open.len() / 20).min(room);
+        for home in open.into_iter().take(batch) {
+            match self.graph.route(gnode, self.place(home).node, Mode::Walk) {
+                Ok(route) => self.move_in(gw, home, route),
+                Err(_) => break,
+            }
+        }
     }
 
     fn move_in(&mut self, gw: PlaceId, home: PlaceId, route: ec_sim_core::Route) {
