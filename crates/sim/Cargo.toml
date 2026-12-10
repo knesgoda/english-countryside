@@ -7,3 +7,7 @@ publish.workspace = true
 
 [dependencies]
 ec_sim_core = { path = "../sim_core" }
+ec_sim_geography = { path = "../sim_geography" }
+ec_sim_economy = { path = "../sim_economy" }
+ec_sim_folk = { path = "../sim_folk" }
+ec_sim_logistics = { path = "../sim_logistics" }

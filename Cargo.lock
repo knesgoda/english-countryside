@@ -2188,11 +2188,43 @@ name = "ec_sim"
 version = "0.1.0"
 dependencies = [
  "ec_sim_core",
+ "ec_sim_economy",
+ "ec_sim_folk",
+ "ec_sim_geography",
+ "ec_sim_logistics",
 ]
 
 [[package]]
 name = "ec_sim_core"
 version = "0.1.0"
+
+[[package]]
+name = "ec_sim_economy"
+version = "0.1.0"
+dependencies = [
+ "ec_sim_core",
+]
+
+[[package]]
+name = "ec_sim_folk"
+version = "0.1.0"
+dependencies = [
+ "ec_sim_core",
+]
+
+[[package]]
+name = "ec_sim_geography"
+version = "0.1.0"
+dependencies = [
+ "ec_sim_core",
+]
+
+[[package]]
+name = "ec_sim_logistics"
+version = "0.1.0"
+dependencies = [
+ "ec_sim_core",
+]
 
 [[package]]
 name = "either"

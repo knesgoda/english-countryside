@@ -1,7 +1,7 @@
 [workspace]
 resolver = "2"
-members = ["crates/sim_core", "crates/sim", "crates/placeholder_view", "crates/headless", "crates/game"]
-default-members = ["crates/sim_core", "crates/sim", "crates/placeholder_view", "crates/headless"]
+members = ["crates/sim_core", "crates/sim_geography", "crates/sim_economy", "crates/sim_folk", "crates/sim_logistics", "crates/sim", "crates/placeholder_view", "crates/headless", "crates/game"]
+default-members = ["crates/sim_core", "crates/sim_geography", "crates/sim_economy", "crates/sim_folk", "crates/sim_logistics", "crates/sim", "crates/placeholder_view", "crates/headless"]
 
 [workspace.package]
 edition = "2021"

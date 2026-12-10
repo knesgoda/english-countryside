@@ -1,0 +1,118 @@
+//! Buildings, units and access points. Access is modelled per entrance so a
+//! service approach can close without closing the shop front or the home.
+
+use ec_sim_core::ids::*;
+use ec_sim_core::{persist_struct, persist_unit_enum};
+
+// ---------------------------------------------------------------- buildings
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UnitUse {
+    Dwelling,
+    Retail,
+    Workplace,
+}
+persist_unit_enum!(UnitUse { Dwelling = 0, Retail = 1, Workplace = 2 });
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AccessKind {
+    /// Customers and the public.
+    Public,
+    /// Front door of a dwelling, including a home above a shop.
+    Residential,
+    /// Goods-in: the only place deliveries can be received.
+    Service,
+}
+persist_unit_enum!(AccessKind { Public = 0, Residential = 1, Service = 2 });
+
+impl AccessKind {
+    pub fn label(self) -> &'static str {
+        match self {
+            AccessKind::Public => "public entrance",
+            AccessKind::Residential => "residential entrance",
+            AccessKind::Service => "service approach",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Building {
+    pub id: BuildingId,
+    pub name: String,
+    pub units: Vec<UnitId>,
+    pub accesses: Vec<AccessId>,
+}
+persist_struct!(Building {
+    id,
+    name,
+    units,
+    accesses
+});
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Unit {
+    pub id: UnitId,
+    pub building: BuildingId,
+    pub floor: u32,
+    pub usage: UnitUse,
+    pub label: String,
+}
+persist_struct!(Unit {
+    id,
+    building,
+    floor,
+    usage,
+    label
+});
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AccessPoint {
+    pub id: AccessId,
+    pub building: BuildingId,
+    pub unit: UnitId,
+    pub kind: AccessKind,
+    pub node: NodeId,
+    pub label: String,
+}
+persist_struct!(AccessPoint {
+    id,
+    building,
+    unit,
+    kind,
+    node,
+    label
+});
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PlaceKind {
+    Home,
+    Shop,
+    Depot,
+    Pub,
+    PostOffice,
+    School,
+    Farm,
+    Church,
+}
+persist_unit_enum!(PlaceKind { Home = 0, Shop = 1, Depot = 2, Pub = 3, PostOffice = 4, School = 5, Farm = 6, Church = 7 });
+
+/// A destination residents can travel to: one unit entered through one access.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Place {
+    pub id: PlaceId,
+    pub name: String,
+    pub kind: PlaceKind,
+    pub building: BuildingId,
+    pub unit: UnitId,
+    pub access: AccessId,
+    pub node: NodeId,
+}
+persist_struct!(Place {
+    id,
+    name,
+    kind,
+    building,
+    unit,
+    access,
+    node
+});

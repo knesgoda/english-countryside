@@ -8,11 +8,13 @@ pub mod codec;
 pub mod hash;
 pub mod ids;
 pub mod rng;
+pub mod route;
 pub mod time;
 
 pub use codec::{Dec, DecodeError, Enc, Persist};
 pub use hash::StateHasher;
 pub use rng::SimRng;
+pub use route::Route;
 pub use time::{Tick, TICKS_PER_DAY, TICKS_PER_HOUR, TICKS_PER_MINUTE};
 
 /// Position in millimetres on the ground plane, plus elevation. Integer only so
