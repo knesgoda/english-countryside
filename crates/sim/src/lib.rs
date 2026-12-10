@@ -8,6 +8,7 @@ pub mod folk;
 pub mod geo;
 pub mod logistics;
 pub mod model;
+pub mod persist;
 pub mod world;
 
 pub use diag::{DeliveryState, Diagnosis};

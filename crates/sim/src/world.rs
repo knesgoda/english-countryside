@@ -7,7 +7,7 @@ use ec_sim_core::{persist_unit_enum, Dec, DecodeError, Enc, Persist, StateHasher
 use std::collections::BTreeMap;
 
 pub const SAVE_MAGIC: &str = "ECSAVE";
-pub const SAVE_VERSION: u32 = 1;
+pub const SAVE_VERSION: u32 = 2;
 
 /// Who is allowed to complete motion steps.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -373,57 +373,13 @@ impl World {
 
     // ------------------------------------------------------------ persistence
 
-    pub fn save_string(&self) -> String {
-        let mut e = Enc::new();
-        e.tag(SAVE_MAGIC);
-        e.u32(SAVE_VERSION);
-        e.u64(self.seed);
-        e.u64(self.tick);
-        e.put(&self.motion);
-        e.i64(self.depot_stock);
-        e.u64(self.event_seq);
-        e.nl();
-        e.put(&self.graph);
-        for (name, f) in [
-            ("buildings", &self.buildings as &dyn SaveVec),
-            ("units", &self.units),
-            ("accesses", &self.accesses),
-            ("places", &self.places),
-            ("shops", &self.shops),
-            ("households", &self.households),
-            ("residents", &self.residents),
-            ("jobs", &self.jobs),
-            ("carts", &self.carts),
-            ("payloads", &self.payloads),
-            ("shipments", &self.shipments),
-            ("repairs", &self.repairs),
-            ("ledger", &self.ledger),
-            ("journal", &self.journal),
-        ] {
-            e.tag(name);
-            f.save_vec(&mut e);
-            e.nl();
-        }
-        e.tag("events");
-        e.u64(self.events.len() as u64);
-        e.nl();
-        for ((t, s), ev) in &self.events {
-            e.u64(*t);
-            e.u64(*s);
-            e.put(ev);
-            e.nl();
-        }
-        e.tag("end");
-        e.nl();
-        e.finish()
-    }
-
-    pub fn load_string(s: &str) -> Result<World, DecodeError> {
+    /// Loader for version 1 (single-stream) saves, kept for migration.
+    pub(crate) fn load_v1(s: &str) -> Result<World, DecodeError> {
         let mut d = Dec::new(s);
         d.expect(SAVE_MAGIC)?;
         let v = d.u32()?;
-        if v != SAVE_VERSION {
-            return Err(DecodeError(format!("unsupported save version {v}")));
+        if v != 1 {
+            return Err(DecodeError(format!("not a version 1 save: {v}")));
         }
         let seed = d.u64()?;
         let tick = d.u64()?;
@@ -516,15 +472,6 @@ impl World {
     }
     pub fn cart(&self, c: CartId) -> &Cart {
         &self.carts[c.index()]
-    }
-}
-
-trait SaveVec {
-    fn save_vec(&self, e: &mut Enc);
-}
-impl<T: Persist> SaveVec for Vec<T> {
-    fn save_vec(&self, e: &mut Enc) {
-        e.vec(self)
     }
 }
 

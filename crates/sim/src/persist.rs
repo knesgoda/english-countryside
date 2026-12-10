@@ -1,0 +1,243 @@
+//! Versioned, chunked saves (ADR-07 starting point).
+//!
+//! Layout of a version 2 save:
+//!
+//! ```text
+//! ECSAVE 2 <chunk count>
+//! <chunk name> <byte length> <fnv64 hex>      (one line per chunk)
+//! <chunk bodies, concatenated in manifest order>
+//! ```
+//!
+//! Each chunk is one domain's state in the deterministic text codec. Loading
+//! verifies every chunk hash first and names the damaged chunk if one fails.
+//! Version 1 saves (single stream) still load through `World::load_v1`.
+//! Chunks are per system for now; spatial partition chunks come with scale work.
+
+use crate::world::{World, SAVE_MAGIC, SAVE_VERSION};
+use ec_sim_core::{Dec, DecodeError, Enc, StateHasher};
+use std::collections::BTreeMap;
+use std::io::Write;
+use std::path::Path;
+
+fn chunks(w: &World) -> Vec<(&'static str, String)> {
+    let mut out = Vec::new();
+    let mut e = Enc::new();
+    e.u64(w.seed);
+    e.u64(w.tick);
+    e.put(&w.motion);
+    e.i64(w.depot_stock);
+    e.u64(w.event_seq);
+    e.nl();
+    out.push(("meta", e.finish()));
+    let mut e = Enc::new();
+    e.put(&w.graph);
+    out.push(("geography", e.finish()));
+    let mut e = Enc::new();
+    e.vec(&w.buildings);
+    e.nl();
+    e.vec(&w.units);
+    e.nl();
+    e.vec(&w.accesses);
+    e.nl();
+    e.vec(&w.places);
+    e.nl();
+    e.vec(&w.repairs);
+    e.nl();
+    out.push(("built", e.finish()));
+    let mut e = Enc::new();
+    e.vec(&w.shops);
+    e.nl();
+    e.vec(&w.ledger);
+    e.nl();
+    out.push(("economy", e.finish()));
+    let mut e = Enc::new();
+    e.vec(&w.households);
+    e.nl();
+    e.vec(&w.residents);
+    e.nl();
+    e.vec(&w.jobs);
+    e.nl();
+    out.push(("folk", e.finish()));
+    let mut e = Enc::new();
+    e.vec(&w.carts);
+    e.nl();
+    e.vec(&w.payloads);
+    e.nl();
+    e.vec(&w.shipments);
+    e.nl();
+    out.push(("logistics", e.finish()));
+    let mut e = Enc::new();
+    e.vec(&w.journal);
+    e.nl();
+    out.push(("journal", e.finish()));
+    let mut e = Enc::new();
+    e.u64(w.events.len() as u64);
+    e.nl();
+    for ((t, s), ev) in &w.events {
+        e.u64(*t);
+        e.u64(*s);
+        e.put(ev);
+        e.nl();
+    }
+    out.push(("events", e.finish()));
+    out
+}
+
+pub const CHUNK_ORDER: [&str; 8] = [
+    "meta",
+    "geography",
+    "built",
+    "economy",
+    "folk",
+    "logistics",
+    "journal",
+    "events",
+];
+
+impl World {
+    /// Canonical version 2 save text. Also the basis of `state_hash`.
+    pub fn save_string(&self) -> String {
+        let cs = chunks(self);
+        let mut head = format!("{SAVE_MAGIC} {SAVE_VERSION} {}\n", cs.len());
+        for (name, body) in &cs {
+            head.push_str(&format!(
+                "{name} {} {:016x}\n",
+                body.len(),
+                StateHasher::of(body.as_bytes())
+            ));
+        }
+        for (_, body) in &cs {
+            head.push_str(body);
+        }
+        head
+    }
+
+    /// Load any supported save version.
+    pub fn load_string(s: &str) -> Result<World, DecodeError> {
+        let first = s.lines().next().unwrap_or("");
+        let mut f = first.split_ascii_whitespace();
+        if f.next() != Some(SAVE_MAGIC) {
+            return Err(DecodeError("not an English Countryside save".into()));
+        }
+        match f.next() {
+            Some("1") => return World::load_v1(s),
+            Some("2") => {}
+            Some(v) => {
+                return Err(DecodeError(format!(
+                    "save version {v} is newer than this build supports"
+                )))
+            }
+            None => return Err(DecodeError("missing save version".into())),
+        }
+        let n: usize = f
+            .next()
+            .and_then(|x| x.parse().ok())
+            .ok_or_else(|| DecodeError("bad chunk count".into()))?;
+        let mut offset = first.len() + 1;
+        let mut manifest = Vec::new();
+        for _ in 0..n {
+            let line = s[offset..]
+                .lines()
+                .next()
+                .ok_or_else(|| DecodeError("truncated manifest".into()))?;
+            offset += line.len() + 1;
+            let parts: Vec<&str> = line.split_ascii_whitespace().collect();
+            if parts.len() != 3 {
+                return Err(DecodeError(format!("bad manifest line `{line}`")));
+            }
+            let len: usize = parts[1]
+                .parse()
+                .map_err(|_| DecodeError(format!("bad length in `{line}`")))?;
+            let hash = u64::from_str_radix(parts[2], 16)
+                .map_err(|_| DecodeError(format!("bad hash in `{line}`")))?;
+            manifest.push((parts[0].to_string(), len, hash));
+        }
+        let mut bodies: BTreeMap<String, &str> = BTreeMap::new();
+        for (name, len, hash) in &manifest {
+            let body = s
+                .get(offset..offset + len)
+                .ok_or_else(|| DecodeError(format!("chunk `{name}` is truncated")))?;
+            if StateHasher::of(body.as_bytes()) != *hash {
+                return Err(DecodeError(format!(
+                    "chunk `{name}` is damaged (hash mismatch)"
+                )));
+            }
+            bodies.insert(name.clone(), body);
+            offset += len;
+        }
+        for c in CHUNK_ORDER {
+            if !bodies.contains_key(c) {
+                return Err(DecodeError(format!("missing chunk `{c}`")));
+            }
+        }
+        let mut d = Dec::new(bodies["meta"]);
+        let (seed, tick, motion, depot_stock, event_seq) =
+            (d.u64()?, d.u64()?, d.get()?, d.i64()?, d.u64()?);
+        let graph = Dec::new(bodies["geography"]).get()?;
+        let mut d = Dec::new(bodies["built"]);
+        let (buildings, units, accesses, places, repairs) =
+            (d.vec()?, d.vec()?, d.vec()?, d.vec()?, d.vec()?);
+        let mut d = Dec::new(bodies["economy"]);
+        let (shops, ledger) = (d.vec()?, d.vec()?);
+        let mut d = Dec::new(bodies["folk"]);
+        let (households, residents, jobs) = (d.vec()?, d.vec()?, d.vec()?);
+        let mut d = Dec::new(bodies["logistics"]);
+        let (carts, payloads, shipments) = (d.vec()?, d.vec()?, d.vec()?);
+        let journal = Dec::new(bodies["journal"]).vec()?;
+        let mut d = Dec::new(bodies["events"]);
+        let n = d.u64()?;
+        let mut events = BTreeMap::new();
+        for _ in 0..n {
+            let t = d.u64()?;
+            let s = d.u64()?;
+            events.insert((t, s), d.get()?);
+        }
+        Ok(World {
+            seed,
+            tick,
+            motion,
+            graph,
+            buildings,
+            units,
+            accesses,
+            places,
+            shops,
+            households,
+            residents,
+            jobs,
+            carts,
+            payloads,
+            shipments,
+            repairs,
+            depot_stock,
+            ledger,
+            journal,
+            events,
+            event_seq,
+            trace: Vec::new(),
+            trace_enabled: false,
+            rejected_motion: 0,
+        })
+    }
+
+    /// Atomic save: write a temp file, flush to disk, keep the previous save as
+    /// `.bak`, then rename into place. A crash leaves either the old or the new
+    /// save intact, never a half-written one.
+    pub fn save_to_path(&self, path: &Path) -> std::io::Result<()> {
+        let tmp = path.with_extension("ecsave.tmp");
+        {
+            let mut f = std::fs::File::create(&tmp)?;
+            f.write_all(self.save_string().as_bytes())?;
+            f.sync_all()?;
+        }
+        if path.exists() {
+            std::fs::rename(path, path.with_extension("ecsave.bak"))?;
+        }
+        std::fs::rename(&tmp, path)
+    }
+
+    pub fn load_from_path(path: &Path) -> Result<World, String> {
+        let s = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
+        World::load_string(&s).map_err(|e| e.to_string())
+    }
+}

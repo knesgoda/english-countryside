@@ -459,7 +459,7 @@ fn input(
     }
     if keys.just_pressed(KeyCode::F5) {
         let path = game.out_dir.join("quicksave.ecsave");
-        let r = std::fs::write(&path, game.w.save_string());
+        let r = game.w.save_to_path(&path);
         let m = match r {
             Ok(_) => format!(
                 "Saved {} (hash {:016x})",
