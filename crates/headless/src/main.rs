@@ -2,6 +2,7 @@
 //!
 //!   ec-headless acceptance [--out DIR]
 //!   ec-headless bench [--days N] [--out DIR]
+//!   ec-headless ladder [--sizes 100,1000,10000] [--out DIR]
 
 use ec_sim::acceptance;
 use ec_sim::fixture::{build, ACCEPTANCE_SEED, FIXTURE_NAME, FIXTURE_VERSION};
@@ -57,6 +58,14 @@ fn main() -> ExitCode {
                 .and_then(|d| d.parse().ok())
                 .unwrap_or(3);
             bench_cmd(&out, days)
+        }
+        Some("ladder") => {
+            let sizes: Vec<usize> = arg(&args, "--sizes")
+                .unwrap_or_else(|| "100,1000,10000".into())
+                .split(',')
+                .filter_map(|x| x.trim().parse().ok())
+                .collect();
+            ladder_cmd(&out, &sizes)
         }
         _ => {
             eprintln!("usage: ec-headless acceptance [--out DIR] | bench [--days N] [--out DIR]");
@@ -231,6 +240,97 @@ final_tick: {}\nfinal_state_hash: {:016x}\ninvariant_violations: {}\n",
     print!("{txt}");
     println!("Wrote {}", file.display());
     if invariants.is_empty() {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
+}
+
+/// Benchmark ladder: towns of increasing size, each laid out from a blank map
+/// through ordinary build commands and filled by arriving households.
+fn ladder_cmd(out: &Path, sizes: &[usize]) -> ExitCode {
+    use ec_sim::town::{build_town, Mix};
+    let mut txt = format!(
+        "# Benchmark ladder\nbuild: {}\nhost_os: {} {}\n\
+Each rung: blank map -> town_commands (BuildRoad/PlaceBuilding) -> newcomers until every home is taken -> 1 simulated day timed.\n\
+RSS is the whole process after the rung (rungs run in order in one process).\n\n\
+| target | mix | residents | households | buildings | edges | build+fill s | fill days | day wall s | sim s per wall s | busy tick p50/p95/p99 ns | max tick ms | save KB | save+load ms | RSS MB | invariants | hash |\n\
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|\n",
+        build_id(),
+        std::env::consts::OS,
+        std::env::consts::ARCH
+    );
+    let mut ok = true;
+    for &n in sizes {
+        let (mix, avg) = if n <= 300 {
+            (Mix::Village, 2.7)
+        } else {
+            (Mix::Dense, 2.0)
+        };
+        let homes = ((n as f64) / avg).ceil() as usize;
+        let t = Instant::now();
+        let (mut w, b) = build_town(0x00EC_1ADD, homes, mix, 10);
+        let build_s = t.elapsed().as_secs_f64();
+        if !b.rejected.is_empty() {
+            eprintln!(
+                "rung {n}: {} rejected commands, first: {}",
+                b.rejected.len(),
+                b.rejected[0]
+            );
+        }
+        let start = w.tick;
+        let end = start + TICKS_PER_DAY;
+        let mut busy = Vec::new();
+        let mut max_ns = 0u128;
+        let t_day = Instant::now();
+        while w.tick < end {
+            let has_event = w.events.keys().next().is_some_and(|k| k.0 <= w.tick);
+            if !has_event {
+                // Same result as stepping; only busy ticks are timed.
+                let next = w.events.keys().next().map(|k| k.0).unwrap_or(end).min(end);
+                w.run_until(next);
+                continue;
+            }
+            let t = Instant::now();
+            w.step();
+            let ns = t.elapsed().as_nanos();
+            max_ns = max_ns.max(ns);
+            busy.push(ns);
+        }
+        let day_s = t_day.elapsed().as_secs_f64();
+        busy.sort_unstable();
+        let t_save = Instant::now();
+        let save = w.save_string();
+        let back = ec_sim::World::load_string(&save).expect("reload");
+        let save_ms = t_save.elapsed().as_secs_f64() * 1000.0;
+        let same = back.save_string() == save;
+        let inv = w.check_invariants();
+        ok &= inv.is_empty() && same && b.rejected.is_empty();
+        txt.push_str(&format!(
+            "| {n} | {mix:?} | {} | {} | {} | {} | {build_s:.2} | {} | {day_s:.2} | {:.0} | {}/{}/{} | {:.2} | {} | {save_ms:.0}{} | {:.0} | {} | {:016x} |\n",
+            w.residents.len(),
+            w.households.len(),
+            w.buildings.len() - 1,
+            w.graph.edges.iter().filter(|e| !e.removed).count(),
+            b.days_to_fill,
+            TICKS_PER_DAY as f64 / day_s,
+            pct(&busy, 0.5),
+            pct(&busy, 0.95),
+            pct(&busy, 0.99),
+            max_ns as f64 / 1e6,
+            save.len() / 1024,
+            if same { "" } else { " MISMATCH" },
+            rss_kb().unwrap_or(0) as f64 / 1024.0,
+            inv.len(),
+            w.state_hash(),
+        ));
+        eprintln!("rung {n} done");
+    }
+    let file = unique(out, &format!("bench_ladder_{}", stamp()));
+    fs::write(&file, &txt).unwrap();
+    print!("{txt}");
+    println!("Wrote {}", file.display());
+    if ok {
         ExitCode::SUCCESS
     } else {
         ExitCode::FAILURE

@@ -80,6 +80,15 @@ fn chunks(w: &World) -> Vec<(&'static str, String)> {
         e.nl();
     }
     out.push(("events", e.finish()));
+    let mut e = Enc::new();
+    e.u64(w.building_defs.len() as u64);
+    for d in &w.building_defs {
+        e.str(d);
+    }
+    e.nl();
+    e.put(&w.settlement);
+    e.nl();
+    out.push(("construction", e.finish()));
     out
 }
 
@@ -192,12 +201,29 @@ impl World {
             let s = d.u64()?;
             events.insert((t, s), d.get()?);
         }
+        // Optional chunk (added within version 2): older saves predate it.
+        let (building_defs, settlement) = match bodies.get("construction") {
+            Some(body) => {
+                let mut d = Dec::new(body);
+                let n = d.u64()?;
+                let mut defs = Vec::new();
+                for _ in 0..n {
+                    defs.push(d.str()?);
+                }
+                (defs, d.get()?)
+            }
+            None => (
+                vec!["ec.legacy".to_string(); buildings.len()],
+                Default::default(),
+            ),
+        };
         Ok(World {
             seed,
             tick,
             motion,
             graph,
             buildings,
+            building_defs,
             units,
             accesses,
             places,
@@ -214,6 +240,7 @@ impl World {
             journal,
             events,
             event_seq,
+            settlement,
             trace: Vec::new(),
             trace_enabled: false,
             rejected_motion: 0,

@@ -1,0 +1,97 @@
+//! A blank map: open country with one road to the wider region. Everything
+//! else is built by the player through commands.
+
+use crate::geo::EdgeKind;
+use crate::model::*;
+use crate::world::{Event, MotionAuthority, World};
+use ec_sim_core::ids::*;
+use ec_sim_core::PosMm;
+use std::collections::BTreeMap;
+
+/// Half extents of the blank map, millimetres.
+pub const MAP_HALF_X: i64 = 400_000;
+pub const MAP_HALF_Y: i64 = 300_000;
+
+impl World {
+    /// A world with no content at tick 0.
+    pub fn empty(seed: u64) -> World {
+        World {
+            seed,
+            tick: 0,
+            motion: MotionAuthority::StandIn,
+            graph: Default::default(),
+            buildings: vec![],
+            building_defs: vec![],
+            units: vec![],
+            accesses: vec![],
+            places: vec![],
+            shops: vec![],
+            households: vec![],
+            residents: vec![],
+            jobs: vec![],
+            carts: vec![],
+            payloads: vec![],
+            shipments: vec![],
+            repairs: vec![],
+            depot_stock: 0,
+            ledger: vec![],
+            journal: vec![],
+            events: BTreeMap::new(),
+            event_seq: 0,
+            settlement: Default::default(),
+            trace: vec![],
+            trace_enabled: false,
+            rejected_motion: 0,
+        }
+    }
+
+    /// Open country with a regional road coming in from the east edge.
+    pub fn blank(seed: u64) -> World {
+        let mut w = World::empty(seed);
+        let g = &mut w.graph;
+        let edge_of_map = g.add_node(PosMm::new(MAP_HALF_X, 0, 0), "county boundary");
+        let road_end = g.add_node(
+            PosMm::new(MAP_HALF_X - 100_000, 0, 0),
+            "end of the regional road",
+        );
+        g.add_edge(edge_of_map, road_end, EdgeKind::Street, "Regional road");
+        let bid = BuildingId(0);
+        let uid = UnitId(0);
+        let aid = AccessId(0);
+        w.units.push(Unit {
+            id: uid,
+            building: bid,
+            floor: 0,
+            usage: UnitUse::Workplace,
+            label: "Road to the region".into(),
+        });
+        w.accesses.push(AccessPoint {
+            id: aid,
+            building: bid,
+            unit: uid,
+            kind: AccessKind::Public,
+            node: edge_of_map,
+            label: "regional road".into(),
+        });
+        w.buildings.push(Building {
+            id: bid,
+            name: "The wider region".into(),
+            units: vec![uid],
+            accesses: vec![aid],
+        });
+        w.building_defs.push("ec.gateway".into());
+        w.places.push(Place {
+            id: PlaceId(0),
+            name: "The wider region".into(),
+            kind: PlaceKind::Gateway,
+            building: bid,
+            unit: uid,
+            access: aid,
+            node: edge_of_map,
+        });
+        w.schedule(0, Event::PlanDay { day: 1 });
+        w.settlement.ticking = true;
+        w.schedule(0, Event::SettlementTick);
+        w
+    }
+}

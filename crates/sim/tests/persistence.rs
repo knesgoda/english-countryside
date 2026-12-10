@@ -21,7 +21,7 @@ fn v2_round_trip_and_manifest() {
     let (mut w, _) = build(ACCEPTANCE_SEED);
     w.run_until(at(1, 10, 0));
     let s = w.save_string();
-    assert!(s.starts_with("ECSAVE 2 8\nmeta "));
+    assert!(s.starts_with("ECSAVE 2 9\nmeta "));
     assert_eq!(World::load_string(&s).unwrap().save_string(), s);
 }
 

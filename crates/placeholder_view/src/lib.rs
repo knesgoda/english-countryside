@@ -39,6 +39,7 @@ pub enum EdgeLook {
     ServiceLane,
     Yard,
     Temporary,
+    Stair,
     Closed,
     Removed,
 }
@@ -123,6 +124,7 @@ pub fn scenery(w: &World) -> (Vec<EdgeVisual>, Vec<BuildingVisual>, Vec<AccessVi
                     EdgeKind::ServiceLane => EdgeLook::ServiceLane,
                     EdgeKind::Yard => EdgeLook::Yard,
                     EdgeKind::TemporaryServiceAccess => EdgeLook::Temporary,
+                    EdgeKind::Stair => EdgeLook::Stair,
                 }
             },
             label: e.label.clone(),

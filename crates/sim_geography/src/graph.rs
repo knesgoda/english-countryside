@@ -25,6 +25,8 @@ pub enum EdgeKind {
     Yard,
     /// Player-placed temporary service access: carts only.
     TemporaryServiceAccess,
+    /// Internal stair between floors of one building: walkers only.
+    Stair,
 }
 
 impl EdgeKind {
@@ -38,6 +40,8 @@ impl EdgeKind {
             (EdgeKind::ServiceLane, Mode::Walk) => false,
             (EdgeKind::TemporaryServiceAccess, Mode::Cart) => true,
             (EdgeKind::TemporaryServiceAccess, Mode::Walk) => false,
+            (EdgeKind::Stair, Mode::Walk) => true,
+            (EdgeKind::Stair, Mode::Cart) => false,
         }
     }
     pub fn label(self) -> &'static str {
@@ -47,24 +51,27 @@ impl EdgeKind {
             EdgeKind::ServiceLane => "service lane",
             EdgeKind::Yard => "yard",
             EdgeKind::TemporaryServiceAccess => "temporary service access",
+            EdgeKind::Stair => "stair",
         }
     }
-    fn code(self) -> u32 {
+    pub fn code(self) -> u32 {
         match self {
             EdgeKind::Street => 0,
             EdgeKind::Footpath => 1,
             EdgeKind::ServiceLane => 2,
             EdgeKind::Yard => 3,
             EdgeKind::TemporaryServiceAccess => 4,
+            EdgeKind::Stair => 5,
         }
     }
-    fn from_code(c: u32) -> Result<Self, DecodeError> {
+    pub fn from_code(c: u32) -> Result<Self, DecodeError> {
         Ok(match c {
             0 => EdgeKind::Street,
             1 => EdgeKind::Footpath,
             2 => EdgeKind::ServiceLane,
             3 => EdgeKind::Yard,
             4 => EdgeKind::TemporaryServiceAccess,
+            5 => EdgeKind::Stair,
             _ => return Err(DecodeError(format!("bad edge kind {c}"))),
         })
     }
@@ -185,6 +192,25 @@ impl Graph {
     pub fn edge(&self, e: EdgeId) -> &Edge {
         &self.edges[e.index()]
     }
+    /// True if any built (non-removed) edge touches the node.
+    pub fn is_network_node(&self, n: NodeId) -> bool {
+        self.adjacency[n.index()]
+            .iter()
+            .any(|e| !self.edges[e.index()].removed)
+    }
+
+    /// Replace an edge with two edges meeting at a new node at `pos`. The old
+    /// edge becomes a tombstone so its ID is never reused. Returns the new node.
+    pub fn split_edge(&mut self, e: EdgeId, pos: PosMm, node_label: &str) -> NodeId {
+        let old = self.edges[e.index()].clone();
+        debug_assert!(!old.removed && old.closed_by.is_none());
+        self.edges[e.index()].removed = true;
+        let n = self.add_node(pos, node_label);
+        self.add_edge(old.a, n, old.kind, &old.label);
+        self.add_edge(n, old.b, old.kind, &old.label);
+        n
+    }
+
     pub fn connected_directly(&self, a: NodeId, b: NodeId) -> bool {
         self.adjacency[a.index()].iter().any(|e| {
             let ed = &self.edges[e.index()];
@@ -274,6 +300,27 @@ impl Graph {
             }
             None => Err(RouteFail::NoConnection),
         }
+    }
+
+    /// Every node reachable from `from` for a mode over open edges (diagnostics
+    /// and settlement; not a path request).
+    pub fn reachable_from(&self, from: NodeId, mode: Mode) -> Vec<bool> {
+        let mut seen = vec![false; self.nodes.len()];
+        let mut stack = vec![from];
+        seen[from.index()] = true;
+        while let Some(u) = stack.pop() {
+            for &eid in &self.adjacency[u.index()] {
+                let e = &self.edges[eid.index()];
+                if e.usable(mode) {
+                    let v = e.other(u);
+                    if !seen[v.index()] {
+                        seen[v.index()] = true;
+                        stack.push(v);
+                    }
+                }
+            }
+        }
+        seen
     }
 
     /// Reachability probe that does not count as a path request (diagnostics only).
@@ -386,4 +433,63 @@ impl Persist for Graph {
             route_log: None,
         })
     }
+}
+
+// ---------------------------------------------------------------- geometry
+
+fn cross(ax: i128, ay: i128, bx: i128, by: i128) -> i128 {
+    ax * by - ay * bx
+}
+
+/// Closest point to `p` on segment a-b, with its parameter as num/den.
+pub fn closest_on_segment(p: PosMm, a: PosMm, b: PosMm) -> (PosMm, i128, i128) {
+    let (dx, dy) = ((b.x - a.x) as i128, (b.y - a.y) as i128);
+    let den = dx * dx + dy * dy;
+    if den == 0 {
+        return (a, 0, 1);
+    }
+    let num = ((p.x - a.x) as i128 * dx + (p.y - a.y) as i128 * dy).clamp(0, den);
+    let q = PosMm::new(
+        a.x + (dx * num / den) as i64,
+        a.y + (dy * num / den) as i64,
+        a.z + ((b.z - a.z) as i128 * num / den) as i64,
+    );
+    (q, num, den)
+}
+
+/// Proper crossing of segments p1-p2 and q1-q2 (parallel segments never
+/// cross). Returns the crossing point and its parameter along p as num/den,
+/// strictly inside p and inclusive on q.
+pub fn segment_crossing(p1: PosMm, p2: PosMm, q1: PosMm, q2: PosMm) -> Option<(PosMm, i128, i128)> {
+    let (rx, ry) = ((p2.x - p1.x) as i128, (p2.y - p1.y) as i128);
+    let (sx, sy) = ((q2.x - q1.x) as i128, (q2.y - q1.y) as i128);
+    let (wx, wy) = ((q1.x - p1.x) as i128, (q1.y - p1.y) as i128);
+    let mut den = cross(rx, ry, sx, sy);
+    if den == 0 {
+        return None;
+    }
+    let mut t = cross(wx, wy, sx, sy);
+    let mut u = cross(wx, wy, rx, ry);
+    if den < 0 {
+        den = -den;
+        t = -t;
+        u = -u;
+    }
+    if t <= 0 || t >= den || u < 0 || u > den {
+        return None;
+    }
+    let pt = PosMm::new(
+        p1.x + (rx * t / den) as i64,
+        p1.y + (ry * t / den) as i64,
+        p1.z,
+    );
+    Some((pt, t, den))
+}
+
+/// Quick bounding-box rejection before sampling a segment against a footprint.
+pub fn bbox_overlaps(p: PosMm, q: PosMm, f: &Footprint) -> bool {
+    p.x.min(q.x) < f.max.x
+        && p.x.max(q.x) > f.min.x
+        && p.y.min(q.y) < f.max.y
+        && p.y.max(q.y) > f.min.y
 }

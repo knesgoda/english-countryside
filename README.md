@@ -30,6 +30,7 @@ cargo test                                         # unit + acceptance tests (no
 cargo run --release -p ec_headless -- acceptance   # writes out/acceptance_report.md, trace, 3 saves
 cargo run --release -p ec_headless -- bench        # headless tick + path-request p50/p95/p99, RSS, hash
 cargo run --release -p ec_game                     # play the placeholder village
+cargo run --release -p ec_game -- --blank          # build a village from a blank map
 cargo run --release -p ec_game -- --bench-frames   # fixed camera route, 1920x1080, no vsync
 ```
 
@@ -58,3 +59,13 @@ placement, recovery time and rejected attempts.
 - `evidence/placeholder_blocked_delivery.png`: placeholder view with the delivery blocked.
 
 See `docs/STATUS.md` for what is done, what is not and the open questions.
+
+## Build a village from scratch (`--blank`)
+
+Starts on open country with one road to the wider region (white ball, east).
+
+- `R` road tool. Press again to switch street / footpath / service lane. Click to start, click to finish a section; drawing continues from the end. Right-click or Esc stops.
+- `B` building tool. Press again for the next type (cottage, terrace pair, village shop with flat, pub, school). `X` turns it. Green outline fits, red explains why not.
+- `N` welcomes newcomers. Every 20 game minutes one household arrives at the regional road and walks to an empty home it can reach.
+- Front doors need a street within 25 m. A shop's goods-in (orange) needs a cart way (street, service lane) that does not run through the building.
+- Click with no tool to inspect the village, a building or a person. F5/F9 save and load `out/village.ecsave`.

@@ -7,32 +7,66 @@ use crate::model::*;
 use crate::world::{Event, World};
 use ec_sim_core::ids::*;
 use ec_sim_core::time::{time_of_day, TICKS_PER_DAY, TICKS_PER_HOUR, TICKS_PER_MINUTE};
-use ec_sim_core::{SimRng, Tick};
+use ec_sim_core::{PosMm, SimRng, Tick};
 
 /// Walking speed: 1.3 m/s.
 pub const WALK_MM_PER_TICK: i64 = 1_300;
+
+/// Where residents can go, by kind, with positions for "nearest" choices.
+pub struct Amenities {
+    pub shops: Vec<(PlaceId, PosMm)>,
+    pub pubs: Vec<(PlaceId, PosMm)>,
+    pub schools: Vec<(PlaceId, PosMm)>,
+    pub churches: Vec<(PlaceId, PosMm)>,
+}
+
+/// Nearest place in a straight line; ties go to the lower ID.
+fn nearest(list: &[(PlaceId, PosMm)], from: PosMm) -> Option<PlaceId> {
+    list.iter()
+        .min_by_key(|(id, p)| (p.dist_mm(from), *id))
+        .map(|(id, _)| *id)
+}
 
 impl World {
     pub(crate) fn plan_day(&mut self, day: u64) {
         let day_start = (day - 1) * TICKS_PER_DAY;
         self.schedule(day_start + TICKS_PER_DAY, Event::PlanDay { day: day + 1 });
-        let shop_place = self.shops[0].place;
-        let pub_place = self
-            .places
-            .iter()
-            .find(|p| p.kind == PlaceKind::Pub)
-            .map(|p| p.id);
-        let school = self
-            .places
-            .iter()
-            .find(|p| p.kind == PlaceKind::School)
-            .map(|p| p.id);
-        let church = self
-            .places
-            .iter()
-            .find(|p| p.kind == PlaceKind::Church)
-            .map(|p| p.id);
+        let am = self.amenities();
         for i in 0..self.residents.len() {
+            self.plan_resident(i, day, 0, &am);
+        }
+    }
+
+    pub(crate) fn amenities(&self) -> Amenities {
+        let of = |k: PlaceKind| -> Vec<(PlaceId, PosMm)> {
+            self.places
+                .iter()
+                .filter(|p| p.kind == k)
+                .map(|p| (p.id, self.graph.node(p.node).pos))
+                .collect()
+        };
+        Amenities {
+            shops: self
+                .shops
+                .iter()
+                .map(|s| (s.place, self.graph.node(self.place(s.place).node).pos))
+                .collect(),
+            pubs: of(PlaceKind::Pub),
+            schools: of(PlaceKind::School),
+            churches: of(PlaceKind::Church),
+        }
+    }
+
+    /// Plan one resident's day. Activities due before `not_before` are dropped
+    /// (used for people who arrive part way through a day).
+    pub(crate) fn plan_resident(&mut self, i: usize, day: u64, not_before: Tick, am: &Amenities) {
+        let day_start = (day - 1) * TICKS_PER_DAY;
+        let home_pos = self.graph.node(self.place(self.residents[i].home).node).pos;
+        let shop_place = nearest(&am.shops, home_pos);
+        let pub_place = nearest(&am.pubs, home_pos);
+        let school = nearest(&am.schools, home_pos);
+        let church = nearest(&am.churches, home_pos);
+        {
             let r = &self.residents[i];
             let mut rng = SimRng::stream(self.seed, "plan", ((r.id.0 as u64) << 20) | day);
             let home = r.home;
@@ -55,7 +89,9 @@ impl World {
                 );
                 let after = job.end_tod;
                 if after < min(17, 45) && rng.chance(45) {
-                    go(after, shop_place, Purpose::Shopping);
+                    if let Some(sp) = shop_place {
+                        go(after, sp, Purpose::Shopping);
+                    }
                 }
                 go(after, home, Purpose::Home);
                 if after < min(19, 0) && rng.chance(20) {
@@ -88,8 +124,10 @@ impl World {
             } else if r.age > 16 {
                 if rng.chance(70) {
                     let t = min(8, 0) + rng.below(9 * 60) * TICKS_PER_MINUTE;
-                    go(t, shop_place, Purpose::Shopping);
-                    go(t + 25 * TICKS_PER_MINUTE, home, Purpose::Home);
+                    if let Some(sp) = shop_place {
+                        go(t, sp, Purpose::Shopping);
+                        go(t + 25 * TICKS_PER_MINUTE, home, Purpose::Home);
+                    }
                 }
                 if rng.chance(20) {
                     if let Some(c) = church {
@@ -107,6 +145,7 @@ impl World {
                     }
                 }
             }
+            plan.retain(|a| a.depart_at >= not_before);
             // Drop consecutive duplicates (e.g. home -> home).
             plan.dedup_by(|b, a| a.dest == b.dest);
             let r = &mut self.residents[i];
@@ -230,6 +269,14 @@ impl World {
         self.residents[rid.index()].state = ResState::At(trip.to);
         if trip.purpose == Purpose::Shopping {
             self.purchase(rid, trip.to, seq);
+        }
+        if self.residents[rid.index()].plan_day == 0 {
+            // Just moved in: plan the rest of today.
+            let day = self.tick / TICKS_PER_DAY + 1;
+            let now = self.tick;
+            let am = self.amenities();
+            self.plan_resident(rid.index(), day, now + 10 * TICKS_PER_MINUTE, &am);
+            return;
         }
         self.residents[rid.index()].plan_idx += 1;
         self.schedule_next(rid);

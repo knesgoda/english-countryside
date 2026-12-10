@@ -270,11 +270,18 @@ impl World {
     /// Returns every violated invariant (empty = healthy).
     pub fn check_invariants(&self) -> Vec<String> {
         let mut v = Vec::new();
-        if self.residents.len() != crate::fixture::RESIDENT_COUNT {
+        // Every resident belongs to exactly one household, which lists them.
+        for r in &self.residents {
+            let hh = &self.households[r.household.index()];
+            if hh.members.iter().filter(|m| **m == r.id).count() != 1 {
+                v.push(format!("{} is not listed exactly once by {}", r.id, hh.id));
+            }
+        }
+        let listed: usize = self.households.iter().map(|h| h.members.len()).sum();
+        if listed != self.residents.len() {
             v.push(format!(
-                "resident count {} != {}",
-                self.residents.len(),
-                crate::fixture::RESIDENT_COUNT
+                "households list {listed} members but {} residents exist",
+                self.residents.len()
             ));
         }
         // Ledger replays to the stored balances (double entry, nothing appears from nowhere).

@@ -1,0 +1,359 @@
+//! Building definitions (SYS-21 starting point). Namespaced string IDs are what
+//! saves reference; runtime instances get their own stable generated IDs.
+//!
+//! Local frame of a definition: the front face lies on local y = 0 and the
+//! building extends into +y (away from the street). x runs left to right when
+//! facing the front. Offsets are millimetres.
+
+use crate::model::{AccessKind, PlaceKind, UnitUse};
+use ec_sim_core::{Tick, TICKS_PER_HOUR, TICKS_PER_MINUTE};
+
+#[derive(Clone, Debug)]
+pub struct UnitDef {
+    pub floor: u32,
+    pub usage: UnitUse,
+    pub label: &'static str,
+    /// What residents call this destination.
+    pub place: PlaceKind,
+    /// Household size limit for dwellings; 0 otherwise.
+    pub capacity: u32,
+}
+
+#[derive(Clone, Debug)]
+pub struct AccessDef {
+    pub kind: AccessKind,
+    /// Index into `units`.
+    pub unit: usize,
+    pub x: i64,
+    pub y: i64,
+    /// Floor of the door. Doors above the ground sit on a stair landing at the
+    /// same (x, y), reached by stairs from the ground-floor door there.
+    pub floor: u32,
+    pub label: &'static str,
+}
+
+#[derive(Clone, Debug)]
+pub struct JobDef {
+    pub unit: usize,
+    pub title: &'static str,
+    pub start: Tick,
+    pub end: Tick,
+}
+
+#[derive(Clone, Debug)]
+pub struct BuildingDef {
+    pub id: &'static str,
+    pub name: &'static str,
+    pub width_mm: i64,
+    pub depth_mm: i64,
+    pub units: Vec<UnitDef>,
+    pub accesses: Vec<AccessDef>,
+    pub jobs: Vec<JobDef>,
+    /// Opening shelf stock for retail units, supplied from the region.
+    pub opening_stock: i64,
+}
+
+const fn hm(h: u64, m: u64) -> Tick {
+    h * TICKS_PER_HOUR + m * TICKS_PER_MINUTE
+}
+
+fn dwelling(label: &'static str, floor: u32, capacity: u32) -> UnitDef {
+    UnitDef {
+        floor,
+        usage: UnitUse::Dwelling,
+        label,
+        place: PlaceKind::Home,
+        capacity,
+    }
+}
+
+pub fn catalogue() -> Vec<BuildingDef> {
+    vec![
+        BuildingDef {
+            id: "ec.cottage",
+            name: "Cottage",
+            width_mm: 8_000,
+            depth_mm: 9_000,
+            units: vec![dwelling("Cottage", 0, 5)],
+            accesses: vec![AccessDef {
+                kind: AccessKind::Residential,
+                unit: 0,
+                x: 0,
+                y: 0,
+                floor: 0,
+                label: "front door",
+            }],
+            jobs: vec![],
+            opening_stock: 0,
+        },
+        BuildingDef {
+            id: "ec.terrace_pair",
+            name: "Terrace pair",
+            width_mm: 12_000,
+            depth_mm: 9_000,
+            units: vec![dwelling("Left house", 0, 4), dwelling("Right house", 0, 4)],
+            accesses: vec![
+                AccessDef {
+                    kind: AccessKind::Residential,
+                    unit: 0,
+                    x: -3_000,
+                    y: 0,
+                    floor: 0,
+                    label: "left front door",
+                },
+                AccessDef {
+                    kind: AccessKind::Residential,
+                    unit: 1,
+                    x: 3_000,
+                    y: 0,
+                    floor: 0,
+                    label: "right front door",
+                },
+            ],
+            jobs: vec![],
+            opening_stock: 0,
+        },
+        BuildingDef {
+            id: "ec.shop_with_flat",
+            name: "Village shop",
+            width_mm: 12_000,
+            depth_mm: 12_000,
+            units: vec![
+                UnitDef {
+                    floor: 0,
+                    usage: UnitUse::Retail,
+                    label: "Shop",
+                    place: PlaceKind::Shop,
+                    capacity: 0,
+                },
+                dwelling("Flat above the shop", 1, 4),
+            ],
+            accesses: vec![
+                AccessDef {
+                    kind: AccessKind::Public,
+                    unit: 0,
+                    x: -2_000,
+                    y: 0,
+                    floor: 0,
+                    label: "shop front",
+                },
+                AccessDef {
+                    kind: AccessKind::Residential,
+                    unit: 1,
+                    x: 4_500,
+                    y: 0,
+                    floor: 0,
+                    label: "flat door",
+                },
+                AccessDef {
+                    kind: AccessKind::Service,
+                    unit: 0,
+                    x: 0,
+                    y: 12_000,
+                    floor: 0,
+                    label: "goods-in",
+                },
+            ],
+            jobs: vec![
+                JobDef {
+                    unit: 0,
+                    title: "Shopkeeper",
+                    start: hm(7, 15),
+                    end: hm(18, 0),
+                },
+                JobDef {
+                    unit: 0,
+                    title: "Shop assistant",
+                    start: hm(9, 0),
+                    end: hm(17, 30),
+                },
+            ],
+            opening_stock: 20,
+        },
+        BuildingDef {
+            id: "ec.pub",
+            name: "Pub",
+            width_mm: 16_000,
+            depth_mm: 12_000,
+            units: vec![UnitDef {
+                floor: 0,
+                usage: UnitUse::Workplace,
+                label: "Pub",
+                place: PlaceKind::Pub,
+                capacity: 0,
+            }],
+            accesses: vec![
+                AccessDef {
+                    kind: AccessKind::Public,
+                    unit: 0,
+                    x: 0,
+                    y: 0,
+                    floor: 0,
+                    label: "pub door",
+                },
+                AccessDef {
+                    kind: AccessKind::Service,
+                    unit: 0,
+                    x: 5_000,
+                    y: 12_000,
+                    floor: 0,
+                    label: "cellar drop",
+                },
+            ],
+            jobs: vec![
+                JobDef {
+                    unit: 0,
+                    title: "Landlord",
+                    start: hm(11, 0),
+                    end: hm(23, 0),
+                },
+                JobDef {
+                    unit: 0,
+                    title: "Bar staff",
+                    start: hm(17, 0),
+                    end: hm(23, 0),
+                },
+            ],
+            opening_stock: 0,
+        },
+        BuildingDef {
+            id: "ec.school",
+            name: "Village school",
+            width_mm: 24_000,
+            depth_mm: 16_000,
+            units: vec![UnitDef {
+                floor: 0,
+                usage: UnitUse::Workplace,
+                label: "School",
+                place: PlaceKind::School,
+                capacity: 0,
+            }],
+            accesses: vec![AccessDef {
+                kind: AccessKind::Public,
+                unit: 0,
+                x: 0,
+                y: 0,
+                floor: 0,
+                label: "school gate",
+            }],
+            jobs: vec![
+                JobDef {
+                    unit: 0,
+                    title: "Teacher",
+                    start: hm(8, 0),
+                    end: hm(16, 0),
+                },
+                JobDef {
+                    unit: 0,
+                    title: "Teacher",
+                    start: hm(8, 0),
+                    end: hm(16, 0),
+                },
+            ],
+            opening_stock: 0,
+        },
+        BuildingDef {
+            id: "ec.flats_block",
+            name: "Block of flats",
+            width_mm: 14_000,
+            depth_mm: 10_000,
+            units: vec![
+                dwelling("Ground floor flat A", 0, 3),
+                dwelling("Ground floor flat B", 0, 3),
+                dwelling("First floor flat A", 1, 3),
+                dwelling("First floor flat B", 1, 3),
+                dwelling("Second floor flat A", 2, 3),
+                dwelling("Second floor flat B", 2, 3),
+            ],
+            accesses: (0..6)
+                .map(|u| AccessDef {
+                    kind: AccessKind::Residential,
+                    unit: u,
+                    x: 0,
+                    y: 0,
+                    floor: (u / 2) as u32,
+                    label: [
+                        "stair door",
+                        "stair door",
+                        "first floor landing",
+                        "first floor landing",
+                        "second floor landing",
+                        "second floor landing",
+                    ][u],
+                })
+                .collect(),
+            jobs: vec![],
+            opening_stock: 0,
+        },
+        BuildingDef {
+            id: "ec.shop_with_flats",
+            name: "Corner shop",
+            width_mm: 12_000,
+            depth_mm: 12_000,
+            units: vec![
+                UnitDef {
+                    floor: 0,
+                    usage: UnitUse::Retail,
+                    label: "Shop",
+                    place: PlaceKind::Shop,
+                    capacity: 0,
+                },
+                dwelling("First floor flat", 1, 3),
+                dwelling("Second floor flat", 2, 3),
+            ],
+            accesses: vec![
+                AccessDef {
+                    kind: AccessKind::Public,
+                    unit: 0,
+                    x: -2_000,
+                    y: 0,
+                    floor: 0,
+                    label: "shop front",
+                },
+                AccessDef {
+                    kind: AccessKind::Residential,
+                    unit: 1,
+                    x: 4_500,
+                    y: 0,
+                    floor: 0,
+                    label: "flats door",
+                },
+                AccessDef {
+                    kind: AccessKind::Residential,
+                    unit: 1,
+                    x: 4_500,
+                    y: 0,
+                    floor: 1,
+                    label: "first floor landing",
+                },
+                AccessDef {
+                    kind: AccessKind::Residential,
+                    unit: 2,
+                    x: 4_500,
+                    y: 0,
+                    floor: 2,
+                    label: "second floor landing",
+                },
+                AccessDef {
+                    kind: AccessKind::Service,
+                    unit: 0,
+                    x: 0,
+                    y: 12_000,
+                    floor: 0,
+                    label: "goods-in",
+                },
+            ],
+            jobs: vec![JobDef {
+                unit: 0,
+                title: "Shopkeeper",
+                start: hm(7, 15),
+                end: hm(18, 0),
+            }],
+            opening_stock: 20,
+        },
+    ]
+}
+
+pub fn find(id: &str) -> Option<BuildingDef> {
+    catalogue().into_iter().find(|d| d.id == id)
+}

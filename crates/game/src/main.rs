@@ -6,8 +6,11 @@
 //!
 //! Run:   cargo run --release -p ec_game
 //! Bench: cargo run --release -p ec_game -- --bench-frames
+//! Village from scratch: cargo run --release -p ec_game -- --blank
 
 #![allow(clippy::type_complexity)] // Bevy query filters are idiomatic here.
+
+mod builder;
 
 use bevy::input::mouse::AccumulatedMouseScroll;
 use bevy::prelude::*;
@@ -130,6 +133,10 @@ fn main() {
     let bench = std::env::args().any(|a| a == "--bench-frames");
     let out_dir = PathBuf::from(std::env::var("EC_OUT").unwrap_or_else(|_| "out".into()));
     let _ = std::fs::create_dir_all(&out_dir);
+    if std::env::args().any(|a| a == "--blank") {
+        builder::run(out_dir);
+        return;
+    }
     let (mut w, refs) = build(ACCEPTANCE_SEED);
     w.trace_enabled = true;
     w.run_until(at(START_AT.0, START_AT.1, START_AT.2));
@@ -707,6 +714,7 @@ fn draw_network(game: Res<Game>, mut gizmos: Gizmos) {
             EdgeLook::ServiceLane => Color::srgb(0.55, 0.35, 0.15),
             EdgeLook::Yard => Color::srgb(0.5, 0.45, 0.35),
             EdgeLook::Temporary => Color::srgb(1.0, 0.85, 0.1),
+            EdgeLook::Stair => Color::srgb(0.85, 0.85, 0.9),
             EdgeLook::Closed => Color::srgb(0.95, 0.1, 0.1),
             EdgeLook::Removed => continue,
         };

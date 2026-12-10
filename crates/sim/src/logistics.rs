@@ -358,11 +358,13 @@ impl World {
         let goal = self.cart_goal(sid);
         match self.graph.route(node, goal, Mode::Cart) {
             Ok(route) => {
-                let label = self.graph.edge(ne).label.clone();
+                let e = self.graph.edge(ne);
+                let why = if e.removed { "rebuilt" } else { "closed" };
+                let label = e.label.clone();
                 self.note(
                     sid,
                     format!(
-                        "Repath at {}: {label} closed ahead",
+                        "Repath at {}: {label} {why} ahead",
                         self.graph.node(node).label
                     ),
                 );
