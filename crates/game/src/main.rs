@@ -788,6 +788,7 @@ fn camera_control(
     mut game: ResMut<Game>,
     mut cams: Query<(&mut MainCamera, &mut Transform)>,
     mut exit: MessageWriter<AppExit>,
+    windows: Query<&Window, With<PrimaryWindow>>,
 ) {
     let Ok((mut cam, mut t)) = cams.single_mut() else {
         return;
@@ -802,7 +803,18 @@ fn camera_control(
             b.dts.push(time.delta_secs());
         }
         if b.frame >= BENCH_WARMUP + bench_frames() {
-            write_frame_bench(&game);
+            let actual = windows
+                .single()
+                .map(|w| {
+                    format!(
+                        "{}x{} physical, scale factor {}",
+                        w.physical_width(),
+                        w.physical_height(),
+                        w.scale_factor()
+                    )
+                })
+                .unwrap_or_else(|_| "unknown".into());
+            write_frame_bench(&game, &actual);
             exit.write(AppExit::Success);
         }
     } else {
@@ -1050,7 +1062,7 @@ recovery (SHP-0001 committed): {}\nrejected reasons:\n",
     let _ = std::fs::write(game.out_dir.join(format!("playtest_{}.txt", stamp())), s);
 }
 
-fn write_frame_bench(game: &Game) {
+fn write_frame_bench(game: &Game, actual_res: &str) {
     let Some(b) = &game.bench else { return };
     let mut ms: Vec<f32> = b.dts.iter().map(|d| d * 1000.0).collect();
     ms.sort_by(|a, b| a.total_cmp(b));
@@ -1061,7 +1073,7 @@ fn write_frame_bench(game: &Game) {
     };
     let s = format!(
         "# Frame benchmark (placeholder view)\nfixture: {FIXTURE_NAME} v{FIXTURE_VERSION}\nseed: 0x{ACCEPTANCE_SEED:X}\nbuild: {}\n\
-resolution: {}x{} (requested physical)\npresent_mode: AutoNoVsync\ngraphics: placeholder meshes, no shadows, gizmo network\n\
+resolution: {}x{} requested physical; actual {actual_res}\npresent_mode: AutoNoVsync\ngraphics: placeholder meshes, no shadows, gizmo network\n\
 camera_route: fixed orbit, {} frames after {BENCH_WARMUP} warmup, 1 sim tick per frame from {}\n\
 frames: {}\nframe_ms: p50={:.3} p95={:.3} p99={:.3} max={:.3}\nfinal_state_hash: {:016x}\n",
         build_id(),
@@ -1076,7 +1088,14 @@ frames: {}\nframe_ms: p50={:.3} p95={:.3} p99={:.3} max={:.3}\nfinal_state_hash:
         ms.last().copied().unwrap_or(0.0),
         game.w.state_hash()
     );
-    let path = game.out_dir.join(format!("bench_frames_{}.txt", stamp()));
+    let mut path = game.out_dir.join(format!("bench_frames_{}.txt", stamp()));
+    let mut n = 2;
+    while path.exists() {
+        path = game
+            .out_dir
+            .join(format!("bench_frames_{}_{n}.txt", stamp()));
+        n += 1;
+    }
     let _ = std::fs::write(&path, &s);
     println!("{s}Wrote {}", path.display());
 }

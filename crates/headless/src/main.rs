@@ -119,6 +119,23 @@ fn pct(sorted: &[u128], p: f64) -> u128 {
     sorted[i]
 }
 
+/// First free path `<stem>.txt`, `<stem>_2.txt`, ... so fast repeat runs never overwrite.
+fn unique(dir: &Path, stem: &str) -> PathBuf {
+    let mut n = 1;
+    loop {
+        let name = if n == 1 {
+            format!("{stem}.txt")
+        } else {
+            format!("{stem}_{n}.txt")
+        };
+        let p = dir.join(name);
+        if !p.exists() {
+            return p;
+        }
+        n += 1;
+    }
+}
+
 fn rss_kb() -> Option<u64> {
     let pid = std::process::id().to_string();
     let o = std::process::Command::new("ps")
@@ -209,7 +226,7 @@ final_tick: {}\nfinal_state_hash: {:016x}\ninvariant_violations: {}\n",
         w.state_hash(),
         invariants.len(),
     );
-    let file = out.join(format!("bench_headless_{}.txt", stamp()));
+    let file = unique(out, &format!("bench_headless_{}", stamp()));
     fs::write(&file, &txt).unwrap();
     print!("{txt}");
     println!("Wrote {}", file.display());
