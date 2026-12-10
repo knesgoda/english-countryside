@@ -65,7 +65,11 @@ See `docs/STATUS.md` for what is done, what is not and the open questions.
 Starts on open country with one road to the wider region (white ball, east).
 
 - `R` road tool. Press again to switch street / footpath / service lane. Click to start, click to finish a section; drawing continues from the end. Right-click or Esc stops.
+- `C` curved roads: click the start, then where the road should bend, then the end.
+- `V` bridge: the road rises 5 m on 20 m ramps and passes over what it crosses instead of making junctions.
+- `Backspace` bulldozer: point at a road you built to see what removing it would do (places cut off, deliveries lost, walkers rerouted or turned back), click to remove. Refused if anyone walking on it would be stranded.
+- Click a junction (no tool) to inspect it: `Tab` picks an arm, `G` cycles priority / Give Way / Stop, `Z` cycles unmarked / zebra / signal crossing, `T` puts it back on automatic controls. Controls are stored now; traffic will obey them once vehicles use them (SYS-10).
 - `B` building tool. Press again for the next type (cottage, terrace pair, village shop with flat, pub, school). `X` turns it. Green outline fits, red explains why not.
 - `N` welcomes newcomers. Every 20 game minutes one household arrives at the regional road and walks to an empty home it can reach.
 - Front doors need a street within 25 m. A shop's goods-in (orange) needs a cart way (street, service lane) that does not run through the building.
-- Click with no tool to inspect the village, a building or a person. F5/F9 save and load `out/village.ecsave`.
+- Click with no tool to inspect the village, a building, a person or a junction. F5/F9 save and load `out/village.ecsave`.

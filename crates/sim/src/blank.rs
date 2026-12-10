@@ -39,6 +39,8 @@ impl World {
             events: BTreeMap::new(),
             event_seq: 0,
             settlement: Default::default(),
+            roads: vec![],
+            junctions: Default::default(),
             trace: vec![],
             trace_enabled: false,
             rejected_motion: 0,

@@ -9,13 +9,14 @@ use bevy::input::mouse::AccumulatedMouseScroll;
 use bevy::prelude::*;
 use bevy::window::{PrimaryWindow, WindowResolution};
 use ec_placeholder_view::{frame, scenery, EdgeLook, ResidentLook, PLACEHOLDER_BANNER};
-use ec_sim::construction::footprint_of;
+use ec_sim::construction::{footprint_of, road_points};
 use ec_sim::content;
-use ec_sim::geo::EdgeKind;
+use ec_sim::geo::{closest_on_segment, CrossingKind, EdgeKind, Sign, Turn};
 use ec_sim::model::{AccessKind, PlaceKind, ResState};
 use ec_sim::{Command, World as SimWorld};
+use ec_sim_core::ids::{JunctionId, RoadId};
 use ec_sim_core::time::{at, fmt_hm, fmt_tick};
-use ec_sim_core::PosMm;
+use ec_sim_core::{PosMm, Tick};
 use std::collections::VecDeque;
 use std::path::PathBuf;
 
@@ -28,6 +29,7 @@ enum Tool {
     None,
     Road(usize),
     Building(usize),
+    Bulldoze,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -35,6 +37,23 @@ enum Inspect {
     Village,
     Building(u32),
     Resident(u32),
+    Junction(u32),
+}
+
+/// Everything the preview depends on; it is recomputed only when this changes.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct PreviewKey {
+    cursor: PosMm,
+    start: Option<PosMm>,
+    bend: Option<PosMm>,
+    curve: bool,
+    raised: bool,
+    tool: Tool,
+    rot: u32,
+    journal: usize,
+    road: Option<RoadId>,
+    /// Only the bulldozer's preview depends on who is walking where.
+    tick: Tick,
 }
 
 #[derive(Resource)]
@@ -46,10 +65,19 @@ struct Village {
     tool: Tool,
     rot: u32,
     road_start: Option<PosMm>,
+    /// Curved road tool: the second click sets the bend, the third the end.
+    curve: bool,
+    road_bend: Option<PosMm>,
+    /// Road tool builds on a bridge over whatever it crosses.
+    raised: bool,
+    /// Road under the cursor for the bulldozer.
+    hover_road: Option<RoadId>,
     cursor: Option<PosMm>,
     preview: Option<Result<String, String>>,
-    preview_key: Option<(PosMm, Option<PosMm>, Tool, u32, usize)>,
+    preview_key: Option<PreviewKey>,
     inspect: Inspect,
+    /// Junction inspector: the selected arm.
+    arm: usize,
     messages: VecDeque<String>,
     out_dir: PathBuf,
     spawned_buildings: usize,
@@ -83,8 +111,11 @@ pub fn run(out_dir: PathBuf) {
     let mut w = SimWorld::blank(SEED);
     w.trace_enabled = false;
     w.run_until(at(1, 7, 0));
+    let mut inspect = Inspect::Village;
     if std::env::var("EC_AUTOPLAY").is_ok() {
-        qa_village(&mut w);
+        if let Some(j) = qa_village(&mut w) {
+            inspect = Inspect::Junction(j.0);
+        }
     }
     App::new()
         .add_plugins(DefaultPlugins.set(WindowPlugin {
@@ -104,10 +135,15 @@ pub fn run(out_dir: PathBuf) {
             tool: Tool::Road(0),
             rot: 0,
             road_start: None,
+            curve: false,
+            road_bend: None,
+            raised: false,
+            hover_road: None,
             cursor: None,
             preview: None,
             preview_key: None,
-            inspect: Inspect::Village,
+            inspect,
+            arm: 0,
             messages: VecDeque::new(),
             out_dir,
             spawned_buildings: 0,
@@ -125,18 +161,36 @@ pub fn run(out_dir: PathBuf) {
 }
 
 /// QA only: the same commands a player would issue, for screenshots.
-fn qa_village(w: &mut SimWorld) {
+/// Returns the junction to show in the inspector.
+fn qa_village(w: &mut SimWorld) -> Option<JunctionId> {
     let m = |x: i64, y: i64| PosMm::new(x * 1000, y * 1000, 0);
     let road = |w: &mut SimWorld, a: (i64, i64), b: (i64, i64), kind| {
         let _ = w.submit(Command::BuildRoad {
             a: m(a.0, a.1),
             b: m(b.0, b.1),
             kind,
+            bend: None,
+            raised: false,
         });
     };
     road(w, (300, 0), (100, 0), EdgeKind::Street);
     road(w, (200, -60), (200, 60), EdgeKind::Street);
     road(w, (200, 26), (265, 26), EdgeKind::ServiceLane);
+    // A curved street round to the west and a footbridge over the main street.
+    let _ = w.submit(Command::BuildRoad {
+        a: m(200, 60),
+        b: m(110, 60),
+        kind: EdgeKind::Street,
+        bend: Some(m(155, 100)),
+        raised: false,
+    });
+    let _ = w.submit(Command::BuildRoad {
+        a: m(185, -40),
+        b: m(185, 40),
+        kind: EdgeKind::Footpath,
+        bend: None,
+        raised: true,
+    });
     for x in [120, 135, 150, 165] {
         for (y, rot) in [(6, 0), (-6, 2)] {
             let _ = w.submit(Command::PlaceBuilding {
@@ -156,11 +210,45 @@ fn qa_village(w: &mut SimWorld) {
         front: m(240, -6),
         rot: 2,
     });
+    // The crossroads on the main street: Stop on the north arm, a zebra on
+    // the east arm.
+    let jn = w
+        .junctions
+        .junctions
+        .iter()
+        .find(|j| !j.removed && w.graph.node(j.node).pos == m(200, 0))
+        .cloned();
+    if let Some(jn) = &jn {
+        for a in &jn.approaches {
+            let ap = w.junctions.approach(*a).clone();
+            if ap.dir.1 > 900 {
+                let _ = w.submit(Command::SetApproachSign {
+                    approach: ap.id,
+                    sign: Sign::Stop,
+                });
+            }
+            if ap.dir.0 > 900 {
+                let x = w
+                    .junctions
+                    .crossings
+                    .iter()
+                    .find(|x| !x.removed && x.approach == ap.id)
+                    .map(|x| x.id);
+                if let Some(x) = x {
+                    let _ = w.submit(Command::SetCrossing {
+                        crossing: x,
+                        kind: CrossingKind::Zebra,
+                    });
+                }
+            }
+        }
+    }
     let _ = w.submit(Command::SetSettlement {
         enabled: true,
         max_households: MAX_HOUSEHOLDS,
     });
     w.run_until(at(1, 16, 30));
+    jn.map(|j| j.id)
 }
 
 fn setup(
@@ -224,8 +312,25 @@ fn setup(
             },
         )
     };
-    commands.spawn((text(15.0, 8.0, Some(8.0), None, 560.0), ClockText));
-    commands.spawn((text(13.0, 130.0, Some(8.0), None, 460.0), PanelText));
+    // Clock above the inspector, stacked so a long preview never overlaps it.
+    let stacked = |size: f32, width: f32| {
+        let (t, f, c, b, mut n) = text(size, 0.0, None, None, width);
+        n.position_type = PositionType::Relative;
+        (t, f, c, b, n)
+    };
+    commands
+        .spawn(Node {
+            position_type: PositionType::Absolute,
+            top: Val::Px(8.0),
+            left: Val::Px(8.0),
+            flex_direction: FlexDirection::Column,
+            row_gap: Val::Px(6.0),
+            ..default()
+        })
+        .with_children(|p| {
+            p.spawn((stacked(15.0, 560.0), ClockText));
+            p.spawn((stacked(13.0, 460.0), PanelText));
+        });
     commands.spawn((text(13.0, 8.0, None, Some(8.0), 340.0), HelpText));
     v.msg(
         "A blank map. The regional road comes in from the east. Build a street off it, then homes.",
@@ -273,6 +378,35 @@ fn input(
             _ => Tool::Road(0),
         };
         v.road_start = None;
+        v.road_bend = None;
+    }
+    if keys.just_pressed(KeyCode::KeyC) {
+        v.curve = !v.curve;
+        v.road_bend = None;
+        if !matches!(v.tool, Tool::Road(_)) {
+            v.tool = Tool::Road(0);
+            v.road_start = None;
+        }
+        let m = if v.curve {
+            "Curved roads: click the start, then where it bends, then the end"
+        } else {
+            "Straight roads"
+        };
+        v.msg(m);
+    }
+    if keys.just_pressed(KeyCode::KeyV) {
+        v.raised = !v.raised;
+        if !matches!(v.tool, Tool::Road(_)) {
+            v.tool = Tool::Road(0);
+            v.road_start = None;
+            v.road_bend = None;
+        }
+        let m = if v.raised {
+            "Bridge on: the road rises 5 m and passes over what it crosses"
+        } else {
+            "Bridge off: roads stay on the ground and meet what they cross"
+        };
+        v.msg(m);
     }
     if keys.just_pressed(KeyCode::KeyB) {
         let n = v.defs.len();
@@ -281,17 +415,26 @@ fn input(
             _ => Tool::Building(0),
         };
         v.road_start = None;
+        v.road_bend = None;
+    }
+    if keys.just_pressed(KeyCode::Backspace) || keys.just_pressed(KeyCode::Delete) {
+        v.tool = Tool::Bulldoze;
+        v.road_start = None;
+        v.road_bend = None;
     }
     if keys.just_pressed(KeyCode::KeyX) {
         v.rot = (v.rot + 1) % 4;
     }
     if keys.just_pressed(KeyCode::Escape) || mouse.just_pressed(MouseButton::Right) {
-        if v.road_start.is_some() {
+        if v.road_bend.is_some() {
+            v.road_bend = None;
+        } else if v.road_start.is_some() {
             v.road_start = None;
         } else {
             v.tool = Tool::None;
         }
     }
+    junction_keys(&keys, &mut v);
     if keys.just_pressed(KeyCode::KeyN) {
         let on = !v.w.settlement.enabled;
         let r = v.w.submit(Command::SetSettlement {
@@ -319,20 +462,46 @@ fn input(
                 v.reload = true;
                 v.inspect = Inspect::Village;
                 v.road_start = None;
+                v.road_bend = None;
+                v.hover_road = None;
                 v.preview_key = None;
                 v.msg(format!("Loaded {} (hash {h:016x})", path.display()));
             }
             Err(e) => v.msg(format!("Load failed: {e}")),
         }
     }
+    v.hover_road = match (v.tool, v.cursor) {
+        (Tool::Bulldoze, Some(c)) => nearest_road(&v.w, c),
+        _ => None,
+    };
     // Preview, recomputed only when something relevant changes.
-    let key = v
-        .cursor
-        .map(|c| (c, v.road_start, v.tool, v.rot, v.w.journal.len()));
+    let key = v.cursor.map(|c| PreviewKey {
+        cursor: c,
+        start: v.road_start,
+        bend: v.road_bend,
+        curve: v.curve,
+        raised: v.raised,
+        tool: v.tool,
+        rot: v.rot,
+        journal: v.w.journal.len(),
+        road: v.hover_road,
+        tick: if v.tool == Tool::Bulldoze {
+            v.w.tick
+        } else {
+            0
+        },
+    });
     if key != v.preview_key {
         v.preview_key = key;
         v.preview = match (v.tool, v.cursor) {
-            (Tool::Road(k), Some(c)) => v.road_start.map(|s| v.w.preview_road(s, c, ROAD_KINDS[k])),
+            (Tool::Road(k), Some(c)) => match (v.road_start, v.curve, v.road_bend) {
+                (Some(s), false, _) | (Some(s), true, Some(_)) => Some(
+                    v.w.preview_road(s, c, ROAD_KINDS[k], v.road_bend, v.raised)
+                        .map(|m| m.replacen("built ", "would build ", 1)),
+                ),
+                _ => None,
+            },
+            (Tool::Bulldoze, Some(_)) => v.hover_road.map(|r| removal_text(&v.w, r)),
             (Tool::Building(i), Some(c)) => {
                 let p = v.w.preview_building(v.defs[i].id, c, v.rot);
                 Some(if p.ok {
@@ -353,16 +522,20 @@ fn input(
     }
     let Some(c) = v.cursor else { return };
     match v.tool {
-        Tool::Road(k) => match v.road_start {
-            None => {
+        Tool::Road(k) => match (v.road_start, v.curve, v.road_bend) {
+            (None, ..) => {
                 let s = v.w.road_snap(c);
                 v.road_start = Some(s);
             }
-            Some(s) => {
+            (Some(_), true, None) => v.road_bend = Some(c),
+            (Some(s), _, bend) => {
+                let raised = v.raised;
                 let r = v.w.submit(Command::BuildRoad {
                     a: s,
                     b: c,
                     kind: ROAD_KINDS[k],
+                    bend,
+                    raised,
                 });
                 match r {
                     Ok(m) => {
@@ -370,10 +543,19 @@ fn input(
                         // Keep drawing from where this section ended.
                         let e = v.w.road_snap(c);
                         v.road_start = Some(e);
+                        v.road_bend = None;
                     }
                     Err(e) => v.msg(format!("Not built: {e}")),
                 }
             }
+        },
+        Tool::Bulldoze => match v.hover_road {
+            Some(road) => {
+                let r = v.w.submit(Command::RemoveRoad { road });
+                let m = r.unwrap_or_else(|e| format!("Not removed: {e}"));
+                v.msg(m);
+            }
+            None => v.msg("Point at a road you built to remove it"),
         },
         Tool::Building(i) => {
             let def = v.defs[i].id.to_string();
@@ -399,6 +581,19 @@ fn pick(v: &mut Village, c: PosMm) {
         v.inspect = Inspect::Resident(r);
         return;
     }
+    let jn = w
+        .junctions
+        .junctions
+        .iter()
+        .filter(|j| !j.removed)
+        .map(|j| (j.id.0, w.graph.node(j.node).pos.dist_mm(c)))
+        .filter(|(_, d)| *d < 6_000)
+        .min_by_key(|(j, d)| (*d, *j));
+    if let Some((j, _)) = jn {
+        v.inspect = Inspect::Junction(j);
+        v.arm = 0;
+        return;
+    }
     for f in &w.graph.footprints {
         if c.x >= f.min.x && c.x <= f.max.x && c.y >= f.min.y && c.y <= f.max.y {
             v.inspect = Inspect::Building(f.building.0);
@@ -406,6 +601,172 @@ fn pick(v: &mut Village, c: PosMm) {
         }
     }
     v.inspect = Inspect::Village;
+}
+
+/// The player-built road nearest the cursor, within 6 m.
+fn nearest_road(w: &SimWorld, c: PosMm) -> Option<RoadId> {
+    let flat = |p: PosMm| PosMm::new(p.x, p.y, 0);
+    w.graph
+        .edges
+        .iter()
+        .filter(|e| !e.removed)
+        .filter_map(|e| {
+            let r = e.road?;
+            let (a, b) = (w.graph.node(e.a).pos, w.graph.node(e.b).pos);
+            let (q, _, _) = closest_on_segment(c, flat(a), flat(b));
+            Some((r, q.dist_mm(c)))
+        })
+        .filter(|(_, d)| *d < 6_000)
+        .min_by_key(|(r, d)| (*d, *r))
+        .map(|(r, _)| r)
+}
+
+/// The bulldozer preview: what removing this road would do.
+fn removal_text(w: &SimWorld, r: RoadId) -> Result<String, String> {
+    let name = w.roads[r.index()].name.clone();
+    let rep = w.preview_remove_road(r)?;
+    let mut s = format!("click to remove {name}");
+    let names = |ids: &[ec_sim_core::ids::PlaceId]| {
+        let mut v: Vec<String> = ids
+            .iter()
+            .take(3)
+            .map(|p| w.place(*p).name.clone())
+            .collect();
+        if ids.len() > 3 {
+            v.push(format!("and {} more", ids.len() - 3));
+        }
+        v.join(", ")
+    };
+    if rep.cut_off.is_empty() && rep.deliveries_cut.is_empty() {
+        s.push_str("; everything stays reachable");
+    }
+    if !rep.cut_off.is_empty() {
+        s.push_str(&format!(
+            "\nWARNING: {} place(s) could no longer be reached on foot: {}",
+            rep.cut_off.len(),
+            names(&rep.cut_off)
+        ));
+    }
+    if !rep.deliveries_cut.is_empty() {
+        s.push_str(&format!(
+            "\nWARNING: {} goods-in(s) would lose cart access",
+            rep.deliveries_cut.len()
+        ));
+    }
+    if !rep.rerouted.is_empty() {
+        s.push_str(&format!(
+            "\n{} walker(s) on it would take another way",
+            rep.rerouted.len()
+        ));
+    }
+    if !rep.turned_back.is_empty() {
+        s.push_str(&format!(
+            "\n{} walker(s) on it would turn back",
+            rep.turned_back.len()
+        ));
+    }
+    Ok(s)
+}
+
+/// Junction inspector keys: Tab picks an arm, G changes its sign, Z its
+/// crossing, T puts the junction back on automatic controls.
+fn junction_keys(keys: &ButtonInput<KeyCode>, v: &mut Village) {
+    let Inspect::Junction(j) = v.inspect else {
+        return;
+    };
+    let Some(jn) =
+        v.w.junctions
+            .junctions
+            .get(j as usize)
+            .filter(|x| !x.removed)
+            .cloned()
+    else {
+        return;
+    };
+    if jn.approaches.is_empty() {
+        return;
+    }
+    if keys.just_pressed(KeyCode::Tab) {
+        v.arm = (v.arm + 1) % jn.approaches.len();
+    }
+    let a = jn.approaches[v.arm.min(jn.approaches.len() - 1)];
+    let arm = arm_name(&v.w, a);
+    if keys.just_pressed(KeyCode::KeyG) {
+        let sign = match v.w.junctions.approach(a).sign {
+            Sign::None => Sign::GiveWay,
+            Sign::GiveWay => Sign::Stop,
+            Sign::Stop => Sign::None,
+        };
+        let r = v.w.submit(Command::SetApproachSign { approach: a, sign });
+        let m = match r {
+            Ok(_) => format!("{arm}: {}", sign.label()),
+            Err(e) => format!("Not changed: {e}"),
+        };
+        v.msg(m);
+    }
+    if keys.just_pressed(KeyCode::KeyZ) {
+        let x =
+            v.w.junctions
+                .crossings
+                .iter()
+                .find(|x| !x.removed && x.approach == a)
+                .map(|x| (x.id, x.kind));
+        if let Some((crossing, kind)) = x {
+            let kind = match kind {
+                CrossingKind::Unmarked => CrossingKind::Zebra,
+                CrossingKind::Zebra => CrossingKind::Signal,
+                CrossingKind::Signal => CrossingKind::Unmarked,
+            };
+            let r = v.w.submit(Command::SetCrossing { crossing, kind });
+            let m = match r {
+                Ok(_) => format!("{arm}: {} crossing", crossing_label(kind)),
+                Err(e) => format!("Not changed: {e}"),
+            };
+            v.msg(m);
+        }
+    }
+    if keys.just_pressed(KeyCode::KeyT) {
+        let r = v.w.submit(Command::ResetJunction { junction: jn.id });
+        let m = match r {
+            Ok(_) => "Junction back on automatic controls".to_string(),
+            Err(e) => format!("Not changed: {e}"),
+        };
+        v.msg(m);
+    }
+}
+
+fn crossing_label(k: CrossingKind) -> &'static str {
+    match k {
+        CrossingKind::Unmarked => "unmarked",
+        CrossingKind::Zebra => "zebra",
+        CrossingKind::Signal => "signal",
+    }
+}
+
+fn compass(d: (i64, i64)) -> &'static str {
+    let deg = (d.1 as f64)
+        .atan2(d.0 as f64)
+        .to_degrees()
+        .rem_euclid(360.0);
+    [
+        "east",
+        "north-east",
+        "north",
+        "north-west",
+        "west",
+        "south-west",
+        "south",
+        "south-east",
+    ][((deg + 22.5) / 45.0) as usize % 8]
+}
+
+fn arm_name(w: &SimWorld, a: ec_sim_core::ids::ApproachId) -> String {
+    let ap = w.junctions.approach(a);
+    let road = ap
+        .road
+        .map(|r| w.roads[r.index()].name.clone())
+        .unwrap_or_else(|| w.graph.edge(ap.edge).label.clone());
+    format!("{} arm ({road})", compass(ap.dir))
 }
 
 fn advance(time: Res<Time>, mut v: ResMut<Village>) {
@@ -526,6 +887,102 @@ fn mm3(p: PosMm, y: f32) -> Vec3 {
     Vec3::new(p.x as f32 / 1000.0, y, -(p.y as f32) / 1000.0)
 }
 
+/// Like mm3, but keeps the height (bridges).
+fn mmz(p: PosMm, lift: f32) -> Vec3 {
+    mm3(p, p.z as f32 / 1000.0 + lift)
+}
+
+/// A point `along` m out from a junction along an arm and `left` m to the
+/// left of traffic coming in (we drive on the left).
+fn arm_point(node: PosMm, dir: (i64, i64), along: f32, left: f32) -> Vec3 {
+    let (dx, dy) = (dir.0 as f32 / 1000.0, dir.1 as f32 / 1000.0);
+    // Inbound traffic heads along -dir; its left is (dir.y, -dir.x).
+    let (lx, ly) = (dy, -dx);
+    let o = mm3(node, 0.0);
+    Vec3::new(
+        o.x + dx * along + lx * left,
+        0.0,
+        o.z - (dy * along + ly * left),
+    )
+}
+
+fn draw_junctions(v: &Village, gizmos: &mut Gizmos) {
+    let js = &v.w.junctions;
+    let flat = Quat::from_rotation_x(std::f32::consts::FRAC_PI_2);
+    for jn in js.junctions.iter().filter(|j| !j.removed) {
+        let node = v.w.graph.node(jn.node).pos;
+        let selected = v.inspect == Inspect::Junction(jn.id.0);
+        let ring = if selected {
+            Color::srgb(1.0, 0.9, 0.2)
+        } else if jn.manual {
+            Color::srgb(0.6, 0.8, 1.0)
+        } else {
+            Color::srgba(1.0, 1.0, 1.0, 0.35)
+        };
+        let r = if selected { 8.0 } else { 5.0 };
+        gizmos.circle(Isometry3d::new(mm3(node, 0.25), flat), r, ring);
+        for (i, a) in jn.approaches.iter().enumerate() {
+            let ap = js.approach(*a);
+            let post = arm_point(node, ap.dir, 9.0, 4.5) + Vec3::Y * 1.6;
+            match ap.sign {
+                Sign::None => {}
+                Sign::GiveWay => {
+                    gizmos.sphere(Isometry3d::from_translation(post), 0.7, Color::WHITE);
+                    let l = (
+                        arm_point(node, ap.dir, 7.0, 0.3),
+                        arm_point(node, ap.dir, 7.0, 3.5),
+                    );
+                    gizmos.line(l.0 + Vec3::Y * 0.2, l.1 + Vec3::Y * 0.2, Color::WHITE);
+                }
+                Sign::Stop => {
+                    gizmos.sphere(
+                        Isometry3d::from_translation(post),
+                        0.8,
+                        Color::srgb(0.9, 0.1, 0.1),
+                    );
+                    let l = (
+                        arm_point(node, ap.dir, 7.0, 0.3),
+                        arm_point(node, ap.dir, 7.0, 3.5),
+                    );
+                    gizmos.line(l.0 + Vec3::Y * 0.2, l.1 + Vec3::Y * 0.2, Color::WHITE);
+                    gizmos.line(l.0 + Vec3::Y * 0.25, l.1 + Vec3::Y * 0.25, Color::WHITE);
+                }
+            }
+            if let Some(x) = js.crossings.iter().find(|x| !x.removed && x.approach == *a) {
+                match x.kind {
+                    CrossingKind::Unmarked => {}
+                    CrossingKind::Zebra => {
+                        for k in 0..6 {
+                            let off = -3.0 + k as f32 * 1.2;
+                            let p = arm_point(node, ap.dir, 4.5, off);
+                            let q = arm_point(node, ap.dir, 6.0, off);
+                            gizmos.line(p + Vec3::Y * 0.2, q + Vec3::Y * 0.2, Color::WHITE);
+                        }
+                    }
+                    CrossingKind::Signal => {
+                        for along in [4.5, 6.0] {
+                            let p = arm_point(node, ap.dir, along, -3.5);
+                            let q = arm_point(node, ap.dir, along, 3.5);
+                            gizmos.line(p + Vec3::Y * 0.2, q + Vec3::Y * 0.2, Color::WHITE);
+                        }
+                        let pole = arm_point(node, ap.dir, 5.2, 4.5) + Vec3::Y * 2.2;
+                        gizmos.sphere(
+                            Isometry3d::from_translation(pole),
+                            0.6,
+                            Color::srgb(1.0, 0.7, 0.1),
+                        );
+                    }
+                }
+            }
+            if selected && i == v.arm.min(jn.approaches.len() - 1) {
+                let o = mm3(node, 0.5);
+                let tip = arm_point(node, ap.dir, 14.0, 0.0) + Vec3::Y * 0.5;
+                gizmos.arrow(o, tip, Color::srgb(0.2, 1.0, 1.0));
+            }
+        }
+    }
+}
+
 fn draw(v: Res<Village>, mut gizmos: Gizmos) {
     let (edges, _, _) = scenery(&v.w);
     for e in edges {
@@ -556,8 +1013,12 @@ fn draw(v: Res<Village>, mut gizmos: Gizmos) {
             Color::srgb(0.9, 0.9, 1.0),
         );
     }
+    draw_junctions(&v, &mut gizmos);
     let ok = matches!(v.preview, Some(Ok(_)));
-    let colour = if ok {
+    let warn = matches!(&v.preview, Some(Ok(m)) if m.contains("WARNING"));
+    let colour = if warn {
+        Color::srgb(1.0, 0.6, 0.1)
+    } else if ok {
         Color::srgb(0.2, 1.0, 0.2)
     } else {
         Color::srgb(1.0, 0.25, 0.2)
@@ -572,7 +1033,58 @@ fn draw(v: Res<Village>, mut gizmos: Gizmos) {
                 Color::srgb(1.0, 1.0, 0.3),
             );
             if let Some(s) = v.road_start {
-                gizmos.line(mm3(s, 0.4), mm3(snapped, 0.4), colour);
+                if v.curve && v.road_bend.is_none() {
+                    // Waiting for the bend: a guide line only.
+                    gizmos.line(mm3(s, 0.4), mm3(c, 0.4), Color::srgb(1.0, 1.0, 0.3));
+                } else {
+                    let pts = road_points(s, snapped, v.road_bend, v.raised);
+                    for w in pts.windows(2) {
+                        gizmos.line(mmz(w[0], 0.4), mmz(w[1], 0.4), colour);
+                    }
+                    if v.raised {
+                        for p in &pts {
+                            if p.z > 0 {
+                                gizmos.line(mm3(*p, 0.0), mmz(*p, 0.4), colour);
+                            }
+                        }
+                    }
+                }
+                if let Some(b) = v.road_bend {
+                    gizmos.sphere(
+                        Isometry3d::from_translation(mm3(b, 0.4)),
+                        1.0,
+                        Color::srgb(1.0, 0.6, 0.1),
+                    );
+                    gizmos.line(mm3(s, 0.3), mm3(b, 0.3), Color::srgba(1.0, 0.6, 0.1, 0.4));
+                    gizmos.line(
+                        mm3(b, 0.3),
+                        mm3(snapped, 0.3),
+                        Color::srgba(1.0, 0.6, 0.1, 0.4),
+                    );
+                }
+            }
+        }
+        Tool::Bulldoze => {
+            gizmos.sphere(
+                Isometry3d::from_translation(mm3(c, 0.4)),
+                1.0,
+                Color::srgb(1.0, 0.4, 0.1),
+            );
+            if let Some(r) = v.hover_road {
+                for e in
+                    v.w.graph
+                        .edges
+                        .iter()
+                        .filter(|e| !e.removed && e.road == Some(r))
+                {
+                    let (a, b) = (
+                        mmz(v.w.graph.node(e.a).pos, 0.5),
+                        mmz(v.w.graph.node(e.b).pos, 0.5),
+                    );
+                    let side = (b - a).cross(Vec3::Y).normalize_or_zero() * 1.5;
+                    gizmos.line(a + side, b + side, colour);
+                    gizmos.line(a - side, b - side, colour);
+                }
             }
         }
         Tool::Building(i) => {
@@ -660,11 +1172,12 @@ fn village_text(w: &SimWorld) -> String {
     let jobs = w.jobs.len();
     let filled = w.jobs.iter().filter(|j| j.holder.is_some()).count();
     let mut s = format!(
-        "VILLAGE\nHouseholds {}   residents {}\nHomes {homes} ({vacant} empty)   jobs {filled}/{jobs} filled\nBuildings {}   road sections {}\n",
+        "VILLAGE\nHouseholds {}   residents {}\nHomes {homes} ({vacant} empty)   jobs {filled}/{jobs} filled\nBuildings {}   roads {}   junctions {}\n",
         w.households.len(),
         w.residents.len(),
         w.buildings.len().saturating_sub(1),
-        w.graph.edges.iter().filter(|e| !e.removed).count(),
+        w.roads.iter().filter(|r| !r.removed).count(),
+        w.junctions.junctions.iter().filter(|j| !j.removed).count(),
     );
     s.push_str(&format!(
         "Newcomers: {}{}\n",
@@ -752,6 +1265,58 @@ fn building_text(w: &SimWorld, b: u32) -> String {
     s
 }
 
+fn junction_text(w: &SimWorld, j: u32, arm: usize) -> String {
+    let Some(jn) = w.junctions.junctions.get(j as usize).filter(|x| !x.removed) else {
+        return format!("That junction is gone.\n{}", village_text(w));
+    };
+    let js = &w.junctions;
+    let mut s = format!(
+        "JUNCTION {}  {} arms, {}\n",
+        jn.id,
+        jn.approaches.len(),
+        if jn.manual {
+            "your controls"
+        } else {
+            "automatic controls"
+        }
+    );
+    for (i, a) in jn.approaches.iter().enumerate() {
+        let ap = js.approach(*a);
+        let xing = js
+            .crossings
+            .iter()
+            .find(|x| !x.removed && x.approach == *a)
+            .map(|x| crossing_label(x.kind))
+            .unwrap_or("no");
+        s.push_str(&format!(
+            "{} {}: {}, {xing} crossing\n",
+            if i == arm.min(jn.approaches.len() - 1) {
+                ">"
+            } else {
+                " "
+            },
+            arm_name(w, *a),
+            ap.sign.label()
+        ));
+    }
+    let mv: Vec<_> = js.live_movements(jn.id).collect();
+    let turns = |t: Turn| mv.iter().filter(|m| m.turn == t).count();
+    let conflicts = js
+        .conflicts
+        .iter()
+        .filter(|c| js.movements[c.a.index()].junction == jn.id)
+        .count();
+    s.push_str(&format!(
+        "Movements {} ({} left, {} ahead, {} right), {conflicts} pairs that must take turns\n",
+        mv.len(),
+        turns(Turn::Left),
+        turns(Turn::Straight),
+        turns(Turn::Right),
+    ));
+    s.push_str("Tab next arm   G sign   Z crossing   T automatic\n(Signs and crossings take effect when traffic arrives)\n");
+    s
+}
+
 fn resident_text(w: &SimWorld, r: u32) -> String {
     let Some(r) = w.residents.get(r as usize) else {
         return village_text(w);
@@ -800,14 +1365,17 @@ fn ui(
         let tool = match v.tool {
             Tool::None => "TOOL: none (click to inspect)".to_string(),
             Tool::Road(k) => format!(
-                "TOOL: {} ({})",
+                "TOOL: {}{}{} ({})",
+                if v.curve { "curved " } else { "" },
                 ROAD_KINDS[k].label(),
-                if v.road_start.is_some() {
-                    "click to finish this section, right-click to stop"
-                } else {
-                    "click to start"
+                if v.raised { " on a bridge" } else { "" },
+                match (v.road_start, v.curve, v.road_bend) {
+                    (None, ..) => "click to start",
+                    (Some(_), true, None) => "click where it should bend",
+                    _ => "click to finish this section, right-click to stop",
                 }
             ),
+            Tool::Bulldoze => "TOOL: bulldozer (click a road you built to remove it)".to_string(),
             Tool::Building(i) => format!(
                 "TOOL: {} ({}x{} m, turned {})",
                 v.defs[i].name,
@@ -831,6 +1399,7 @@ fn ui(
             Inspect::Village => village_text(w),
             Inspect::Building(b) => building_text(w, b),
             Inspect::Resident(r) => resident_text(w, r),
+            Inspect::Junction(j) => junction_text(w, j, v.arm),
         };
         s.push_str("\nMessages:\n");
         for m in &v.messages {
@@ -839,6 +1408,6 @@ fn ui(
         t.0 = s;
     }
     if let Ok(mut t) = help.single_mut() {
-        t.0 = "BUILD A VILLAGE\nR road tool (again: street,\n  footpath, service lane)\nB building tool (again: next type)\nX turn building   Esc/right-click stop\nN welcome newcomers on/off\nClick (no tool) inspect\nSpace pause   1-4 speed\nWASD pan  Q/E rotate  wheel zoom\nF5 save   F9 load\n\nHow it works: the white ball in the\neast is the road to the region. New\nhouseholds arrive there and walk to\nan empty home they can reach.\nFront doors need a street within\n25 m. A shop's goods-in (orange)\nneeds a cart way behind it.".into();
+        t.0 = "BUILD A VILLAGE\nR road tool (again: street,\n  footpath, service lane)\nC curved road on/off\nV bridge on/off\nB building tool (again: next type)\nX turn building   Esc/right-click stop\nBackspace bulldozer (remove a road)\nN welcome newcomers on/off\nClick (no tool) inspect a building,\n  person or junction\nJunction: Tab arm, G sign,\n  Z crossing, T automatic\nSpace pause   1-4 speed\nWASD pan  Q/E rotate  wheel zoom\nF5 save   F9 load\n\nHow it works: the white ball in the\neast is the road to the region. New\nhouseholds arrive there and walk to\nan empty home they can reach.\nFront doors need a street within\n25 m. A shop's goods-in (orange)\nneeds a cart way behind it.".into();
     }
 }

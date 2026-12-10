@@ -34,6 +34,8 @@ fn road(out: &mut Vec<Command>, a: (i64, i64), b: (i64, i64), kind: EdgeKind) {
         a: m(a.0, a.1),
         b: m(b.0, b.1),
         kind,
+        bend: None,
+        raised: false,
     });
 }
 

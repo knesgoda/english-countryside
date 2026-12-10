@@ -3,9 +3,11 @@
 //! a copy of the network and is committed whole, or not at all.
 
 use crate::content::{self, BuildingDef};
-use crate::geo::{bbox_overlaps, closest_on_segment, segment_crossing, EdgeKind, Footprint, Graph};
+use crate::geo::{
+    bbox_overlaps, closest_on_segment, segment_crossing, EdgeKind, Footprint, Graph, Road,
+};
 use crate::model::*;
-use crate::world::{Command, World};
+use crate::world::World;
 use ec_sim_core::ids::*;
 use ec_sim_core::PosMm;
 
@@ -19,6 +21,45 @@ pub const DOOR_REACH_MM: i64 = 25_000;
 const MERGE_MM: i64 = 1_000;
 /// Height of one storey, for stair landings.
 pub const STOREY_MM: i64 = 3_000;
+/// Deck height of a raised road and the length of each ramp.
+pub const BRIDGE_Z_MM: i64 = 5_000;
+pub const RAMP_MM: i64 = 20_000;
+/// Vertical gap at which two crossing ways do not meet.
+pub const CLEARANCE_MM: i64 = 4_500;
+/// Spacing of the points a curve or bridge is laid out on.
+const STEP_MM: i64 = 8_000;
+
+/// Points a road follows: a straight line, or a quadratic curve through the
+/// bend's pull; raised roads ramp up to deck height and back down.
+pub fn road_points(a: PosMm, b: PosMm, bend: Option<PosMm>, raised: bool) -> Vec<PosMm> {
+    let c = bend.unwrap_or(PosMm::new((a.x + b.x) / 2, (a.y + b.y) / 2, 0));
+    let est = a.dist_mm(c) + c.dist_mm(b);
+    let n = if bend.is_none() && !raised {
+        1
+    } else {
+        (est / STEP_MM).clamp(2, 40)
+    };
+    let mut pts: Vec<PosMm> = (0..=n)
+        .map(|i| {
+            let (u, t, nn) = ((n - i) as i128, i as i128, (n * n) as i128);
+            let f = |pa: i64, pc: i64, pb: i64| {
+                ((u * u * pa as i128 + 2 * u * t * pc as i128 + t * t * pb as i128) / nn) as i64
+            };
+            PosMm::new(f(a.x, c.x, b.x), f(a.y, c.y, b.y), 0)
+        })
+        .collect();
+    if raised {
+        let mut cum = vec![0i64];
+        for w in pts.windows(2) {
+            cum.push(cum.last().unwrap() + w[0].dist_mm(w[1]));
+        }
+        let total = *cum.last().unwrap();
+        for (p, d) in pts.iter_mut().zip(&cum) {
+            p.z = (d.min(&(total - d)) * BRIDGE_Z_MM / RAMP_MM).min(BRIDGE_Z_MM);
+        }
+    }
+    pts
+}
 
 /// Can a new road or path join an edge of this kind?
 fn joinable(k: EdgeKind) -> bool {
@@ -115,6 +156,25 @@ fn join_at(g: &mut Graph, e: EdgeId, q: PosMm, label: &str) -> Result<NodeId, St
     Ok(g.split_edge(e, q, label))
 }
 
+/// The first joinable road (other than this one, and not already meeting
+/// `cur`) whose plan line passes exactly through `q`, with its height there.
+fn vertex_on_road(g: &Graph, q: PosMm, rid: RoadId, cur: NodeId) -> Option<(EdgeId, i64)> {
+    g.edges.iter().find_map(|e| {
+        if e.removed || !joinable(e.kind) || e.road == Some(rid) || e.a == cur || e.b == cur {
+            return None;
+        }
+        let (qa, qb) = (g.node(e.a).pos, g.node(e.b).pos);
+        let (dx, dy) = ((qb.x - qa.x) as i128, (qb.y - qa.y) as i128);
+        let (wx, wy) = ((q.x - qa.x) as i128, (q.y - qa.y) as i128);
+        let len2 = dx * dx + dy * dy;
+        let dot = dx * wx + dy * wy;
+        if len2 == 0 || dx * wy - dy * wx != 0 || dot < 0 || dot > len2 {
+            return None;
+        }
+        Some((e.id, qa.z + ((qb.z - qa.z) as i128 * dot / len2) as i64))
+    })
+}
+
 fn apply_anchor(g: &mut Graph, a: Anchor, label: &str) -> Result<NodeId, String> {
     match a {
         Anchor::Node(n) => Ok(n),
@@ -190,9 +250,17 @@ impl World {
 
     /// Check a road without building it. Ok carries the message the build
     /// would report.
-    pub fn preview_road(&self, a: PosMm, b: PosMm, kind: EdgeKind) -> Result<String, String> {
+    pub fn preview_road(
+        &self,
+        a: PosMm,
+        b: PosMm,
+        kind: EdgeKind,
+        bend: Option<PosMm>,
+        raised: bool,
+    ) -> Result<String, String> {
         let mut g = self.graph.clone();
-        self.plan_road(&mut g, a, b, kind)
+        let rid = RoadId(self.roads.len() as u32);
+        self.plan_road(&mut g, a, b, kind, bend, raised, rid)
     }
 
     pub(crate) fn cmd_build_road(
@@ -200,20 +268,38 @@ impl World {
         a: PosMm,
         b: PosMm,
         kind: EdgeKind,
+        bend: Option<PosMm>,
+        raised: bool,
     ) -> Result<String, String> {
         let mut g = self.graph.clone();
-        let msg = self.plan_road(&mut g, a, b, kind)?;
+        let rid = RoadId(self.roads.len() as u32);
+        let msg = self.plan_road(&mut g, a, b, kind, bend, raised, rid)?;
+        let name = self.road_name(kind);
         self.graph = g;
+        self.roads.push(Road {
+            id: rid,
+            kind,
+            name,
+            a,
+            b,
+            bend,
+            raised,
+            removed: false,
+        });
         self.network_changed();
         Ok(msg)
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn plan_road(
         &self,
         g: &mut Graph,
         a: PosMm,
         b: PosMm,
         kind: EdgeKind,
+        bend: Option<PosMm>,
+        raised: bool,
+        rid: RoadId,
     ) -> Result<String, String> {
         if !matches!(
             kind,
@@ -224,14 +310,7 @@ impl World {
                 kind.label()
             ));
         }
-        let built_before = self
-            .journal
-            .iter()
-            .filter(|j| {
-                j.accepted && matches!(&j.command, Command::BuildRoad { kind: k, .. } if *k == kind)
-            })
-            .count();
-        let label = format!("{} {}", kind_name(kind), built_before + 1);
+        let label = self.road_name(kind);
         let ra = resolve(g, a);
         let a_free = matches!(ra, Anchor::Free(_));
         let na = apply_anchor(g, ra, "junction")?;
@@ -245,12 +324,19 @@ impl World {
             return Err("both ends meet at the same point".into());
         }
         let (pa, pb) = (g.node(na).pos, g.node(nb).pos);
-        let len = pa.dist_mm(pb);
+        let pts = road_points(pa, pb, bend, raised);
+        let len: i64 = pts.windows(2).map(|w| w[0].dist_mm(w[1])).sum();
         if len < MIN_ROAD_MM {
             return Err(format!(
                 "too short ({} m; at least {} m)",
                 len / 1000,
                 MIN_ROAD_MM / 1000
+            ));
+        }
+        if raised && len < 2 * RAMP_MM {
+            return Err(format!(
+                "a bridge needs at least {} m for its ramps",
+                2 * RAMP_MM / 1000
             ));
         }
         if len > MAX_ROAD_MM {
@@ -260,70 +346,139 @@ impl World {
                 MAX_ROAD_MM / 1000
             ));
         }
-        if let Some(f) = g
-            .footprints
-            .iter()
-            .find(|f| bbox_overlaps(pa, pb, f) && f.blocks_segment(pa, pb))
-        {
-            return Err(format!(
-                "would run through {}",
-                self.buildings[f.building.index()].name
-            ));
+        for w in pts.windows(2) {
+            if let Some(f) = g
+                .footprints
+                .iter()
+                .find(|f| bbox_overlaps(w[0], w[1], f) && f.blocks_segment(w[0], w[1]))
+            {
+                return Err(format!(
+                    "would run through {}",
+                    self.buildings[f.building.index()].name
+                ));
+            }
+            // A road laid along an existing one would look joined but not be.
+            if w[0].z == 0 && w[1].z == 0 {
+                if let Some(e) = g.edges.iter().find(|e| {
+                    let (qa, qb) = (g.node(e.a).pos, g.node(e.b).pos);
+                    !e.removed
+                        && joinable(e.kind)
+                        && qa.z == 0
+                        && qb.z == 0
+                        && collinear_overlap(w[0], w[1], qa, qb)
+                }) {
+                    return Err(format!(
+                        "would run along {}; start or end on it instead",
+                        e.label
+                    ));
+                }
+            }
         }
-        if g.connected_directly(na, nb) {
+        if pts.len() == 2 && g.connected_directly(na, nb) {
             return Err("those points are already joined".into());
         }
-        // A road laid along an existing one would look joined but not be.
-        if let Some(e) = g.edges.iter().find(|e| {
-            !e.removed
-                && joinable(e.kind)
-                && collinear_overlap(pa, pb, g.node(e.a).pos, g.node(e.b).pos)
-        }) {
-            return Err(format!(
-                "would run along {}; start or end on it instead",
-                e.label
-            ));
-        }
-        // Crossings with existing roads become junctions.
-        let mut crossings: Vec<(i128, i128, EdgeId, PosMm)> = Vec::new();
-        for e in &g.edges {
-            if e.removed || !joinable(e.kind) || [e.a, e.b].iter().any(|n| *n == na || *n == nb) {
-                continue;
+        let mut cur = na;
+        let mut junctions = 0;
+        let mut over: Vec<String> = Vec::new();
+        let last = pts.len() - 2;
+        for (k, w) in pts.windows(2).enumerate() {
+            let (p, q) = (w[0], w[1]);
+            let end_node = if k == last { Some(nb) } else { None };
+            // Crossings with existing roads along this piece.
+            let mut hits: Vec<(i128, i128, EdgeId, PosMm)> = Vec::new();
+            for e in &g.edges {
+                if e.removed
+                    || !joinable(e.kind)
+                    || e.road == Some(rid)
+                    || [e.a, e.b].iter().any(|n| *n == cur || Some(*n) == end_node)
+                {
+                    continue;
+                }
+                let (qa, qb) = (g.node(e.a).pos, g.node(e.b).pos);
+                let Some((pt, t, den)) = segment_crossing(p, q, qa, qb) else {
+                    continue;
+                };
+                let z_new = p.z + ((q.z - p.z) as i128 * t / den) as i64;
+                // The existing road's height where it is crossed, from its
+                // own plan position (not a 3D distance).
+                let z_old = closest_on_segment(pt, qa, qb).0.z;
+                if (z_new - z_old).abs() >= CLEARANCE_MM {
+                    if !over.contains(&e.label) {
+                        over.push(e.label.clone());
+                    }
+                    continue;
+                }
+                if z_new.abs() > 500 || z_old.abs() > 500 {
+                    return Err(format!(
+                        "would meet {} part way up a slope; raise it fully or keep both at ground level",
+                        e.label
+                    ));
+                }
+                hits.push((t, den, e.id, PosMm::new(pt.x, pt.y, 0)));
             }
-            if let Some((pt, t, den)) = segment_crossing(pa, pb, g.node(e.a).pos, g.node(e.b).pos) {
-                crossings.push((t, den, e.id, pt));
+            // Order along the piece (compare t1/d1 < t2/d2 exactly).
+            hits.sort_by(|x, y| (x.0 * y.1).cmp(&(y.0 * x.1)).then(x.2.cmp(&y.2)));
+            for (_, _, e, pt) in &hits {
+                let n = join_at(g, *e, *pt, "junction")?;
+                if n != cur && Some(n) != end_node {
+                    g.add_road_edge(cur, n, kind, &label, Some(rid));
+                    cur = n;
+                    junctions += 1;
+                }
+            }
+            let next = match end_node {
+                Some(n) => n,
+                // A bend or bridge vertex that falls exactly on an existing
+                // road: neither neighbouring piece sees a strict crossing.
+                None => match vertex_on_road(g, q, rid, cur) {
+                    Some((e, z_old)) if (q.z - z_old).abs() >= CLEARANCE_MM => {
+                        let l = g.edge(e).label.clone();
+                        if !over.contains(&l) {
+                            over.push(l);
+                        }
+                        g.add_node(q, "bridge")
+                    }
+                    Some((e, z_old)) if q.z.abs() > 500 || z_old.abs() > 500 => {
+                        return Err(format!(
+                            "would meet {} part way up a slope; raise it fully or keep both at ground level",
+                            g.edge(e).label
+                        ));
+                    }
+                    Some((e, _)) => {
+                        let n = join_at(g, e, PosMm::new(q.x, q.y, 0), "junction")?;
+                        if n != cur {
+                            junctions += 1;
+                        }
+                        n
+                    }
+                    None => g.add_node(q, if q.z > 0 { "bridge" } else { "bend" }),
+                },
+            };
+            if next != cur && !g.connected_directly(cur, next) {
+                g.add_road_edge(cur, next, kind, &label, Some(rid));
+            }
+            cur = next;
+        }
+        let mut msg = format!("built {label}: {} m", len / 1000);
+        if bend.is_some() {
+            msg.push_str(", curved");
+        }
+        if raised {
+            msg.push_str(", on a bridge");
+            if !over.is_empty() {
+                msg.push_str(&format!(" over {}", over.join(", ")));
             }
         }
-        // Order along the new road (compare t1/d1 < t2/d2 exactly).
-        crossings.sort_by(|x, y| (x.0 * y.1).cmp(&(y.0 * x.1)).then(x.2.cmp(&y.2)));
-        let mut chain = vec![na];
-        for (_, _, e, pt) in &crossings {
-            let n = join_at(g, *e, *pt, "junction")?;
-            if n != *chain.last().unwrap() && n != nb {
-                chain.push(n);
-            }
+        if junctions > 0 {
+            msg.push_str(&format!(", {junctions} new junction(s)"));
         }
-        chain.push(nb);
-        let mut sections = 0;
-        for w in chain.windows(2) {
-            if !g.connected_directly(w[0], w[1]) {
-                g.add_edge(w[0], w[1], kind, &label);
-                sections += 1;
-            }
-        }
-        if sections == 0 {
-            return Err("that road already exists".into());
-        }
-        let junctions = chain.len().saturating_sub(2);
-        Ok(format!(
-            "built {label}: {} m{}",
-            len / 1000,
-            if junctions > 0 {
-                format!(", {junctions} new junction(s)")
-            } else {
-                String::new()
-            }
-        ))
+        Ok(msg)
+    }
+
+    /// Name the next road of a kind: "Road 3", "Footpath 1", ...
+    fn road_name(&self, kind: EdgeKind) -> String {
+        let n = self.roads.iter().filter(|r| r.kind == kind).count();
+        format!("{} {}", kind_name(kind), n + 1)
     }
 
     // ------------------------------------------------------------ buildings
@@ -616,5 +771,212 @@ impl World {
                 .unwrap_or(4),
             None => 4,
         }
+    }
+}
+
+// ---------------------------------------------------------------- removal
+
+/// What removing a road would do, shown before the player commits.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct RemovalReport {
+    /// Places that can be reached on foot from the region now but not after.
+    pub cut_off: Vec<PlaceId>,
+    /// Goods-in approaches that lose cart access from the region.
+    pub deliveries_cut: Vec<AccessId>,
+    /// People walking along the road who will take another way.
+    pub rerouted: Vec<ResidentId>,
+    /// People walking along it who will turn back.
+    pub turned_back: Vec<ResidentId>,
+}
+
+enum WalkFix {
+    Reroute(ec_sim_core::Route, PlaceId),
+    TurnBack(ec_sim_core::Route, PlaceId),
+}
+
+impl World {
+    fn road_edges(&self, r: RoadId) -> Vec<EdgeId> {
+        self.graph
+            .edges
+            .iter()
+            .filter(|e| !e.removed && e.road == Some(r))
+            .map(|e| e.id)
+            .collect()
+    }
+
+    /// For a walker whose remaining way uses a removed edge, the new route
+    /// (same start, same walked prefix) to the destination or back home.
+    fn walk_fix(&self, g: &mut Graph, rid: ResidentId) -> Option<Result<WalkFix, ()>> {
+        let ResState::Walking(t) = &self.resident(rid).state else {
+            return None;
+        };
+        if t.route.edges.is_empty() {
+            return None;
+        }
+        let done = (self.tick.saturating_sub(t.depart) as i64) * crate::folk::WALK_MM_PER_TICK;
+        let mut cum = 0;
+        let mut i = 0;
+        while i + 1 < t.route.edges.len() && cum + g.edge(t.route.edges[i]).length_mm <= done {
+            cum += g.edge(t.route.edges[i]).length_mm;
+            i += 1;
+        }
+        // They finish the piece they are on; only the way ahead matters.
+        if !t.route.edges[i + 1..].iter().any(|e| g.edge(*e).removed) {
+            return None;
+        }
+        let here = t.route.nodes[i + 1];
+        let prefix_len = cum + g.edge(t.route.edges[i]).length_mm;
+        let join = |p: ec_sim_core::Route| ec_sim_core::Route {
+            nodes: t.route.nodes[..=i + 1]
+                .iter()
+                .chain(&p.nodes[1..])
+                .copied()
+                .collect(),
+            edges: t.route.edges[..=i]
+                .iter()
+                .chain(&p.edges)
+                .copied()
+                .collect(),
+            length_mm: prefix_len + p.length_mm,
+        };
+        if let Ok(p) = g.route(here, self.place(t.to).node, crate::geo::Mode::Walk) {
+            return Some(Ok(WalkFix::Reroute(join(p), t.to)));
+        }
+        if let Ok(p) = g.route(here, self.place(t.from).node, crate::geo::Mode::Walk) {
+            return Some(Ok(WalkFix::TurnBack(join(p), t.from)));
+        }
+        Some(Err(()))
+    }
+
+    /// Check a road removal and report its consequences.
+    pub fn preview_remove_road(&self, r: RoadId) -> Result<RemovalReport, String> {
+        let road = self.roads.get(r.index()).ok_or("no such road")?;
+        if road.removed {
+            return Err(format!("{} is already gone", road.name));
+        }
+        let edges = self.road_edges(r);
+        if let Some(e) = edges
+            .iter()
+            .find(|e| self.graph.edge(**e).closed_by.is_some())
+        {
+            return Err(format!(
+                "{} is closed for repair; wait until the works finish",
+                self.graph.edge(*e).label
+            ));
+        }
+        let mut g = self.graph.clone();
+        for e in &edges {
+            g.edges[e.index()].removed = true;
+        }
+        let mut rep = RemovalReport::default();
+        if let Some(gw) = self.gateway_place() {
+            let from = self.place(gw).node;
+            let (before, after) = (
+                self.graph.reachable_from(from, crate::geo::Mode::Walk),
+                g.reachable_from(from, crate::geo::Mode::Walk),
+            );
+            for p in &self.places {
+                if p.id != gw && before[p.node.index()] && !after[p.node.index()] {
+                    rep.cut_off.push(p.id);
+                }
+            }
+            let (before, after) = (
+                self.graph.reachable_from(from, crate::geo::Mode::Cart),
+                g.reachable_from(from, crate::geo::Mode::Cart),
+            );
+            for a in self
+                .accesses
+                .iter()
+                .filter(|a| a.kind == AccessKind::Service)
+            {
+                if before[a.node.index()] && !after[a.node.index()] {
+                    rep.deliveries_cut.push(a.id);
+                }
+            }
+        }
+        let mut stranded = 0;
+        for res in &self.residents {
+            match self.walk_fix(&mut g, res.id) {
+                None => {}
+                Some(Ok(WalkFix::Reroute(..))) => rep.rerouted.push(res.id),
+                Some(Ok(WalkFix::TurnBack(..))) => rep.turned_back.push(res.id),
+                Some(Err(())) => stranded += 1,
+            }
+        }
+        if stranded > 0 {
+            return Err(format!(
+                "{stranded} people walking on it would be stranded with no way on or back; wait for them to pass"
+            ));
+        }
+        Ok(rep)
+    }
+
+    pub(crate) fn cmd_remove_road(&mut self, r: RoadId) -> Result<String, String> {
+        let rep = self.preview_remove_road(r)?;
+        for e in self.road_edges(r) {
+            self.graph.edges[e.index()].removed = true;
+        }
+        self.roads[r.index()].removed = true;
+        let name = self.roads[r.index()].name.clone();
+        let mut g = self.graph.clone();
+        for rid in rep.rerouted.iter().chain(&rep.turned_back) {
+            let fix = self.walk_fix(&mut g, *rid);
+            let (route, to, note) = match fix {
+                Some(Ok(WalkFix::Reroute(route, to))) => {
+                    (route, to, format!("took another way: {name} was removed"))
+                }
+                Some(Ok(WalkFix::TurnBack(route, to))) => (
+                    route,
+                    to,
+                    format!("turned back: {name} was removed and there is no other way"),
+                ),
+                _ => continue,
+            };
+            let res = &mut self.residents[rid.index()];
+            let ResState::Walking(t) = &mut res.state else {
+                continue;
+            };
+            let speed = crate::folk::WALK_MM_PER_TICK;
+            t.arrive = t.depart + ((route.length_mm + speed - 1) / speed) as ec_sim_core::Tick;
+            if to != t.to {
+                t.purpose = if to == res.home {
+                    Purpose::Home
+                } else {
+                    Purpose::Leisure
+                };
+            }
+            t.to = to;
+            t.route = route;
+            let arrive = t.arrive.max(self.tick);
+            res.trip_seq += 1;
+            res.last_note = note;
+            let seq = res.trip_seq;
+            self.schedule(
+                arrive,
+                crate::world::Event::Arrive {
+                    resident: *rid,
+                    seq,
+                },
+            );
+        }
+        self.network_changed();
+        let mut msg = format!("removed {name}");
+        let n = |v: usize, what: &str| format!("; {v} {what}");
+        if !rep.cut_off.is_empty() {
+            msg.push_str(&n(
+                rep.cut_off.len(),
+                "place(s) can no longer be reached on foot",
+            ));
+        }
+        if !rep.deliveries_cut.is_empty() {
+            msg.push_str(&n(rep.deliveries_cut.len(), "goods-in(s) lost cart access"));
+        }
+        if !rep.rerouted.is_empty() {
+            msg.push_str(&n(rep.rerouted.len(), "walker(s) took another way"));
+        }
+        if !rep.turned_back.is_empty() {
+            msg.push_str(&n(rep.turned_back.len(), "walker(s) turned back"));
+        }
+        Ok(msg)
     }
 }

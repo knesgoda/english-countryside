@@ -1,7 +1,7 @@
 //! Geography: a small layered network graph with per-mode permissions and
 //! closures, plus deterministic routing.
 
-use ec_sim_core::ids::{BuildingId, EdgeId, NodeId, RepairId};
+use ec_sim_core::ids::{BuildingId, EdgeId, NodeId, RepairId, RoadId};
 pub use ec_sim_core::Route;
 use ec_sim_core::{Dec, DecodeError, Enc, Persist, PosMm};
 use std::cmp::Reverse;
@@ -96,6 +96,8 @@ pub struct Edge {
     pub closed_by: Option<RepairId>,
     /// Removed edges stay as tombstones so that IDs are never reused.
     pub removed: bool,
+    /// The road object this edge belongs to, if any (split pieces keep it).
+    pub road: Option<RoadId>,
 }
 
 impl Edge {
@@ -167,6 +169,16 @@ impl Graph {
         id
     }
     pub fn add_edge(&mut self, a: NodeId, b: NodeId, kind: EdgeKind, label: &str) -> EdgeId {
+        self.add_road_edge(a, b, kind, label, None)
+    }
+    pub fn add_road_edge(
+        &mut self,
+        a: NodeId,
+        b: NodeId,
+        kind: EdgeKind,
+        label: &str,
+        road: Option<RoadId>,
+    ) -> EdgeId {
         let id = EdgeId(self.edges.len() as u32);
         let length_mm = self.nodes[a.index()]
             .pos
@@ -181,6 +193,7 @@ impl Graph {
             label: label.to_string(),
             closed_by: None,
             removed: false,
+            road,
         });
         self.adjacency[a.index()].push(id);
         self.adjacency[b.index()].push(id);
@@ -206,8 +219,8 @@ impl Graph {
         debug_assert!(!old.removed && old.closed_by.is_none());
         self.edges[e.index()].removed = true;
         let n = self.add_node(pos, node_label);
-        self.add_edge(old.a, n, old.kind, &old.label);
-        self.add_edge(n, old.b, old.kind, &old.label);
+        self.add_road_edge(old.a, n, old.kind, &old.label, old.road);
+        self.add_road_edge(n, old.b, old.kind, &old.label, old.road);
         n
     }
 
@@ -372,6 +385,7 @@ impl Persist for Edge {
         e.str(&self.label);
         e.opt(&self.closed_by);
         e.bool(self.removed);
+        e.opt(&self.road);
     }
     fn load(d: &mut Dec) -> Result<Self, DecodeError> {
         Ok(Edge {
@@ -383,7 +397,30 @@ impl Persist for Edge {
             label: d.str()?,
             closed_by: d.opt()?,
             removed: d.bool()?,
+            road: d.opt()?,
         })
+    }
+}
+
+/// Edge as written before road objects existed (saves up to graph format 1).
+struct LegacyEdge(Edge);
+
+impl Persist for LegacyEdge {
+    fn save(&self, _e: &mut Enc) {
+        unreachable!("legacy edges are only read")
+    }
+    fn load(d: &mut Dec) -> Result<Self, DecodeError> {
+        Ok(LegacyEdge(Edge {
+            id: d.get()?,
+            a: d.get()?,
+            b: d.get()?,
+            kind: EdgeKind::from_code(d.u32()?)?,
+            length_mm: d.i64()?,
+            label: d.str()?,
+            closed_by: d.opt()?,
+            removed: d.bool()?,
+            road: None,
+        }))
     }
 }
 
@@ -404,7 +441,7 @@ impl Persist for Footprint {
 
 impl Persist for Graph {
     fn save(&self, e: &mut Enc) {
-        e.tag("graph");
+        e.tag("graph2");
         e.vec(&self.nodes);
         e.nl();
         e.vec(&self.edges);
@@ -414,9 +451,19 @@ impl Persist for Graph {
         e.nl();
     }
     fn load(d: &mut Dec) -> Result<Self, DecodeError> {
-        d.expect("graph")?;
-        let nodes: Vec<Node> = d.vec()?;
-        let edges: Vec<Edge> = d.vec()?;
+        let nodes: Vec<Node>;
+        let edges: Vec<Edge>;
+        match d.tag()? {
+            "graph2" => {
+                nodes = d.vec()?;
+                edges = d.vec()?;
+            }
+            "graph" => {
+                nodes = d.vec()?;
+                edges = d.vec::<LegacyEdge>()?.into_iter().map(|e| e.0).collect();
+            }
+            t => return Err(DecodeError(format!("bad graph tag `{t}`"))),
+        }
         let footprints = d.vec()?;
         let path_requests = d.u64()?;
         let mut adjacency = vec![Vec::new(); nodes.len()];
