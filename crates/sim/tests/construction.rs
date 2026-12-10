@@ -255,3 +255,29 @@ fn dense_district_fixture_builds_by_commands() {
         .graph
         .reachable(gw, w.access(shop.service_access).node, Mode::Cart));
 }
+
+#[test]
+fn later_lane_can_reach_an_unconnected_goods_in() {
+    let mut w = World::blank(5);
+    road(&mut w, (300, 0), (150, 0), EdgeKind::Street).unwrap();
+    place(&mut w, "ec.shop_with_flat", 200, 6, 0).unwrap();
+    let gw = w.place(w.gateway_place().unwrap()).node;
+    let svc = w.access(w.shops[0].service_access).node;
+    assert!(!w.graph.reachable(gw, svc, Mode::Cart));
+    road(&mut w, (215, 0), (215, 18), EdgeKind::ServiceLane).unwrap();
+    road(&mut w, (215, 18), (200, 18), EdgeKind::ServiceLane).unwrap();
+    assert!(
+        w.graph.reachable(gw, svc, Mode::Cart),
+        "lane joined the goods-in"
+    );
+}
+
+#[test]
+fn road_along_an_existing_road_is_refused() {
+    let mut w = World::blank(5);
+    let e = road(&mut w, (290, 0), (410, 0), EdgeKind::Street).unwrap_err();
+    assert!(e.contains("would run along Regional road"), "{e}");
+    // Extending a road straight on from its end is fine.
+    road(&mut w, (300, 0), (200, 0), EdgeKind::Street).unwrap();
+    road(&mut w, (200, 0), (120, 0), EdgeKind::Street).unwrap();
+}

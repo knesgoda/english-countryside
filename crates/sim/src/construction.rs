@@ -45,13 +45,14 @@ enum Anchor {
 fn resolve(g: &Graph, p: PosMm) -> Anchor {
     let mut best: Option<(i64, NodeId)> = None;
     for n in &g.nodes {
-        if !g.is_network_node(n.id) {
-            continue;
-        }
-        let joins = g.adjacency[n.id.index()].iter().any(|e| {
-            let e = g.edge(*e);
-            !e.removed && joinable(e.kind)
-        });
+        // A node with no edges is a door waiting for a road (for example a
+        // goods-in placed before its service lane): roads may join it.
+        let joins = n.pos.z == 0
+            && (!g.is_network_node(n.id)
+                || g.adjacency[n.id.index()].iter().any(|e| {
+                    let e = g.edge(*e);
+                    !e.removed && joinable(e.kind)
+                }));
         let d = n.pos.dist_mm(p);
         if joins && d <= SNAP_MM && best.is_none_or(|(bd, _)| d < bd) {
             best = Some((d, n.id));
@@ -120,6 +121,24 @@ fn apply_anchor(g: &mut Graph, a: Anchor, label: &str) -> Result<NodeId, String>
         Anchor::OnEdge(e, q) => join_at(g, e, q, label),
         Anchor::Free(p) => Ok(g.add_node(p, label)),
     }
+}
+
+/// True if segment q lies along segment p (within 0.5 m of its line) and the
+/// two share more than a metre of length.
+fn collinear_overlap(p1: PosMm, p2: PosMm, q1: PosMm, q2: PosMm) -> bool {
+    let (rx, ry) = ((p2.x - p1.x) as i128, (p2.y - p1.y) as i128);
+    let len2 = rx * rx + ry * ry;
+    if len2 == 0 {
+        return false;
+    }
+    let len = ec_sim_core::isqrt(len2 as u128) as i128;
+    let off = |q: PosMm| ((q.x - p1.x) as i128 * ry - (q.y - p1.y) as i128 * rx).abs() / len;
+    if off(q1) > 500 || off(q2) > 500 {
+        return false;
+    }
+    let t = |q: PosMm| ((q.x - p1.x) as i128 * rx + (q.y - p1.y) as i128 * ry) / len;
+    let (a, b) = (t(q1).min(t(q2)), t(q1).max(t(q2)));
+    a.max(0) + (MERGE_MM as i128) < b.min(len)
 }
 
 /// Rotate a local offset by quarter turns (counter-clockwise).
@@ -214,8 +233,13 @@ impl World {
             .count();
         let label = format!("{} {}", kind_name(kind), built_before + 1);
         let ra = resolve(g, a);
+        let a_free = matches!(ra, Anchor::Free(_));
         let na = apply_anchor(g, ra, "junction")?;
-        let rb = resolve(g, b);
+        let rb = match resolve(g, b) {
+            // A loose end just made for this road is not a door to join.
+            Anchor::Node(n) if a_free && n == na => Anchor::Free(b),
+            r => r,
+        };
         let nb = apply_anchor(g, rb, "junction")?;
         if na == nb {
             return Err("both ends meet at the same point".into());
@@ -248,6 +272,17 @@ impl World {
         }
         if g.connected_directly(na, nb) {
             return Err("those points are already joined".into());
+        }
+        // A road laid along an existing one would look joined but not be.
+        if let Some(e) = g.edges.iter().find(|e| {
+            !e.removed
+                && joinable(e.kind)
+                && collinear_overlap(pa, pb, g.node(e.a).pos, g.node(e.b).pos)
+        }) {
+            return Err(format!(
+                "would run along {}; start or end on it instead",
+                e.label
+            ));
         }
         // Crossings with existing roads become junctions.
         let mut crossings: Vec<(i128, i128, EdgeId, PosMm)> = Vec::new();

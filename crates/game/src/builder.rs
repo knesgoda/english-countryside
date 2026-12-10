@@ -55,6 +55,8 @@ struct Village {
     spawned_buildings: usize,
     spawned_accesses: usize,
     spawned_residents: usize,
+    /// Set after loading a save: scenery and people are rebuilt from scratch.
+    reload: bool,
     defs: Vec<content::BuildingDef>,
 }
 
@@ -111,6 +113,7 @@ pub fn run(out_dir: PathBuf) {
             spawned_buildings: 0,
             spawned_accesses: 0,
             spawned_residents: 0,
+            reload: false,
             defs: content::catalogue(),
         })
         .add_systems(Startup, setup)
@@ -312,6 +315,11 @@ fn input(
             Ok(w) => {
                 let h = w.state_hash();
                 v.w = w;
+                // Everything drawn from the old world goes; spawn_new rebuilds it.
+                v.reload = true;
+                v.inspect = Inspect::Village;
+                v.road_start = None;
+                v.preview_key = None;
                 v.msg(format!("Loaded {} (hash {h:016x})", path.display()));
             }
             Err(e) => v.msg(format!("Load failed: {e}")),
@@ -432,7 +440,17 @@ fn spawn_new(
     mut meshes: ResMut<Assets<Mesh>>,
     mut mats: ResMut<Assets<StandardMaterial>>,
     mut v: ResMut<Village>,
+    old: Query<Entity, Or<(With<SceneryVis>, With<ResidentVis>)>>,
 ) {
+    if v.reload {
+        for e in &old {
+            commands.entity(e).despawn();
+        }
+        v.reload = false;
+        v.spawned_buildings = 0;
+        v.spawned_accesses = 0;
+        v.spawned_residents = 0;
+    }
     let mut mat = |c: Color| {
         mats.add(StandardMaterial {
             base_color: c,
@@ -681,7 +699,9 @@ fn village_text(w: &SimWorld) -> String {
 }
 
 fn building_text(w: &SimWorld, b: u32) -> String {
-    let b = &w.buildings[b as usize];
+    let Some(b) = w.buildings.get(b as usize) else {
+        return village_text(w);
+    };
     let def = w
         .building_defs
         .get(b.id.index())
@@ -733,7 +753,9 @@ fn building_text(w: &SimWorld, b: u32) -> String {
 }
 
 fn resident_text(w: &SimWorld, r: u32) -> String {
-    let r = &w.residents[r as usize];
+    let Some(r) = w.residents.get(r as usize) else {
+        return village_text(w);
+    };
     let now = match &r.state {
         ResState::At(p) => format!("at {}", w.place(*p).name),
         ResState::Walking(t) => format!(
