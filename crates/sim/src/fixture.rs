@@ -5,11 +5,10 @@
 
 use crate::geo::{EdgeKind, Footprint, Graph};
 use crate::model::*;
-use crate::world::{Event, MotionAuthority, World};
+use crate::world::{Event, World};
 use ec_sim_core::ids::*;
 use ec_sim_core::time::at;
 use ec_sim_core::{PosMm, SimRng, Tick, TICKS_PER_HOUR, TICKS_PER_MINUTE};
-use std::collections::BTreeMap;
 
 /// Frozen seed for the acceptance run. Change only with a recorded decision.
 pub const ACCEPTANCE_SEED: u64 = 0x00EC_0001_5EED;
@@ -47,7 +46,7 @@ pub fn m(x: i64, y: i64) -> PosMm {
     PosMm::new(x * 1000, y * 1000, 0)
 }
 
-const SURNAMES: &[&str] = &[
+pub(crate) const SURNAMES: &[&str] = &[
     "Ashby",
     "Bramley",
     "Cotter",
@@ -89,7 +88,7 @@ const SURNAMES: &[&str] = &[
     "Orchard",
     "Pitman",
 ];
-const GIVEN: &[&str] = &[
+pub(crate) const GIVEN: &[&str] = &[
     "Ada", "Albert", "Alice", "Arthur", "Beatrice", "Bertie", "Clara", "Cyril", "Daisy", "Edwin",
     "Edith", "Ernest", "Florence", "Frank", "Grace", "Harold", "Hazel", "Imogen", "Ivy", "Jack",
     "Joan", "Leonard", "Lily", "Mabel", "Martha", "Neville", "Olive", "Percy", "Phyllis", "Ralph",
@@ -116,6 +115,7 @@ impl Builder {
             units: vec![],
             accesses: vec![],
         });
+        self.w.building_defs.push("ec.legacy".into());
         if let Some((x0, y0, x1, y1)) = fp {
             self.w.graph.footprints.push(Footprint {
                 building: id,
@@ -205,32 +205,7 @@ fn nearest(g: &Graph, candidates: &[NodeId], p: PosMm) -> NodeId {
 /// Build the acceptance fixture for `seed`. Use `ACCEPTANCE_SEED` for acceptance runs.
 pub fn build(seed: u64) -> (World, FixtureRefs) {
     let mut b = Builder {
-        w: World {
-            seed,
-            tick: 0,
-            motion: MotionAuthority::StandIn,
-            graph: Graph::default(),
-            buildings: vec![],
-            units: vec![],
-            accesses: vec![],
-            places: vec![],
-            shops: vec![],
-            households: vec![],
-            residents: vec![],
-            jobs: vec![],
-            carts: vec![],
-            payloads: vec![],
-            shipments: vec![],
-            repairs: vec![],
-            depot_stock: 0,
-            ledger: vec![],
-            journal: vec![],
-            events: BTreeMap::new(),
-            event_seq: 0,
-            trace: vec![],
-            trace_enabled: false,
-            rejected_motion: 0,
-        },
+        w: World::empty(seed),
         rng: SimRng::stream(seed, "fixture", 0),
     };
 

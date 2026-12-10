@@ -2,6 +2,9 @@
 //! playable village slice. No rendering, windowing or engine dependency.
 
 pub mod acceptance;
+pub mod blank;
+pub mod construction;
+pub mod content;
 pub mod diag;
 pub mod fixture;
 pub mod folk;
@@ -9,6 +12,7 @@ pub mod geo;
 pub mod logistics;
 pub mod model;
 pub mod persist;
+pub mod settlement;
 pub mod world;
 
 pub use diag::{DeliveryState, Diagnosis};

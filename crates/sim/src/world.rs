@@ -1,9 +1,10 @@
 //! The authoritative world: state, scheduler, commands, journal, save/load.
 
-use crate::geo::Graph;
+use crate::geo::{EdgeKind, Graph};
 use crate::model::*;
+use crate::settlement::Settlement;
 use ec_sim_core::ids::*;
-use ec_sim_core::{persist_unit_enum, Dec, DecodeError, Enc, Persist, StateHasher, Tick};
+use ec_sim_core::{persist_unit_enum, Dec, DecodeError, Enc, Persist, PosMm, StateHasher, Tick};
 use std::collections::BTreeMap;
 
 pub const SAVE_MAGIC: &str = "ECSAVE";
@@ -53,6 +54,8 @@ pub enum Event {
     RepairEnd {
         repair: RepairId,
     },
+    /// Hourly check for households arriving from the region.
+    SettlementTick,
 }
 
 impl Persist for Event {
@@ -100,6 +103,7 @@ impl Persist for Event {
                 e.tag("repend");
                 e.put(repair)
             }
+            Event::SettlementTick => e.tag("settle"),
         }
     }
     fn load(d: &mut Dec) -> Result<Self, DecodeError> {
@@ -126,6 +130,7 @@ impl Persist for Event {
             },
             "repstart" => Event::RepairStart { repair: d.get()? },
             "repend" => Event::RepairEnd { repair: d.get()? },
+            "settle" => Event::SettlementTick,
             t => return Err(DecodeError(format!("bad event `{t}`"))),
         })
     }
@@ -151,6 +156,25 @@ pub enum Command {
         shipment: ShipmentId,
         phase: Phase,
         attempt: u32,
+    },
+    /// Build a straight road section between two points. Ends snap to nearby
+    /// roads; crossings become junctions.
+    BuildRoad {
+        a: PosMm,
+        b: PosMm,
+        kind: EdgeKind,
+    },
+    /// Place a building from the catalogue with its front centre at `front`,
+    /// turned `rot` quarter turns counter-clockwise.
+    PlaceBuilding {
+        def: String,
+        front: PosMm,
+        rot: u32,
+    },
+    /// Allow or stop households arriving from the region.
+    SetSettlement {
+        enabled: bool,
+        max_households: u32,
     },
 }
 
@@ -184,6 +208,26 @@ impl Persist for Command {
                 e.put(phase);
                 e.u32(*attempt)
             }
+            Command::BuildRoad { a, b, kind } => {
+                e.tag("road");
+                e.put(a);
+                e.put(b);
+                e.u32(kind.code())
+            }
+            Command::PlaceBuilding { def, front, rot } => {
+                e.tag("building");
+                e.str(def);
+                e.put(front);
+                e.u32(*rot)
+            }
+            Command::SetSettlement {
+                enabled,
+                max_households,
+            } => {
+                e.tag("settlement");
+                e.bool(*enabled);
+                e.u32(*max_households)
+            }
         }
     }
     fn load(d: &mut Dec) -> Result<Self, DecodeError> {
@@ -199,6 +243,20 @@ impl Persist for Command {
                 shipment: d.get()?,
                 phase: d.get()?,
                 attempt: d.u32()?,
+            },
+            "road" => Command::BuildRoad {
+                a: d.get()?,
+                b: d.get()?,
+                kind: EdgeKind::from_code(d.u32()?)?,
+            },
+            "building" => Command::PlaceBuilding {
+                def: d.str()?,
+                front: d.get()?,
+                rot: d.u32()?,
+            },
+            "settlement" => Command::SetSettlement {
+                enabled: d.bool()?,
+                max_households: d.u32()?,
             },
             t => return Err(DecodeError(format!("bad command `{t}`"))),
         })
@@ -228,6 +286,8 @@ pub struct World {
     pub motion: MotionAuthority,
     pub graph: Graph,
     pub buildings: Vec<Building>,
+    /// Catalogue definition each building was placed from, by building index.
+    pub building_defs: Vec<String>,
     pub units: Vec<Unit>,
     pub accesses: Vec<AccessPoint>,
     pub places: Vec<Place>,
@@ -245,6 +305,7 @@ pub struct World {
     /// Pending events keyed by (due tick, insertion sequence).
     pub events: BTreeMap<(Tick, u64), Event>,
     pub event_seq: u64,
+    pub settlement: Settlement,
     /// Transient human-readable trace. Not part of saved state or the hash.
     pub trace: Vec<String>,
     pub trace_enabled: bool,
@@ -328,6 +389,7 @@ impl World {
             Event::CartNode { cart, seq } => self.on_cart_node(cart, seq),
             Event::RepairStart { repair } => self.on_repair_start(repair),
             Event::RepairEnd { repair } => self.on_repair_end(repair),
+            Event::SettlementTick => self.on_settlement_tick(),
         }
     }
 
@@ -351,6 +413,15 @@ impl World {
                     self.complete_motion_step(*shipment, *phase, *attempt, "external")
                 }
             }
+            Command::BuildRoad { a, b, kind } => self.cmd_build_road(*a, *b, *kind),
+            Command::PlaceBuilding { def, front, rot } => {
+                let def = def.clone();
+                self.cmd_place_building(&def, *front, *rot)
+            }
+            Command::SetSettlement {
+                enabled,
+                max_households,
+            } => self.cmd_set_settlement(*enabled, *max_households),
         };
         let (accepted, message) = match &result {
             Ok(m) => (true, m.clone()),
@@ -417,12 +488,14 @@ impl World {
             events.insert((t, s), ev);
         }
         d.expect("end")?;
+        let building_defs = vec!["ec.legacy".to_string(); buildings.len()];
         Ok(World {
             seed,
             tick,
             motion,
             graph,
             buildings,
+            building_defs,
             units,
             accesses,
             places,
@@ -439,6 +512,7 @@ impl World {
             journal,
             events,
             event_seq,
+            settlement: Settlement::default(),
             trace: Vec::new(),
             trace_enabled: false,
             rejected_motion: 0,
@@ -496,6 +570,29 @@ pub fn command_label(c: &Command) -> String {
                 "confirm motion {shipment} '{}' attempt {attempt}",
                 phase.label()
             )
+        }
+        Command::BuildRoad { a, b, kind } => format!(
+            "build {} from ({:.1}, {:.1}) to ({:.1}, {:.1})",
+            kind.label(),
+            a.x as f64 / 1000.0,
+            a.y as f64 / 1000.0,
+            b.x as f64 / 1000.0,
+            b.y as f64 / 1000.0
+        ),
+        Command::PlaceBuilding { def, front, rot } => format!(
+            "place {def} at ({:.1}, {:.1}) turned {rot}",
+            front.x as f64 / 1000.0,
+            front.y as f64 / 1000.0
+        ),
+        Command::SetSettlement {
+            enabled,
+            max_households,
+        } => {
+            if *enabled {
+                format!("welcome newcomers (up to {max_households} households)")
+            } else {
+                "stop newcomers".into()
+            }
         }
     }
 }

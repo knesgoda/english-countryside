@@ -16,7 +16,7 @@ impl World {
     pub(crate) fn plan_day(&mut self, day: u64) {
         let day_start = (day - 1) * TICKS_PER_DAY;
         self.schedule(day_start + TICKS_PER_DAY, Event::PlanDay { day: day + 1 });
-        let shop_place = self.shops[0].place;
+        let shop_place = self.shops.first().map(|s| s.place);
         let pub_place = self
             .places
             .iter()
@@ -55,7 +55,9 @@ impl World {
                 );
                 let after = job.end_tod;
                 if after < min(17, 45) && rng.chance(45) {
-                    go(after, shop_place, Purpose::Shopping);
+                    if let Some(sp) = shop_place {
+                        go(after, sp, Purpose::Shopping);
+                    }
                 }
                 go(after, home, Purpose::Home);
                 if after < min(19, 0) && rng.chance(20) {
@@ -88,8 +90,10 @@ impl World {
             } else if r.age > 16 {
                 if rng.chance(70) {
                     let t = min(8, 0) + rng.below(9 * 60) * TICKS_PER_MINUTE;
-                    go(t, shop_place, Purpose::Shopping);
-                    go(t + 25 * TICKS_PER_MINUTE, home, Purpose::Home);
+                    if let Some(sp) = shop_place {
+                        go(t, sp, Purpose::Shopping);
+                        go(t + 25 * TICKS_PER_MINUTE, home, Purpose::Home);
+                    }
                 }
                 if rng.chance(20) {
                     if let Some(c) = church {
