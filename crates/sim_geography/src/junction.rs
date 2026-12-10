@@ -477,3 +477,54 @@ impl Junctions {
         self.conflicts.iter().filter(move |c| c.a == m || c.b == m)
     }
 }
+
+impl Junctions {
+    /// Player edit: set the sign on one approach. The junction keeps manual
+    /// controls from then on.
+    pub fn set_sign(&mut self, a: ApproachId, sign: Sign) -> Result<String, String> {
+        let ap = self
+            .approaches
+            .get(a.index())
+            .filter(|ap| !ap.removed)
+            .ok_or_else(|| format!("{a} is not a current approach"))?;
+        let j = ap.junction;
+        let ap = &mut self.approaches[a.index()];
+        ap.sign = sign;
+        ap.priority = sign == Sign::None;
+        self.junctions[j.index()].manual = true;
+        Ok(format!("{a} at {j}: {}", sign.label()))
+    }
+
+    pub fn set_crossing(&mut self, c: CrossingId, kind: CrossingKind) -> Result<String, String> {
+        let x = self
+            .crossings
+            .get(c.index())
+            .filter(|x| !x.removed)
+            .ok_or_else(|| format!("{c} is not a current crossing"))?;
+        let j = x.junction;
+        self.crossings[c.index()].kind = kind;
+        self.junctions[j.index()].manual = true;
+        Ok(format!(
+            "{c} at {j}: {}",
+            match kind {
+                CrossingKind::Unmarked => "unmarked crossing",
+                CrossingKind::Zebra => "zebra crossing",
+                CrossingKind::Signal => "signal-controlled crossing",
+            }
+        ))
+    }
+
+    /// Back to automatic defaults: main-road priority, Give Way elsewhere,
+    /// unmarked crossings.
+    pub fn reset(&mut self, j: JunctionId) -> Result<String, String> {
+        if self.junctions.get(j.index()).is_none_or(|x| x.removed) {
+            return Err(format!("{j} is not a current junction"));
+        }
+        self.junctions[j.index()].manual = false;
+        self.set_defaults(j);
+        for c in self.crossings.iter_mut().filter(|c| c.junction == j) {
+            c.kind = CrossingKind::Unmarked;
+        }
+        Ok(format!("{j} reset to automatic controls"))
+    }
+}

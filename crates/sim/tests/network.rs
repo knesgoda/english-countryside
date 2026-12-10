@@ -261,3 +261,163 @@ fn junction_ids_survive_edits_and_replay() {
     let l = World::load_string(&w.save_string()).unwrap();
     assert_eq!(l.save_string(), w.save_string());
 }
+
+/// Two ways from the regional road to a cottage: A then D (short), or the
+/// curved B then D (long). The cottage door is on D.
+fn two_ways() -> World {
+    let mut w = World::blank(4);
+    road(&mut w, (300, 0), (200, 0)).unwrap(); // Road 1 (A)
+    road(&mut w, (200, 0), (100, 0)).unwrap(); // Road 2 (D)
+    w.submit(Command::BuildRoad {
+        a: m(300, 0),
+        b: m(100, 0),
+        kind: EdgeKind::Street,
+        bend: Some(m(200, 80)),
+        raised: false,
+    })
+    .unwrap(); // Road 3 (B)
+    w.submit(Command::PlaceBuilding {
+        def: "ec.cottage".into(),
+        front: m(130, -6),
+        rot: 2,
+    })
+    .unwrap();
+    w.submit(Command::SetSettlement {
+        enabled: true,
+        max_households: 1,
+    })
+    .unwrap();
+    w.run_until(40);
+    assert!(w
+        .residents
+        .iter()
+        .all(|r| matches!(r.state, ec_sim::model::ResState::Walking(_))));
+    w
+}
+
+#[test]
+fn removing_a_road_reroutes_walkers() {
+    use ec_sim::model::ResState;
+    let mut w = two_ways();
+    let a = w.roads[0].id;
+    let rep = w.preview_remove_road(a).unwrap();
+    assert!(rep.cut_off.is_empty(), "{:?}", rep.cut_off);
+    assert_eq!(rep.rerouted.len(), w.residents.len());
+    let msg = w.submit(Command::RemoveRoad { road: a }).unwrap();
+    assert!(msg.contains("took another way"), "{msg}");
+    assert!(
+        w.check_invariants().is_empty(),
+        "{:?}",
+        w.check_invariants()
+    );
+    let b = w.roads[2].id;
+    for r in &w.residents {
+        let ResState::Walking(t) = &r.state else {
+            panic!()
+        };
+        assert!(
+            t.route
+                .edges
+                .iter()
+                .any(|e| w.graph.edge(*e).road == Some(b)),
+            "via the curve"
+        );
+    }
+    w.run_until(3_600);
+    let home = w.households[0].home;
+    assert!(w.residents.iter().all(|r| r.state == ResState::At(home)));
+    // Junction at (200, 0) lost its arm and is no longer a junction.
+    assert!(w.junctions.junction_at(node_at(&w, 200, 0)).is_none());
+    // Removing it again is refused; so is a road with no record.
+    assert!(w.submit(Command::RemoveRoad { road: a }).is_err());
+}
+
+#[test]
+fn removing_the_last_way_warns_and_turns_walkers_back() {
+    use ec_sim::model::ResState;
+    let mut w = two_ways();
+    let d = w.roads[1].id;
+    let rep = w.preview_remove_road(d).unwrap();
+    let home = w.households[0].home;
+    assert_eq!(rep.cut_off, vec![home]);
+    assert_eq!(rep.turned_back.len(), w.residents.len());
+    let msg = w.submit(Command::RemoveRoad { road: d }).unwrap();
+    assert!(
+        msg.contains("can no longer be reached") && msg.contains("turned back"),
+        "{msg}"
+    );
+    w.run_until(3_600);
+    let gw = w.gateway_place().unwrap();
+    assert!(w.residents.iter().all(|r| r.state == ResState::At(gw)));
+    assert!(
+        w.check_invariants().is_empty(),
+        "{:?}",
+        w.check_invariants()
+    );
+    // Saves and replay agree after removals.
+    let l = World::load_string(&w.save_string()).unwrap();
+    assert_eq!(l.save_string(), w.save_string());
+}
+
+#[test]
+fn junction_controls_edit_persist_and_reset() {
+    let mut w = rural_t();
+    let j = w.junctions.junctions[0].clone();
+    let main = *j
+        .approaches
+        .iter()
+        .find(|a| w.junctions.approach(**a).priority)
+        .unwrap();
+    let minor = *j
+        .approaches
+        .iter()
+        .find(|a| !w.junctions.approach(**a).priority)
+        .unwrap();
+    w.submit(Command::SetApproachSign {
+        approach: minor,
+        sign: Sign::Stop,
+    })
+    .unwrap();
+    w.submit(Command::SetApproachSign {
+        approach: main,
+        sign: Sign::GiveWay,
+    })
+    .unwrap();
+    let x = w
+        .junctions
+        .crossings
+        .iter()
+        .find(|c| c.approach == minor)
+        .unwrap()
+        .id;
+    w.submit(Command::SetCrossing {
+        crossing: x,
+        kind: CrossingKind::Zebra,
+    })
+    .unwrap();
+    assert!(w.junctions.junctions[0].manual);
+    // A nearby edit that splits an arm keeps the manual controls.
+    road(&mut w, (250, 0), (250, 40)).unwrap();
+    assert_eq!(w.junctions.approach(minor).sign, Sign::Stop);
+    assert_eq!(w.junctions.approach(main).sign, Sign::GiveWay);
+    assert_eq!(w.junctions.crossings[x.index()].kind, CrossingKind::Zebra);
+    let l = World::load_string(&w.save_string()).unwrap();
+    assert_eq!(l.junctions, w.junctions);
+    // Reset restores defaults.
+    w.submit(Command::ResetJunction { junction: j.id }).unwrap();
+    assert_eq!(w.junctions.approach(minor).sign, Sign::GiveWay);
+    assert_eq!(w.junctions.approach(main).sign, Sign::None);
+    assert_eq!(
+        w.junctions.crossings[x.index()].kind,
+        CrossingKind::Unmarked
+    );
+    // Edits on things that are gone are refused.
+    assert!(w
+        .submit(Command::SetApproachSign {
+            approach: ec_sim_core::ids::ApproachId(999),
+            sign: Sign::Stop
+        })
+        .is_err());
+    let r = replay(World::blank(9), &w.journal);
+    assert_eq!(r.save_string(), w.save_string());
+}

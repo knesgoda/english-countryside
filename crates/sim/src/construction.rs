@@ -729,3 +729,210 @@ impl World {
         }
     }
 }
+
+// ---------------------------------------------------------------- removal
+
+/// What removing a road would do, shown before the player commits.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct RemovalReport {
+    /// Places that can be reached on foot from the region now but not after.
+    pub cut_off: Vec<PlaceId>,
+    /// Goods-in approaches that lose cart access from the region.
+    pub deliveries_cut: Vec<AccessId>,
+    /// People walking along the road who will take another way.
+    pub rerouted: Vec<ResidentId>,
+    /// People walking along it who will turn back.
+    pub turned_back: Vec<ResidentId>,
+}
+
+enum WalkFix {
+    Reroute(ec_sim_core::Route, PlaceId),
+    TurnBack(ec_sim_core::Route, PlaceId),
+}
+
+impl World {
+    fn road_edges(&self, r: RoadId) -> Vec<EdgeId> {
+        self.graph
+            .edges
+            .iter()
+            .filter(|e| !e.removed && e.road == Some(r))
+            .map(|e| e.id)
+            .collect()
+    }
+
+    /// For a walker whose remaining way uses a removed edge, the new route
+    /// (same start, same walked prefix) to the destination or back home.
+    fn walk_fix(&self, g: &mut Graph, rid: ResidentId) -> Option<Result<WalkFix, ()>> {
+        let ResState::Walking(t) = &self.resident(rid).state else {
+            return None;
+        };
+        if t.route.edges.is_empty() {
+            return None;
+        }
+        let done = (self.tick.saturating_sub(t.depart) as i64) * crate::folk::WALK_MM_PER_TICK;
+        let mut cum = 0;
+        let mut i = 0;
+        while i + 1 < t.route.edges.len() && cum + g.edge(t.route.edges[i]).length_mm <= done {
+            cum += g.edge(t.route.edges[i]).length_mm;
+            i += 1;
+        }
+        // They finish the piece they are on; only the way ahead matters.
+        if !t.route.edges[i + 1..].iter().any(|e| g.edge(*e).removed) {
+            return None;
+        }
+        let here = t.route.nodes[i + 1];
+        let prefix_len = cum + g.edge(t.route.edges[i]).length_mm;
+        let join = |p: ec_sim_core::Route| ec_sim_core::Route {
+            nodes: t.route.nodes[..=i + 1]
+                .iter()
+                .chain(&p.nodes[1..])
+                .copied()
+                .collect(),
+            edges: t.route.edges[..=i]
+                .iter()
+                .chain(&p.edges)
+                .copied()
+                .collect(),
+            length_mm: prefix_len + p.length_mm,
+        };
+        if let Ok(p) = g.route(here, self.place(t.to).node, crate::geo::Mode::Walk) {
+            return Some(Ok(WalkFix::Reroute(join(p), t.to)));
+        }
+        if let Ok(p) = g.route(here, self.place(t.from).node, crate::geo::Mode::Walk) {
+            return Some(Ok(WalkFix::TurnBack(join(p), t.from)));
+        }
+        Some(Err(()))
+    }
+
+    /// Check a road removal and report its consequences.
+    pub fn preview_remove_road(&self, r: RoadId) -> Result<RemovalReport, String> {
+        let road = self.roads.get(r.index()).ok_or("no such road")?;
+        if road.removed {
+            return Err(format!("{} is already gone", road.name));
+        }
+        let edges = self.road_edges(r);
+        if let Some(e) = edges
+            .iter()
+            .find(|e| self.graph.edge(**e).closed_by.is_some())
+        {
+            return Err(format!(
+                "{} is closed for repair; wait until the works finish",
+                self.graph.edge(*e).label
+            ));
+        }
+        let mut g = self.graph.clone();
+        for e in &edges {
+            g.edges[e.index()].removed = true;
+        }
+        let mut rep = RemovalReport::default();
+        if let Some(gw) = self.gateway_place() {
+            let from = self.place(gw).node;
+            let (before, after) = (
+                self.graph.reachable_from(from, crate::geo::Mode::Walk),
+                g.reachable_from(from, crate::geo::Mode::Walk),
+            );
+            for p in &self.places {
+                if p.id != gw && before[p.node.index()] && !after[p.node.index()] {
+                    rep.cut_off.push(p.id);
+                }
+            }
+            let (before, after) = (
+                self.graph.reachable_from(from, crate::geo::Mode::Cart),
+                g.reachable_from(from, crate::geo::Mode::Cart),
+            );
+            for a in self
+                .accesses
+                .iter()
+                .filter(|a| a.kind == AccessKind::Service)
+            {
+                if before[a.node.index()] && !after[a.node.index()] {
+                    rep.deliveries_cut.push(a.id);
+                }
+            }
+        }
+        let mut stranded = 0;
+        for res in &self.residents {
+            match self.walk_fix(&mut g, res.id) {
+                None => {}
+                Some(Ok(WalkFix::Reroute(..))) => rep.rerouted.push(res.id),
+                Some(Ok(WalkFix::TurnBack(..))) => rep.turned_back.push(res.id),
+                Some(Err(())) => stranded += 1,
+            }
+        }
+        if stranded > 0 {
+            return Err(format!(
+                "{stranded} people walking on it would be stranded with no way on or back; wait for them to pass"
+            ));
+        }
+        Ok(rep)
+    }
+
+    pub(crate) fn cmd_remove_road(&mut self, r: RoadId) -> Result<String, String> {
+        let rep = self.preview_remove_road(r)?;
+        for e in self.road_edges(r) {
+            self.graph.edges[e.index()].removed = true;
+        }
+        self.roads[r.index()].removed = true;
+        let name = self.roads[r.index()].name.clone();
+        let mut g = self.graph.clone();
+        for rid in rep.rerouted.iter().chain(&rep.turned_back) {
+            let fix = self.walk_fix(&mut g, *rid);
+            let (route, to, note) = match fix {
+                Some(Ok(WalkFix::Reroute(route, to))) => {
+                    (route, to, format!("took another way: {name} was removed"))
+                }
+                Some(Ok(WalkFix::TurnBack(route, to))) => (
+                    route,
+                    to,
+                    format!("turned back: {name} was removed and there is no other way"),
+                ),
+                _ => continue,
+            };
+            let res = &mut self.residents[rid.index()];
+            let ResState::Walking(t) = &mut res.state else {
+                continue;
+            };
+            let speed = crate::folk::WALK_MM_PER_TICK;
+            t.arrive = t.depart + ((route.length_mm + speed - 1) / speed) as ec_sim_core::Tick;
+            if to != t.to {
+                t.purpose = if to == res.home {
+                    Purpose::Home
+                } else {
+                    Purpose::Leisure
+                };
+            }
+            t.to = to;
+            t.route = route;
+            let arrive = t.arrive.max(self.tick);
+            res.trip_seq += 1;
+            res.last_note = note;
+            let seq = res.trip_seq;
+            self.schedule(
+                arrive,
+                crate::world::Event::Arrive {
+                    resident: *rid,
+                    seq,
+                },
+            );
+        }
+        self.network_changed();
+        let mut msg = format!("removed {name}");
+        let n = |v: usize, what: &str| format!("; {v} {what}");
+        if !rep.cut_off.is_empty() {
+            msg.push_str(&n(
+                rep.cut_off.len(),
+                "place(s) can no longer be reached on foot",
+            ));
+        }
+        if !rep.deliveries_cut.is_empty() {
+            msg.push_str(&n(rep.deliveries_cut.len(), "goods-in(s) lost cart access"));
+        }
+        if !rep.rerouted.is_empty() {
+            msg.push_str(&n(rep.rerouted.len(), "walker(s) took another way"));
+        }
+        if !rep.turned_back.is_empty() {
+            msg.push_str(&n(rep.turned_back.len(), "walker(s) turned back"));
+        }
+        Ok(msg)
+    }
+}

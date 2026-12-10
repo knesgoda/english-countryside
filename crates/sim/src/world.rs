@@ -1,6 +1,6 @@
 //! The authoritative world: state, scheduler, commands, journal, save/load.
 
-use crate::geo::{EdgeKind, Graph, Junctions, Road};
+use crate::geo::{CrossingKind, EdgeKind, Graph, Junctions, Road, Sign};
 use crate::model::*;
 use crate::settlement::Settlement;
 use ec_sim_core::ids::*;
@@ -175,6 +175,24 @@ pub enum Command {
         front: PosMm,
         rot: u32,
     },
+    /// Remove a road the player built. Junctions it formed are updated.
+    RemoveRoad {
+        road: RoadId,
+    },
+    /// Junction controls: sign on one approach.
+    SetApproachSign {
+        approach: ApproachId,
+        sign: Sign,
+    },
+    /// Junction controls: type of pedestrian crossing on one leg.
+    SetCrossing {
+        crossing: CrossingId,
+        kind: CrossingKind,
+    },
+    /// Junction controls back to automatic defaults.
+    ResetJunction {
+        junction: JunctionId,
+    },
     /// Allow or stop households arriving from the region.
     SetSettlement {
         enabled: bool,
@@ -232,6 +250,24 @@ impl Persist for Command {
                 e.put(front);
                 e.u32(*rot)
             }
+            Command::RemoveRoad { road } => {
+                e.tag("unroad");
+                e.put(road)
+            }
+            Command::SetApproachSign { approach, sign } => {
+                e.tag("sign");
+                e.put(approach);
+                e.put(sign)
+            }
+            Command::SetCrossing { crossing, kind } => {
+                e.tag("xing");
+                e.put(crossing);
+                e.put(kind)
+            }
+            Command::ResetJunction { junction } => {
+                e.tag("jreset");
+                e.put(junction)
+            }
             Command::SetSettlement {
                 enabled,
                 max_households,
@@ -275,6 +311,16 @@ impl Persist for Command {
                 front: d.get()?,
                 rot: d.u32()?,
             },
+            "unroad" => Command::RemoveRoad { road: d.get()? },
+            "sign" => Command::SetApproachSign {
+                approach: d.get()?,
+                sign: d.get()?,
+            },
+            "xing" => Command::SetCrossing {
+                crossing: d.get()?,
+                kind: d.get()?,
+            },
+            "jreset" => Command::ResetJunction { junction: d.get()? },
             "settlement" => Command::SetSettlement {
                 enabled: d.bool()?,
                 max_households: d.u32()?,
@@ -449,6 +495,14 @@ impl World {
                 let def = def.clone();
                 self.cmd_place_building(&def, *front, *rot)
             }
+            Command::RemoveRoad { road } => self.cmd_remove_road(*road),
+            Command::SetApproachSign { approach, sign } => {
+                self.junctions.set_sign(*approach, *sign)
+            }
+            Command::SetCrossing { crossing, kind } => {
+                self.junctions.set_crossing(*crossing, *kind)
+            }
+            Command::ResetJunction { junction } => self.junctions.reset(*junction),
             Command::SetSettlement {
                 enabled,
                 max_households,
@@ -634,6 +688,12 @@ pub fn command_label(c: &Command) -> String {
             front.x as f64 / 1000.0,
             front.y as f64 / 1000.0
         ),
+        Command::RemoveRoad { road } => format!("remove road {road}"),
+        Command::SetApproachSign { approach, sign } => {
+            format!("set {approach} to {}", sign.label())
+        }
+        Command::SetCrossing { crossing, kind } => format!("set {crossing} to {kind:?}"),
+        Command::ResetJunction { junction } => format!("reset {junction}"),
         Command::SetSettlement {
             enabled,
             max_households,
