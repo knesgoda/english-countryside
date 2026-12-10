@@ -45,3 +45,8 @@ id_type!(PayloadId, "PAY");
 id_type!(CartId, "CART");
 id_type!(RepairId, "REP");
 id_type!(CommandId, "CMD");
+id_type!(RoadId, "ROAD");
+id_type!(JunctionId, "JCT");
+id_type!(ApproachId, "APR");
+id_type!(MovementId, "MOV");
+id_type!(CrossingId, "XNG");

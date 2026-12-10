@@ -132,6 +132,8 @@ fn qa_village(w: &mut SimWorld) {
             a: m(a.0, a.1),
             b: m(b.0, b.1),
             kind,
+            bend: None,
+            raised: false,
         });
     };
     road(w, (300, 0), (100, 0), EdgeKind::Street);
@@ -332,7 +334,9 @@ fn input(
     if key != v.preview_key {
         v.preview_key = key;
         v.preview = match (v.tool, v.cursor) {
-            (Tool::Road(k), Some(c)) => v.road_start.map(|s| v.w.preview_road(s, c, ROAD_KINDS[k])),
+            (Tool::Road(k), Some(c)) => v
+                .road_start
+                .map(|s| v.w.preview_road(s, c, ROAD_KINDS[k], None, false)),
             (Tool::Building(i), Some(c)) => {
                 let p = v.w.preview_building(v.defs[i].id, c, v.rot);
                 Some(if p.ok {
@@ -363,6 +367,8 @@ fn input(
                     a: s,
                     b: c,
                     kind: ROAD_KINDS[k],
+                    bend: None,
+                    raised: false,
                 });
                 match r {
                     Ok(m) => {

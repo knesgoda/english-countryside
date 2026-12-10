@@ -664,6 +664,7 @@ pub fn build(seed: u64) -> (World, FixtureRefs) {
         street_in_front: hs_at(0),
         rear_yard,
     };
+    b.w.refresh_junctions();
     (b.w, refs)
 }
 

@@ -1,6 +1,6 @@
 //! The authoritative world: state, scheduler, commands, journal, save/load.
 
-use crate::geo::{EdgeKind, Graph};
+use crate::geo::{EdgeKind, Graph, Junctions, Road};
 use crate::model::*;
 use crate::settlement::Settlement;
 use ec_sim_core::ids::*;
@@ -163,6 +163,10 @@ pub enum Command {
         a: PosMm,
         b: PosMm,
         kind: EdgeKind,
+        /// Control point for a curved road.
+        bend: Option<PosMm>,
+        /// Carry the middle of the road on a bridge over whatever it crosses.
+        raised: bool,
     },
     /// Place a building from the catalogue with its front centre at `front`,
     /// turned `rot` quarter turns counter-clockwise.
@@ -208,11 +212,19 @@ impl Persist for Command {
                 e.put(phase);
                 e.u32(*attempt)
             }
-            Command::BuildRoad { a, b, kind } => {
-                e.tag("road");
+            Command::BuildRoad {
+                a,
+                b,
+                kind,
+                bend,
+                raised,
+            } => {
+                e.tag("road2");
                 e.put(a);
                 e.put(b);
-                e.u32(kind.code())
+                e.u32(kind.code());
+                e.opt(bend);
+                e.bool(*raised)
             }
             Command::PlaceBuilding { def, front, rot } => {
                 e.tag("building");
@@ -248,6 +260,15 @@ impl Persist for Command {
                 a: d.get()?,
                 b: d.get()?,
                 kind: EdgeKind::from_code(d.u32()?)?,
+                bend: None,
+                raised: false,
+            },
+            "road2" => Command::BuildRoad {
+                a: d.get()?,
+                b: d.get()?,
+                kind: EdgeKind::from_code(d.u32()?)?,
+                bend: d.opt()?,
+                raised: d.bool()?,
             },
             "building" => Command::PlaceBuilding {
                 def: d.str()?,
@@ -306,6 +327,10 @@ pub struct World {
     pub events: BTreeMap<(Tick, u64), Event>,
     pub event_seq: u64,
     pub settlement: Settlement,
+    /// Roads as the player drew them.
+    pub roads: Vec<Road>,
+    /// Junction, approach, movement and crossing records.
+    pub junctions: Junctions,
     /// Transient human-readable trace. Not part of saved state or the hash.
     pub trace: Vec<String>,
     pub trace_enabled: bool,
@@ -413,7 +438,13 @@ impl World {
                     self.complete_motion_step(*shipment, *phase, *attempt, "external")
                 }
             }
-            Command::BuildRoad { a, b, kind } => self.cmd_build_road(*a, *b, *kind),
+            Command::BuildRoad {
+                a,
+                b,
+                kind,
+                bend,
+                raised,
+            } => self.cmd_build_road(*a, *b, *kind, *bend, *raised),
             Command::PlaceBuilding { def, front, rot } => {
                 let def = def.clone();
                 self.cmd_place_building(&def, *front, *rot)
@@ -489,7 +520,7 @@ impl World {
         }
         d.expect("end")?;
         let building_defs = vec!["ec.legacy".to_string(); buildings.len()];
-        Ok(World {
+        let mut w = World {
             seed,
             tick,
             motion,
@@ -513,10 +544,21 @@ impl World {
             events,
             event_seq,
             settlement: Settlement::default(),
+            roads: vec![],
+            junctions: Junctions::default(),
             trace: Vec::new(),
             trace_enabled: false,
             rejected_motion: 0,
-        })
+        };
+        w.refresh_junctions();
+        Ok(w)
+    }
+
+    /// Bring junction records in line with the network.
+    pub fn refresh_junctions(&mut self) {
+        let mut j = std::mem::take(&mut self.junctions);
+        j.refresh(&self.graph);
+        self.junctions = j;
     }
 
     /// Hash of the canonical save encoding. Equal hashes mean equal state.
@@ -571,8 +613,16 @@ pub fn command_label(c: &Command) -> String {
                 phase.label()
             )
         }
-        Command::BuildRoad { a, b, kind } => format!(
-            "build {} from ({:.1}, {:.1}) to ({:.1}, {:.1})",
+        Command::BuildRoad {
+            a,
+            b,
+            kind,
+            bend,
+            raised,
+        } => format!(
+            "build {}{}{} from ({:.1}, {:.1}) to ({:.1}, {:.1})",
+            if *raised { "raised " } else { "" },
+            if bend.is_some() { "curved " } else { "" },
             kind.label(),
             a.x as f64 / 1000.0,
             a.y as f64 / 1000.0,

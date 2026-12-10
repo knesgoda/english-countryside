@@ -2,4 +2,6 @@
 
 pub mod built;
 pub mod graph;
+pub mod junction;
 pub mod repair;
+pub mod road;

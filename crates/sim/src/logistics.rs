@@ -408,6 +408,7 @@ impl World {
     /// Called after any change to the network: replans paused carts and
     /// re-checks shipments held at the depot. Same shipments, same payloads.
     pub(crate) fn network_changed(&mut self) {
+        self.refresh_junctions();
         let ids: Vec<ShipmentId> = self.shipments.iter().map(|s| s.id).collect();
         for sid in ids {
             let sh = &self.shipments[sid.index()];

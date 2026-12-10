@@ -89,6 +89,11 @@ fn chunks(w: &World) -> Vec<(&'static str, String)> {
     e.put(&w.settlement);
     e.nl();
     out.push(("construction", e.finish()));
+    let mut e = Enc::new();
+    e.vec(&w.roads);
+    e.nl();
+    e.put(&w.junctions);
+    out.push(("network", e.finish()));
     out
 }
 
@@ -217,7 +222,14 @@ impl World {
                 Default::default(),
             ),
         };
-        Ok(World {
+        let (roads, junctions, refresh) = match bodies.get("network") {
+            Some(body) => {
+                let mut d = Dec::new(body);
+                (d.vec()?, d.get()?, false)
+            }
+            None => (vec![], Default::default(), true),
+        };
+        let mut w = World {
             seed,
             tick,
             motion,
@@ -241,10 +253,17 @@ impl World {
             events,
             event_seq,
             settlement,
+            roads,
+            junctions,
             trace: Vec::new(),
             trace_enabled: false,
             rejected_motion: 0,
-        })
+        };
+        if refresh {
+            // Saves from before junction records: derive them from the graph.
+            w.refresh_junctions();
+        }
+        Ok(w)
     }
 
     /// Atomic save: write a temp file, flush to disk, keep the previous save as
