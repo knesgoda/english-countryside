@@ -121,11 +121,14 @@ pub enum Service {
     Ambulance,
     Police,
     AnimalRescue,
+    /// The county's contracted recovery truck (a seized car).
+    Recovery,
 }
 persist_unit_enum!(Service {
     Ambulance = 0,
     Police = 1,
-    AnimalRescue = 2
+    AnimalRescue = 2,
+    Recovery = 3
 });
 
 impl Service {
@@ -134,6 +137,7 @@ impl Service {
             Service::Ambulance => "an ambulance",
             Service::Police => "the police",
             Service::AnimalRescue => "the animal rescue van",
+            Service::Recovery => "the recovery truck",
         }
     }
 }
@@ -563,7 +567,12 @@ pub fn risk(rel_mm_s: i64, age: Option<u32>) -> (i64, i64) {
 /// "an ambulance", "3 ambulances and the police".
 fn asked_for(needs: &[Need]) -> String {
     let mut parts: Vec<String> = Vec::new();
-    for s in [Service::Ambulance, Service::Police, Service::AnimalRescue] {
+    for s in [
+        Service::Ambulance,
+        Service::Police,
+        Service::AnimalRescue,
+        Service::Recovery,
+    ] {
         let n = needs.iter().filter(|x| x.service == s).count();
         if n == 0 {
             continue;
@@ -573,6 +582,7 @@ fn asked_for(needs: &[Need]) -> String {
             (Service::Ambulance, n) => format!("{n} ambulances"),
             (Service::Police, n) => format!("{n} police cars"),
             (Service::AnimalRescue, n) => format!("{n} animal rescue vans"),
+            (Service::Recovery, n) => format!("{n} recovery trucks"),
         });
     }
     match parts.len() {
@@ -676,6 +686,8 @@ impl World {
         if hurt == Hurt::Unhurt {
             return;
         }
+        // What can be seen of it now, before the vehicle stops.
+        let evidence = self.evidence_of(inc, hurt);
         let st = &mut self.emergency.stats;
         st.impacts += 1;
         match hurt {
@@ -733,6 +745,7 @@ impl World {
             ),
         );
         self.add_casualty(ci, i.actor, Some(inc), hurt, i.at, i.pos);
+        self.keep_evidence(ci, evidence);
         if hurt == Hurt::Fatal {
             self.killed(ci, i.actor);
         } else {
@@ -931,7 +944,7 @@ impl World {
 
     /// A family hears: everyone related to `a` (or its household, for a
     /// dog).
-    fn tell_family(&mut self, a: Actor, what: &str, hit: i64) {
+    pub(crate) fn tell_family(&mut self, a: Actor, what: &str, hit: i64) {
         let now = self.tick;
         match a {
             Actor::Resident(r) => {
@@ -1256,6 +1269,9 @@ impl World {
                 _ => {}
             }
         }
+        if let Some(t) = self.seizure_due(ci) {
+            at(if t > now { t } else { now + RETRY });
+        }
         due
     }
 
@@ -1287,10 +1303,16 @@ impl World {
             .collect();
         for k in ready {
             self.emergency.cases[ci].casualties[k].state = CasState::Waiting;
-            let who = self.actor_name(self.emergency.cases[ci].casualties[k].actor);
-            self.case_note(ci, format!("{who} is ready to come home"));
+            let a = self.emergency.cases[ci].casualties[k].actor;
+            if self.arrested_in(case, a) {
+                self.released(ci, k);
+            } else {
+                let who = self.actor_name(a);
+                self.case_note(ci, format!("{who} is ready to come home"));
+            }
         }
         self.send_home(ci);
+        self.return_cars(ci);
         self.case_rewake(ci);
     }
 
@@ -1368,6 +1390,9 @@ impl World {
                 continue;
             }
             let service = n.service;
+            if service == Service::Recovery {
+                self.recovery_truck();
+            }
             // Why it waits, and (for the case notes) the detail.
             let (why, detail) = match self.reach_scene(ci) {
                 Err(why) => (why, String::new()),
@@ -1437,7 +1462,39 @@ impl World {
         }
     }
 
-    fn free_responder(&self, s: Service) -> Option<ResponderId> {
+    /// The county's recovery truck: made the first time a car is seized
+    /// (worlds that never need it are unchanged).
+    pub(crate) fn recovery_truck(&mut self) {
+        if self
+            .emergency
+            .responders
+            .iter()
+            .any(|r| r.service == Service::Recovery)
+        {
+            return;
+        }
+        let id = ResponderId(self.emergency.responders.len() as u32);
+        self.emergency.responders.push(Responder {
+            id,
+            service: Service::Recovery,
+            name: "Recovery truck".into(),
+            phase: Stage::Base,
+            job: None,
+            until: 0,
+            blue: false,
+            at: None,
+            leg: None,
+            arriving: false,
+            carrying: vec![],
+            drops: vec![],
+            step: 0,
+            note: String::new(),
+            jobs: 0,
+            driven_m: 0,
+        });
+    }
+
+    pub(crate) fn free_responder(&self, s: Service) -> Option<ResponderId> {
         self.emergency
             .responders
             .iter()
@@ -1473,6 +1530,7 @@ impl World {
                 continue;
             }
             let s = match x.actor {
+                _ if self.arrested_in(self.emergency.cases[ci].id, x.actor) => Service::Police,
                 Actor::Resident(_) => Service::Ambulance,
                 Actor::Dog(_) => Service::AnimalRescue,
             };
@@ -1517,8 +1575,10 @@ impl World {
                 }
             }
             Service::Police => {
+                self.investigate(ci, u);
                 self.case_note(ci, "the police finished at the scene".to_string());
             }
+            Service::Recovery => self.car_loaded(ci, u),
             Service::AnimalRescue => {
                 // Every dog of the case still at the scene, and the dog of
                 // anyone still down there badly hurt (who will be taken to
@@ -1621,7 +1681,7 @@ impl World {
     }
 
     /// Casualty `k` of `ci` gets into responder `u`.
-    fn board_responder(&mut self, ci: usize, k: usize, u: ResponderId) {
+    pub(crate) fn board_responder(&mut self, ci: usize, k: usize, u: ResponderId) {
         let a = self.emergency.cases[ci].casualties[k].actor;
         // Whoever was waiting with a person who is taken away goes on.
         if let Actor::Resident(r) = a {
@@ -1655,7 +1715,10 @@ impl World {
                 res.plan_gen += 1;
                 res.itinerary.clear();
                 res.state = ResState::Care { case };
-                res.last_note = "taken to hospital by ambulance".into();
+                res.last_note = match self.emergency.responders[u.index()].service {
+                    Service::Police => "under arrest, in the police car".into(),
+                    _ => "taken to hospital by ambulance".into(),
+                };
                 self.part_touch(r);
             }
             Actor::Dog(d) => {
@@ -1704,6 +1767,8 @@ impl World {
             .map(|h| h.mover)
             .collect();
         let n = held.len();
+        let seized = matches!(vehicle, MoverId::Car(v)
+            if matches!(self.transport.vehicles[v.index()].state, VehicleState::Held(_)));
         self.release_held(vehicle);
         for m in held {
             self.release_held(m);
@@ -1713,11 +1778,15 @@ impl World {
                 self.residents[d.index()].last_note = "drove on after the scene was cleared".into();
             }
         }
+        let gone = if seized {
+            format!("{} was taken away", self.emergency.cases[ci].by)
+        } else {
+            format!("{} drove on", self.mover_name(vehicle))
+        };
         self.case_note(
             ci,
             format!(
-                "scene cleared; {} drove on{}",
-                self.mover_name(vehicle),
+                "scene cleared; {gone}{}",
                 if n > 0 {
                     format!(
                         ", and {n} vehicle{} held behind the scene",
@@ -1750,6 +1819,14 @@ impl World {
                 continue;
             };
             let hurt = self.emergency.cases[ci].casualties[k].hurt;
+            if self.arrested_in(self.emergency.cases[ci].id, a) {
+                let until = self.hold_in_custody(ci, k);
+                let x = &mut self.emergency.cases[ci].casualties[k];
+                x.state = CasState::Away;
+                x.unit = None;
+                x.until = until;
+                continue;
+            }
             let days = match (a, hurt) {
                 (Actor::Resident(_), _) => {
                     let mut rng =
@@ -1835,11 +1912,18 @@ impl World {
             match a {
                 Actor::Resident(r) => {
                     let now = self.tick;
+                    let custody = self.arrested_in(self.emergency.cases[ci].id, a);
                     let res = &mut self.residents[r.index()];
                     res.state = ResState::At(home);
-                    res.last_note = "home from hospital".into();
-                    res.exception(now, "came home from hospital");
-                    self.emergency.stats.home_again += 1;
+                    if custody {
+                        res.last_note =
+                            "home after police custody (released under investigation)".into();
+                        res.exception(now, "came home after police custody");
+                    } else {
+                        res.last_note = "home from hospital".into();
+                        res.exception(now, "came home from hospital");
+                        self.emergency.stats.home_again += 1;
+                    }
                     self.part_touch(r);
                 }
                 Actor::Dog(d) => {
@@ -1912,6 +1996,25 @@ impl World {
             .rev()
             .find_map(|c| c.casualties.iter().find(|x| x.actor == a).map(|x| (c, x)))?;
         let road = &c.scene.road;
+        if self.arrested_in(c.id, a) {
+            return Some(match x.state {
+                CasState::Down | CasState::Aboard => {
+                    "Under arrest in the police car, on the way to custody in the towns".to_string()
+                }
+                CasState::Away => format!(
+                    "In police custody in the towns until {} (arrested after a collision on {road})",
+                    fmt_hm(x.until)
+                ),
+                CasState::Waiting => {
+                    "Released under investigation, waiting for the police car to bring them home"
+                        .to_string()
+                }
+                CasState::Home if now < x.until + TICKS_PER_DAY => {
+                    "Home after police custody; released under investigation".to_string()
+                }
+                _ => return None,
+            });
+        }
         let unit_name = |u: Option<ResponderId>| {
             u.map(|u| self.emergency.responders[u.index()].name.clone())
                 .unwrap_or_else(|| "the ambulance".into())
@@ -2015,7 +2118,9 @@ impl World {
                     .map(|u| self.emergency.responders[u.index()].name.clone())
                     .unwrap_or_else(|| n.service.label().to_string());
                 match (n.arrived, c.reported) {
-                    (Some(a), Some(r)) => format!("{name} after {} min", (a - r) / MIN),
+                    (Some(a), Some(r)) => {
+                        format!("{name} after {} min", (a - r.max(n.asked)) / MIN)
+                    }
                     _ => match n.state {
                         NeedState::Waiting => format!("{name} waiting: {}", n.why),
                         _ => format!("{name} on its way"),
@@ -2023,8 +2128,14 @@ impl World {
                 }
             })
             .collect();
+        let police = self
+            .investigation_of(c.id)
+            .map(|k| &self.police.investigations[k])
+            .filter(|v| v.outcome != crate::police::Outcome::Open)
+            .map(|v| format!("; police: {}", v.outcome.label()))
+            .unwrap_or_default();
         format!(
-            "{} {} {} on {}: {}; {}{}",
+            "{} {} {} on {}: {}; {}{}{police}",
             c.id,
             fmt_clock(c.at),
             c.by,
@@ -2074,7 +2185,11 @@ impl World {
         }
         if let Some(c) = e.cases.last() {
             v.push(format!("  Latest: {}", self.case_line(c)));
+            if let Some(l) = self.investigation_line(c.id) {
+                v.push(format!("  {l}"));
+            }
         }
+        v.extend(self.police_lines());
         v
     }
 
@@ -2186,6 +2301,7 @@ impl World {
                 e.stats.impacts
             ));
         }
+        v.extend(self.police_violations());
         v
     }
 }

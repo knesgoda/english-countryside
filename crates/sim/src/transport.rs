@@ -473,8 +473,15 @@ impl World {
     }
 
     /// A household ended with no family: its cars are sold to the region.
+    /// A car the police hold is sold when they release it
+    /// (`crate::police`).
     pub(crate) fn sell_cars(&mut self, h: HouseholdId) {
         for v in &mut self.transport.vehicles {
+            if v.owner == h && matches!(v.state, VehicleState::Held(_)) {
+                v.commuter = None;
+                v.note = "to be sold when the police release it: the household ended".into();
+                continue;
+            }
             if v.owner == h && v.state != VehicleState::Gone {
                 v.state = VehicleState::Gone;
                 v.commuter = None;
@@ -495,6 +502,7 @@ impl World {
                     VehicleState::Parked(p) => format!("parked in {}", self.place(p).name),
                     VehicleState::Driven(r) => format!("{} is driving it", self.resident(r).name),
                     VehicleState::Gone => "sold".to_string(),
+                    VehicleState::Held(_) => self.held_car_line(v.id),
                 };
                 let user = v
                     .commuter

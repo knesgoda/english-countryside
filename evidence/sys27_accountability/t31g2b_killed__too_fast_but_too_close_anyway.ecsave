@@ -1,0 +1,752 @@
+ECSAVE 2 19
+meta 30 fb66318a3a3c0af5
+geography 9734 311709b6c4ac7ade
+built 5670 fcdcd851407374ce
+economy 6978 25fe049abd6273ec
+folk 8451 e484b17b18da458e
+logistics 6 5b920ea7ab80d86f
+journal 10481 195f54eab018135e
+events 1720 b0f1c61df6dfda7f
+construction 469 24096612ad20c23e
+network 721 2be2f421f5c23ea5
+finance 87 4e95198d2f6761c3
+life 148 deefa578063a0042
+transport 181 5cfe06e6fc44246f
+traffic 458 cb5c6f31afce854f
+walkers 17 f3dfed05e3f9cf97
+contact 188 96fb591774bd89e1
+dogs 158 617b6cef1df770a4
+emergency 1724 c9f61ca4667313f5
+police 217 99b64078c0b5b56c
+259484747366401 17304 0 0 171
+graph2 110 0 400000 0 0 "county%20boundary 1 300000 0 0 "end%20of%20the%20regional%20road 2 -300000 0 0 "junction 3 -60000 0 0 "junction 4 60000 0 0 "junction 5 -52000 0 2000 "bridge 6 -44000 0 4000 "bridge 7 -36000 0 5000 "bridge 8 -28000 0 5000 "bridge 9 -20000 0 5000 "bridge 10 -12000 0 5000 "bridge 11 -4000 0 5000 "bridge 12 4000 0 5000 "bridge 13 12000 0 5000 "bridge 14 20000 0 5000 "bridge 15 28000 0 5000 "bridge 16 36000 0 5000 "bridge 17 44000 0 4000 "bridge 18 52000 0 2000 "bridge 19 -40000 -40000 0 "junction 20 40000 -40000 0 "junction 21 -40000 40000 0 "junction 22 40000 40000 0 "junction 23 0 -40000 0 "junction 24 0 40000 0 "junction 25 110000 -40000 0 "junction 26 190000 -40000 0 "junction 27 110000 40000 0 "junction 28 190000 40000 0 "junction 29 150000 -40000 0 "junction 30 150000 40000 0 "junction 31 150000 -32000 2000 "bridge 32 150000 -24000 4000 "bridge 33 150000 -16000 5000 "bridge 34 150000 -8000 5000 "bridge 35 150000 0 5000 "bridge 36 150000 8000 5000 "bridge 37 150000 16000 5000 "bridge 38 150000 24000 4000 "bridge 39 150000 32000 2000 "bridge 40 -80000 0 0 "junction 41 230000 0 0 "junction 42 -280000 6000 0 "front%20door 43 -280000 0 0 "doorstep 44 -250000 6000 0 "front%20door 45 -250000 0 0 "doorstep 46 -253000 -6000 0 "front%20door 47 -253000 0 0 "doorstep 48 -240000 6000 0 "front%20door 49 -240000 0 0 "doorstep 50 -243000 -6000 0 "front%20door 51 -243000 0 0 "doorstep 52 -230000 6000 0 "front%20door 53 -230000 0 0 "doorstep 54 -233000 -6000 0 "front%20door 55 -233000 0 0 "doorstep 56 -220000 6000 0 "front%20door 57 -220000 0 0 "doorstep 58 -223000 -6000 0 "front%20door 59 -223000 0 0 "doorstep 60 -210000 6000 0 "front%20door 61 -210000 0 0 "doorstep 62 -213000 -6000 0 "front%20door 63 -213000 0 0 "doorstep 64 -200000 6000 0 "front%20door 65 -200000 0 0 "doorstep 66 -203000 -6000 0 "front%20door 67 -203000 0 0 "doorstep 68 -190000 6000 0 "front%20door 69 -190000 0 0 "doorstep 70 -193000 -6000 0 "front%20door 71 -193000 0 0 "doorstep 72 -180000 6000 0 "front%20door 73 -180000 0 0 "doorstep 74 -183000 -6000 0 "front%20door 75 -183000 0 0 "doorstep 76 -170000 6000 0 "front%20door 77 -170000 0 0 "doorstep 78 -173000 -6000 0 "front%20door 79 -173000 0 0 "doorstep 80 -160000 6000 0 "front%20door 81 -160000 0 0 "doorstep 82 -163000 -6000 0 "front%20door 83 -163000 0 0 "doorstep 84 -150000 6000 0 "front%20door 85 -150000 0 0 "doorstep 86 -153000 -6000 0 "front%20door 87 -153000 0 0 "doorstep 88 -140000 6000 0 "front%20door 89 -140000 0 0 "doorstep 90 -143000 -6000 0 "front%20door 91 -143000 0 0 "doorstep 92 -130000 6000 0 "front%20door 93 -130000 0 0 "doorstep 94 -133000 -6000 0 "front%20door 95 -133000 0 0 "doorstep 96 -120000 6000 0 "front%20door 97 -120000 0 0 "doorstep 98 -123000 -6000 0 "front%20door 99 -123000 0 0 "doorstep 100 -110000 6000 0 "front%20door 101 -110000 0 0 "doorstep 102 -113000 -6000 0 "front%20door 103 -113000 0 0 "doorstep 104 0 -46000 0 "front%20door 105 0 46000 0 "front%20door 106 150000 -46000 0 "front%20door 107 150000 46000 0 "front%20door 108 -100000 6000 0 "front%20door 109 -100000 0 0 "doorstep
+149 0 0 1 0 100000 "Regional%20road - 0 - 1 2 3 0 240000 "Road%201 - 1 + 0 2 3 5 0 8246 "Road%202 - 0 + 1 3 5 6 0 8246 "Road%202 - 0 + 1 4 6 7 0 8062 "Road%202 - 0 + 1 5 7 8 0 8000 "Road%202 - 0 + 1 6 8 9 0 8000 "Road%202 - 0 + 1 7 9 10 0 8000 "Road%202 - 0 + 1 8 10 11 0 8000 "Road%202 - 0 + 1 9 11 12 0 8000 "Road%202 - 0 + 1 10 12 13 0 8000 "Road%202 - 0 + 1 11 13 14 0 8000 "Road%202 - 0 + 1 12 14 15 0 8000 "Road%202 - 0 + 1 13 15 16 0 8000 "Road%202 - 0 + 1 14 16 17 0 8062 "Road%202 - 0 + 1 15 17 18 0 8246 "Road%202 - 0 + 1 16 18 4 0 8246 "Road%202 - 0 + 1 17 4 1 0 240000 "Road%203 - 1 + 2 18 19 20 0 80000 "Road%204 - 1 + 3 19 21 22 0 80000 "Road%205 - 1 + 4 20 19 23 0 40000 "Road%204 - 0 + 3 21 23 20 0 40000 "Road%204 - 0 + 3 22 21 24 0 40000 "Road%205 - 0 + 4 23 24 22 0 40000 "Road%205 - 0 + 4 24 23 24 1 80000 "Footpath%201 - 0 + 5 25 25 26 0 80000 "Road%206 - 1 + 6 26 27 28 0 80000 "Road%207 - 1 + 7 27 25 29 0 40000 "Road%206 - 0 + 6 28 29 26 0 40000 "Road%206 - 0 + 6 29 27 30 0 40000 "Road%207 - 0 + 7 30 30 28 0 40000 "Road%207 - 0 + 7 31 29 31 1 8246 "Footpath%202 - 0 + 8 32 31 32 1 8246 "Footpath%202 - 0 + 8 33 32 33 1 8062 "Footpath%202 - 0 + 8 34 33 34 1 8000 "Footpath%202 - 0 + 8 35 34 35 1 8000 "Footpath%202 - 0 + 8 36 35 36 1 8000 "Footpath%202 - 0 + 8 37 36 37 1 8000 "Footpath%202 - 0 + 8 38 37 38 1 8062 "Footpath%202 - 0 + 8 39 38 39 1 8246 "Footpath%202 - 0 + 8 40 39 30 1 8246 "Footpath%202 - 0 + 8 41 2 40 0 220000 "Road%201 - 1 + 0 42 40 3 0 20000 "Road%201 - 0 + 0 43 19 40 1 56568 "Footpath%203 - 0 + 9 44 21 40 1 56568 "Footpath%204 - 0 + 10 45 4 41 0 170000 "Road%203 - 0 + 2 46 41 1 0 70000 "Road%203 - 0 + 2 47 26 41 1 56568 "Footpath%205 - 0 + 11 48 28 41 1 56568 "Footpath%206 - 0 + 12 49 2 43 0 20000 "Road%201 - 0 + 0 50 43 40 0 200000 "Road%201 - 1 + 0 51 42 43 1 6000 "Cottage%20path - 0 - 52 43 45 0 30000 "Road%201 - 1 + 0 53 45 40 0 170000 "Road%201 - 1 + 0 54 44 45 1 6000 "Cottage%20path - 0 - 55 43 47 0 27000 "Road%201 - 0 + 0 56 47 45 0 3000 "Road%201 - 0 + 0 57 46 47 1 6000 "Cottage%20path - 0 - 58 45 49 0 10000 "Road%201 - 1 + 0 59 49 40 0 160000 "Road%201 - 1 + 0 60 48 49 1 6000 "Cottage%20path - 0 - 61 45 51 0 7000 "Road%201 - 0 + 0 62 51 49 0 3000 "Road%201 - 0 + 0 63 50 51 1 6000 "Cottage%20path - 0 - 64 49 53 0 10000 "Road%201 - 1 + 0 65 53 40 0 150000 "Road%201 - 1 + 0 66 52 53 1 6000 "Cottage%20path - 0 - 67 49 55 0 7000 "Road%201 - 0 + 0 68 55 53 0 3000 "Road%201 - 0 + 0 69 54 55 1 6000 "Cottage%20path - 0 - 70 53 57 0 10000 "Road%201 - 1 + 0 71 57 40 0 140000 "Road%201 - 1 + 0 72 56 57 1 6000 "Cottage%20path - 0 - 73 53 59 0 7000 "Road%201 - 0 + 0 74 59 57 0 3000 "Road%201 - 0 + 0 75 58 59 1 6000 "Cottage%20path - 0 - 76 57 61 0 10000 "Road%201 - 1 + 0 77 61 40 0 130000 "Road%201 - 1 + 0 78 60 61 1 6000 "Cottage%20path - 0 - 79 57 63 0 7000 "Road%201 - 0 + 0 80 63 61 0 3000 "Road%201 - 0 + 0 81 62 63 1 6000 "Cottage%20path - 0 - 82 61 65 0 10000 "Road%201 - 1 + 0 83 65 40 0 120000 "Road%201 - 1 + 0 84 64 65 1 6000 "Cottage%20path - 0 - 85 61 67 0 7000 "Road%201 - 0 + 0 86 67 65 0 3000 "Road%201 - 0 + 0 87 66 67 1 6000 "Cottage%20path - 0 - 88 65 69 0 10000 "Road%201 - 1 + 0 89 69 40 0 110000 "Road%201 - 1 + 0 90 68 69 1 6000 "Cottage%20path - 0 - 91 65 71 0 7000 "Road%201 - 0 + 0 92 71 69 0 3000 "Road%201 - 0 + 0 93 70 71 1 6000 "Cottage%20path - 0 - 94 69 73 0 10000 "Road%201 - 1 + 0 95 73 40 0 100000 "Road%201 - 1 + 0 96 72 73 1 6000 "Cottage%20path - 0 - 97 69 75 0 7000 "Road%201 - 0 + 0 98 75 73 0 3000 "Road%201 - 0 + 0 99 74 75 1 6000 "Cottage%20path - 0 - 100 73 77 0 10000 "Road%201 - 1 + 0 101 77 40 0 90000 "Road%201 - 1 + 0 102 76 77 1 6000 "Cottage%20path - 0 - 103 73 79 0 7000 "Road%201 - 0 + 0 104 79 77 0 3000 "Road%201 - 0 + 0 105 78 79 1 6000 "Cottage%20path - 0 - 106 77 81 0 10000 "Road%201 - 1 + 0 107 81 40 0 80000 "Road%201 - 1 + 0 108 80 81 1 6000 "Cottage%20path - 0 - 109 77 83 0 7000 "Road%201 - 0 + 0 110 83 81 0 3000 "Road%201 - 0 + 0 111 82 83 1 6000 "Cottage%20path - 0 - 112 81 85 0 10000 "Road%201 - 1 + 0 113 85 40 0 70000 "Road%201 - 1 + 0 114 84 85 1 6000 "Cottage%20path - 0 - 115 81 87 0 7000 "Road%201 - 0 + 0 116 87 85 0 3000 "Road%201 - 0 + 0 117 86 87 1 6000 "Cottage%20path - 0 - 118 85 89 0 10000 "Road%201 - 1 + 0 119 89 40 0 60000 "Road%201 - 1 + 0 120 88 89 1 6000 "Cottage%20path - 0 - 121 85 91 0 7000 "Road%201 - 0 + 0 122 91 89 0 3000 "Road%201 - 0 + 0 123 90 91 1 6000 "Cottage%20path - 0 - 124 89 93 0 10000 "Road%201 - 1 + 0 125 93 40 0 50000 "Road%201 - 1 + 0 126 92 93 1 6000 "Cottage%20path - 0 - 127 89 95 0 7000 "Road%201 - 0 + 0 128 95 93 0 3000 "Road%201 - 0 + 0 129 94 95 1 6000 "Cottage%20path - 0 - 130 93 97 0 10000 "Road%201 - 1 + 0 131 97 40 0 40000 "Road%201 - 1 + 0 132 96 97 1 6000 "Cottage%20path - 0 - 133 93 99 0 7000 "Road%201 - 0 + 0 134 99 97 0 3000 "Road%201 - 0 + 0 135 98 99 1 6000 "Cottage%20path - 0 - 136 97 101 0 10000 "Road%201 - 1 + 0 137 101 40 0 30000 "Road%201 - 1 + 0 138 100 101 1 6000 "Cottage%20path - 0 - 139 97 103 0 7000 "Road%201 - 0 + 0 140 103 101 0 3000 "Road%201 - 0 + 0 141 102 103 1 6000 "Cottage%20path - 0 - 142 104 23 1 6000 "Cottage%20path - 0 - 143 105 24 1 6000 "Cottage%20path - 0 - 144 106 29 1 6000 "Cottage%20path - 0 - 145 107 30 1 6000 "Cottage%20path - 0 - 146 101 109 0 10000 "Road%201 - 0 + 0 147 109 40 0 20000 "Road%201 - 0 + 0 148 108 109 1 6000 "Cottage%20path - 0 -
+36 1 -284000 6000 0 -276000 15000 0 2 -254000 6000 0 -246000 15000 0 3 -257000 -15000 0 -249000 -6000 0 4 -244000 6000 0 -236000 15000 0 5 -247000 -15000 0 -239000 -6000 0 6 -234000 6000 0 -226000 15000 0 7 -237000 -15000 0 -229000 -6000 0 8 -224000 6000 0 -216000 15000 0 9 -227000 -15000 0 -219000 -6000 0 10 -214000 6000 0 -206000 15000 0 11 -217000 -15000 0 -209000 -6000 0 12 -204000 6000 0 -196000 15000 0 13 -207000 -15000 0 -199000 -6000 0 14 -194000 6000 0 -186000 15000 0 15 -197000 -15000 0 -189000 -6000 0 16 -184000 6000 0 -176000 15000 0 17 -187000 -15000 0 -179000 -6000 0 18 -174000 6000 0 -166000 15000 0 19 -177000 -15000 0 -169000 -6000 0 20 -164000 6000 0 -156000 15000 0 21 -167000 -15000 0 -159000 -6000 0 22 -154000 6000 0 -146000 15000 0 23 -157000 -15000 0 -149000 -6000 0 24 -144000 6000 0 -136000 15000 0 25 -147000 -15000 0 -139000 -6000 0 26 -134000 6000 0 -126000 15000 0 27 -137000 -15000 0 -129000 -6000 0 28 -124000 6000 0 -116000 15000 0 29 -127000 -15000 0 -119000 -6000 0 30 -114000 6000 0 -106000 15000 0 31 -117000 -15000 0 -109000 -6000 0 32 -4000 -55000 0 4000 -46000 0 33 -4000 46000 0 4000 55000 0 34 146000 -55000 0 154000 -46000 0 35 146000 46000 0 154000 55000 0 36 -104000 6000 0 -96000 15000 0 42
+37 Building 0 "The%20wider%20region 2 0 2 2 0 2
+Building 1 "Cottage%201 1 1 1 1
+Building 2 "Cottage%202 1 3 1 3
+Building 3 "Cottage%203 1 4 1 4
+Building 4 "Cottage%204 1 5 1 5
+Building 5 "Cottage%205 1 6 1 6
+Building 6 "Cottage%206 1 7 1 7
+Building 7 "Cottage%207 1 8 1 8
+Building 8 "Cottage%208 1 9 1 9
+Building 9 "Cottage%209 1 10 1 10
+Building 10 "Cottage%2010 1 11 1 11
+Building 11 "Cottage%2011 1 12 1 12
+Building 12 "Cottage%2012 1 13 1 13
+Building 13 "Cottage%2013 1 14 1 14
+Building 14 "Cottage%2014 1 15 1 15
+Building 15 "Cottage%2015 1 16 1 16
+Building 16 "Cottage%2016 1 17 1 17
+Building 17 "Cottage%2017 1 18 1 18
+Building 18 "Cottage%2018 1 19 1 19
+Building 19 "Cottage%2019 1 20 1 20
+Building 20 "Cottage%2020 1 21 1 21
+Building 21 "Cottage%2021 1 22 1 22
+Building 22 "Cottage%2022 1 23 1 23
+Building 23 "Cottage%2023 1 24 1 24
+Building 24 "Cottage%2024 1 25 1 25
+Building 25 "Cottage%2025 1 26 1 26
+Building 26 "Cottage%2026 1 27 1 27
+Building 27 "Cottage%2027 1 28 1 28
+Building 28 "Cottage%2028 1 29 1 29
+Building 29 "Cottage%2029 1 30 1 30
+Building 30 "Cottage%2030 1 31 1 31
+Building 31 "Cottage%2031 1 32 1 32
+Building 32 "Cottage%2032 1 33 1 33
+Building 33 "Cottage%2033 1 34 1 34
+Building 34 "Cottage%2034 1 35 1 35
+Building 35 "Cottage%2035 1 36 1 36
+Building 36 "Cottage%2036 1 37 1 37
+
+38 Unit 0 0 0 2 "Road%20to%20the%20region
+Unit 1 1 0 0 "Cottage
+Unit 2 0 0 2 "Work%20in%20the%20towns
+Unit 3 2 0 0 "Cottage
+Unit 4 3 0 0 "Cottage
+Unit 5 4 0 0 "Cottage
+Unit 6 5 0 0 "Cottage
+Unit 7 6 0 0 "Cottage
+Unit 8 7 0 0 "Cottage
+Unit 9 8 0 0 "Cottage
+Unit 10 9 0 0 "Cottage
+Unit 11 10 0 0 "Cottage
+Unit 12 11 0 0 "Cottage
+Unit 13 12 0 0 "Cottage
+Unit 14 13 0 0 "Cottage
+Unit 15 14 0 0 "Cottage
+Unit 16 15 0 0 "Cottage
+Unit 17 16 0 0 "Cottage
+Unit 18 17 0 0 "Cottage
+Unit 19 18 0 0 "Cottage
+Unit 20 19 0 0 "Cottage
+Unit 21 20 0 0 "Cottage
+Unit 22 21 0 0 "Cottage
+Unit 23 22 0 0 "Cottage
+Unit 24 23 0 0 "Cottage
+Unit 25 24 0 0 "Cottage
+Unit 26 25 0 0 "Cottage
+Unit 27 26 0 0 "Cottage
+Unit 28 27 0 0 "Cottage
+Unit 29 28 0 0 "Cottage
+Unit 30 29 0 0 "Cottage
+Unit 31 30 0 0 "Cottage
+Unit 32 31 0 0 "Cottage
+Unit 33 32 0 0 "Cottage
+Unit 34 33 0 0 "Cottage
+Unit 35 34 0 0 "Cottage
+Unit 36 35 0 0 "Cottage
+Unit 37 36 0 0 "Cottage
+
+38 AccessPoint 0 0 0 0 0 "regional%20road
+AccessPoint 1 1 1 1 42 "Cottage%201%20front%20door
+AccessPoint 2 0 2 0 0 "regional%20road%20(to%20the%20towns)
+AccessPoint 3 2 3 1 44 "Cottage%202%20front%20door
+AccessPoint 4 3 4 1 46 "Cottage%203%20front%20door
+AccessPoint 5 4 5 1 48 "Cottage%204%20front%20door
+AccessPoint 6 5 6 1 50 "Cottage%205%20front%20door
+AccessPoint 7 6 7 1 52 "Cottage%206%20front%20door
+AccessPoint 8 7 8 1 54 "Cottage%207%20front%20door
+AccessPoint 9 8 9 1 56 "Cottage%208%20front%20door
+AccessPoint 10 9 10 1 58 "Cottage%209%20front%20door
+AccessPoint 11 10 11 1 60 "Cottage%2010%20front%20door
+AccessPoint 12 11 12 1 62 "Cottage%2011%20front%20door
+AccessPoint 13 12 13 1 64 "Cottage%2012%20front%20door
+AccessPoint 14 13 14 1 66 "Cottage%2013%20front%20door
+AccessPoint 15 14 15 1 68 "Cottage%2014%20front%20door
+AccessPoint 16 15 16 1 70 "Cottage%2015%20front%20door
+AccessPoint 17 16 17 1 72 "Cottage%2016%20front%20door
+AccessPoint 18 17 18 1 74 "Cottage%2017%20front%20door
+AccessPoint 19 18 19 1 76 "Cottage%2018%20front%20door
+AccessPoint 20 19 20 1 78 "Cottage%2019%20front%20door
+AccessPoint 21 20 21 1 80 "Cottage%2020%20front%20door
+AccessPoint 22 21 22 1 82 "Cottage%2021%20front%20door
+AccessPoint 23 22 23 1 84 "Cottage%2022%20front%20door
+AccessPoint 24 23 24 1 86 "Cottage%2023%20front%20door
+AccessPoint 25 24 25 1 88 "Cottage%2024%20front%20door
+AccessPoint 26 25 26 1 90 "Cottage%2025%20front%20door
+AccessPoint 27 26 27 1 92 "Cottage%2026%20front%20door
+AccessPoint 28 27 28 1 94 "Cottage%2027%20front%20door
+AccessPoint 29 28 29 1 96 "Cottage%2028%20front%20door
+AccessPoint 30 29 30 1 98 "Cottage%2029%20front%20door
+AccessPoint 31 30 31 1 100 "Cottage%2030%20front%20door
+AccessPoint 32 31 32 1 102 "Cottage%2031%20front%20door
+AccessPoint 33 32 33 1 104 "Cottage%2032%20front%20door
+AccessPoint 34 33 34 1 105 "Cottage%2033%20front%20door
+AccessPoint 35 34 35 1 106 "Cottage%2034%20front%20door
+AccessPoint 36 35 36 1 107 "Cottage%2035%20front%20door
+AccessPoint 37 36 37 1 108 "Cottage%2036%20front%20door
+
+38 Place 0 "The%20wider%20region 8 0 0 0 0
+Place 1 "Cottage%201 0 1 1 1 42
+Place 2 "the%20towns 10 0 2 2 0
+Place 3 "Cottage%202 0 2 3 3 44
+Place 4 "Cottage%203 0 3 4 4 46
+Place 5 "Cottage%204 0 4 5 5 48
+Place 6 "Cottage%205 0 5 6 6 50
+Place 7 "Cottage%206 0 6 7 7 52
+Place 8 "Cottage%207 0 7 8 8 54
+Place 9 "Cottage%208 0 8 9 9 56
+Place 10 "Cottage%209 0 9 10 10 58
+Place 11 "Cottage%2010 0 10 11 11 60
+Place 12 "Cottage%2011 0 11 12 12 62
+Place 13 "Cottage%2012 0 12 13 13 64
+Place 14 "Cottage%2013 0 13 14 14 66
+Place 15 "Cottage%2014 0 14 15 15 68
+Place 16 "Cottage%2015 0 15 16 16 70
+Place 17 "Cottage%2016 0 16 17 17 72
+Place 18 "Cottage%2017 0 17 18 18 74
+Place 19 "Cottage%2018 0 18 19 19 76
+Place 20 "Cottage%2019 0 19 20 20 78
+Place 21 "Cottage%2020 0 20 21 21 80
+Place 22 "Cottage%2021 0 21 22 22 82
+Place 23 "Cottage%2022 0 22 23 23 84
+Place 24 "Cottage%2023 0 23 24 24 86
+Place 25 "Cottage%2024 0 24 25 25 88
+Place 26 "Cottage%2025 0 25 26 26 90
+Place 27 "Cottage%2026 0 26 27 27 92
+Place 28 "Cottage%2027 0 27 28 28 94
+Place 29 "Cottage%2028 0 28 29 29 96
+Place 30 "Cottage%2029 0 29 30 30 98
+Place 31 "Cottage%2030 0 30 31 31 100
+Place 32 "Cottage%2031 0 31 32 32 102
+Place 33 "Cottage%2032 0 32 33 33 104
+Place 34 "Cottage%2033 0 33 34 34 105
+Place 35 "Cottage%2034 0 34 35 35 106
+Place 36 "Cottage%2035 0 35 36 36 107
+Place 37 "Cottage%2036 0 36 37 37 108
+
+0
+0
+114 LedgerEntry 0 0 ext hh 0 50000 "household%20arrived%20with%20savings -
+LedgerEntry 0 1 ext pantry 0 1 "household%20brought%20provisions -
+LedgerEntry 0 0 ext hh 1 50000 "household%20arrived%20with%20savings -
+LedgerEntry 0 1 ext pantry 1 1 "household%20brought%20provisions -
+LedgerEntry 0 0 ext hh 2 50000 "household%20arrived%20with%20savings -
+LedgerEntry 0 1 ext pantry 2 1 "household%20brought%20provisions -
+LedgerEntry 0 0 ext hh 3 50000 "household%20arrived%20with%20savings -
+LedgerEntry 0 1 ext pantry 3 1 "household%20brought%20provisions -
+LedgerEntry 0 0 ext hh 4 50000 "household%20arrived%20with%20savings -
+LedgerEntry 0 1 ext pantry 4 1 "household%20brought%20provisions -
+LedgerEntry 0 0 ext hh 5 50000 "household%20arrived%20with%20savings -
+LedgerEntry 0 1 ext pantry 5 1 "household%20brought%20provisions -
+LedgerEntry 0 0 ext hh 6 50000 "household%20arrived%20with%20savings -
+LedgerEntry 0 1 ext pantry 6 1 "household%20brought%20provisions -
+LedgerEntry 0 0 ext hh 7 50000 "household%20arrived%20with%20savings -
+LedgerEntry 0 1 ext pantry 7 1 "household%20brought%20provisions -
+LedgerEntry 0 0 ext hh 8 50000 "household%20arrived%20with%20savings -
+LedgerEntry 0 1 ext pantry 8 1 "household%20brought%20provisions -
+LedgerEntry 0 0 ext hh 9 50000 "household%20arrived%20with%20savings -
+LedgerEntry 0 1 ext pantry 9 1 "household%20brought%20provisions -
+LedgerEntry 0 0 ext hh 10 50000 "household%20arrived%20with%20savings -
+LedgerEntry 0 1 ext pantry 10 1 "household%20brought%20provisions -
+LedgerEntry 0 0 ext hh 11 50000 "household%20arrived%20with%20savings -
+LedgerEntry 0 1 ext pantry 11 1 "household%20brought%20provisions -
+LedgerEntry 0 0 ext hh 12 50000 "household%20arrived%20with%20savings -
+LedgerEntry 0 1 ext pantry 12 1 "household%20brought%20provisions -
+LedgerEntry 0 0 ext hh 13 50000 "household%20arrived%20with%20savings -
+LedgerEntry 0 1 ext pantry 13 1 "household%20brought%20provisions -
+LedgerEntry 0 0 ext hh 14 50000 "household%20arrived%20with%20savings -
+LedgerEntry 0 1 ext pantry 14 1 "household%20brought%20provisions -
+LedgerEntry 0 0 ext hh 15 50000 "household%20arrived%20with%20savings -
+LedgerEntry 0 1 ext pantry 15 1 "household%20brought%20provisions -
+LedgerEntry 0 0 ext hh 16 50000 "household%20arrived%20with%20savings -
+LedgerEntry 0 1 ext pantry 16 1 "household%20brought%20provisions -
+LedgerEntry 0 0 ext hh 17 50000 "household%20arrived%20with%20savings -
+LedgerEntry 0 1 ext pantry 17 1 "household%20brought%20provisions -
+LedgerEntry 0 0 ext hh 18 50000 "household%20arrived%20with%20savings -
+LedgerEntry 0 1 ext pantry 18 1 "household%20brought%20provisions -
+LedgerEntry 0 0 ext hh 19 50000 "household%20arrived%20with%20savings -
+LedgerEntry 0 1 ext pantry 19 1 "household%20brought%20provisions -
+LedgerEntry 0 0 ext hh 20 50000 "household%20arrived%20with%20savings -
+LedgerEntry 0 1 ext pantry 20 1 "household%20brought%20provisions -
+LedgerEntry 0 0 ext hh 21 50000 "household%20arrived%20with%20savings -
+LedgerEntry 0 1 ext pantry 21 1 "household%20brought%20provisions -
+LedgerEntry 0 0 ext hh 22 50000 "household%20arrived%20with%20savings -
+LedgerEntry 0 1 ext pantry 22 1 "household%20brought%20provisions -
+LedgerEntry 0 0 ext hh 23 50000 "household%20arrived%20with%20savings -
+LedgerEntry 0 1 ext pantry 23 1 "household%20brought%20provisions -
+LedgerEntry 0 0 ext hh 24 50000 "household%20arrived%20with%20savings -
+LedgerEntry 0 1 ext pantry 24 1 "household%20brought%20provisions -
+LedgerEntry 0 0 ext hh 25 50000 "household%20arrived%20with%20savings -
+LedgerEntry 0 1 ext pantry 25 1 "household%20brought%20provisions -
+LedgerEntry 0 0 ext hh 26 50000 "household%20arrived%20with%20savings -
+LedgerEntry 0 1 ext pantry 26 1 "household%20brought%20provisions -
+LedgerEntry 0 0 ext hh 27 50000 "household%20arrived%20with%20savings -
+LedgerEntry 0 1 ext pantry 27 1 "household%20brought%20provisions -
+LedgerEntry 0 0 ext hh 28 50000 "household%20arrived%20with%20savings -
+LedgerEntry 0 1 ext pantry 28 1 "household%20brought%20provisions -
+LedgerEntry 0 0 ext hh 29 50000 "household%20arrived%20with%20savings -
+LedgerEntry 0 1 ext pantry 29 1 "household%20brought%20provisions -
+LedgerEntry 0 0 ext hh 30 50000 "household%20arrived%20with%20savings -
+LedgerEntry 0 1 ext pantry 30 1 "household%20brought%20provisions -
+LedgerEntry 0 0 ext hh 31 50000 "household%20arrived%20with%20savings -
+LedgerEntry 0 1 ext pantry 31 1 "household%20brought%20provisions -
+LedgerEntry 0 0 ext hh 32 50000 "household%20arrived%20with%20savings -
+LedgerEntry 0 1 ext pantry 32 1 "household%20brought%20provisions -
+LedgerEntry 0 0 ext hh 33 50000 "household%20arrived%20with%20savings -
+LedgerEntry 0 1 ext pantry 33 1 "household%20brought%20provisions -
+LedgerEntry 0 0 ext hh 34 50000 "household%20arrived%20with%20savings -
+LedgerEntry 0 1 ext pantry 34 1 "household%20brought%20provisions -
+LedgerEntry 210 1 pantry 33 ext 1 "eaten -
+LedgerEntry 210 1 pantry 34 ext 1 "eaten -
+LedgerEntry 398 1 pantry 29 ext 1 "eaten -
+LedgerEntry 401 1 pantry 30 ext 1 "eaten -
+LedgerEntry 406 1 pantry 27 ext 1 "eaten -
+LedgerEntry 408 1 pantry 28 ext 1 "eaten -
+LedgerEntry 414 1 pantry 25 ext 1 "eaten -
+LedgerEntry 416 1 pantry 26 ext 1 "eaten -
+LedgerEntry 421 1 pantry 23 ext 1 "eaten -
+LedgerEntry 424 1 pantry 24 ext 1 "eaten -
+LedgerEntry 429 1 pantry 21 ext 1 "eaten -
+LedgerEntry 431 1 pantry 22 ext 1 "eaten -
+LedgerEntry 437 1 pantry 19 ext 1 "eaten -
+LedgerEntry 439 1 pantry 20 ext 1 "eaten -
+LedgerEntry 444 1 pantry 17 ext 1 "eaten -
+LedgerEntry 447 1 pantry 18 ext 1 "eaten -
+LedgerEntry 449 1 pantry 31 ext 1 "eaten -
+LedgerEntry 449 1 pantry 32 ext 1 "eaten -
+LedgerEntry 452 1 pantry 15 ext 1 "eaten -
+LedgerEntry 454 1 pantry 16 ext 1 "eaten -
+LedgerEntry 460 1 pantry 13 ext 1 "eaten -
+LedgerEntry 462 1 pantry 14 ext 1 "eaten -
+LedgerEntry 468 1 pantry 11 ext 1 "eaten -
+LedgerEntry 470 1 pantry 12 ext 1 "eaten -
+LedgerEntry 475 1 pantry 9 ext 1 "eaten -
+LedgerEntry 478 1 pantry 10 ext 1 "eaten -
+LedgerEntry 483 1 pantry 7 ext 1 "eaten -
+LedgerEntry 485 1 pantry 8 ext 1 "eaten -
+LedgerEntry 491 1 pantry 5 ext 1 "eaten -
+LedgerEntry 493 1 pantry 6 ext 1 "eaten -
+LedgerEntry 498 1 pantry 3 ext 1 "eaten -
+LedgerEntry 501 1 pantry 4 ext 1 "eaten -
+LedgerEntry 506 1 pantry 1 ext 1 "eaten -
+LedgerEntry 508 1 pantry 2 ext 1 "eaten -
+LedgerEntry 529 1 pantry 0 ext 1 "eaten -
+LedgerEntry 3600 0 ext hh 0 400000 "savings%20brought%20from%20the%20region -
+LedgerEntry 3600 0 hh 0 ext 300000 "bought%20a%20used%20car -
+LedgerEntry 14400 0 ext hh 35 50000 "household%20arrived%20with%20savings -
+LedgerEntry 14400 1 ext pantry 35 3 "household%20brought%20provisions -
+LedgerEntry 14400 0 ext hh 1 400000 "savings%20brought%20from%20the%20region -
+LedgerEntry 14400 0 hh 1 ext 300000 "bought%20a%20used%20car -
+LedgerEntry 14791 1 pantry 35 ext 3 "eaten -
+LedgerEntry 15681 0 hh 1 ext 234 "fuel -
+LedgerEntry 16233 0 hh 3 ext 50000 "estate%20to%20the%20Crown%20(no%20family) -
+
+36 Household2 0 "The%20Driver%20household 1 1 0 150000 0 1 3 0
+Household2 1 "The%20North%201%20household 3 1 1 149766 0 1 3 0
+Household2 2 "The%20South%201%20household 4 1 2 50000 0 1 3 0
+Household2 3 "The%20North%202%20household 5 0 0 0 1 3 0
+Household2 4 "The%20South%202%20household 6 1 4 50000 0 1 3 0
+Household2 5 "The%20North%203%20household 7 1 5 50000 0 1 3 0
+Household2 6 "The%20South%203%20household 8 1 6 50000 0 1 3 0
+Household2 7 "The%20North%204%20household 9 1 7 50000 0 1 3 0
+Household2 8 "The%20South%204%20household 10 1 8 50000 0 1 3 0
+Household2 9 "The%20North%205%20household 11 1 9 50000 0 1 3 0
+Household2 10 "The%20South%205%20household 12 1 10 50000 0 1 3 0
+Household2 11 "The%20North%206%20household 13 1 11 50000 0 1 3 0
+Household2 12 "The%20South%206%20household 14 1 12 50000 0 1 3 0
+Household2 13 "The%20North%207%20household 15 1 13 50000 0 1 3 0
+Household2 14 "The%20South%207%20household 16 1 14 50000 0 1 3 0
+Household2 15 "The%20North%208%20household 17 1 15 50000 0 1 3 0
+Household2 16 "The%20South%208%20household 18 1 16 50000 0 1 3 0
+Household2 17 "The%20North%209%20household 19 1 17 50000 0 1 3 0
+Household2 18 "The%20South%209%20household 20 1 18 50000 0 1 3 0
+Household2 19 "The%20North%2010%20household 21 1 19 50000 0 1 3 0
+Household2 20 "The%20South%2010%20household 22 1 20 50000 0 1 3 0
+Household2 21 "The%20North%2011%20household 23 1 21 50000 0 1 3 0
+Household2 22 "The%20South%2011%20household 24 1 22 50000 0 1 3 0
+Household2 23 "The%20North%2012%20household 25 1 23 50000 0 1 3 0
+Household2 24 "The%20South%2012%20household 26 1 24 50000 0 1 3 0
+Household2 25 "The%20North%2013%20household 27 1 25 50000 0 1 3 0
+Household2 26 "The%20South%2013%20household 28 1 26 50000 0 1 3 0
+Household2 27 "The%20North%2014%20household 29 1 27 50000 0 1 3 0
+Household2 28 "The%20South%2014%20household 30 1 28 50000 0 1 3 0
+Household2 29 "The%20North%2015%20household 31 1 29 50000 0 1 3 0
+Household2 30 "The%20South%2015%20household 32 1 30 50000 0 1 3 0
+Household2 31 "The%20Underwood%20household 33 1 31 50000 0 1 3 0
+Household2 32 "The%20Upton%20household 34 1 32 50000 0 1 3 0
+Household2 33 "The%20Overy%20household 35 1 33 50000 0 1 3 0
+Household2 34 "The%20Bridges%20household 36 1 34 50000 0 1 3 0
+Household2 35 "The%20Fairley%20household 37 3 35 36 37 50000 0 1 9 0
+
+38 Resident2 0 "Jo%20Driver 62 0 1 - drive Trip 1 2 53 42 43 47 45 51 49 55 53 59 57 63 61 67 65 71 69 75 73 79 77 83 81 87 85 91 89 95 93 99 97 103 101 109 40 3 5 6 7 8 9 10 11 12 13 14 15 16 17 18 4 41 1 0 52 51 55 56 61 62 67 68 73 74 79 80 85 86 91 92 97 98 103 104 109 110 115 116 121 122 127 128 133 134 139 140 146 147 42 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 45 46 0 687108 16200 17465 1
+0 1 0 4 "stopped%20after%20a%20collision,%20waiting%20at%20the%20scene 1 Traits 0 3 3
+0 1 - 26640 0 1 16233 "hit%20Robin%20North%202%20on%20Road%201 540 0 DayLog 0 0 0 0 0 0
+0
+Resident2 1 "Robin%20North%201 62 1 3 - at 2 0 1 1 2 "driving%20to%20the%20towns 1 Traits 0 8 8
+0 1 - 29040 0 0 600 0 DayLog 0 0 0 1281 0 0
+0
+Resident2 2 "Kit%20South%201 62 2 4 - at 4 0 1 0 1 "moving%20in%20to%20Cottage%203 1 Traits 0 6 8
+0 1 - 29040 0 0 600 0 DayLog 0 0 0 0 0 0
+0
+Resident2 3 "Robin%20North%202 62 3 5 - gone 0 1 0 2 "died%20(killed%20in%20a%20road%20collision%20on%20Road%201) 2 Traits 0 6 2
+0 0 - 26160 0 0 600 0 DayLog 0 0 0 0 0 0
+0
+Resident2 4 "Kit%20South%202 62 4 6 - at 6 0 1 0 1 "moving%20in%20to%20Cottage%205 1 Traits 0 1 7
+0 1 - 28560 0 0 600 0 DayLog 0 0 0 0 0 0
+0
+Resident2 5 "Robin%20North%203 62 5 7 - at 7 0 1 0 1 "moving%20in%20to%20Cottage%206 1 Traits 0 4 1
+0 1 - 25680 0 0 600 0 DayLog 0 0 0 0 0 0
+0
+Resident2 6 "Kit%20South%203 62 6 8 - at 8 0 1 0 1 "moving%20in%20to%20Cottage%207 1 Traits 0 1 8
+0 1 - 29040 0 0 600 0 DayLog 0 0 0 0 0 0
+0
+Resident2 7 "Robin%20North%204 62 7 9 - at 9 0 1 0 1 "moving%20in%20to%20Cottage%208 1 Traits 0 3 9
+0 1 - 29520 0 0 600 0 DayLog 0 0 0 0 0 0
+0
+Resident2 8 "Kit%20South%204 62 8 10 - at 10 0 1 0 1 "moving%20in%20to%20Cottage%209 1 Traits 0 1 8
+0 1 - 29040 0 0 600 0 DayLog 0 0 0 0 0 0
+0
+Resident2 9 "Robin%20North%205 62 9 11 - at 11 0 1 0 1 "moving%20in%20to%20Cottage%2010 1 Traits 0 0 2
+0 1 - 26160 0 0 600 0 DayLog 0 0 0 0 0 0
+0
+Resident2 10 "Kit%20South%205 62 10 12 - at 12 0 1 0 1 "moving%20in%20to%20Cottage%2011 1 Traits 0 4 4
+0 1 - 27120 0 0 600 0 DayLog 0 0 0 0 0 0
+0
+Resident2 11 "Robin%20North%206 62 11 13 - at 13 0 1 0 1 "moving%20in%20to%20Cottage%2012 1 Traits 0 4 1
+0 1 - 25680 0 0 600 0 DayLog 0 0 0 0 0 0
+0
+Resident2 12 "Kit%20South%206 62 12 14 - at 14 0 1 0 1 "moving%20in%20to%20Cottage%2013 1 Traits 0 1 8
+0 1 - 29040 0 0 600 0 DayLog 0 0 0 0 0 0
+0
+Resident2 13 "Robin%20North%207 62 13 15 - at 15 0 1 0 1 "moving%20in%20to%20Cottage%2014 1 Traits 0 0 0
+0 1 - 25200 0 0 600 0 DayLog 0 0 0 0 0 0
+0
+Resident2 14 "Kit%20South%207 62 14 16 - at 16 0 1 0 1 "moving%20in%20to%20Cottage%2015 1 Traits 0 1 1
+0 1 - 25680 0 0 600 0 DayLog 0 0 0 0 0 0
+0
+Resident2 15 "Robin%20North%208 62 15 17 - at 17 0 1 0 1 "moving%20in%20to%20Cottage%2016 1 Traits 0 0 4
+0 1 - 27120 0 0 600 0 DayLog 0 0 0 0 0 0
+0
+Resident2 16 "Kit%20South%208 62 16 18 - at 18 0 1 0 1 "moving%20in%20to%20Cottage%2017 1 Traits 0 4 2
+0 1 - 26160 0 0 600 0 DayLog 0 0 0 0 0 0
+0
+Resident2 17 "Robin%20North%209 62 17 19 - at 19 0 1 0 1 "moving%20in%20to%20Cottage%2018 1 Traits 0 7 4
+0 1 - 27120 0 0 600 0 DayLog 0 0 0 0 0 0
+0
+Resident2 18 "Kit%20South%209 62 18 20 - at 20 0 1 0 1 "moving%20in%20to%20Cottage%2019 1 Traits 0 3 2
+0 1 - 26160 0 0 600 0 DayLog 0 0 0 0 0 0
+0
+Resident2 19 "Robin%20North%2010 62 19 21 - at 21 0 1 0 1 "moving%20in%20to%20Cottage%2020 1 Traits 0 1 7
+0 1 - 28560 0 0 600 0 DayLog 0 0 0 0 0 0
+0
+Resident2 20 "Kit%20South%2010 62 20 22 - at 22 0 1 0 1 "moving%20in%20to%20Cottage%2021 1 Traits 0 2 6
+0 1 - 28080 0 0 600 0 DayLog 0 0 0 0 0 0
+0
+Resident2 21 "Robin%20North%2011 62 21 23 - at 23 0 1 0 1 "moving%20in%20to%20Cottage%2022 1 Traits 0 6 1
+0 1 - 25680 0 0 600 0 DayLog 0 0 0 0 0 0
+0
+Resident2 22 "Kit%20South%2011 62 22 24 - at 24 0 1 0 1 "moving%20in%20to%20Cottage%2023 1 Traits 0 9 8
+0 1 - 29040 0 0 600 0 DayLog 0 0 0 0 0 0
+0
+Resident2 23 "Robin%20North%2012 62 23 25 - at 25 0 1 0 1 "moving%20in%20to%20Cottage%2024 1 Traits 0 1 9
+0 1 - 29520 0 0 600 0 DayLog 0 0 0 0 0 0
+0
+Resident2 24 "Kit%20South%2012 62 24 26 - at 26 0 1 0 1 "moving%20in%20to%20Cottage%2025 1 Traits 0 2 6
+0 1 - 28080 0 0 600 0 DayLog 0 0 0 0 0 0
+0
+Resident2 25 "Robin%20North%2013 62 25 27 - at 27 0 1 0 1 "moving%20in%20to%20Cottage%2026 1 Traits 0 0 8
+0 1 - 29040 0 0 600 0 DayLog 0 0 0 0 0 0
+0
+Resident2 26 "Kit%20South%2013 62 26 28 - at 28 0 1 0 1 "moving%20in%20to%20Cottage%2027 1 Traits 0 3 3
+0 1 - 26640 0 0 600 0 DayLog 0 0 0 0 0 0
+0
+Resident2 27 "Robin%20North%2014 62 27 29 - at 29 0 1 0 1 "moving%20in%20to%20Cottage%2028 1 Traits 0 2 7
+0 1 - 28560 0 0 600 0 DayLog 0 0 0 0 0 0
+0
+Resident2 28 "Kit%20South%2014 62 28 30 - at 30 0 1 0 1 "moving%20in%20to%20Cottage%2029 1 Traits 0 2 8
+0 1 - 29040 0 0 600 0 DayLog 0 0 0 0 0 0
+0
+Resident2 29 "Robin%20North%2015 62 29 31 - at 31 0 1 0 1 "moving%20in%20to%20Cottage%2030 1 Traits 0 5 6
+0 1 - 28080 0 0 600 0 DayLog 0 0 0 0 0 0
+0
+Resident2 30 "Kit%20South%2015 62 30 32 - at 32 0 1 0 1 "moving%20in%20to%20Cottage%2031 1 Traits 0 7 7
+0 1 - 28560 0 0 600 0 DayLog 0 0 0 0 0 0
+0
+Resident2 31 "Lee%20Underwood 62 31 33 - at 33 0 1 0 1 "moving%20in%20to%20Cottage%2032 1 Traits 0 3 4
+0 1 - 27120 0 0 600 0 DayLog 0 0 0 0 0 0
+0
+Resident2 32 "Max%20Upton 62 32 34 - at 34 0 1 0 1 "moving%20in%20to%20Cottage%2033 1 Traits 0 8 5
+0 1 - 27600 0 0 600 0 DayLog 0 0 0 0 0 0
+0
+Resident2 33 "Sol%20Overy 62 33 35 - at 35 0 1 0 1 "moving%20in%20to%20Cottage%2034 1 Traits 0 3 3
+0 1 - 26640 0 0 600 0 DayLog 0 0 0 0 0 0
+0
+Resident2 34 "Ash%20Bridges 62 34 36 - at 36 0 1 0 1 "moving%20in%20to%20Cottage%2035 1 Traits 0 9 0
+0 1 - 25200 0 0 600 0 DayLog 0 0 0 0 0 0
+0
+Resident2 35 "Sam%20Fairley 41 35 37 - at 37 0 1 0 1 "moving%20in%20to%20Cottage%2036 1 Traits 0 5 3
+2 Kin 36 0
+Kin 37 1
+1 - 26640 0 0 600 0 DayLog 0 0 0 0 0 0
+0
+Resident2 36 "Alex%20Fairley 39 35 37 - at 37 1 Activity2 14400 37 0 0
+1 1 1 "moving%20in%20to%20Cottage%2036 1 Traits 0 1 3
+2 Kin 35 0
+Kin 37 1
+1 - 26640 0 0 600 0 DayLog 0 0 0 0 0 0
+0
+Resident2 37 "Poppy%20Fairley 9 35 37 - at 37 1 Activity2 14400 37 0 0
+1 1 1 "moving%20in%20to%20Cottage%2036 1 Traits 0 2 1
+2 Kin 35 2
+Kin 36 2
+0 - 26640 0 1 14791 "no%20school%20place%20within%20reach 600 0 DayLog 0 0 0 0 0 0
+0
+
+0
+0
+0
+0
+87 JournalEntry 0 0 settlement 0 0 1 "no%20new%20households%20for%20now
+JournalEntry 1 0 road2 -300000 0 0 -60000 0 0 0 - 0 1 "built%20Road%201:%20240%20m
+JournalEntry 2 0 road2 -60000 0 0 60000 0 0 0 - 1 1 "built%20Road%202:%20121%20m,%20on%20a%20bridge
+JournalEntry 3 0 road2 60000 0 0 300000 0 0 0 - 0 1 "built%20Road%203:%20240%20m
+JournalEntry 4 0 road2 -40000 -40000 0 40000 -40000 0 0 - 0 1 "built%20Road%204:%2080%20m
+JournalEntry 5 0 road2 -40000 40000 0 40000 40000 0 0 - 0 1 "built%20Road%205:%2080%20m
+JournalEntry 6 0 road2 0 -40000 0 0 40000 0 1 - 0 1 "built%20Footpath%201:%2080%20m
+JournalEntry 7 0 road2 110000 -40000 0 190000 -40000 0 0 - 0 1 "built%20Road%206:%2080%20m
+JournalEntry 8 0 road2 110000 40000 0 190000 40000 0 0 - 0 1 "built%20Road%207:%2080%20m
+JournalEntry 9 0 road2 150000 -40000 0 150000 40000 0 1 - 1 1 "built%20Footpath%202:%2081%20m,%20on%20a%20bridge%20over%20Road%203
+JournalEntry 10 0 road2 -40000 -40000 0 -80000 0 0 1 - 0 1 "built%20Footpath%203:%2056%20m
+JournalEntry 11 0 road2 -40000 40000 0 -80000 0 0 1 - 0 1 "built%20Footpath%204:%2056%20m
+JournalEntry 12 0 road2 190000 -40000 0 230000 0 0 1 - 0 1 "built%20Footpath%205:%2056%20m
+JournalEntry 13 0 road2 190000 40000 0 230000 0 0 1 - 0 1 "built%20Footpath%206:%2056%20m
+JournalEntry 14 0 building "ec.cottage -280000 6000 0 0 1 "built%20Cottage%201
+JournalEntry 15 0 invite 1 "Driver 1 MemberSpec "Jo 62 - + 0
+- 1 "the%20Driver%20household%20(1)%20is%20on%20its%20way%20from%20the%20region%20to%20Cottage%201
+JournalEntry 16 0 building "ec.cottage -250000 6000 0 0 1 "built%20Cottage%202
+JournalEntry 17 0 invite 3 "North%201 1 MemberSpec "Robin 62 - + 0
+- 1 "the%20North%201%20household%20(1)%20is%20on%20its%20way%20from%20the%20region%20to%20Cottage%202
+JournalEntry 18 0 building "ec.cottage -253000 -6000 0 2 1 "built%20Cottage%203
+JournalEntry 19 0 invite 4 "South%201 1 MemberSpec "Kit 62 - + 0
+- 1 "the%20South%201%20household%20(1)%20is%20on%20its%20way%20from%20the%20region%20to%20Cottage%203
+JournalEntry 20 0 building "ec.cottage -240000 6000 0 0 1 "built%20Cottage%204
+JournalEntry 21 0 invite 5 "North%202 1 MemberSpec "Robin 62 - + 0
+- 1 "the%20North%202%20household%20(1)%20is%20on%20its%20way%20from%20the%20region%20to%20Cottage%204
+JournalEntry 22 0 building "ec.cottage -243000 -6000 0 2 1 "built%20Cottage%205
+JournalEntry 23 0 invite 6 "South%202 1 MemberSpec "Kit 62 - + 0
+- 1 "the%20South%202%20household%20(1)%20is%20on%20its%20way%20from%20the%20region%20to%20Cottage%205
+JournalEntry 24 0 building "ec.cottage -230000 6000 0 0 1 "built%20Cottage%206
+JournalEntry 25 0 invite 7 "North%203 1 MemberSpec "Robin 62 - + 0
+- 1 "the%20North%203%20household%20(1)%20is%20on%20its%20way%20from%20the%20region%20to%20Cottage%206
+JournalEntry 26 0 building "ec.cottage -233000 -6000 0 2 1 "built%20Cottage%207
+JournalEntry 27 0 invite 8 "South%203 1 MemberSpec "Kit 62 - + 0
+- 1 "the%20South%203%20household%20(1)%20is%20on%20its%20way%20from%20the%20region%20to%20Cottage%207
+JournalEntry 28 0 building "ec.cottage -220000 6000 0 0 1 "built%20Cottage%208
+JournalEntry 29 0 invite 9 "North%204 1 MemberSpec "Robin 62 - + 0
+- 1 "the%20North%204%20household%20(1)%20is%20on%20its%20way%20from%20the%20region%20to%20Cottage%208
+JournalEntry 30 0 building "ec.cottage -223000 -6000 0 2 1 "built%20Cottage%209
+JournalEntry 31 0 invite 10 "South%204 1 MemberSpec "Kit 62 - + 0
+- 1 "the%20South%204%20household%20(1)%20is%20on%20its%20way%20from%20the%20region%20to%20Cottage%209
+JournalEntry 32 0 building "ec.cottage -210000 6000 0 0 1 "built%20Cottage%2010
+JournalEntry 33 0 invite 11 "North%205 1 MemberSpec "Robin 62 - + 0
+- 1 "the%20North%205%20household%20(1)%20is%20on%20its%20way%20from%20the%20region%20to%20Cottage%2010
+JournalEntry 34 0 building "ec.cottage -213000 -6000 0 2 1 "built%20Cottage%2011
+JournalEntry 35 0 invite 12 "South%205 1 MemberSpec "Kit 62 - + 0
+- 1 "the%20South%205%20household%20(1)%20is%20on%20its%20way%20from%20the%20region%20to%20Cottage%2011
+JournalEntry 36 0 building "ec.cottage -200000 6000 0 0 1 "built%20Cottage%2012
+JournalEntry 37 0 invite 13 "North%206 1 MemberSpec "Robin 62 - + 0
+- 1 "the%20North%206%20household%20(1)%20is%20on%20its%20way%20from%20the%20region%20to%20Cottage%2012
+JournalEntry 38 0 building "ec.cottage -203000 -6000 0 2 1 "built%20Cottage%2013
+JournalEntry 39 0 invite 14 "South%206 1 MemberSpec "Kit 62 - + 0
+- 1 "the%20South%206%20household%20(1)%20is%20on%20its%20way%20from%20the%20region%20to%20Cottage%2013
+JournalEntry 40 0 building "ec.cottage -190000 6000 0 0 1 "built%20Cottage%2014
+JournalEntry 41 0 invite 15 "North%207 1 MemberSpec "Robin 62 - + 0
+- 1 "the%20North%207%20household%20(1)%20is%20on%20its%20way%20from%20the%20region%20to%20Cottage%2014
+JournalEntry 42 0 building "ec.cottage -193000 -6000 0 2 1 "built%20Cottage%2015
+JournalEntry 43 0 invite 16 "South%207 1 MemberSpec "Kit 62 - + 0
+- 1 "the%20South%207%20household%20(1)%20is%20on%20its%20way%20from%20the%20region%20to%20Cottage%2015
+JournalEntry 44 0 building "ec.cottage -180000 6000 0 0 1 "built%20Cottage%2016
+JournalEntry 45 0 invite 17 "North%208 1 MemberSpec "Robin 62 - + 0
+- 1 "the%20North%208%20household%20(1)%20is%20on%20its%20way%20from%20the%20region%20to%20Cottage%2016
+JournalEntry 46 0 building "ec.cottage -183000 -6000 0 2 1 "built%20Cottage%2017
+JournalEntry 47 0 invite 18 "South%208 1 MemberSpec "Kit 62 - + 0
+- 1 "the%20South%208%20household%20(1)%20is%20on%20its%20way%20from%20the%20region%20to%20Cottage%2017
+JournalEntry 48 0 building "ec.cottage -170000 6000 0 0 1 "built%20Cottage%2018
+JournalEntry 49 0 invite 19 "North%209 1 MemberSpec "Robin 62 - + 0
+- 1 "the%20North%209%20household%20(1)%20is%20on%20its%20way%20from%20the%20region%20to%20Cottage%2018
+JournalEntry 50 0 building "ec.cottage -173000 -6000 0 2 1 "built%20Cottage%2019
+JournalEntry 51 0 invite 20 "South%209 1 MemberSpec "Kit 62 - + 0
+- 1 "the%20South%209%20household%20(1)%20is%20on%20its%20way%20from%20the%20region%20to%20Cottage%2019
+JournalEntry 52 0 building "ec.cottage -160000 6000 0 0 1 "built%20Cottage%2020
+JournalEntry 53 0 invite 21 "North%2010 1 MemberSpec "Robin 62 - + 0
+- 1 "the%20North%2010%20household%20(1)%20is%20on%20its%20way%20from%20the%20region%20to%20Cottage%2020
+JournalEntry 54 0 building "ec.cottage -163000 -6000 0 2 1 "built%20Cottage%2021
+JournalEntry 55 0 invite 22 "South%2010 1 MemberSpec "Kit 62 - + 0
+- 1 "the%20South%2010%20household%20(1)%20is%20on%20its%20way%20from%20the%20region%20to%20Cottage%2021
+JournalEntry 56 0 building "ec.cottage -150000 6000 0 0 1 "built%20Cottage%2022
+JournalEntry 57 0 invite 23 "North%2011 1 MemberSpec "Robin 62 - + 0
+- 1 "the%20North%2011%20household%20(1)%20is%20on%20its%20way%20from%20the%20region%20to%20Cottage%2022
+JournalEntry 58 0 building "ec.cottage -153000 -6000 0 2 1 "built%20Cottage%2023
+JournalEntry 59 0 invite 24 "South%2011 1 MemberSpec "Kit 62 - + 0
+- 1 "the%20South%2011%20household%20(1)%20is%20on%20its%20way%20from%20the%20region%20to%20Cottage%2023
+JournalEntry 60 0 building "ec.cottage -140000 6000 0 0 1 "built%20Cottage%2024
+JournalEntry 61 0 invite 25 "North%2012 1 MemberSpec "Robin 62 - + 0
+- 1 "the%20North%2012%20household%20(1)%20is%20on%20its%20way%20from%20the%20region%20to%20Cottage%2024
+JournalEntry 62 0 building "ec.cottage -143000 -6000 0 2 1 "built%20Cottage%2025
+JournalEntry 63 0 invite 26 "South%2012 1 MemberSpec "Kit 62 - + 0
+- 1 "the%20South%2012%20household%20(1)%20is%20on%20its%20way%20from%20the%20region%20to%20Cottage%2025
+JournalEntry 64 0 building "ec.cottage -130000 6000 0 0 1 "built%20Cottage%2026
+JournalEntry 65 0 invite 27 "North%2013 1 MemberSpec "Robin 62 - + 0
+- 1 "the%20North%2013%20household%20(1)%20is%20on%20its%20way%20from%20the%20region%20to%20Cottage%2026
+JournalEntry 66 0 building "ec.cottage -133000 -6000 0 2 1 "built%20Cottage%2027
+JournalEntry 67 0 invite 28 "South%2013 1 MemberSpec "Kit 62 - + 0
+- 1 "the%20South%2013%20household%20(1)%20is%20on%20its%20way%20from%20the%20region%20to%20Cottage%2027
+JournalEntry 68 0 building "ec.cottage -120000 6000 0 0 1 "built%20Cottage%2028
+JournalEntry 69 0 invite 29 "North%2014 1 MemberSpec "Robin 62 - + 0
+- 1 "the%20North%2014%20household%20(1)%20is%20on%20its%20way%20from%20the%20region%20to%20Cottage%2028
+JournalEntry 70 0 building "ec.cottage -123000 -6000 0 2 1 "built%20Cottage%2029
+JournalEntry 71 0 invite 30 "South%2014 1 MemberSpec "Kit 62 - + 0
+- 1 "the%20South%2014%20household%20(1)%20is%20on%20its%20way%20from%20the%20region%20to%20Cottage%2029
+JournalEntry 72 0 building "ec.cottage -110000 6000 0 0 1 "built%20Cottage%2030
+JournalEntry 73 0 invite 31 "North%2015 1 MemberSpec "Robin 62 - + 0
+- 1 "the%20North%2015%20household%20(1)%20is%20on%20its%20way%20from%20the%20region%20to%20Cottage%2030
+JournalEntry 74 0 building "ec.cottage -113000 -6000 0 2 1 "built%20Cottage%2031
+JournalEntry 75 0 invite 32 "South%2015 1 MemberSpec "Kit 62 - + 0
+- 1 "the%20South%2015%20household%20(1)%20is%20on%20its%20way%20from%20the%20region%20to%20Cottage%2031
+JournalEntry 76 0 building "ec.cottage 0 -46000 0 2 1 "built%20Cottage%2032
+JournalEntry 77 0 building "ec.cottage 0 46000 0 0 1 "built%20Cottage%2033
+JournalEntry 78 0 building "ec.cottage 150000 -46000 0 2 1 "built%20Cottage%2034
+JournalEntry 79 0 building "ec.cottage 150000 46000 0 0 1 "built%20Cottage%2035
+JournalEntry 80 0 invite 33 "Underwood 1 MemberSpec "Lee 62 - + 0
+- 1 "the%20Underwood%20household%20(1)%20is%20on%20its%20way%20from%20the%20region%20to%20Cottage%2032
+JournalEntry 81 0 invite 34 "Upton 1 MemberSpec "Max 62 - + 0
+- 1 "the%20Upton%20household%20(1)%20is%20on%20its%20way%20from%20the%20region%20to%20Cottage%2033
+JournalEntry 82 0 invite 35 "Overy 1 MemberSpec "Sol 62 - + 0
+- 1 "the%20Overy%20household%20(1)%20is%20on%20its%20way%20from%20the%20region%20to%20Cottage%2034
+JournalEntry 83 0 invite 36 "Bridges 1 MemberSpec "Ash 62 - + 0
+- 1 "the%20Bridges%20household%20(1)%20is%20on%20its%20way%20from%20the%20region%20to%20Cottage%2035
+JournalEntry 84 14400 building "ec.cottage -100000 6000 0 0 1 "built%20Cottage%2036
+JournalEntry 85 14400 invite 37 "Fairley 3 MemberSpec "Sam 41 - + 0
+MemberSpec "Alex 39 - + 0
+MemberSpec "Poppy 9 - + 0
+- 1 "the%20Fairley%20household%20(3)%20is%20on%20its%20way%20from%20the%20region%20to%20Cottage%2036
+JournalEntry 86 16200 harm 1 1 "People%20and%20dogs%20can%20now%20be%20hurt%20in%20collisions;%20the%20county's%20ambulance,%20police%20and%20animal%20rescue%20answer%20999%20calls
+
+78
+17465 148 arrive 0 3
+17483 147 arrive 0 2
+17903 171 responder_step 0 5
+17970 106 planhh 30 1
+17975 101 planhh 25 1
+17980 96 planhh 20 1
+17985 91 planhh 15 1
+17990 86 planhh 10 1
+17995 81 planhh 5 1
+18000 160 settle
+22643 162 responder_step 2 5
+72000 3 econday 1
+93600 117 lifeday 2
+100800 7 planhh 0 2
+100800 130 planhh 0 2
+101489 69 planhh 31 2
+101489 132 planhh 31 2
+101494 59 planhh 26 2
+101494 133 planhh 26 2
+101499 49 planhh 21 2
+101499 134 planhh 21 2
+101504 39 planhh 16 2
+101504 135 planhh 16 2
+101509 29 planhh 11 2
+101509 136 planhh 11 2
+101514 19 planhh 6 2
+101514 137 planhh 6 2
+101519 9 planhh 1 2
+101519 138 planhh 1 2
+102208 71 planhh 32 2
+102208 140 planhh 32 2
+102213 61 planhh 27 2
+102213 141 planhh 27 2
+102218 51 planhh 22 2
+102218 142 planhh 22 2
+102223 41 planhh 17 2
+102223 143 planhh 17 2
+102228 31 planhh 12 2
+102228 144 planhh 12 2
+102233 21 planhh 7 2
+102233 145 planhh 7 2
+102238 11 planhh 2 2
+102238 146 planhh 2 2
+102927 73 planhh 33 2
+102927 154 planhh 33 2
+102932 63 planhh 28 2
+102932 155 planhh 28 2
+102937 53 planhh 23 2
+102937 156 planhh 23 2
+102942 43 planhh 18 2
+102942 157 planhh 18 2
+102947 33 planhh 13 2
+102947 158 planhh 13 2
+102952 23 planhh 8 2
+102952 159 planhh 8 2
+102957 13 planhh 3 2
+103646 75 planhh 34 2
+103646 163 planhh 34 2
+103651 65 planhh 29 2
+103651 164 planhh 29 2
+103656 55 planhh 24 2
+103656 166 planhh 24 2
+103661 45 planhh 19 2
+103661 167 planhh 19 2
+103666 35 planhh 14 2
+103666 168 planhh 14 2
+103671 25 planhh 9 2
+103671 169 planhh 9 2
+103676 15 planhh 4 2
+103676 170 planhh 4 2
+104365 128 planhh 35 2
+104370 67 planhh 30 2
+104375 57 planhh 25 2
+104380 47 planhh 20 2
+104385 37 planhh 15 2
+104390 27 planhh 10 2
+104395 17 planhh 5 2
+410400 4 payday 5
+37 "ec.gateway "ec.cottage "ec.cottage "ec.cottage "ec.cottage "ec.cottage "ec.cottage "ec.cottage "ec.cottage "ec.cottage "ec.cottage "ec.cottage "ec.cottage "ec.cottage "ec.cottage "ec.cottage "ec.cottage "ec.cottage "ec.cottage "ec.cottage "ec.cottage "ec.cottage "ec.cottage "ec.cottage "ec.cottage "ec.cottage "ec.cottage "ec.cottage "ec.cottage "ec.cottage "ec.cottage "ec.cottage "ec.cottage "ec.cottage "ec.cottage "ec.cottage "ec.cottage
+Settlement 0 0 1 0 -
+
+13 Road 0 0 "Road%201 -300000 0 0 -60000 0 0 - 0 0
+Road 1 0 "Road%202 -60000 0 0 60000 0 0 - 1 0
+Road 2 0 "Road%203 60000 0 0 300000 0 0 - 0 0
+Road 3 0 "Road%204 -40000 -40000 0 40000 -40000 0 - 0 0
+Road 4 0 "Road%205 -40000 40000 0 40000 40000 0 - 0 0
+Road 5 1 "Footpath%201 0 -40000 0 0 40000 0 - 0 0
+Road 6 0 "Road%206 110000 -40000 0 190000 -40000 0 - 0 0
+Road 7 0 "Road%207 110000 40000 0 190000 40000 0 - 0 0
+Road 8 1 "Footpath%202 150000 -40000 0 150000 40000 0 - 1 0
+Road 9 1 "Footpath%203 -40000 -40000 0 -80000 0 0 - 0 0
+Road 10 1 "Footpath%204 -40000 40000 0 -80000 0 0 - 0 0
+Road 11 1 "Footpath%205 190000 -40000 0 230000 0 0 - 0 0
+Road 12 1 "Footpath%206 190000 40000 0 230000 0 0 - 0 0
+
+Junctions 0 0 0 0 0
+Finance 1 0 0 Parish 0 ParishBook 0 0 0 0 0 0 0 0
+ParishBook 0 0 0 0 0 0 0 0
+
+0 0 0 0
+
+Lifecycle 1 0 0 0 0 0 1 Archived 3 "Robin%20North%202 62 3 16233 0 "killed%20in%20a%20road%20collision%20on%20Road%201
+1 YearBook 1 0 1 0 0 0 0 0
+
+
+Transport 1 + 2 2 Vehicle 0 0 driven 0 - 0 1 "bought%20for%20work%20in%20the%20region
+Vehicle 1 1 parked 2 - 15657 1 "bought%20for%20work%20in%20the%20region
+0 1 CarBook 1 234 0
+0
+
+Traffic 3 Mover2 car 0 20117 7000 687108 16230 0 0 0 0 0 2 "stopped%20after%20a%20collision + Brake 16232 40234 6500 71364 4611686018427387903
+0
+Mover2 svc 0 13000 9000 644108 17252 0 0 0 0 0 1 "pulling%20up%20at%20the%20scene%20on%20Road%201 + Brake 17299 601820 3500 625962 4611686018427387903
+0
+Mover2 svc 2 13000 7300 644108 17192 0 0 0 0 0 1 "pulling%20up%20at%20the%20scene%20on%20Road%201 + Brake 17239 609120 3500 633262 4611686018427387903
+0
+0 0 0
+
+Walkers 1 0 0 0
+
+Contact 17304 0 0 1 Incident 0 16232 279 car 0 res 3 -240000 2866 0 20152 20117 0 1 16232 0 "Road%201 "stepped%20into%20the%20road%20without%20looking
+0 ContactStats 1 2 112 0 0 0 0 0 0
+
+
+8 Dog 0 "Pip 0 - 0
+Dog 1 "Barney 1 - 0
+Dog 2 "Dougal 9 - 0
+Dog 3 "Patch 16 - 0
+Dog 4 "Nell 18 - 0
+Dog 5 "Nell 19 - 0
+Dog 6 "Poppy 20 - 0
+Dog 7 "Poppy 25 - 0
+
+Emergency 1 1 Case 0 car 0 "Jo%20Driver's%20car 16232 + 16292 Scene 62 2846 -240000 2866 0 "Road%201 - 2 Held svc 2 0 1 7300
+Held svc 0 0 1 9000
+
+1 Casualty res 3 + 0 3 6 -240000 2866 0 - 0
+2 Need 0 + 0 2 + 0 16292 + 16292 + 17303 "
+Need 1 - 2 + 2 16292 + 16292 + 17243 "
+1 7 Note 16233 "Jo%20Driver's%20car%20stopped%20after%20the%20collision
+Note 16233 "Robin%20North%202%20hit%20by%20Jo%20Driver's%20car%20at%2045%20mph:%20killed
+Note 16292 "999%20call%20by%20Jo%20Driver,%20asking%20for%20an%20ambulance%20and%20the%20police
+Note 16292 "Ambulance%201%20sent%20from%20the%20towns
+Note 16292 "Police%20car%20sent%20from%20the%20towns
+Note 17243 "Police%20car%20arrived,%2015%20min%20after%20the%20call
+Note 17303 "Ambulance%201%20arrived,%2016%20min%20after%20the%20call
+
+4 Responder 0 0 "Ambulance%201 5 + Task 0 0 0 0
+17903 1 - + Leg 49 0 1 41 4 18 17 16 15 14 13 12 11 10 9 8 7 6 5 3 40 109 101 103 97 99 93 95 89 91 85 87 81 83 77 79 73 75 69 71 65 67 61 63 57 59 53 55 49 51 48 0 46 45 16 15 14 13 12 11 10 9 8 7 6 5 4 3 2 42 147 146 140 139 134 133 128 127 122 121 116 115 110 109 104 103 98 97 92 91 86 85 80 79 74 73 68 67 62 644108 17252 scene
+0 0 0 5 " 1 0
+Responder 1 0 "Ambulance%202 0 - 0 0 - - 0 0 0 0 " 0 0
+Responder 2 1 "Police%20car 5 + Task 0 0 1 0
+22643 1 - + Leg 49 0 1 41 4 18 17 16 15 14 13 12 11 10 9 8 7 6 5 3 40 109 101 103 97 99 93 95 89 91 85 87 81 83 77 79 73 75 69 71 65 67 61 63 57 59 53 55 49 51 48 0 46 45 16 15 14 13 12 11 10 9 8 7 6 5 4 3 2 42 147 146 140 139 134 133 128 127 122 121 116 115 110 109 104 103 98 97 92 91 86 85 80 79 74 73 68 67 62 644108 17192 scene
+0 0 0 5 " 1 0
+Responder 3 2 "Animal%20rescue%20van 0 - 0 0 - - 0 0 0 0 " 0 0
+0 EmergencyStats 1 0 0 1 1 2 0 1962 2 0 0
+0
+
+Police Rules 10 894 150 1 8 20 7 14
+1 Investigation 0 car 0 + 0 13411 1 Evidence 0 res 3 3 20117 20117 0 1 + 5612 "stepped%20into%20the%20road%20without%20looking "Road%201
+0 0 " " - 0 -
+0 0 PoliceStats 0 0 0 0 0 0
+
+

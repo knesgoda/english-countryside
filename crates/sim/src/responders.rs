@@ -30,6 +30,7 @@ pub fn mobilise(s: Service) -> Tick {
         Service::Ambulance => 3 * MIN,
         Service::Police => 2 * MIN,
         Service::AnimalRescue => 10 * MIN,
+        Service::Recovery => 15 * MIN,
     }
 }
 /// Collecting someone at the hospital or the vet to bring them home.
@@ -44,7 +45,9 @@ pub fn responder_size(u: ResponderId) -> (i64, i64) {
     match u.0 {
         0 | 1 => (6_500, 2_200),
         2 => (4_800, 1_800),
-        _ => (5_500, 2_000),
+        3 => (5_500, 2_000),
+        // The recovery truck (made when first needed).
+        _ => (8_000, 2_500),
     }
 }
 
@@ -75,7 +78,7 @@ impl World {
         });
         r.phase = Stage::Mobilising;
         r.until = now + mobilise(service);
-        r.blue = service != Service::AnimalRescue;
+        r.blue = matches!(service, Service::Ambulance | Service::Police);
         r.jobs += 1;
         r.note.clear();
         let name = r.name.clone();
@@ -113,6 +116,20 @@ impl World {
         x.unit = Some(u);
         let who = self.actor_name(a);
         self.case_note(ci, format!("{name} collecting {who} to bring them home"));
+        self.responder_wake(u, now + PICK_UP);
+    }
+
+    /// Send truck `u` to bring seizure `s` of case `case` home from the
+    /// police compound (collected there now).
+    pub(crate) fn send_truck_home(&mut self, u: ResponderId, case: CaseId, s: u32) {
+        let now = self.tick;
+        let r = &mut self.emergency.responders[u.index()];
+        r.job = Some(crate::police::return_task(case, s));
+        r.phase = Stage::Mobilising;
+        r.until = now + PICK_UP;
+        r.blue = false;
+        r.jobs += 1;
+        r.note.clear();
         self.responder_wake(u, now + PICK_UP);
     }
 
@@ -226,6 +243,9 @@ impl World {
         if !j.home {
             return r.drops.first().map(|d| d.1);
         }
+        if j.need == crate::police::RETURN_CAR {
+            return self.car_home_of(u);
+        }
         let x = &self.emergency.cases[j.case.index()].casualties[j.who as usize];
         match x.actor {
             Actor::Resident(rid) => Some(self.resident(rid).home),
@@ -327,7 +347,9 @@ impl World {
     fn responder_retry(&mut self, u: ResponderId) {
         let r = &self.emergency.responders[u.index()];
         let served = match &r.job {
-            Some(j) if j.home => !r.carrying.is_empty() && r.at.is_none(),
+            Some(j) if j.home => {
+                (!r.carrying.is_empty() || self.towing(u).is_some()) && r.at.is_none()
+            }
             Some(j) => {
                 self.emergency.cases[j.case.index()].needs[j.need as usize].state == NeedState::Sent
             }
@@ -418,20 +440,34 @@ impl World {
                 }
             }
             Service::AnimalRescue => VAN_AT_SCENE,
+            Service::Recovery => crate::police::LOAD_CAR,
         };
         let reported = c.reported.unwrap_or(c.at);
         let n = &mut self.emergency.cases[ci].needs[job.need as usize];
         n.state = NeedState::Working;
         n.arrived = Some(now);
-        self.emergency.stats.arrivals += 1;
-        self.emergency.stats.response_ticks += now.saturating_sub(reported);
-        self.case_note(
-            ci,
-            format!(
-                "{name} arrived, {} min after the call",
-                now.saturating_sub(reported) / MIN
-            ),
-        );
+        if service == Service::Recovery {
+            // Called by the police later: timed from then, and not an
+            // emergency response.
+            let asked = n.asked;
+            self.case_note(
+                ci,
+                format!(
+                    "{name} arrived, {} min after the police called it",
+                    now.saturating_sub(asked) / MIN
+                ),
+            );
+        } else {
+            self.emergency.stats.arrivals += 1;
+            self.emergency.stats.response_ticks += now.saturating_sub(reported);
+            self.case_note(
+                ci,
+                format!(
+                    "{name} arrived, {} min after the call",
+                    now.saturating_sub(reported) / MIN
+                ),
+            );
+        }
         self.emergency.responders[u.index()].until = now + work;
         self.responder_wake(u, now + work);
     }
@@ -440,10 +476,16 @@ impl World {
     fn responder_leave_scene(&mut self, u: ResponderId) {
         self.finished_at_scene(u);
         let id = MoverId::Service(u);
+        let case = self.emergency.responders[u.index()]
+            .job
+            .as_ref()
+            .map(|j| j.case);
         let serious_aboard = self.emergency.responders[u.index()]
             .carrying
             .iter()
-            .any(|a| matches!(a, Actor::Resident(_)));
+            .any(|a| {
+                matches!(a, Actor::Resident(_)) && !case.is_some_and(|c| self.arrested_in(c, *a))
+            });
         let r = &mut self.emergency.responders[u.index()];
         r.blue = serious_aboard;
         r.phase = Stage::Driving;
@@ -560,6 +602,7 @@ impl World {
             return;
         };
         self.hand_over_at_home(u, home);
+        self.car_returned(u, home);
         let at = self.emergency.responders[u.index()].at;
         match at {
             Some(n) => self.responder_next(u, n),
@@ -569,6 +612,7 @@ impl World {
 
     fn responder_in_towns(&mut self, u: ResponderId) {
         let now = self.tick;
+        self.car_to_compound(u);
         let r = &mut self.emergency.responders[u.index()];
         r.at = None;
         r.blue = false;
@@ -639,6 +683,10 @@ impl World {
         // The job as a task ("a call to CASE-0001", "bringing Robin home")
         // and who it is for.
         let (task, who) = match &r.job {
+            Some(j) if j.home && j.need == crate::police::RETURN_CAR => {
+                let n = "a car from the police compound".to_string();
+                (format!("bringing {n} home"), n)
+            }
             Some(j) if j.home => {
                 let x = &self.emergency.cases[j.case.index()].casualties[j.who as usize];
                 let n = self.actor_name(x.actor);

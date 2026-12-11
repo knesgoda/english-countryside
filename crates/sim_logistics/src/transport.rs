@@ -14,6 +14,10 @@ pub enum VehicleState {
     /// Sold or scrapped when its household ended with no family to pass it
     /// to. The record stays; IDs are never reused.
     Gone,
+    /// Held because of a collision case (SYS-27 COL-04): stopped at the
+    /// scene, on the recovery truck, or seized in the police compound. The
+    /// case's police record says which. Nobody can drive it.
+    Held(CaseId),
 }
 
 impl Persist for VehicleState {
@@ -28,6 +32,10 @@ impl Persist for VehicleState {
                 e.put(r)
             }
             VehicleState::Gone => e.tag("gone"),
+            VehicleState::Held(c) => {
+                e.tag("held");
+                e.put(c)
+            }
         }
     }
     fn load(d: &mut Dec) -> Result<Self, DecodeError> {
@@ -35,6 +43,7 @@ impl Persist for VehicleState {
             "parked" => VehicleState::Parked(d.get()?),
             "driven" => VehicleState::Driven(d.get()?),
             "gone" => VehicleState::Gone,
+            "held" => VehicleState::Held(d.get()?),
             t => return Err(DecodeError(format!("bad vehicle state `{t}`"))),
         })
     }
