@@ -17,7 +17,7 @@ Branch `sys27/emergency`. Design, numbers, limits and evidence: `docs/sections/s
    ambulance; a death is recorded once in the lifecycle and the family are told. Dogs go to the vet.
 6. `ec_headless t31g2`: 23 of 23 across ten scenarios (response 16:51 min; hospital 10.2 days; the third
    ambulance 87 min when three are hurt; road closed 14 min). Same hash however the run is split or
-   saved. 5 new tests. Vehicles, people lying in the road and panels in the game.
+   saved. 7 new tests. Vehicles, people lying in the road and panels in the game.
 
 Not yet: who was at fault (COL-04), rerouting round a scene, mutual aid, carers for children whose adults
 are in hospital.

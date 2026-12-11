@@ -1521,7 +1521,23 @@ impl World {
             }
             Service::AnimalRescue => {
                 // Every dog of the case still at the scene, and the dog of
-                // anyone still down there badly hurt.
+                // anyone still down there badly hurt (who will be taken to
+                // hospital, perhaps after the van has gone).
+                let waiting: Vec<(ResidentId, PosMm)> = self.emergency.cases[ci]
+                    .casualties
+                    .iter()
+                    .filter(|x| x.state == CasState::Down && x.hurt == Hurt::Serious)
+                    .filter_map(|x| match x.actor {
+                        Actor::Resident(r) => Some((r, x.pos)),
+                        Actor::Dog(_) => None,
+                    })
+                    .collect();
+                for (r, at) in waiting {
+                    if let Some(d) = self.dog_with(r) {
+                        let p = self.actor_body_at(Actor::Dog(d), self.tick).unwrap_or(at);
+                        self.strand_dog(ci, d, p);
+                    }
+                }
                 let dogs: Vec<usize> = (0..self.emergency.cases[ci].casualties.len())
                     .filter(|k| {
                         let x = &self.emergency.cases[ci].casualties[*k];

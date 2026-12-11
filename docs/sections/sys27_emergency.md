@@ -8,7 +8,7 @@ Section 10 (bodies, contact and the incident record), Section 5 (deaths in the l
 
 Status: branch `sys27/emergency`, in review. Evidence: `evidence/sys27_emergency/t31g2_report.md` (23 of
 23) and its seven saves, `evidence/sys27_emergency_person_down.png`, `sys27_emergency_village_panel.png`,
-`sys27_emergency_dog_van.png`. Tests: `crates/sim/tests/emergency.rs` (5). Run it:
+`sys27_emergency_dog_van.png`. Tests: `crates/sim/tests/emergency.rs` (7). Run it:
 `cargo run --release -p ec_headless -- t31g2`.
 
 Not in this section (next): COL-04 accountability (who was at fault, arrest or no further action),
@@ -121,4 +121,6 @@ under blue lights; treatment 20 min (minor), 25 min (serious), 10 min (confirmin
 - Someone walking with a person who is hit stays with them, then carries on alone.
 - Responders obey junction controls like other traffic.
 - Patients come home by ambulance; nobody fetches them by car yet.
+- A dog collected from the scene is taken home even if everyone in its household is in hospital;
+  neighbours and kennels are not modelled yet.
 - Who was at fault, arrest or no further action (COL-04) is the next section.

@@ -1,6 +1,6 @@
 //! Injuries and the emergency response (SYS-27 COL-02/03, T-31 G2 part 1).
 
-use ec_sim::emergency::{risk, Hurt};
+use ec_sim::emergency::{risk, Hurt, Service};
 use ec_sim::model::*;
 use ec_sim::t31g2::{self, Act, Plan, Split};
 use ec_sim::*;
@@ -109,4 +109,81 @@ fn older_saves_load_with_harm_off() {
     assert!(!w.emergency.harm);
     assert!(w.emergency.cases.is_empty());
     assert!(!w.save_string().lines().any(|l| l.starts_with("emergency ")));
+}
+
+/// Works that close the scene's own section of road hold the services at
+/// the edge of the village until it opens, like any other closure.
+#[test]
+fn a_closed_scene_section_holds_the_services_until_it_opens() {
+    let g = t31g2::build(t31g2::SEED);
+    let (_, robin, tc) = g.hit;
+    let t_hit = tc - 3;
+    let mut plan = Plan {
+        name: "serious, scene closed",
+        what: "",
+        harm: true,
+        scripted: vec![Hurt::Serious],
+        acts: vec![(t_hit, Act::StepOut(vec![Actor::Resident(robin)]))],
+        peek: None,
+        end: t_hit + 2 * MIN,
+    };
+    let first = t31g2::play(&g, &plan, &Split::Jump);
+    let edge = first.w.emergency.cases[0].scene.edge;
+    plan.acts.push((t_hit + 30, Act::Works(edge, 120)));
+    plan.end = t_hit + 5 * 60 * MIN;
+    let run = t31g2::play(&g, &plan, &Split::Jump);
+    let opened = t_hit + 30 + 120 * MIN;
+    let c = &run.w.emergency.cases[0];
+    assert!(
+        c.notes
+            .iter()
+            .any(|n| n.text.contains("held at the boundary")),
+        "{:?}",
+        c.notes
+    );
+    for n in &c.needs {
+        let at = n.arrived.expect("arrived");
+        assert!(
+            at >= opened,
+            "{:?} arrived before the road opened",
+            n.service
+        );
+    }
+    assert!(c.scene.cleared.is_some());
+    assert!(run.violations.is_empty(), "{:?}", run.violations);
+}
+
+/// Someone badly hurt with their dog on a lead: the animal rescue van, which
+/// can finish before the ambulance takes them away, collects the dog, and
+/// the scene clears.
+#[test]
+fn a_dog_with_someone_badly_hurt_is_collected_and_the_scene_clears() {
+    let mut g = t31g2::build(t31g2::SEED);
+    let (_, owner) = g.f.north[9];
+    let dog = g.f.dog;
+    g.f.w.dogs[dog.index()].with = Some(owner);
+    let plan = Plan {
+        name: "serious, with a dog",
+        what: "",
+        harm: true,
+        scripted: vec![Hurt::Serious],
+        acts: vec![(g.dog_t, Act::StepOut(vec![Actor::Resident(owner)]))],
+        peek: None,
+        end: g.dog_t + 3 * 60 * MIN,
+    };
+    let run = t31g2::play(&g, &plan, &Split::Jump);
+    let w = &run.w;
+    let c = &w.emergency.cases[0];
+    assert!(
+        c.needs.iter().any(|n| n.service == Service::AnimalRescue),
+        "{:?}",
+        c.needs
+    );
+    assert!(c.scene.cleared.is_some(), "{:?}", c.notes);
+    assert!(!w.is_down(Actor::Dog(dog)));
+    // Collected before the ambulance took their person, and taken home.
+    assert!(c.notes.iter().any(|n| n.text.contains("collected")));
+    assert!(!w.dog_away(dog));
+    assert!(matches!(w.resident(owner).state, ResState::Care { .. }));
+    assert!(run.violations.is_empty(), "{:?}", run.violations);
 }

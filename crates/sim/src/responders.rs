@@ -290,7 +290,8 @@ impl World {
     fn route_to_scene(&mut self, from: NodeId, ci: usize) -> Option<Route> {
         let sc = self.emergency.cases[ci].scene.clone();
         let ed = self.graph.edge(sc.edge).clone();
-        if ed.removed {
+        // The scene's own section closed (works): wait like any closure.
+        if ed.removed || ed.closed_by.is_some() {
             return None;
         }
         let mut best: Option<(i64, Route)> = None;
