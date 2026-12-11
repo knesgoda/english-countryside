@@ -1,8 +1,8 @@
 # Status
 
-## Section 24: public works and the parish's budget (SYS-09, SYS-16; G1 decision 3): in review
+## Section 24: public works and the parish's budget (SYS-09, SYS-16; G1 decision 3): merged
 
-Branch `parish/works`. Design, prices with sources, results, questions and limits: `docs/sections/sys09_public_works.md`.
+Merged as PR #26 (dce4040, 11 December 2026) after 2 Codex findings, both reproduced and fixed (lights for a junction that is not there were a crash in the price quote; hardware fitted while works were off is now remembered when they are switched on, so it is free to put back). Design, prices with sources, results, questions and limits: `docs/sections/sys09_public_works.md`.
 
 1. Building costs money once a parish keeps a budget. In Management the parish pays for its public
    works (roads by kind and length, bridges by deck area, zebra and signal crossings, traffic lights,
