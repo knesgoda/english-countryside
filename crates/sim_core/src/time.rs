@@ -37,6 +37,15 @@ pub fn fmt_hm(t: Tick) -> String {
         (tod % TICKS_PER_HOUR) / TICKS_PER_MINUTE
     )
 }
+/// "09:05" (time of day only)
+pub fn fmt_clock(t: Tick) -> String {
+    let tod = time_of_day(t);
+    format!(
+        "{:02}:{:02}",
+        tod / TICKS_PER_HOUR,
+        (tod % TICKS_PER_HOUR) / TICKS_PER_MINUTE
+    )
+}
 
 #[cfg(test)]
 mod tests {

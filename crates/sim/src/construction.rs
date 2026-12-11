@@ -711,8 +711,10 @@ impl World {
                         shelf_units: 0,
                         till_p: 0,
                         price_p: 240,
-                        opens: 7 * ec_sim_core::TICKS_PER_HOUR + 30 * ec_sim_core::TICKS_PER_MINUTE,
-                        closes: 18 * ec_sim_core::TICKS_PER_HOUR,
+                        // A village shop open seven till seven (the frozen
+                        // acceptance fixture keeps its own 07:30-18:00).
+                        opens: 7 * ec_sim_core::TICKS_PER_HOUR,
+                        closes: 19 * ec_sim_core::TICKS_PER_HOUR,
                         sales_units: 0,
                         unmet_visits: 0,
                         last_unmet: None,
@@ -741,6 +743,7 @@ impl World {
                     holder: None,
                     start_tod: j.start,
                     end_tod: j.end,
+                    days: j.days,
                 });
             }
         }
@@ -919,6 +922,8 @@ impl World {
         self.roads[r.index()].removed = true;
         let name = self.roads[r.index()].name.clone();
         let mut g = self.graph.clone();
+        // Households whose school run was turned back: they replan.
+        let mut care_broken: Vec<HouseholdId> = Vec::new();
         for rid in rep.rerouted.iter().chain(&rep.turned_back) {
             let fix = self.walk_fix(&mut g, *rid);
             let (route, to, note) = match fix {
@@ -932,6 +937,17 @@ impl World {
                 ),
                 _ => continue,
             };
+            let care = self.on_care_trip(*rid);
+            let tick = self.tick;
+            let res = &mut self.residents[rid.index()];
+            let ResState::Walking(t) = &mut res.state else {
+                continue;
+            };
+            if care && to != t.to {
+                res.today.missed += 1;
+                res.exception(tick, note.clone());
+                care_broken.push(res.household);
+            }
             let res = &mut self.residents[rid.index()];
             let ResState::Walking(t) = &mut res.state else {
                 continue;
@@ -960,6 +976,12 @@ impl World {
             );
         }
         self.network_changed();
+        care_broken.sort();
+        care_broken.dedup();
+        for h in care_broken {
+            let t = self.tick;
+            self.schedule(t, crate::world::Event::Replan { household: h });
+        }
         let mut msg = format!("removed {name}");
         let n = |v: usize, what: &str| format!("; {v} {what}");
         if !rep.cut_off.is_empty() {

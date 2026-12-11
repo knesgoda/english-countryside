@@ -3,7 +3,9 @@
 //! Every action is a validated, journaled simulation command.
 //!
 //! Run: cargo run --release -p ec_game -- --blank
+//! With families already living there: cargo run --release -p ec_game -- --families
 
+use crate::folk_ui;
 use crate::{cursor_ground, to_bevy, MainCamera, SPEEDS, SPEED_NAMES};
 use bevy::input::mouse::AccumulatedMouseScroll;
 use bevy::prelude::*;
@@ -14,7 +16,7 @@ use ec_sim::content;
 use ec_sim::geo::{closest_on_segment, CrossingKind, EdgeKind, Sign, Turn};
 use ec_sim::model::{AccessKind, PlaceKind, ResState};
 use ec_sim::{Command, World as SimWorld};
-use ec_sim_core::ids::{JunctionId, RoadId};
+use ec_sim_core::ids::{BuildingId, JunctionId, ResidentId, RoadId};
 use ec_sim_core::time::{at, fmt_hm, fmt_tick};
 use ec_sim_core::{PosMm, Tick};
 use std::collections::VecDeque;
@@ -78,6 +80,8 @@ struct Village {
     inspect: Inspect,
     /// Junction inspector: the selected arm.
     arm: usize,
+    /// P key: the building whose people are being stepped through.
+    people_of: Option<BuildingId>,
     messages: VecDeque<String>,
     out_dir: PathBuf,
     spawned_buildings: usize,
@@ -107,12 +111,28 @@ struct PanelText;
 #[derive(Component)]
 struct HelpText;
 
-pub fn run(out_dir: PathBuf) {
-    let mut w = SimWorld::blank(SEED);
+/// `families`: start from the T-05 village (a joiner, his daughter, her
+/// grandparents and their neighbours) instead of a blank map.
+pub fn run(out_dir: PathBuf, families: bool) {
+    let mut inspect = Inspect::Village;
+    let mut w = if families {
+        let (w, r) = ec_sim::t05::build(ec_sim::t05::T05_SEED);
+        inspect = Inspect::Resident(r.parent.0);
+        w
+    } else {
+        SimWorld::blank(SEED)
+    };
     w.trace_enabled = false;
     w.run_until(at(1, 7, 0));
-    let mut inspect = Inspect::Village;
-    if std::env::var("EC_AUTOPLAY").is_ok() {
+    if let Ok(t) = std::env::var("EC_START_HM") {
+        // QA: jump to a time of day on day 1, e.g. 15:20.
+        if let Some((h, m)) = t.split_once(':') {
+            if let (Ok(h), Ok(m)) = (h.parse(), m.parse()) {
+                w.run_until(at(1, h, m));
+            }
+        }
+    }
+    if std::env::var("EC_AUTOPLAY").is_ok() && !families {
         if let Some(j) = qa_village(&mut w) {
             inspect = Inspect::Junction(j.0);
         }
@@ -132,7 +152,7 @@ pub fn run(out_dir: PathBuf) {
             acc: 0.0,
             speed: 1,
             paused: false,
-            tool: Tool::Road(0),
+            tool: if families { Tool::None } else { Tool::Road(0) },
             rot: 0,
             road_start: None,
             curve: false,
@@ -144,6 +164,7 @@ pub fn run(out_dir: PathBuf) {
             preview_key: None,
             inspect,
             arm: 0,
+            people_of: None,
             messages: VecDeque::new(),
             out_dir,
             spawned_buildings: 0,
@@ -260,10 +281,19 @@ fn setup(
     commands.spawn((
         Camera3d::default(),
         Transform::default(),
-        MainCamera {
-            focus: Vec3::new(210.0, 0.0, 0.0),
-            dist: 140.0,
-            yaw: 0.0,
+        if v.w.residents.is_empty() {
+            MainCamera {
+                focus: Vec3::new(210.0, 0.0, 0.0),
+                dist: 140.0,
+                yaw: 0.0,
+            }
+        } else {
+            // The families village: Main Street with Mill Lane to the north.
+            MainCamera {
+                focus: Vec3::new(-60.0, 0.0, -60.0),
+                dist: 330.0,
+                yaw: 0.0,
+            }
         },
     ));
     commands.insert_resource(GlobalAmbientLight {
@@ -332,9 +362,11 @@ fn setup(
             p.spawn((stacked(13.0, 460.0), PanelText));
         });
     commands.spawn((text(13.0, 8.0, None, Some(8.0), 340.0), HelpText));
-    v.msg(
-        "A blank map. The regional road comes in from the east. Build a street off it, then homes.",
-    );
+    if v.w.residents.is_empty() {
+        v.msg("A blank map. The regional road comes in from the east. Build a street off it, then homes.");
+    } else {
+        v.msg("Four households live here. Tom takes Lily to school, works, and his parents on Mill Lane fetch her at 15:15. Try removing Mill Lane in the afternoon.");
+    }
 }
 
 fn to_mm(p: Vec2, grid_m: f32) -> PosMm {
@@ -435,6 +467,9 @@ fn input(
         }
     }
     junction_keys(&keys, &mut v);
+    if keys.just_pressed(KeyCode::KeyP) {
+        next_person(&mut v);
+    }
     if keys.just_pressed(KeyCode::KeyN) {
         let on = !v.w.settlement.enabled;
         let r = v.w.submit(Command::SetSettlement {
@@ -569,6 +604,7 @@ fn input(
 }
 
 fn pick(v: &mut Village, c: PosMm) {
+    v.people_of = None;
     let w = &v.w;
     let hit = w
         .residents
@@ -601,6 +637,38 @@ fn pick(v: &mut Village, c: PosMm) {
         }
     }
     v.inspect = Inspect::Village;
+}
+
+/// P: step through the people of the inspected building, or the family of
+/// the inspected person.
+fn next_person(v: &mut Village) {
+    let w = &v.w;
+    let (list, cur) = match (v.inspect, v.people_of) {
+        (Inspect::Building(b), _) => {
+            v.people_of = Some(BuildingId(b));
+            (folk_ui::people_here(w, BuildingId(b)), None)
+        }
+        (Inspect::Resident(r), Some(b)) => (folk_ui::people_here(w, b), Some(ResidentId(r))),
+        (Inspect::Resident(r), None) => {
+            let Some(p) = w.residents.get(r as usize) else {
+                return;
+            };
+            (
+                w.households[p.household.index()].members.clone(),
+                Some(ResidentId(r)),
+            )
+        }
+        _ => return,
+    };
+    if list.is_empty() {
+        v.msg("Nobody lives or is inside here");
+        return;
+    }
+    let i = cur
+        .and_then(|c| list.iter().position(|x| *x == c))
+        .map(|i| (i + 1) % list.len())
+        .unwrap_or(0);
+    v.inspect = Inspect::Resident(list[i].0);
 }
 
 /// The player-built road nearest the cursor, within 6 m.
@@ -1199,6 +1267,10 @@ fn village_text(w: &SimWorld) -> String {
             sh.name, sh.shelf_units, sh.sales_units, sh.unmet_visits
         ));
     }
+    for l in folk_ui::village_folk_lines(w) {
+        s.push_str(&l);
+        s.push('\n');
+    }
     let inv = w.check_invariants();
     s.push_str(&format!(
         "Integrity: {}\n",
@@ -1248,6 +1320,14 @@ fn building_text(w: &SimWorld, b: u32) -> String {
                 }
             }
         ));
+    }
+    for l in folk_ui::household_lines(w, b.id) {
+        s.push_str(&l);
+        s.push('\n');
+    }
+    let n = folk_ui::people_here(w, b.id).len();
+    if n > 0 {
+        s.push_str(&format!(" P to look at the {n} people here\n"));
     }
     for a in &b.accesses {
         let a = w.access(*a);
@@ -1317,38 +1397,6 @@ fn junction_text(w: &SimWorld, j: u32, arm: usize) -> String {
     s
 }
 
-fn resident_text(w: &SimWorld, r: u32) -> String {
-    let Some(r) = w.residents.get(r as usize) else {
-        return village_text(w);
-    };
-    let now = match &r.state {
-        ResState::At(p) => format!("at {}", w.place(*p).name),
-        ResState::Walking(t) => format!(
-            "{} to {} (arrives {})",
-            t.purpose.label(),
-            w.place(t.to).name,
-            fmt_hm(t.arrive)
-        ),
-        ResState::WithCart { .. } => "working with a cart".into(),
-    };
-    let job = r
-        .job
-        .map(|j| {
-            let j = &w.jobs[j.index()];
-            format!("{} at {}", j.title, w.place(j.place).name)
-        })
-        .unwrap_or_else(|| "none".into());
-    format!(
-        "RESIDENT {}  {} (age {})\n{}\nHome: {}\nJob: {job}\nNow: {now}\nLast: {}\n",
-        r.id,
-        r.name,
-        r.age,
-        w.households[r.household.index()].name,
-        w.place(r.home).name,
-        r.last_note
-    )
-}
-
 fn ui(
     v: Res<Village>,
     mut clock: Query<&mut Text, (With<ClockText>, Without<PanelText>, Without<HelpText>)>,
@@ -1398,7 +1446,15 @@ fn ui(
         let mut s = match v.inspect {
             Inspect::Village => village_text(w),
             Inspect::Building(b) => building_text(w, b),
-            Inspect::Resident(r) => resident_text(w, r),
+            Inspect::Resident(r) => {
+                let mut s = folk_ui::person_text(w, ResidentId(r));
+                s.push_str(if v.people_of.is_some() {
+                    "P next person here\n"
+                } else {
+                    "P next in the household\n"
+                });
+                s
+            }
             Inspect::Junction(j) => junction_text(w, j, v.arm),
         };
         s.push_str("\nMessages:\n");
@@ -1408,6 +1464,6 @@ fn ui(
         t.0 = s;
     }
     if let Ok(mut t) = help.single_mut() {
-        t.0 = "BUILD A VILLAGE\nR road tool (again: street,\n  footpath, service lane)\nC curved road on/off\nV bridge on/off\nB building tool (again: next type)\nX turn building   Esc/right-click stop\nBackspace bulldozer (remove a road)\nN welcome newcomers on/off\nClick (no tool) inspect a building,\n  person or junction\nJunction: Tab arm, G sign,\n  Z crossing, T automatic\nSpace pause   1-4 speed\nWASD pan  Q/E rotate  wheel zoom\nF5 save   F9 load\n\nHow it works: the white ball in the\neast is the road to the region. New\nhouseholds arrive there and walk to\nan empty home they can reach.\nFront doors need a street within\n25 m. A shop's goods-in (orange)\nneeds a cart way behind it.".into();
+        t.0 = "BUILD A VILLAGE\nR road tool (again: street,\n  footpath, service lane)\nC curved road on/off\nV bridge on/off\nB building tool (again: next type)\nX turn building   Esc/right-click stop\nBackspace bulldozer (remove a road)\nN welcome newcomers on/off\nClick (no tool) inspect a building,\n  person or junction\nP people in a building / family\nJunction: Tab arm, G sign,\n  Z crossing, T automatic\nSpace pause   1-4 speed\nWASD pan  Q/E rotate  wheel zoom\nF5 save   F9 load\n\nHow it works: the white ball in the\neast is the road to the region. New\nhouseholds arrive there and walk to\nan empty home they can reach.\nFront doors need a street within\n25 m. A shop's goods-in (orange)\nneeds a cart way behind it.".into();
     }
 }

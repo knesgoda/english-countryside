@@ -11,6 +11,7 @@
 #![allow(clippy::type_complexity)] // Bevy query filters are idiomatic here.
 
 mod builder;
+mod folk_ui;
 
 use bevy::input::mouse::AccumulatedMouseScroll;
 use bevy::prelude::*;
@@ -134,7 +135,11 @@ fn main() {
     let out_dir = PathBuf::from(std::env::var("EC_OUT").unwrap_or_else(|_| "out".into()));
     let _ = std::fs::create_dir_all(&out_dir);
     if std::env::args().any(|a| a == "--blank") {
-        builder::run(out_dir);
+        builder::run(out_dir, false);
+        return;
+    }
+    if std::env::args().any(|a| a == "--families") {
+        builder::run(out_dir, true);
         return;
     }
     let (mut w, refs) = build(ACCEPTANCE_SEED);
@@ -906,45 +911,7 @@ fn delivery_text(game: &Game) -> String {
 }
 
 fn resident_text(game: &Game, r: u32) -> String {
-    let w = &game.w;
-    let r = &w.residents[r as usize];
-    let hh = &w.households[r.household.index()];
-    let job = r.job.map(|j| {
-        let j = &w.jobs[j.index()];
-        format!("{} at {}", j.title, w.place(j.place).name)
-    });
-    let now = match &r.state {
-        ResState::At(p) => format!("at {}", w.place(*p).name),
-        ResState::Walking(t) => format!("{} (arrives {})", t.purpose.label(), fmt_hm(t.arrive)),
-        ResState::WithCart { cart, .. } => format!("working with {}", w.cart(*cart).name),
-    };
-    let mut s = format!(
-        "RESIDENT {}  {} (age {})\nHousehold: {} ({})\nHome: {}\nJob: {}\nNow: {now}\nLast: {}\n\nToday's plan:\n",
-        r.id,
-        r.name,
-        r.age,
-        hh.name,
-        hh.id,
-        w.place(r.home).name,
-        job.unwrap_or_else(|| "none".into()),
-        r.last_note
-    );
-    for (i, a) in r.plan.iter().enumerate() {
-        let mark = if (i as u32) < r.plan_idx {
-            "done"
-        } else if i as u32 == r.plan_idx {
-            "next"
-        } else {
-            ""
-        };
-        s.push_str(&format!(
-            " {} {} -> {} {mark}\n",
-            fmt_hm(a.depart_at),
-            a.purpose.label(),
-            w.place(a.dest).name
-        ));
-    }
-    s
+    folk_ui::person_text(&game.w, ec_sim_core::ids::ResidentId(r))
 }
 
 fn update_ui(

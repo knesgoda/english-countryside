@@ -258,6 +258,10 @@ impl World {
             trace: Vec::new(),
             trace_enabled: false,
             rejected_motion: 0,
+            walk_comp: Default::default(),
+            walk_routes: Default::default(),
+            places_by_kind: Default::default(),
+            school_roll: None,
         };
         if refresh {
             // Saves from before junction records: derive them from the graph.

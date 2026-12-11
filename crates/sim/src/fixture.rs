@@ -471,6 +471,9 @@ pub fn build(seed: u64) -> (World, FixtureRefs) {
             members: vec![],
             cash_p: cash,
             pantry_units: 0,
+            planned_day: 0,
+            shop_list: 0,
+            replans: 0,
         });
         b.w.transfer(
             Ledger::Money,
@@ -495,22 +498,56 @@ pub fn build(seed: u64) -> (World, FixtureRefs) {
                 3 + b.rng.below(14) as u32
             };
             let given = GIVEN[b.rng.below(GIVEN.len() as u64) as usize];
-            b.w.residents.push(Resident {
-                id: rid,
-                name: format!("{given} {surname}"),
+            let mut r = Resident::new(
+                rid,
+                format!("{given} {surname}"),
                 age,
-                household: hid,
-                home: homes[h],
-                job: None,
-                state: ResState::At(homes[h]),
-                plan: vec![],
-                plan_day: 0,
-                plan_idx: 0,
-                trip_seq: 0,
-                last_note: String::new(),
-            });
+                hid,
+                homes[h],
+                ResState::At(homes[h]),
+            );
+            r.traits = crate::settlement::seed_traits(b.w.seed, rid);
+            b.w.residents.push(r);
             b.w.households[h].members.push(rid);
         }
+        // Family links: the first two adults are partners and the parents of
+        // the children, who are siblings.
+        let mem = b.w.households[h].members.clone();
+        let adults: Vec<ResidentId> = mem
+            .iter()
+            .copied()
+            .filter(|m| is_adult(b.w.resident(*m).age))
+            .take(2)
+            .collect();
+        let kids: Vec<ResidentId> = mem
+            .iter()
+            .copied()
+            .filter(|m| !is_adult(b.w.resident(*m).age))
+            .collect();
+        if adults.len() == 2 {
+            b.w.add_kin(adults[0], adults[1], Rel::Partner);
+        }
+        for a in &adults {
+            for k in &kids {
+                b.w.add_kin(*a, *k, Rel::Parent);
+            }
+        }
+        for (i, a) in kids.iter().enumerate() {
+            for c in kids.iter().skip(i + 1) {
+                b.w.add_kin(*a, *c, Rel::Sibling);
+            }
+        }
+        // An opening larder: a day of food.
+        let n = mem.len() as i64;
+        b.w.households[h].pantry_units = n;
+        b.w.transfer(
+            Ledger::Stock,
+            Account::External,
+            Account::Pantry(hid),
+            n,
+            "opening larder",
+            None,
+        );
     }
 
     // ---------------------------------------------------------- jobs
@@ -545,6 +582,11 @@ pub fn build(seed: u64) -> (World, FixtureRefs) {
             holder: None,
             start_tod: s,
             end_tod: e,
+            days: if place == school_place {
+                WEEKDAYS
+            } else {
+                ALL_WEEK
+            },
         });
     }
     // Shopkeeper lives above the shop.

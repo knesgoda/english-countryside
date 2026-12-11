@@ -1,0 +1,258 @@
+//! Inspector text for people and households (SYS-08): today's itinerary with
+//! planned and actual times, wellbeing and what drives it, family, and what
+//! went wrong. Text only; the sim owns every fact shown here.
+
+use ec_sim::model::*;
+use ec_sim::World as SimWorld;
+use ec_sim_core::ids::{BuildingId, ResidentId};
+use ec_sim_core::time::{day_of, fmt_clock};
+
+/// What one wellbeing factor means, in words.
+pub fn factor_words(r: &Resident, f: &Factor) -> &'static str {
+    let up = f.score > 0;
+    match f.kind {
+        FactorKind::Home => "has a home",
+        FactorKind::Food => {
+            if up {
+                "ate well"
+            } else {
+                "went hungry"
+            }
+        }
+        FactorKind::Work => match (up, is_retired(r.age), school_age(r.age)) {
+            (true, true, _) => "enjoying retirement",
+            (true, _, true) => "has a school place",
+            (true, ..) => "has work",
+            (false, _, true) => "no school place",
+            (false, ..) => "looking for work",
+        },
+        FactorKind::Commute => "long walk to work",
+        FactorKind::Care => "trouble with childcare",
+        FactorKind::Services => {
+            if up {
+                "shop within reach"
+            } else {
+                "no shop or school within reach"
+            }
+        }
+        FactorKind::Social => {
+            if up {
+                "seeing people"
+            } else {
+                "lonely"
+            }
+        }
+        FactorKind::Money => "short of money",
+        FactorKind::Missed => "plans fell through",
+    }
+}
+
+fn names(w: &SimWorld, ids: &[ResidentId]) -> String {
+    ids.iter()
+        .map(|i| w.resident(*i).name.clone())
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// Full inspector text for one person.
+pub fn person_text(w: &SimWorld, rid: ResidentId) -> String {
+    let Some(r) = w.residents.get(rid.index()) else {
+        return "That person is not here.".into();
+    };
+    let hh = &w.households[r.household.index()];
+    let now = match &r.state {
+        ResState::At(p) => format!("at {}", w.place(*p).name),
+        ResState::Walking(t) => format!(
+            "{} (arrives {})",
+            t.purpose.towards(&w.place(t.to).name),
+            fmt_clock(t.arrive)
+        ),
+        ResState::WithCart { .. } => "working with a cart".into(),
+    };
+    let role = r
+        .job
+        .map(|j| {
+            let j = &w.jobs[j.index()];
+            format!("{} at {}", j.title, w.place(j.place).name)
+        })
+        .or_else(|| r.school.map(|s| format!("pupil at {}", w.place(s).name)))
+        .unwrap_or_else(|| {
+            if r.seeking_work {
+                "looking for work".into()
+            } else {
+                "none".into()
+            }
+        });
+    let mut s = format!(
+        "PERSON {}  {} ({}, {})\n{}  home {}\nDoes: {role}\nNow: {now}\n",
+        r.id,
+        r.name,
+        r.age,
+        stage_label(r.age),
+        hh.name,
+        w.place(r.home).name,
+    );
+    // Wellbeing and the reasons for it, biggest first.
+    s.push_str(&format!("Wellbeing {}/100", r.wellbeing / 10));
+    if r.factors.is_empty() {
+        s.push_str(" (settling in)\n");
+    } else {
+        s.push('\n');
+        for f in r.factors.iter().take(4) {
+            s.push_str(&format!("  {:+} {}\n", f.score / 10, factor_words(r, f)));
+        }
+    }
+    // Family, in and beyond the household.
+    if !r.kin.is_empty() {
+        let fam: Vec<String> = r
+            .kin
+            .iter()
+            .map(|k| {
+                let o = w.resident(k.who);
+                let away = if o.household != r.household {
+                    ", lives elsewhere"
+                } else {
+                    ""
+                };
+                format!("{} ({}{away})", o.name, k.rel.inverse().label())
+            })
+            .collect();
+        s.push_str(&format!("Family: {}\n", fam.join(", ")));
+    }
+    // Today, planned against what happened.
+    let today = day_of(w.tick);
+    if r.plan_day == today {
+        s.push_str(&format!("Today (up at {}):\n", fmt_clock(r.wake_at)));
+    } else {
+        s.push_str("Today: not planned yet\n");
+    }
+    for st in r.itinerary.iter().take(9) {
+        let with = st
+            .with
+            .map(|x| format!(" with {}", w.resident(x).name))
+            .unwrap_or_default();
+        let how = if !st.note.is_empty() {
+            format!(": {}", st.note)
+        } else {
+            match st.done {
+                Some(t) if t > st.at + 20 * 60 => format!(" (got there {}, late)", fmt_clock(t)),
+                Some(t) => format!(" (got there {})", fmt_clock(t)),
+                None => String::new(),
+            }
+        };
+        s.push_str(&format!(
+            " {} {}{with}{how}\n",
+            fmt_clock(st.at),
+            st.purpose.towards(&w.place(st.dest).name),
+        ));
+    }
+    if !r.exceptions.is_empty() {
+        s.push_str("Went wrong lately:\n");
+        for (t, e) in r.exceptions.iter().rev().take(4) {
+            s.push_str(&format!(" day {} {} {e}\n", day_of(*t), fmt_clock(*t)));
+        }
+    }
+    s
+}
+
+/// One line per household living in building `b`.
+pub fn household_lines(w: &SimWorld, b: BuildingId) -> Vec<String> {
+    let mut v = Vec::new();
+    for p in w.places.iter().filter(|p| p.building == b) {
+        for hh in w.households.iter().filter(|h| h.home == p.id) {
+            let avg = hh
+                .members
+                .iter()
+                .map(|m| w.resident(*m).wellbeing)
+                .sum::<i64>()
+                / hh.members.len().max(1) as i64;
+            v.push(format!(
+                " {}: {} (wellbeing {}), larder {}, to buy {}, \u{a3}{}.{:02}",
+                hh.name,
+                names(w, &hh.members),
+                avg / 10,
+                hh.pantry_units,
+                hh.shop_list,
+                hh.cash_p / 100,
+                hh.cash_p % 100
+            ));
+        }
+    }
+    v
+}
+
+/// People who live in or are now inside building `b`, for the P key.
+pub fn people_here(w: &SimWorld, b: BuildingId) -> Vec<ResidentId> {
+    let mut v: Vec<ResidentId> = w
+        .residents
+        .iter()
+        .filter(|r| {
+            w.place(r.home).building == b
+                || matches!(r.state, ResState::At(p) if w.place(p).building == b)
+        })
+        .map(|r| r.id)
+        .collect();
+    v.sort();
+    v.dedup();
+    v
+}
+
+/// Village-wide summary: where people are, average wellbeing, the most
+/// common worry, and how many things went wrong today.
+pub fn village_folk_lines(w: &SimWorld) -> Vec<String> {
+    if w.residents.is_empty() {
+        return vec![];
+    }
+    let mut home = 0;
+    let mut work = 0;
+    let mut school = 0;
+    let mut out = 0;
+    let mut walking = 0;
+    for r in &w.residents {
+        match &r.state {
+            ResState::At(p) => {
+                let pl = w.place(*p);
+                if *p == r.home {
+                    home += 1;
+                } else if r.job.is_some_and(|j| w.jobs[j.index()].place == *p) {
+                    work += 1;
+                } else if pl.kind == PlaceKind::School {
+                    school += 1;
+                } else {
+                    out += 1;
+                }
+            }
+            _ => walking += 1,
+        }
+    }
+    let n = w.residents.len() as i64;
+    let avg = w.residents.iter().map(|r| r.wellbeing).sum::<i64>() / n;
+    let mut worries: std::collections::BTreeMap<&'static str, u32> = Default::default();
+    for r in &w.residents {
+        if let Some(f) = r
+            .factors
+            .iter()
+            .filter(|f| f.score < 0)
+            .min_by_key(|f| f.score)
+        {
+            *worries.entry(factor_words(r, f)).or_default() += 1;
+        }
+    }
+    let worry = worries
+        .iter()
+        .max_by_key(|(k, c)| (**c, std::cmp::Reverse(**k)))
+        .map(|(k, c)| format!("{k} ({c} people)"))
+        .unwrap_or_else(|| "none".into());
+    let today = day_of(w.tick);
+    let wrong = w
+        .residents
+        .iter()
+        .flat_map(|r| r.exceptions.iter())
+        .filter(|e| day_of(e.0) == today)
+        .count();
+    vec![
+        format!("People: {home} at home, {work} at work, {school} at school, {out} out, {walking} walking"),
+        format!("Wellbeing: average {}/100   main worry: {worry}", avg / 10),
+        format!("Went wrong today: {wrong} (click a person to see why)"),
+    ]
+}

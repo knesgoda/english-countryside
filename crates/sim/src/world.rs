@@ -2,7 +2,7 @@
 
 use crate::geo::{CrossingKind, EdgeKind, Graph, Junctions, Road, Sign};
 use crate::model::*;
-use crate::settlement::Settlement;
+use crate::settlement::{KinSpec, MemberSpec, Settlement};
 use ec_sim_core::ids::*;
 use ec_sim_core::{persist_unit_enum, Dec, DecodeError, Enc, Persist, PosMm, StateHasher, Tick};
 use std::collections::BTreeMap;
@@ -24,12 +24,23 @@ persist_unit_enum!(MotionAuthority { StandIn = 0, External = 1 });
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Event {
+    /// Day boundary; hands each household its own dawn planning event.
     PlanDay {
         day: u64,
     },
+    /// A household (and relatives not yet planned) plans its day.
+    PlanHousehold {
+        household: HouseholdId,
+        day: u64,
+    },
+    /// A care trip failed: the household and its relatives replan from now.
+    Replan {
+        household: HouseholdId,
+    },
     Depart {
         resident: ResidentId,
-        day: u64,
+        /// The plan this departure belongs to (`Resident::plan_gen`).
+        stamp: u64,
         idx: u32,
     },
     Arrive {
@@ -65,10 +76,23 @@ impl Persist for Event {
                 e.tag("plan");
                 e.u64(*day)
             }
-            Event::Depart { resident, day, idx } => {
+            Event::PlanHousehold { household, day } => {
+                e.tag("planhh");
+                e.put(household);
+                e.u64(*day)
+            }
+            Event::Replan { household } => {
+                e.tag("replan");
+                e.put(household)
+            }
+            Event::Depart {
+                resident,
+                stamp,
+                idx,
+            } => {
                 e.tag("depart");
                 e.put(resident);
-                e.u64(*day);
+                e.u64(*stamp);
                 e.u32(*idx)
             }
             Event::Arrive { resident, seq } => {
@@ -109,9 +133,16 @@ impl Persist for Event {
     fn load(d: &mut Dec) -> Result<Self, DecodeError> {
         Ok(match d.tag()? {
             "plan" => Event::PlanDay { day: d.u64()? },
+            "planhh" => Event::PlanHousehold {
+                household: d.get()?,
+                day: d.u64()?,
+            },
+            "replan" => Event::Replan {
+                household: d.get()?,
+            },
             "depart" => Event::Depart {
                 resident: d.get()?,
-                day: d.u64()?,
+                stamp: d.u64()?,
                 idx: d.u32()?,
             },
             "arrive" => Event::Arrive {
@@ -192,6 +223,15 @@ pub enum Command {
     /// Junction controls back to automatic defaults.
     ResetJunction {
         junction: JunctionId,
+    },
+    /// A chosen household arrives from the region and walks to `home`
+    /// (create your own household, GP-064).
+    InviteHousehold {
+        home: PlaceId,
+        surname: String,
+        members: Vec<MemberSpec>,
+        /// Family link of one new member to a resident already here.
+        kin: Option<KinSpec>,
     },
     /// Allow or stop households arriving from the region.
     SetSettlement {
@@ -276,6 +316,18 @@ impl Persist for Command {
                 e.bool(*enabled);
                 e.u32(*max_households)
             }
+            Command::InviteHousehold {
+                home,
+                surname,
+                members,
+                kin,
+            } => {
+                e.tag("invite");
+                e.put(home);
+                e.put(surname);
+                e.put(members);
+                e.put(kin)
+            }
         }
     }
     fn load(d: &mut Dec) -> Result<Self, DecodeError> {
@@ -324,6 +376,12 @@ impl Persist for Command {
             "settlement" => Command::SetSettlement {
                 enabled: d.bool()?,
                 max_households: d.u32()?,
+            },
+            "invite" => Command::InviteHousehold {
+                home: d.get()?,
+                surname: d.get()?,
+                members: d.get()?,
+                kin: d.get()?,
             },
             t => return Err(DecodeError(format!("bad command `{t}`"))),
         })
@@ -382,6 +440,44 @@ pub struct World {
     pub trace_enabled: bool,
     /// Transient count of rejected or duplicate motion confirmations.
     pub rejected_motion: u64,
+    /// Transient cache: walking component of every graph node. Cleared on
+    /// every network change; never saved or hashed.
+    pub(crate) walk_comp: std::sync::OnceLock<std::sync::Arc<Vec<u32>>>,
+    /// Transient cache of found walking routes, cleared on every network
+    /// change; never saved or hashed. A route is a pure function of the
+    /// network, so a hit returns exactly what a fresh search would.
+    pub(crate) walk_routes: BTreeMap<(NodeId, NodeId), ec_sim_core::Route>,
+    /// Transient index: place ids by kind. Cleared on every network change.
+    pub(crate) places_by_kind: std::sync::OnceLock<std::sync::Arc<Vec<Vec<PlaceId>>>>,
+    /// Transient: pupils on each school's roll, kept in step with
+    /// `Resident::school`; rebuilt from residents when absent.
+    pub(crate) school_roll: Option<BTreeMap<PlaceId, u32>>,
+}
+
+/// Which graph nodes can be reached on foot from one place. Index it by
+/// node index like a `Vec<bool>`.
+#[derive(Clone, Debug)]
+pub struct Reach {
+    comp: std::sync::Arc<Vec<u32>>,
+    mine: u32,
+}
+
+impl Reach {
+    pub(crate) fn new(comp: std::sync::Arc<Vec<u32>>, from: NodeId) -> Reach {
+        let mine = comp[from.index()];
+        Reach { comp, mine }
+    }
+}
+
+impl std::ops::Index<usize> for Reach {
+    type Output = bool;
+    fn index(&self, node: usize) -> &bool {
+        if self.comp[node] == self.mine {
+            &true
+        } else {
+            &false
+        }
+    }
 }
 
 impl World {
@@ -447,7 +543,13 @@ impl World {
     fn handle(&mut self, ev: Event) {
         match ev {
             Event::PlanDay { day } => self.plan_day(day),
-            Event::Depart { resident, day, idx } => self.on_depart(resident, day, idx),
+            Event::PlanHousehold { household, day } => self.on_plan_household(household, day),
+            Event::Replan { household } => self.on_replan(household),
+            Event::Depart {
+                resident,
+                stamp,
+                idx,
+            } => self.on_depart(resident, stamp, idx),
             Event::Arrive { resident, seq } => self.on_arrive(resident, seq),
             Event::ShipmentDue { shipment } => self.try_dispatch(shipment),
             Event::MotionDone {
@@ -507,6 +609,15 @@ impl World {
                 enabled,
                 max_households,
             } => self.cmd_set_settlement(*enabled, *max_households),
+            Command::InviteHousehold {
+                home,
+                surname,
+                members,
+                kin,
+            } => {
+                let (surname, members, kin) = (surname.clone(), members.clone(), *kin);
+                self.cmd_invite_household(*home, &surname, &members, kin)
+            }
         };
         let (accepted, message) = match &result {
             Ok(m) => (true, m.clone()),
@@ -603,6 +714,10 @@ impl World {
             trace: Vec::new(),
             trace_enabled: false,
             rejected_motion: 0,
+            walk_comp: Default::default(),
+            walk_routes: Default::default(),
+            places_by_kind: Default::default(),
+            school_roll: None,
         };
         w.refresh_junctions();
         Ok(w)
@@ -694,6 +809,15 @@ pub fn command_label(c: &Command) -> String {
         }
         Command::SetCrossing { crossing, kind } => format!("set {crossing} to {kind:?}"),
         Command::ResetJunction { junction } => format!("reset {junction}"),
+        Command::InviteHousehold {
+            home,
+            surname,
+            members,
+            ..
+        } => format!(
+            "invite the {surname} household ({} people) to {home}",
+            members.len()
+        ),
         Command::SetSettlement {
             enabled,
             max_households,

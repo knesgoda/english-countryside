@@ -291,11 +291,15 @@ impl World {
         for e in &self.ledger {
             *bal.entry(e.from).or_default() -= e.amount;
             *bal.entry(e.to).or_default() += e.amount;
-            if e.from == Account::External {
-                match e.ledger {
-                    Ledger::Stock => stock_in += e.amount,
-                    Ledger::Money => money_in += e.amount,
-                }
+            // External is both the source and the sink (tagged entries).
+            let sign = match (e.from == Account::External, e.to == Account::External) {
+                (true, false) => 1,
+                (false, true) => -1,
+                _ => 0,
+            };
+            match e.ledger {
+                Ledger::Stock => stock_in += sign * e.amount,
+                Ledger::Money => money_in += sign * e.amount,
             }
         }
         if self.stock_total() != stock_in {
@@ -324,7 +328,11 @@ impl World {
             if bal.get(&Account::Household(h.id)).copied().unwrap_or(0) != h.cash_p {
                 v.push(format!("{} cash disagrees with ledger", h.id));
             }
+            if bal.get(&Account::Pantry(h.id)).copied().unwrap_or(0) != h.pantry_units {
+                v.push(format!("{} pantry disagrees with ledger", h.id));
+            }
         }
+        v.extend(self.care_violations());
         // Exactly one commit per committed shipment; none otherwise.
         for s in &self.shipments {
             let n = self
@@ -369,6 +377,41 @@ impl World {
                 {
                     v.push(format!("{} trip endpoints do not match places", r.id));
                 }
+            }
+        }
+        v
+    }
+}
+
+impl World {
+    /// Young children are always with a responsible adult, at school while it
+    /// looks after them, or walking with a carer (SYS-08 dependent care).
+    pub fn care_violations(&self) -> Vec<String> {
+        let mut v = Vec::new();
+        for c in &self.residents {
+            if !needs_escort(c.age) {
+                continue;
+            }
+            let ok = match &c.state {
+                ResState::At(p) => self.school_cares(*p) || self.carers_present(c.id, *p, None),
+                ResState::Walking(t) => {
+                    let hh = &self.households[c.household.index()];
+                    hh.members
+                        .iter()
+                        .chain(c.kin.iter().map(|k| &k.who))
+                        .any(|a| {
+                            let a = self.resident(*a);
+                            is_adult(a.age)
+                                && matches!(&a.state, ResState::Walking(x) if x.depart == t.depart && x.to == t.to)
+                        })
+                }
+                ResState::WithCart { .. } => false,
+            };
+            if !ok {
+                v.push(format!(
+                    "{} ({}, {}) is without a responsible adult",
+                    c.id, c.name, c.age
+                ));
             }
         }
         v

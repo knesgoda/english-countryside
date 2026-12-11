@@ -1,4 +1,4 @@
-# trace village100-rear-lane-repair v1 seed=0xEC00015EED build=ec_headless 0.1.0 (nogit, release, linux x86_64)
+# trace village100-rear-lane-repair v1 seed=0xEC00015EED build=ec_headless 0.1.0 (27150ea, release, linux x86_64)
 Day 1 08:00:00 SHP-0000 Dispatched (attempt 1) with RES-0051 and CART-0000
 Day 1 08:00:20 SHP-0000 approach complete (stand-in)
 Day 1 08:00:23 SHP-0000 grip complete (stand-in)
@@ -10,11 +10,7 @@ Day 1 08:04:31 SHP-0000 crate rises from cart complete (stand-in)
 Day 1 08:04:34 SHP-0000 Delivery committed: 12 units onto the shelf of Avon & Row Stores
 Day 1 08:04:34 SHP-0000 crate supported at destination complete (stand-in)
 Day 1 08:04:36 SHP-0000 hands release complete (stand-in)
-Day 1 08:07:17 RES-0086 bought 1 at Avon & Row Stores
 Day 1 08:08:30 SHP-0000 Cart back at the depot
-Day 1 08:17:17 RES-0069 bought 3 at Avon & Row Stores
-Day 1 08:19:17 RES-0064 bought 1 at Avon & Row Stores
-Day 1 08:41:31 RES-0019 bought 1 at Avon & Row Stores
 Day 1 08:58:00 SHP-0001 Dispatched (attempt 1) with RES-0051 and CART-0000
 Day 1 08:58:20 SHP-0001 approach complete (stand-in)
 Day 1 08:58:23 SHP-0001 grip complete (stand-in)
@@ -22,14 +18,35 @@ Day 1 08:58:26 SHP-0001 source leaves support complete (stand-in)
 Day 1 08:58:30 SHP-0001 receives onto cart complete (stand-in)
 Day 1 09:00:00 REP-0000 Rear lane resurfacing started: Rear service lane closed until Day 3 17:00
 Day 1 09:01:38 SHP-0001 Cart stopped at Rear lane east end; crate stays on the cart. Route closed: Rear service lane closed for rear lane resurfacing until Day 3 17:00. No other cart route reaches Stores rear service approach.
-Day 1 09:26:48 RES-0039 bought 1 at Avon & Row Stores
-Day 1 09:42:31 RES-0053 bought 1 at Avon & Row Stores
-Day 1 09:52:17 RES-0009 bought 3 at Avon & Row Stores
-Day 1 10:04:17 RES-0016 bought 3 at Avon & Row Stores
-Day 1 10:16:05 RES-0011 bought 1 at Avon & Row Stores
-Day 1 11:46:17 RES-0083 bought 1 at Avon & Row Stores
-Day 1 11:54:31 RES-0018 bought 2 at Avon & Row Stores
-Day 1 12:15:31 RES-0058 left Avon & Row Stores empty-handed: shelf empty
+Day 1 09:31:31 RES-0057 bought 12 at Avon & Row Stores
+Day 1 09:32:17 RES-0068 bought 6 at Avon & Row Stores
+Day 1 09:34:31 RES-0021 left Avon & Row Stores empty-handed: shelf empty
+Day 1 09:42:05 RES-0076 left Avon & Row Stores empty-handed: shelf empty
+Day 1 09:56:00 RES-0028 left Avon & Row Stores empty-handed: shelf empty
+Day 1 09:59:48 RES-0039 left Avon & Row Stores empty-handed: shelf empty
+Day 1 10:05:00 RES-0027 left Avon & Row Stores empty-handed: shelf empty
+Day 1 10:08:17 RES-0083 left Avon & Row Stores empty-handed: shelf empty
+Day 1 10:08:55 RES-0090 left Avon & Row Stores empty-handed: shelf empty
+Day 1 10:09:48 RES-0031 left Avon & Row Stores empty-handed: shelf empty
+Day 1 10:12:17 RES-0016 left Avon & Row Stores empty-handed: shelf empty
+Day 1 10:13:32 RES-0006 left Avon & Row Stores empty-handed: shelf empty
+Day 1 10:14:17 RES-0013 left Avon & Row Stores empty-handed: shelf empty
+Day 1 10:17:11 RES-0001 left Avon & Row Stores empty-handed: shelf empty
+Day 1 10:17:31 RES-0053 left Avon & Row Stores empty-handed: shelf empty
+Day 1 10:18:05 RES-0010 left Avon & Row Stores empty-handed: shelf empty
+Day 1 10:28:31 RES-0022 left Avon & Row Stores empty-handed: shelf empty
+Day 1 10:29:31 RES-0018 left Avon & Row Stores empty-handed: shelf empty
+Day 1 10:34:19 RES-0036 left Avon & Row Stores empty-handed: shelf empty
+Day 1 10:38:34 RES-0095 left Avon & Row Stores empty-handed: shelf empty
+Day 1 10:44:00 RES-0049 left Avon & Row Stores empty-handed: shelf empty
+Day 1 10:47:34 RES-0098 left Avon & Row Stores empty-handed: shelf empty
+Day 1 10:48:17 RES-0064 left Avon & Row Stores empty-handed: shelf empty
+Day 1 10:52:17 RES-0009 left Avon & Row Stores empty-handed: shelf empty
+Day 1 10:54:00 RES-0046 left Avon & Row Stores empty-handed: shelf empty
+Day 1 10:54:17 RES-0086 left Avon & Row Stores empty-handed: shelf empty
+Day 1 10:56:31 RES-0061 left Avon & Row Stores empty-handed: shelf empty
+Day 1 10:59:55 RES-0091 left Avon & Row Stores empty-handed: shelf empty
+Day 1 11:00:17 RES-0089 left Avon & Row Stores empty-handed: shelf empty
 Day 1 12:30:00 CMD-0000 place temporary service access N-0006..N-0018 -> rejected
 Day 1 12:32:00 Placed E-0065: temporary service access 24.0 m from High Street @-11m to Stores yard side gate
 Day 1 12:32:00 SHP-0001 Replanned same shipment via Mill Lane > High Street > Temporary service access > Stores rear yard
@@ -40,34 +57,48 @@ Day 1 12:34:00 SHP-0001 crate rises from cart complete (stand-in)
 Day 1 12:34:03 SHP-0001 Delivery committed: 24 units onto the shelf of Avon & Row Stores
 Day 1 12:34:03 SHP-0001 crate supported at destination complete (stand-in)
 Day 1 12:34:05 SHP-0001 hands release complete (stand-in)
-Day 1 12:38:00 RES-0028 bought 2 at Avon & Row Stores
 Day 1 12:38:18 SHP-0001 Cart back at the depot
-Day 1 12:39:05 RES-0072 bought 1 at Avon & Row Stores
-Day 1 12:42:17 RES-0079 bought 2 at Avon & Row Stores
-Day 1 12:51:17 RES-0089 bought 3 at Avon & Row Stores
-Day 1 13:07:05 RES-0010 bought 2 at Avon & Row Stores
-Day 1 13:43:34 RES-0096 bought 3 at Avon & Row Stores
-Day 1 14:01:31 RES-0021 bought 2 at Avon & Row Stores
-Day 1 14:16:17 RES-0084 bought 3 at Avon & Row Stores
-Day 1 14:24:48 RES-0040 bought 3 at Avon & Row Stores
-Day 1 14:46:11 RES-0001 bought 3 at Avon & Row Stores
-Day 1 15:03:01 RES-0015 left Avon & Row Stores empty-handed: shelf empty
-Day 1 15:24:00 RES-0047 left Avon & Row Stores empty-handed: shelf empty
-Day 1 15:28:19 RES-0036 left Avon & Row Stores empty-handed: shelf empty
-Day 1 15:32:19 RES-0037 left Avon & Row Stores empty-handed: shelf empty
-Day 1 15:34:48 RES-0031 left Avon & Row Stores empty-handed: shelf empty
-Day 1 15:42:48 RES-0043 left Avon & Row Stores empty-handed: shelf empty
-Day 1 15:47:31 RES-0024 left Avon & Row Stores empty-handed: shelf empty
-Day 1 15:49:00 RES-0027 left Avon & Row Stores empty-handed: shelf empty
-Day 1 15:49:05 RES-0073 left Avon & Row Stores empty-handed: shelf empty
-Day 1 16:02:05 RES-0032 left Avon & Row Stores empty-handed: shelf empty
-Day 1 16:02:05 RES-0050 left Avon & Row Stores empty-handed: shelf empty
-Day 1 16:13:34 RES-0095 left Avon & Row Stores empty-handed: shelf empty
-Day 1 16:15:34 RES-0099 left Avon & Row Stores empty-handed: shelf empty
+Day 1 13:02:08 RES-0003 bought 9 at Avon & Row Stores
+Day 1 16:02:05 RES-0032 bought 12 at Avon & Row Stores
+Day 1 16:03:01 RES-0078 bought 3 at Avon & Row Stores
+Day 1 16:08:05 RES-0050 left Avon & Row Stores empty-handed: shelf empty
 Day 1 16:32:55 RES-0080 left Avon & Row Stores empty-handed: shelf empty
-Day 1 16:32:55 RES-0026 left Avon & Row Stores empty-handed: shelf empty
-Day 1 16:35:55 RES-0090 left Avon & Row Stores empty-handed: shelf empty
-Day 1 16:36:55 RES-0091 left Avon & Row Stores empty-handed: shelf empty
+Day 1 17:02:55 RES-0008 left Avon & Row Stores empty-handed: shelf empty
+Day 2 04:00:00 HH-0000 had only 0 of 3 meals
+Day 2 04:11:24 HH-0036 had only 0 of 1 meals
+Day 2 04:11:29 HH-0031 had only 0 of 1 meals
+Day 2 04:11:34 HH-0026 had only 0 of 4 meals
+Day 2 04:11:39 HH-0021 had only 0 of 1 meals
+Day 2 04:11:49 HH-0011 had only 0 of 1 meals
+Day 2 04:11:54 HH-0006 had only 0 of 3 meals
+Day 2 04:23:23 HH-0037 had only 0 of 4 meals
+Day 2 04:23:28 HH-0032 had only 0 of 3 meals
+Day 2 04:23:38 HH-0022 had only 0 of 3 meals
+Day 2 04:23:43 HH-0017 had only 0 of 3 meals
+Day 2 04:23:48 HH-0012 had only 0 of 3 meals
+Day 2 04:23:53 HH-0007 had only 0 of 2 meals
+Day 2 04:23:58 HH-0002 had only 0 of 1 meals
+Day 2 04:35:22 HH-0038 had only 0 of 3 meals
+Day 2 04:35:27 HH-0033 had only 0 of 3 meals
+Day 2 04:35:32 HH-0028 had only 0 of 3 meals
+Day 2 04:35:37 HH-0023 had only 0 of 4 meals
+Day 2 04:35:42 HH-0018 had only 0 of 3 meals
+Day 2 04:35:47 HH-0013 had only 0 of 2 meals
+Day 2 04:35:52 HH-0008 had only 0 of 3 meals
+Day 2 04:35:57 HH-0003 had only 0 of 1 meals
+Day 2 04:47:21 HH-0039 had only 0 of 2 meals
+Day 2 04:47:26 HH-0034 had only 0 of 3 meals
+Day 2 04:47:31 HH-0029 had only 0 of 3 meals
+Day 2 04:47:41 HH-0019 had only 0 of 4 meals
+Day 2 04:47:46 HH-0014 had only 0 of 2 meals
+Day 2 04:47:51 HH-0009 had only 0 of 3 meals
+Day 2 04:47:56 HH-0004 had only 0 of 1 meals
+Day 2 04:59:25 HH-0035 had only 0 of 1 meals
+Day 2 04:59:35 HH-0025 had only 0 of 3 meals
+Day 2 04:59:40 HH-0020 had only 0 of 3 meals
+Day 2 04:59:45 HH-0015 had only 0 of 2 meals
+Day 2 04:59:50 HH-0010 had only 0 of 1 meals
+Day 2 04:59:55 HH-0005 had only 0 of 1 meals
 Day 2 08:00:00 SHP-0002 Dispatched (attempt 1) with RES-0051 and CART-0000
 Day 2 08:00:20 SHP-0002 approach complete (stand-in)
 Day 2 08:00:23 SHP-0002 grip complete (stand-in)
@@ -79,116 +110,140 @@ Day 2 08:04:50 SHP-0002 crate rises from cart complete (stand-in)
 Day 2 08:04:53 SHP-0002 Delivery committed: 20 units onto the shelf of Avon & Row Stores
 Day 2 08:04:53 SHP-0002 crate supported at destination complete (stand-in)
 Day 2 08:04:55 SHP-0002 hands release complete (stand-in)
-Day 2 08:08:00 RES-0047 bought 3 at Avon & Row Stores
 Day 2 08:09:08 SHP-0002 Cart back at the depot
-Day 2 08:13:05 RES-0010 bought 2 at Avon & Row Stores
-Day 2 08:28:31 RES-0058 bought 3 at Avon & Row Stores
-Day 2 08:29:17 RES-0016 bought 3 at Avon & Row Stores
-Day 2 08:42:17 RES-0013 bought 1 at Avon & Row Stores
-Day 2 08:48:17 RES-0086 bought 3 at Avon & Row Stores
-Day 2 08:57:48 RES-0042 bought 1 at Avon & Row Stores
-Day 2 09:31:48 RES-0040 bought 3 at Avon & Row Stores
-Day 2 09:51:31 RES-0018 bought 1 at Avon & Row Stores
-Day 2 09:52:05 RES-0011 left Avon & Row Stores empty-handed: shelf empty
-Day 2 10:04:48 RES-0043 left Avon & Row Stores empty-handed: shelf empty
-Day 2 10:21:34 RES-0098 left Avon & Row Stores empty-handed: shelf empty
-Day 2 10:42:05 RES-0073 left Avon & Row Stores empty-handed: shelf empty
-Day 2 11:24:17 RES-0089 left Avon & Row Stores empty-handed: shelf empty
-Day 2 11:25:34 RES-0099 left Avon & Row Stores empty-handed: shelf empty
-Day 2 11:35:55 RES-0092 left Avon & Row Stores empty-handed: shelf empty
-Day 2 12:16:19 RES-0037 left Avon & Row Stores empty-handed: shelf empty
-Day 2 13:16:55 RES-0091 left Avon & Row Stores empty-handed: shelf empty
-Day 2 13:29:17 RES-0064 left Avon & Row Stores empty-handed: shelf empty
-Day 2 13:36:17 RES-0069 left Avon & Row Stores empty-handed: shelf empty
-Day 2 13:45:34 RES-0095 left Avon & Row Stores empty-handed: shelf empty
-Day 2 14:07:31 RES-0053 left Avon & Row Stores empty-handed: shelf empty
-Day 2 14:09:17 RES-0065 left Avon & Row Stores empty-handed: shelf empty
-Day 2 14:13:00 RES-0028 left Avon & Row Stores empty-handed: shelf empty
-Day 2 14:35:34 RES-0096 left Avon & Row Stores empty-handed: shelf empty
-Day 2 14:38:05 RES-0072 left Avon & Row Stores empty-handed: shelf empty
-Day 2 14:57:00 RES-0049 left Avon & Row Stores empty-handed: shelf empty
-Day 2 15:01:17 RES-0014 left Avon & Row Stores empty-handed: shelf empty
-Day 2 15:03:01 RES-0015 left Avon & Row Stores empty-handed: shelf empty
-Day 2 15:09:55 RES-0090 left Avon & Row Stores empty-handed: shelf empty
-Day 2 15:31:17 RES-0083 left Avon & Row Stores empty-handed: shelf empty
-Day 2 16:02:05 RES-0050 left Avon & Row Stores empty-handed: shelf empty
-Day 2 16:02:05 RES-0033 left Avon & Row Stores empty-handed: shelf empty
-Day 2 16:05:31 RES-0022 left Avon & Row Stores empty-handed: shelf empty
-Day 2 16:20:48 RES-0039 left Avon & Row Stores empty-handed: shelf empty
-Day 2 16:24:48 RES-0031 left Avon & Row Stores empty-handed: shelf empty
-Day 2 16:32:55 RES-0054 left Avon & Row Stores empty-handed: shelf empty
+Day 2 09:33:31 RES-0061 bought 9 at Avon & Row Stores
+Day 2 09:39:00 RES-0027 bought 6 at Avon & Row Stores
+Day 2 09:40:05 RES-0076 bought 5 at Avon & Row Stores
+Day 2 09:42:31 RES-0057 left Avon & Row Stores empty-handed: shelf empty
+Day 2 09:46:17 RES-0013 left Avon & Row Stores empty-handed: shelf empty
+Day 2 09:46:48 RES-0039 left Avon & Row Stores empty-handed: shelf empty
+Day 2 09:49:17 RES-0009 left Avon & Row Stores empty-handed: shelf empty
+Day 2 09:51:17 RES-0079 left Avon & Row Stores empty-handed: shelf empty
+Day 2 09:54:17 RES-0064 left Avon & Row Stores empty-handed: shelf empty
+Day 2 09:54:17 RES-0068 left Avon & Row Stores empty-handed: shelf empty
+Day 2 09:55:55 RES-0090 left Avon & Row Stores empty-handed: shelf empty
+Day 2 09:56:34 RES-0098 left Avon & Row Stores empty-handed: shelf empty
+Day 2 10:00:31 RES-0022 left Avon & Row Stores empty-handed: shelf empty
+Day 2 10:03:17 RES-0086 left Avon & Row Stores empty-handed: shelf empty
+Day 2 10:04:19 RES-0036 left Avon & Row Stores empty-handed: shelf empty
+Day 2 10:05:00 RES-0028 left Avon & Row Stores empty-handed: shelf empty
+Day 2 10:08:34 RES-0095 left Avon & Row Stores empty-handed: shelf empty
+Day 2 10:16:11 RES-0001 left Avon & Row Stores empty-handed: shelf empty
+Day 2 10:19:48 RES-0031 left Avon & Row Stores empty-handed: shelf empty
+Day 2 10:21:31 RES-0021 left Avon & Row Stores empty-handed: shelf empty
+Day 2 10:25:17 RES-0083 left Avon & Row Stores empty-handed: shelf empty
+Day 2 10:27:17 RES-0016 left Avon & Row Stores empty-handed: shelf empty
+Day 2 10:32:31 RES-0023 left Avon & Row Stores empty-handed: shelf empty
+Day 2 10:32:48 RES-0042 left Avon & Row Stores empty-handed: shelf empty
+Day 2 10:35:31 RES-0018 left Avon & Row Stores empty-handed: shelf empty
+Day 2 10:37:05 RES-0010 left Avon & Row Stores empty-handed: shelf empty
+Day 2 10:39:32 RES-0006 left Avon & Row Stores empty-handed: shelf empty
+Day 2 10:41:17 RES-0089 left Avon & Row Stores empty-handed: shelf empty
+Day 2 10:42:31 RES-0053 left Avon & Row Stores empty-handed: shelf empty
+Day 2 10:42:55 RES-0091 left Avon & Row Stores empty-handed: shelf empty
+Day 2 10:46:05 RES-0072 left Avon & Row Stores empty-handed: shelf empty
+Day 2 10:53:00 RES-0049 left Avon & Row Stores empty-handed: shelf empty
+Day 2 10:54:00 RES-0046 left Avon & Row Stores empty-handed: shelf empty
+Day 2 13:02:08 RES-0003 left Avon & Row Stores empty-handed: shelf empty
+Day 2 16:02:05 RES-0032 left Avon & Row Stores empty-handed: shelf empty
+Day 2 16:03:01 RES-0078 left Avon & Row Stores empty-handed: shelf empty
+Day 2 16:08:05 RES-0050 left Avon & Row Stores empty-handed: shelf empty
 Day 2 16:32:55 RES-0080 left Avon & Row Stores empty-handed: shelf empty
-Day 2 16:52:32 RES-0006 left Avon & Row Stores empty-handed: shelf empty
-Day 2 17:00:29 RES-0075 left Avon & Row Stores empty-handed: shelf empty
-Day 3 08:33:00 RES-0027 left Avon & Row Stores empty-handed: shelf empty
-Day 3 08:39:05 RES-0011 left Avon & Row Stores empty-handed: shelf empty
-Day 3 08:58:31 RES-0022 left Avon & Row Stores empty-handed: shelf empty
-Day 3 09:34:17 RES-0079 left Avon & Row Stores empty-handed: shelf empty
-Day 3 09:37:17 RES-0084 left Avon & Row Stores empty-handed: shelf empty
-Day 3 10:05:34 RES-0096 left Avon & Row Stores empty-handed: shelf empty
-Day 3 10:28:17 RES-0069 left Avon & Row Stores empty-handed: shelf empty
-Day 3 10:30:19 RES-0037 left Avon & Row Stores empty-handed: shelf empty
-Day 3 10:35:31 RES-0023 left Avon & Row Stores empty-handed: shelf empty
-Day 3 10:35:34 RES-0099 left Avon & Row Stores empty-handed: shelf empty
-Day 3 10:36:00 RES-0028 left Avon & Row Stores empty-handed: shelf empty
-Day 3 10:46:17 RES-0083 left Avon & Row Stores empty-handed: shelf empty
-Day 3 10:56:31 RES-0053 left Avon & Row Stores empty-handed: shelf empty
-Day 3 11:07:19 RES-0036 left Avon & Row Stores empty-handed: shelf empty
-Day 3 11:26:48 RES-0043 left Avon & Row Stores empty-handed: shelf empty
-Day 3 11:44:48 RES-0040 left Avon & Row Stores empty-handed: shelf empty
-Day 3 12:24:00 RES-0049 left Avon & Row Stores empty-handed: shelf empty
-Day 3 12:39:17 RES-0065 left Avon & Row Stores empty-handed: shelf empty
-Day 3 12:47:00 RES-0029 left Avon & Row Stores empty-handed: shelf empty
-Day 3 12:47:05 RES-0073 left Avon & Row Stores empty-handed: shelf empty
+Day 2 17:02:55 RES-0008 left Avon & Row Stores empty-handed: shelf empty
+Day 3 04:00:00 HH-0000 had only 0 of 3 meals
+Day 3 04:11:24 HH-0036 had only 0 of 1 meals
+Day 3 04:11:29 HH-0031 had only 0 of 1 meals
+Day 3 04:11:34 HH-0026 had only 0 of 4 meals
+Day 3 04:11:39 HH-0021 had only 0 of 1 meals
+Day 3 04:11:49 HH-0011 had only 0 of 1 meals
+Day 3 04:11:54 HH-0006 had only 0 of 3 meals
+Day 3 04:23:23 HH-0037 had only 0 of 4 meals
+Day 3 04:23:28 HH-0032 had only 0 of 3 meals
+Day 3 04:23:33 HH-0027 had only 2 of 4 meals
+Day 3 04:23:38 HH-0022 had only 0 of 3 meals
+Day 3 04:23:43 HH-0017 had only 0 of 3 meals
+Day 3 04:23:48 HH-0012 had only 0 of 3 meals
+Day 3 04:23:53 HH-0007 had only 0 of 2 meals
+Day 3 04:23:58 HH-0002 had only 0 of 1 meals
+Day 3 04:35:22 HH-0038 had only 0 of 3 meals
+Day 3 04:35:27 HH-0033 had only 0 of 3 meals
+Day 3 04:35:32 HH-0028 had only 0 of 3 meals
+Day 3 04:35:37 HH-0023 had only 0 of 4 meals
+Day 3 04:35:42 HH-0018 had only 0 of 3 meals
+Day 3 04:35:52 HH-0008 had only 0 of 3 meals
+Day 3 04:35:57 HH-0003 had only 0 of 1 meals
+Day 3 04:47:21 HH-0039 had only 0 of 2 meals
+Day 3 04:47:26 HH-0034 had only 0 of 3 meals
+Day 3 04:47:41 HH-0019 had only 0 of 4 meals
+Day 3 04:47:46 HH-0014 had only 0 of 2 meals
+Day 3 04:47:51 HH-0009 had only 0 of 3 meals
+Day 3 04:47:56 HH-0004 had only 0 of 1 meals
+Day 3 04:59:25 HH-0035 had only 0 of 1 meals
+Day 3 04:59:40 HH-0020 had only 0 of 3 meals
+Day 3 04:59:45 HH-0015 had only 0 of 2 meals
+Day 3 04:59:50 HH-0010 had only 0 of 1 meals
+Day 3 04:59:55 HH-0005 had only 0 of 1 meals
+Day 3 09:32:17 RES-0083 left Avon & Row Stores empty-handed: shelf empty
+Day 3 09:35:48 RES-0039 left Avon & Row Stores empty-handed: shelf empty
+Day 3 09:36:00 RES-0027 left Avon & Row Stores empty-handed: shelf empty
+Day 3 09:40:48 RES-0031 left Avon & Row Stores empty-handed: shelf empty
+Day 3 09:41:17 RES-0013 left Avon & Row Stores empty-handed: shelf empty
+Day 3 09:41:55 RES-0091 left Avon & Row Stores empty-handed: shelf empty
+Day 3 09:47:19 RES-0036 left Avon & Row Stores empty-handed: shelf empty
+Day 3 09:49:00 RES-0046 left Avon & Row Stores empty-handed: shelf empty
+Day 3 09:51:31 RES-0053 left Avon & Row Stores empty-handed: shelf empty
+Day 3 09:52:17 RES-0068 left Avon & Row Stores empty-handed: shelf empty
+Day 3 09:54:32 RES-0006 left Avon & Row Stores empty-handed: shelf empty
+Day 3 09:55:31 RES-0022 left Avon & Row Stores empty-handed: shelf empty
+Day 3 09:58:31 RES-0023 left Avon & Row Stores empty-handed: shelf empty
+Day 3 10:00:31 RES-0061 left Avon & Row Stores empty-handed: shelf empty
+Day 3 10:01:00 RES-0028 left Avon & Row Stores empty-handed: shelf empty
+Day 3 10:05:48 RES-0042 left Avon & Row Stores empty-handed: shelf empty
+Day 3 10:15:55 RES-0090 left Avon & Row Stores empty-handed: shelf empty
+Day 3 10:19:05 RES-0072 left Avon & Row Stores empty-handed: shelf empty
+Day 3 10:20:05 RES-0076 left Avon & Row Stores empty-handed: shelf empty
+Day 3 10:28:05 RES-0010 left Avon & Row Stores empty-handed: shelf empty
+Day 3 10:30:11 RES-0001 left Avon & Row Stores empty-handed: shelf empty
+Day 3 10:31:17 RES-0089 left Avon & Row Stores empty-handed: shelf empty
+Day 3 10:39:17 RES-0064 left Avon & Row Stores empty-handed: shelf empty
+Day 3 10:39:34 RES-0098 left Avon & Row Stores empty-handed: shelf empty
+Day 3 10:41:00 RES-0049 left Avon & Row Stores empty-handed: shelf empty
+Day 3 10:44:31 RES-0018 left Avon & Row Stores empty-handed: shelf empty
+Day 3 10:47:17 RES-0079 left Avon & Row Stores empty-handed: shelf empty
+Day 3 10:47:17 RES-0086 left Avon & Row Stores empty-handed: shelf empty
+Day 3 10:48:17 RES-0016 left Avon & Row Stores empty-handed: shelf empty
+Day 3 10:49:17 RES-0009 left Avon & Row Stores empty-handed: shelf empty
+Day 3 10:58:31 RES-0057 left Avon & Row Stores empty-handed: shelf empty
+Day 3 10:58:34 RES-0095 left Avon & Row Stores empty-handed: shelf empty
+Day 3 10:59:31 RES-0021 left Avon & Row Stores empty-handed: shelf empty
 Day 3 13:02:08 RES-0003 left Avon & Row Stores empty-handed: shelf empty
-Day 3 13:17:31 RES-0058 left Avon & Row Stores empty-handed: shelf empty
-Day 3 13:21:17 RES-0068 left Avon & Row Stores empty-handed: shelf empty
-Day 3 13:36:00 RES-0046 left Avon & Row Stores empty-handed: shelf empty
-Day 3 13:51:17 RES-0016 left Avon & Row Stores empty-handed: shelf empty
-Day 3 13:51:48 RES-0042 left Avon & Row Stores empty-handed: shelf empty
-Day 3 14:14:34 RES-0095 left Avon & Row Stores empty-handed: shelf empty
-Day 3 14:18:31 RES-0024 left Avon & Row Stores empty-handed: shelf empty
-Day 3 14:26:17 RES-0014 left Avon & Row Stores empty-handed: shelf empty
-Day 3 14:26:31 RES-0021 left Avon & Row Stores empty-handed: shelf empty
-Day 3 14:38:11 RES-0001 left Avon & Row Stores empty-handed: shelf empty
-Day 3 15:08:05 RES-0076 left Avon & Row Stores empty-handed: shelf empty
-Day 3 15:29:31 RES-0061 left Avon & Row Stores empty-handed: shelf empty
-Day 3 15:31:34 RES-0098 left Avon & Row Stores empty-handed: shelf empty
+Day 3 15:17:05 RES-0094 left Avon & Row Stores empty-handed: shelf empty
 Day 3 16:02:05 RES-0032 left Avon & Row Stores empty-handed: shelf empty
-Day 3 16:02:05 RES-0050 left Avon & Row Stores empty-handed: shelf empty
-Day 3 16:02:05 RES-0033 left Avon & Row Stores empty-handed: shelf empty
-Day 3 16:03:01 RES-0051 left Avon & Row Stores empty-handed: shelf empty
 Day 3 16:03:01 RES-0078 left Avon & Row Stores empty-handed: shelf empty
-Day 3 16:06:31 RES-0057 left Avon & Row Stores empty-handed: shelf empty
-Day 3 16:09:31 RES-0018 left Avon & Row Stores empty-handed: shelf empty
-Day 3 16:24:00 RES-0047 left Avon & Row Stores empty-handed: shelf empty
-Day 3 16:32:55 RES-0026 left Avon & Row Stores empty-handed: shelf empty
+Day 3 16:08:05 RES-0050 left Avon & Row Stores empty-handed: shelf empty
 Day 3 16:32:55 RES-0080 left Avon & Row Stores empty-handed: shelf empty
-Day 3 16:50:05 RES-0010 left Avon & Row Stores empty-handed: shelf empty
 Day 3 17:00:00 REP-0000 Rear lane resurfacing finished: Rear service lane reopened
-Day 3 17:00:29 RES-0075 left Avon & Row Stores empty-handed: shelf empty
 Day 3 17:02:55 RES-0008 left Avon & Row Stores empty-handed: shelf empty
-Day 3 17:30:29 RES-0081 left Avon & Row Stores empty-handed: shelf empty
 CHECK PASS fixture population: 100 residents, 40 households
 CHECK PASS home above the shop: Ashby household lives in Flat above the Stores (UNIT-0001)
 CHECK PASS one designated rear service approach: Stores rear service approach
 CHECK PASS mid-route at repair start: SHP-0001 phase=travel cart moving=true
-CHECK PASS save/load mid-route hash: aa97aab0f3a657a1
+CHECK PASS save/load mid-route hash: 43e7c372bdde8307
 CHECK PASS route blocked: cart holds, crate stays on cart: waiting for working access; crate on Depot handcart (CART-0000)
 CHECK PASS diagnosis distinguishes waiting / inaccessible / route closed: [Waiting for working access] SHP-0001 is holding: Route closed: Rear service lane closed for rear lane resurfacing until Day 3 17:00. No other cart route reaches Stores rear service approach. | [Destination inaccessible] No working cart access reaches Stores rear service approach at Avon & Row Stores. | [Route closed] Rear service lane closed for rear lane resurfacing (REP-0000) until Day 3 17:00.
 CHECK PASS repair closes service access only: Stores shop front (public entrance): open; Flat street door (residential entrance): open; Stores rear service approach (service approach): unreachable
 CHECK PASS identities unchanged by repair: shop, building, household, shipment, payload
-CHECK PASS reloaded mid-route save stays in lockstep: at Day 1 09:05:00 e8464d86e6664cb1
-CHECK PASS shelf runs out while delivery is blocked: shelf 0 units, 1 visits left empty-handed
+CHECK PASS reloaded mid-route save stays in lockstep: at Day 1 09:05:00 39184519371cd641
+CHECK PASS shelf runs out while delivery is blocked: shelf 0 units, 27 visits left empty-handed
 CHECK PASS invalid placement rejected with a reason: Blocked: it would pass through Avon & Row Stores.
 CHECK PASS temporary service access placed: Placed E-0065: temporary service access 24.0 m from High Street @-11m to Stores yard side gate
 CHECK PASS same pending shipment replanned: Replanned same shipment via Mill Lane > High Street > Temporary service access > Stores rear yard
 CHECK PASS delivery recovers shelf stock exactly once: shelf 0 -> 24; 1 commit entries
 CHECK PASS identities unchanged through recovery: shop=SHOP-0000 name=Avon & Row Stores building=BLD-0000 units=[UnitId(0), UnitId(1)] accesses=[AccessId(0), AccessId(1), AccessId(2)] household=HH-0000 home=PLACE-0001 members=[ResidentId(0), ResidentId(1), ResidentId(2)] shipment=SHP-0001 payload=PAY-0001 label=Provisions crate 2 units=24
-CHECK PASS save/load after delivery hash: b2c22f2b5fc8bd29
+CHECK PASS save/load after delivery hash: f08dae5032c3ee24
 CHECK PASS invariants hold hourly to end of run: []
 CHECK PASS all three shipments delivered: [Done, Done, Done]
-CHECK PASS reloaded post-delivery save reaches identical end state: 5b8922954bcf876f
-CHECK PASS reloaded mid-repair save + same journal reaches identical end state: 5b8922954bcf876f
-CHECK PASS deterministic rerun: 5b8922954bcf876f
+CHECK PASS reloaded post-delivery save reaches identical end state: 9dbdd319df11ba21
+CHECK PASS reloaded mid-repair save + same journal reaches identical end state: 9dbdd319df11ba21
+CHECK PASS deterministic rerun: 9dbdd319df11ba21
 CHECK PASS journal replay: 2 journaled commands

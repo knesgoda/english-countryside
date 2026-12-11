@@ -95,8 +95,10 @@ pub enum PlaceKind {
     Church,
     /// Connection to the wider region: arrivals, departures and outside trade.
     Gateway,
+    /// A craft or office workplace.
+    Workshop,
 }
-persist_unit_enum!(PlaceKind { Home = 0, Shop = 1, Depot = 2, Pub = 3, PostOffice = 4, School = 5, Farm = 6, Church = 7, Gateway = 8 });
+persist_unit_enum!(PlaceKind { Home = 0, Shop = 1, Depot = 2, Pub = 3, PostOffice = 4, School = 5, Farm = 6, Church = 7, Gateway = 8, Workshop = 9 });
 
 /// A destination residents can travel to: one unit entered through one access.
 #[derive(Clone, Debug, PartialEq, Eq)]
