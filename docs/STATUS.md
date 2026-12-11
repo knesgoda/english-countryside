@@ -1,6 +1,33 @@
 # Status
 
-## Section 11: shops with homes above them, timed stairs, mid-trip replay (T-22 G1, T-04 G1): in review
+## T-11 G1: the first-session playtest, ready for players: in review
+
+Branch `g1/t11-playtest`. Facilitator kit and record sheet: `docs/playtest/T-11_G1_kit.md`.
+Evidence: `evidence/t11/`.
+
+1. `cargo run --release -p ec_game -- --playtest management|creative` starts a hamlet built from a blank
+   map with the ordinary commands (village street, carrier's yard, pub, school, workshop, five households,
+   11 people) and no shop. The task the facilitator reads out is in the kit.
+2. Management: when the first crate for the player's shop leaves the county road, the water board closes
+   a street the cart needs for 8 game hours (a new journaled command, `ScheduleWorks`). The cart stops
+   with the crate on it; the delivery panel and the shop panel give the reason; any cart way round lets
+   the same cart take the same crate on.
+3. In the game: click a handcart or press `I` on a shop or yard for the delivery panel (crate, hold,
+   where the cart is, the way ahead, its history); `F` follows a person or the handcart.
+4. The session record (`out/playtest_<preset>_<time>.md`, `F10`, also rewritten at each task) holds what
+   T-11 asks for: first placement, first effect, each task with real and game time, the cause on screen,
+   the player's change, the cart moving again, the stock arriving, every refused command, and a section
+   for the facilitator.
+5. `ec_headless t11`: a scripted rehearsal of both presets at a modelled pace, 23 of 23. The crate reaches
+   the shelf at 10:55 (Creative) and 12:26 (Management), inside the 15 to 20 minutes; the cart's time on
+   the road reconciles to the second; save/reload and journal replay end on the same hash.
+6. A held cart now says where it is by its roads ("where Road 2 meets Service lane 1") instead of
+   "doorstep". All earlier reports (acceptance, T-04, T-05, T-07, T-22, T-30, T-31, life) are unchanged.
+   7 new tests.
+
+Not yet: fresh players (G1 needs people, not a script), moving a placed building (G3 editing tools).
+
+## Section 11: shops with homes above them, timed stairs, mid-trip replay (T-22 G1, T-04 G1): merged to main (PR #11)
 
 Branch `g1/prep`. Design, numbers, G1 notes and evidence: `docs/sections/g1_structure_replay.md`.
 
@@ -19,7 +46,7 @@ Branch `g1/prep`. Design, numbers, G1 notes and evidence: `docs/sections/g1_stru
    house. Acceptance 23 of 23, hash 9dbdd319df11ba21 -> c0ff95a6546aab60. T-05 15 of 15, T-07 14 of 14
    (hashes moved: stairs), T-30 and T-31 unchanged. 7 new tests.
 
-Not yet: T-28 G1 (needs partitions), lifts, the T-11 playtest.
+Not yet: T-28 G1 (needs partitions), lifts.
 
 ## Section 10: people, dogs and vehicles take up real space (SYS-27 COL-01, T-31 G1): merged to main (PR #10)
 

@@ -4,6 +4,9 @@
 //!
 //! Run: cargo run --release -p ec_game -- --blank
 //! With families already living there: cargo run --release -p ec_game -- --families
+//! First-session playtest (T-11): cargo run --release -p ec_game -- --playtest creative
+//!   (or management). The session record goes to out/playtest_<preset>_<time>.md
+//!   whenever a task is reached, and on F10.
 
 use crate::folk_ui;
 use crate::{cursor_ground, to_bevy, MainCamera, SPEEDS, SPEED_NAMES};
@@ -14,13 +17,15 @@ use ec_placeholder_view::{frame, scenery, EdgeLook, PLACEHOLDER_BANNER};
 use ec_sim::construction::{footprint_of, road_points};
 use ec_sim::content;
 use ec_sim::geo::{closest_on_segment, CrossingKind, EdgeKind, Sign, Turn};
-use ec_sim::model::{AccessKind, Aspect, PlaceKind, ResState, Support};
+use ec_sim::model::{AccessKind, Aspect, Phase, PlaceKind, ResState, Support};
+use ec_sim::playtest::{self, Preset, Session};
 use ec_sim::{Command, World as SimWorld};
-use ec_sim_core::ids::{BuildingId, JunctionId, ResidentId, RoadId};
+use ec_sim_core::ids::{BuildingId, CartId, JunctionId, ResidentId, RoadId, ShipmentId};
 use ec_sim_core::time::{at, day_of, fmt_hm, fmt_tick};
 use ec_sim_core::{PosMm, Tick};
 use std::collections::VecDeque;
 use std::path::PathBuf;
+use std::time::Instant;
 
 const ROAD_KINDS: [EdgeKind; 3] = [EdgeKind::Street, EdgeKind::Footpath, EdgeKind::ServiceLane];
 const SEED: u64 = 0x00EC_B1A2;
@@ -40,6 +45,41 @@ enum Inspect {
     Building(u32),
     Resident(u32),
     Junction(u32),
+    /// A crate on its way: the shipment.
+    Delivery(u32),
+}
+
+/// What the camera follows (F).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Follow {
+    Resident(u32),
+    Cart(u32),
+}
+
+/// How the builder starts.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Start {
+    Blank,
+    /// The T-05 village: a joiner, his daughter, her grandparents and their
+    /// neighbours.
+    Families,
+    /// T-11 first-session playtest: the hamlet, in one of the two presets.
+    Playtest(Preset),
+}
+
+/// The T-11 session being recorded, and where its record goes.
+struct Recording {
+    session: Session,
+    started: Instant,
+    path: PathBuf,
+    /// How many tasks were reached when the record was last written.
+    written: usize,
+}
+
+impl Recording {
+    fn wall(&self) -> f64 {
+        self.started.elapsed().as_secs_f64()
+    }
 }
 
 /// Everything the preview depends on; it is recomputed only when this changes.
@@ -91,6 +131,8 @@ struct Village {
     /// Set after loading a save: scenery and people are rebuilt from scratch.
     reload: bool,
     defs: Vec<content::BuildingDef>,
+    follow: Option<Follow>,
+    recording: Option<Recording>,
 }
 
 impl Village {
@@ -112,16 +154,31 @@ struct PanelText;
 #[derive(Component)]
 struct HelpText;
 
-/// `families`: start from the T-05 village (a joiner, his daughter, her
-/// grandparents and their neighbours) instead of a blank map.
-pub fn run(out_dir: PathBuf, families: bool) {
+pub fn run(out_dir: PathBuf, start: Start) {
+    let families = start != Start::Blank;
     let mut inspect = Inspect::Village;
-    let mut w = if families {
-        let (w, r) = ec_sim::t05::build(ec_sim::t05::T05_SEED);
-        inspect = Inspect::Resident(r.parent.0);
-        w
-    } else {
-        SimWorld::blank(SEED)
+    let mut recording = None;
+    let mut w = match start {
+        Start::Families => {
+            let (w, r) = ec_sim::t05::build(ec_sim::t05::T05_SEED);
+            inspect = Inspect::Resident(r.parent.0);
+            w
+        }
+        Start::Playtest(preset) => {
+            let st = playtest::start(preset);
+            let stamp = crate::stamp();
+            recording = Some(Recording {
+                session: Session::new(&st),
+                started: Instant::now(),
+                path: out_dir.join(format!(
+                    "playtest_{}_{stamp}.md",
+                    preset.label().to_lowercase()
+                )),
+                written: 0,
+            });
+            st.w
+        }
+        Start::Blank => SimWorld::blank(SEED),
     };
     let loaded = std::env::var("EC_LOAD").is_ok();
     if let Ok(path) = std::env::var("EC_LOAD") {
@@ -136,8 +193,16 @@ pub fn run(out_dir: PathBuf, families: bool) {
         }
     }
     w.trace_enabled = false;
-    if !loaded {
+    if !loaded && recording.is_none() {
         w.run_until(w.tick.max(at(1, 7, 0)));
+    }
+    if recording.is_some() && std::env::var("EC_PLAYTEST_SCRIPT").is_ok() {
+        // QA: the rehearsal's high street, shop and lane, built at once.
+        for c in ec_sim::t11::build_commands() {
+            if let Err(e) = w.submit(c) {
+                eprintln!("EC_PLAYTEST_SCRIPT: {e}");
+            }
+        }
     }
     if let Ok(t) = std::env::var("EC_START_HM") {
         // QA: jump to a time of day, e.g. 15:20, on day 1 or EC_START_DAY.
@@ -165,6 +230,13 @@ pub fn run(out_dir: PathBuf, families: bool) {
         // QA: open the person panel for resident `r`.
         inspect = Inspect::Resident(r);
     }
+    if let Some(d) = std::env::var("EC_INSPECT_DELIVERY")
+        .ok()
+        .and_then(|d| d.parse().ok())
+    {
+        // QA: open the delivery panel for shipment `d`.
+        inspect = Inspect::Delivery(d);
+    }
     if let Some(j) = std::env::var("EC_INSPECT_JUNCTION")
         .ok()
         .and_then(|j| j.parse().ok())
@@ -180,7 +252,13 @@ pub fn run(out_dir: PathBuf, families: bool) {
     App::new()
         .add_plugins(DefaultPlugins.set(WindowPlugin {
             primary_window: Some(Window {
-                title: "English Countryside - village from scratch (PLACEHOLDER VIEW)".into(),
+                title: match start {
+                    Start::Playtest(p) => format!(
+                        "English Countryside - first-session playtest, {} (PLACEHOLDER VIEW)",
+                        p.label()
+                    ),
+                    _ => "English Countryside - village from scratch (PLACEHOLDER VIEW)".into(),
+                },
                 resolution: WindowResolution::new(1600, 900),
                 ..default()
             }),
@@ -190,10 +268,17 @@ pub fn run(out_dir: PathBuf, families: bool) {
         .insert_resource(Village {
             w,
             acc: 0.0,
-            speed: 1,
+            // QA: EC_SPEED picks a speed key (0 to 3).
+            speed: std::env::var("EC_SPEED")
+                .ok()
+                .and_then(|x| x.parse().ok())
+                .filter(|x: &usize| *x < SPEEDS.len())
+                .unwrap_or(1),
             // QA: start paused for a still screenshot.
             paused: std::env::var("EC_PAUSED").is_ok(),
             tool: if families { Tool::None } else { Tool::Road(0) },
+            follow: None,
+            recording,
             rot: 0,
             road_start: None,
             curve: false,
@@ -219,7 +304,7 @@ pub fn run(out_dir: PathBuf, families: bool) {
         .add_systems(Startup, (crate::use_ui_font, setup))
         .add_systems(
             Update,
-            (input, advance, spawn_new, sync, draw, camera, ui).chain(),
+            (input, advance, record, spawn_new, sync, draw, camera, ui).chain(),
         )
         .run();
 }
@@ -343,6 +428,14 @@ fn setup(
         Transform::default(),
         if let Some(c) = qa_cam {
             c
+        } else if v.recording.is_some() {
+            // The playtest hamlet: the village street from the county road, with
+            // open ground to the west and north for the high street.
+            MainCamera {
+                focus: Vec3::new(195.0, 0.0, -15.0),
+                dist: 190.0,
+                yaw: 0.0,
+            }
         } else if v.w.residents.is_empty() {
             MainCamera {
                 focus: Vec3::new(210.0, 0.0, 0.0),
@@ -425,7 +518,9 @@ fn setup(
             p.spawn((stacked(13.0, 460.0), PanelText));
         });
     commands.spawn((text(13.0, 8.0, None, Some(8.0), 340.0), HelpText));
-    if v.w.residents.is_empty() {
+    if v.recording.is_some() && std::env::var("EC_LOAD").is_err() {
+        v.msg("Monday evening in the hamlet. The county road comes in from the east onto the village street (Road 1, then Road 2), with the carrier's yard, the pub, the school, the workshop and five households along it. There is no shop.");
+    } else if v.w.residents.is_empty() {
         v.msg("A blank map. The regional road comes in from the east. Build a street off it, then homes.");
     } else if let Ok(path) = std::env::var("EC_LOAD") {
         let name = std::path::Path::new(&path)
@@ -553,6 +648,67 @@ fn input(
     if keys.just_pressed(KeyCode::KeyP) {
         next_person(&mut v);
     }
+    if keys.just_pressed(KeyCode::KeyF) {
+        let target = match v.inspect {
+            Inspect::Resident(r) => Some(Follow::Resident(r)),
+            Inspect::Delivery(sid) => {
+                v.w.shipments
+                    .get(sid as usize)
+                    .map(|sh| Follow::Cart(sh.cart.0))
+            }
+            _ => None,
+        };
+        if v.follow.is_some() && (target.is_none() || target == v.follow) {
+            v.follow = None;
+            v.msg("Stopped following");
+        } else if let Some(t) = target {
+            v.follow = Some(t);
+            let v2 = &mut *v;
+            if let Some(rec) = v2.recording.as_mut() {
+                let wall = rec.wall();
+                let who = match t {
+                    Follow::Resident(r) => v2.w.residents[r as usize].name.clone(),
+                    Follow::Cart(c) => format!("the handcart {}", v2.w.carts[c as usize].name),
+                };
+                rec.session
+                    .note(&v2.w, wall, format!("started following {who} (F)"));
+            }
+            v.msg("Following (F again, or pan, to stop)");
+        } else {
+            v.msg("Click a person or a handcart first, then F to follow them");
+        }
+    }
+    if [
+        KeyCode::KeyW,
+        KeyCode::KeyA,
+        KeyCode::KeyS,
+        KeyCode::KeyD,
+        KeyCode::ArrowUp,
+        KeyCode::ArrowDown,
+        KeyCode::ArrowLeft,
+        KeyCode::ArrowRight,
+    ]
+    .iter()
+    .any(|k| keys.just_pressed(*k))
+    {
+        v.follow = None;
+    }
+    if keys.just_pressed(KeyCode::KeyI) {
+        if let Inspect::Building(b) = v.inspect {
+            match delivery_for_building(&v.w, BuildingId(b)) {
+                Some(sid) => v.inspect = Inspect::Delivery(sid.0),
+                None => v.msg("No delivery on its way here"),
+            }
+        }
+    }
+    if keys.just_pressed(KeyCode::F10) {
+        let v = &mut *v;
+        if let Some(rec) = v.recording.as_mut() {
+            write_record(rec, &v.w);
+            let m = format!("Playtest record written to {}", rec.path.display());
+            v.msg(m);
+        }
+    }
     if keys.just_pressed(KeyCode::KeyN) {
         let on = !v.w.settlement.enabled;
         let r = v.w.submit(Command::SetSettlement {
@@ -568,6 +724,15 @@ fn input(
             Ok(_) => format!("Saved {} (hash {:016x})", path.display(), v.w.state_hash()),
             Err(e) => format!("Save failed: {e}"),
         };
+        let v2 = &mut *v;
+        if let Some(rec) = v2.recording.as_mut() {
+            let wall = rec.wall();
+            rec.session.saves.push(playtest::Moment {
+                tick: v2.w.tick,
+                wall,
+                what: m.clone(),
+            });
+        }
         v.msg(m);
     }
     if keys.just_pressed(KeyCode::F9) {
@@ -583,7 +748,18 @@ fn input(
                 v.road_bend = None;
                 v.hover_road = None;
                 v.preview_key = None;
-                v.msg(format!("Loaded {} (hash {h:016x})", path.display()));
+                v.follow = None;
+                let m = format!("Loaded {} (hash {h:016x})", path.display());
+                let v2 = &mut *v;
+                if let Some(rec) = v2.recording.as_mut() {
+                    let wall = rec.wall();
+                    rec.session.saves.push(playtest::Moment {
+                        tick: v2.w.tick,
+                        wall,
+                        what: m.clone(),
+                    });
+                }
+                v.msg(m);
             }
             Err(e) => v.msg(format!("Load failed: {e}")),
         }
@@ -688,6 +864,17 @@ fn input(
 
 fn pick(v: &mut Village, c: PosMm) {
     v.people_of = None;
+    // A handcart out on a delivery.
+    let cart =
+        v.w.carts
+            .iter()
+            .filter_map(|k| k.shipment.map(|s| (s, v.w.cart_pos(k.id).dist_mm(c))))
+            .filter(|(_, d)| *d < 3_000)
+            .min_by_key(|(s, d)| (*d, *s));
+    if let Some((sid, _)) = cart {
+        v.inspect = Inspect::Delivery(sid.0);
+        return;
+    }
     let w = &v.w;
     let hit = w
         .residents
@@ -714,13 +901,171 @@ fn pick(v: &mut Village, c: PosMm) {
         v.turn = 0;
         return;
     }
-    for f in &w.graph.footprints {
-        if c.x >= f.min.x && c.x <= f.max.x && c.y >= f.min.y && c.y <= f.max.y {
-            v.inspect = Inspect::Building(f.building.0);
-            return;
+    let hit = w
+        .graph
+        .footprints
+        .iter()
+        .find(|f| c.x >= f.min.x && c.x <= f.max.x && c.y >= f.min.y && c.y <= f.max.y)
+        .map(|f| f.building);
+    if let Some(b) = hit {
+        v.inspect = Inspect::Building(b.0);
+        if let Some(rec) = v.recording.as_mut() {
+            let wall = rec.wall();
+            rec.session.inspected(&v.w, wall, b);
         }
+        return;
     }
     v.inspect = Inspect::Village;
+}
+
+/// The crate on its way to (or held for) the shop in `b`, or the one the
+/// yard in `b` is carrying or will carry next.
+fn delivery_for_building(w: &SimWorld, b: BuildingId) -> Option<ShipmentId> {
+    let places: Vec<_> = w
+        .places
+        .iter()
+        .filter(|p| p.building == b)
+        .map(|p| p.id)
+        .collect();
+    let open = |s: &&ec_sim::model::Shipment| s.phase != Phase::Done && s.committed_at.is_none();
+    if let Some(s) = w
+        .shops
+        .iter()
+        .find(|s| places.contains(&s.place))
+        .and_then(|shop| w.shipments.iter().filter(open).find(|s| s.shop == shop.id))
+    {
+        return Some(s.id);
+    }
+    let cart = w.carts.iter().find(|c| places.contains(&c.depot))?;
+    cart.shipment.or_else(|| {
+        w.shipments
+            .iter()
+            .filter(open)
+            .find(|s| s.cart == cart.id)
+            .map(|s| s.id)
+    })
+}
+
+/// The delivery panel: one crate, where it is, and why it is waiting.
+fn delivery_text(w: &SimWorld, sid: u32) -> String {
+    let Some(sh) = w.shipments.get(sid as usize) else {
+        return village_text(w);
+    };
+    let p = &w.payloads[sh.payload.index()];
+    let cart = &w.carts[sh.cart.index()];
+    let mut s = format!(
+        "DELIVERY {}  {}
+{} units for {}
+Now: {}
+",
+        sh.id,
+        p.label,
+        p.units,
+        w.shop(sh.shop).name,
+        if sh.phase == Phase::Done {
+            "delivered; the cart is home"
+        } else {
+            sh.phase.label()
+        }
+    );
+    if let Some(b) = &sh.blocked {
+        s.push_str(&format!(
+            "Held: {b}
+"
+        ));
+    }
+    let carter = sh
+        .carter
+        .map(|r| format!(", with {}", w.resident(r).name))
+        .unwrap_or_default();
+    s.push_str(&format!(
+        "{} {}{carter}
+",
+        cart.name,
+        w.where_cart_is(cart.node)
+    ));
+    if let Some(leg) = cart.leg.as_ref().filter(|_| cart.shipment == Some(sh.id)) {
+        let mut ahead: Vec<String> = vec![];
+        for e in &leg.route.edges[leg.idx as usize..] {
+            let l = w.graph.edge(*e).label.clone();
+            if ahead.last() != Some(&l) {
+                ahead.push(l);
+            }
+        }
+        s.push_str(&format!(
+            "Way ahead: {}
+",
+            ahead.join(" > ")
+        ));
+    }
+    s.push_str(
+        "What happened:
+",
+    );
+    let n = sh.history.len();
+    for (t, m) in &sh.history[n.saturating_sub(8)..] {
+        s.push_str(&format!(
+            " {} {m}
+",
+            fmt_hm(*t)
+        ));
+    }
+    s.push_str(
+        "F follow the handcart
+",
+    );
+    s
+}
+
+/// T-11: look at the world for the session record, start the Management
+/// preset's road works when their moment comes, and keep the record file up
+/// to date (it is rewritten whenever another task is reached).
+fn record(mut v: ResMut<Village>) {
+    let v = &mut *v;
+    let Some(rec) = v.recording.as_mut() else {
+        return;
+    };
+    let wall = rec.wall();
+    // Following someone: the camera on them (F), or their panel open while
+    // they are on their way somewhere.
+    let watched = match (v.follow, v.inspect) {
+        (Some(Follow::Resident(r)), _) => Some(r),
+        (_, Inspect::Resident(r))
+            if v.w.residents.get(r as usize).is_some_and(|x| {
+                matches!(x.state, ResState::Walking(_) | ResState::Driving(_))
+            }) =>
+        {
+            Some(r)
+        }
+        _ => None,
+    };
+    if let Some(r) = watched {
+        rec.session.following(&v.w, wall, ResidentId(r));
+    }
+    let mut news = None;
+    if let Some(cmd) = rec.session.observe(&v.w, wall) {
+        let r = v.w.submit(cmd);
+        rec.session.observe(&v.w, wall);
+        news = Some(r.unwrap_or_else(|e| e));
+    }
+    let reached = rec.session.tasks().iter().filter(|t| t.1.is_some()).count()
+        + rec.session.rejected.len()
+        + rec.session.saves.len()
+        + rec.session.ui.len();
+    if reached != rec.written {
+        rec.written = reached;
+        write_record(rec, &v.w);
+    }
+    if let Some(m) = news {
+        v.msg(m);
+    }
+}
+
+fn write_record(rec: &Recording, w: &SimWorld) {
+    let md = playtest::record_markdown(&rec.session, w, &crate::build_id(), rec.wall());
+    if let Err(e) = std::fs::write(&rec.path, md) {
+        eprintln!("playtest record {}: {e}", rec.path.display());
+    }
 }
 
 /// P: step through the people of the inspected building, or the family of
@@ -1566,11 +1911,24 @@ fn camera(
     time: Res<Time>,
     keys: Res<ButtonInput<KeyCode>>,
     scroll: Res<AccumulatedMouseScroll>,
+    v: Res<Village>,
     mut cams: Query<(&mut MainCamera, &mut Transform)>,
 ) {
     let Ok((mut cam, mut t)) = cams.single_mut() else {
         return;
     };
+    let target = match v.follow {
+        Some(Follow::Resident(r)) if (r as usize) < v.w.residents.len() => {
+            Some(v.w.resident_pos(ResidentId(r)))
+        }
+        Some(Follow::Cart(c)) if (c as usize) < v.w.carts.len() => Some(v.w.cart_pos(CartId(c))),
+        _ => None,
+    };
+    if let Some(p) = target {
+        let goal = Vec3::new(p.x as f32 / 1000.0, 0.0, -(p.y as f32) / 1000.0);
+        let k = (time.delta_secs() * 4.0).min(1.0);
+        cam.focus = cam.focus.lerp(goal, k);
+    }
     let dt = time.delta_secs();
     let pan = cam.dist * 0.8 * dt;
     let (s, c) = cam.yaw.sin_cos();
@@ -1863,11 +2221,12 @@ fn junction_text(w: &SimWorld, j: u32, arm: usize, turn: usize) -> String {
 }
 
 fn ui(
-    v: Res<Village>,
+    mut v: ResMut<Village>,
     mut clock: Query<&mut Text, (With<ClockText>, Without<PanelText>, Without<HelpText>)>,
     mut panel: Query<&mut Text, (With<PanelText>, Without<ClockText>, Without<HelpText>)>,
     mut help: Query<&mut Text, (With<HelpText>, Without<ClockText>, Without<PanelText>)>,
 ) {
+    let v = &mut *v;
     let w = &v.w;
     if let Ok(mut t) = clock.single_mut() {
         let speed = if v.paused {
@@ -1910,8 +2269,18 @@ fn ui(
         } else {
             String::new()
         };
+        let playtest = v
+            .recording
+            .as_ref()
+            .map(|r| {
+                format!(
+                    "\nPLAYTEST ({}): F10 writes the session record",
+                    r.session.preset.label()
+                )
+            })
+            .unwrap_or_default();
         t.0 = format!(
-            "{}{season}   speed {speed}\n{PLACEHOLDER_BANNER}\n{tool}{pv}",
+            "{}{season}   speed {speed}{playtest}\n{PLACEHOLDER_BANNER}\n{tool}{pv}",
             fmt_tick(w.tick)
         );
     }
@@ -1929,14 +2298,19 @@ fn ui(
                 s
             }
             Inspect::Junction(j) => junction_text(w, j, v.arm, v.turn),
+            Inspect::Delivery(sid) => delivery_text(w, sid),
         };
         s.push_str("\nMessages:\n");
         for m in &v.messages {
             s.push_str(&format!(" {m}\n"));
         }
+        if let Some(rec) = v.recording.as_mut() {
+            let wall = rec.wall();
+            rec.session.saw_panel(&v.w, wall, &s);
+        }
         t.0 = s;
     }
     if let Ok(mut t) = help.single_mut() {
-        t.0 = "BUILD A VILLAGE\nR road tool (again: street,\n  footpath, service lane)\nC curved road on/off\nV bridge on/off\nB building tool (again: next type)\nX turn building   Esc/right-click stop\nBackspace bulldozer (remove a road)\nN welcome newcomers on/off\nClick (no tool) inspect a building,\n  person or junction\nP people in a building / family\nJunction: Tab arm, G sign,\n  Z crossing, T automatic,\n  L lights, K plan, M turn,\n  Y ban/allow turn\nSpace pause   1-4 speed\nWASD pan  Q/E rotate  wheel zoom\nF5 save   F9 load\n\nHow it works: the white ball in the\neast is the road to the region. New\nhouseholds arrive there and walk to\nan empty home they can reach.\nFront doors need a street within\n25 m. A shop's goods-in (orange)\nneeds a cart way behind it.".into();
+        t.0 = "BUILD A VILLAGE\nR road tool (again: street,\n  footpath, service lane)\nC curved road on/off\nV bridge on/off\nB building tool (again: next type)\nX turn building   Esc/right-click stop\nBackspace bulldozer (remove a road)\nN welcome newcomers on/off\nClick (no tool) inspect a building,\n  person, handcart or junction\nP people in a building / family\nF follow the person or handcart\nI the delivery for a shop or yard\nJunction: Tab arm, G sign,\n  Z crossing, T automatic,\n  L lights, K plan, M turn,\n  Y ban/allow turn\nSpace pause   1-4 speed\nWASD pan  Q/E rotate  wheel zoom\nF5 save   F9 load\n\nHow it works: the white ball in the\neast is the road to the region. New\nhouseholds arrive there and walk to\nan empty home they can reach.\nFront doors need a street within\n25 m. A shop's goods-in (orange)\nneeds a cart way behind it.".into();
     }
 }

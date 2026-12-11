@@ -39,13 +39,23 @@ cargo run --release -p ec_headless -- t31          # T-31 people, dogs and vehic
 cargo run --release -p ec_headless -- life         # ten villager years in a 150-home village (out/life_report.md, out/life_town.ecsave)
 cargo run --release -p ec_game -- --blank          # build a village from a blank map
 cargo run --release -p ec_game -- --families       # start in a small village where four families live
+cargo run --release -p ec_game -- --playtest management   # T-11 first-session playtest (or: creative); see docs/playtest/T-11_G1_kit.md
+cargo run --release -p ec_headless -- t11          # T-11 scripted rehearsal of both presets (out/t11_report.md, records, saves)
 EC_LOAD=out/life_town.ecsave cargo run --release -p ec_game   # open the ten-year town from the life report
 cargo run --release -p ec_game -- --bench-frames   # fixed camera route, 1920x1080, no vsync
 ```
 
 The first `ec_game` build compiles Bevy and takes several minutes.
 
-## Playing the 15-20 minute test
+## First-session playtest (T-11 G1)
+
+`--playtest management` or `--playtest creative` starts the G1 first-session playtest in a small hamlet
+with no shop. The player lays out a high street and places the village shop with its flat; in
+Management the first delivery is held by road works and the player finds the cause and builds a way
+round. The game writes a session record to `out/playtest_<preset>_<time>.md` (`F10` writes it now).
+Running a session with a fresh player: `docs/playtest/T-11_G1_kit.md`.
+
+## Playing the original 15-20 minute delivery test (G0 slice)
 
 The game starts on Day 1 at 07:50 at 60x. At 08:58 a handcart leaves the depot with
 crate 2; at 09:00 the rear lane behind Avon & Row Stores closes for resurfacing. The
@@ -75,6 +85,8 @@ placement, recovery time and rejected attempts.
 - People on foot at junction crossings (Section 9): `crates/sim/tests/crossings.rs`, `evidence/sys02_crossings/` (T-30 saves), `evidence/sys02_crossings_green_man.png`, `sys02_crossings_person_waiting.png`, `sys02_crossings_zebra.png`.
 - People, dogs and vehicles in the same space (Section 10, SYS-27): `evidence/sys27_contact/t31_report.md` (T-31, 12 checks) and its saves, `crates/sim/tests/contact.rs`, and `evidence/sys27_contact_room_to_stop.png`, `sys27_contact_harmless.png`, `sys27_contact_dog.png`.
 - Shops with homes above, timed stairs and mid-trip replay (Section 11, T-22 and T-04 G1): `evidence/g1_paired/t22_report.md` (20 checks), `evidence/g1_paired/t04_report.md` (7 checks) and the village saves, `crates/sim/tests/structure.rs`, and `evidence/g1_paired/stairs_inspector.png`.
+
+- First-session playtest (T-11 G1): `evidence/t11/` (rehearsal report, 23 checks; the session records both presets would write; `playtest_start.png`, `playtest_delivery_held.png`, `playtest_follow_cart.png`), `crates/sim/tests/playtest.rs`.
 
 See `docs/STATUS.md` for what is done, what is not and the open questions.
 
