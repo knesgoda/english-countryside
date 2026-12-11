@@ -75,6 +75,7 @@ fn main() -> ExitCode {
         Some("t09d") => t09d_cmd(&out),
         Some("t09e") => t09e_cmd(&out),
         Some("works") => works_cmd(&out),
+        Some("regional") => regional_cmd(&out),
         Some("t22") => t22_cmd(&out),
         Some("t11") => t11_cmd(&out),
         Some("t28") => t28_cmd(&out),
@@ -581,6 +582,29 @@ fn works_cmd(out: &Path) -> ExitCode {
     for (slug, _, save) in &rep.snaps {
         let p = out.join(format!("works_{slug}.ecsave"));
         fs::write(&p, save).expect("write Section 24 save");
+    }
+    for c in &rep.checks {
+        println!("{} {}", if c.pass { "PASS" } else { "FAIL" }, c.name);
+    }
+    if rep.all_pass() {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
+}
+
+fn regional_cmd(out: &Path) -> ExitCode {
+    use ec_sim::regional_report as rr;
+    let t0 = Instant::now();
+    let rep = rr::run();
+    let wall = format!("{:.2?}", t0.elapsed());
+    let md = rr::markdown(&rep, &build_id(), &wall);
+    let path = out.join("regional_report.md");
+    fs::write(&path, &md).expect("write Section 25 report");
+    println!("Wrote {}", path.display());
+    for (slug, _, save) in &rep.snaps {
+        let p = out.join(format!("regional_{slug}.ecsave"));
+        fs::write(&p, save).expect("write Section 25 save");
     }
     for c in &rep.checks {
         println!("{} {}", if c.pass { "PASS" } else { "FAIL" }, c.name);

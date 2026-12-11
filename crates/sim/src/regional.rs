@@ -183,7 +183,7 @@ impl World {
         }
         self.regional.on = on;
         if !on {
-            return Ok("the regional economy is off: newcomers only when invited".into());
+            return Ok("the regional economy is off: newcomers come only while the village welcomes them (N)".into());
         }
         self.regional.lived = self.lived_in_homes();
         let mut msg = "the regional economy is on: households move in on their own while the \
@@ -216,9 +216,8 @@ impl World {
     }
 
     /// At each settlement look: note the homes that have fallen empty since
-    /// the last, and keep back those still in their gap between tenants.
-    /// Returns the homes that may be let now, and how many are held back.
-    pub(crate) fn regional_open(&mut self, vacant: Vec<PlaceId>) -> (Vec<PlaceId>, usize) {
+    /// the last look (and those lived in again).
+    pub(crate) fn regional_look(&mut self) {
         let now = self.lived_in_homes();
         let tick = self.tick;
         let before = std::mem::take(&mut self.regional.lived);
@@ -229,11 +228,17 @@ impl World {
                 }
             }
         }
-        // Lived in again (by anyone): no longer waiting.
+        // Lived in again (by anyone): no longer between tenants.
         self.regional
             .empty
             .retain(|e| now.binary_search(&e.0).is_err());
         self.regional.lived = now;
+    }
+
+    /// The empty homes that may be let now, and how many are held back in
+    /// their gap between tenants.
+    pub(crate) fn regional_open(&self, vacant: Vec<PlaceId>) -> (Vec<PlaceId>, usize) {
+        let tick = self.tick;
         let mut held = 0;
         let open = vacant
             .into_iter()
@@ -295,6 +300,18 @@ impl World {
         (savings, cars)
     }
 
+    /// Has `rid` a way to work in the towns: a household car free for them,
+    /// the savings to buy one, or the bus from a stop near home with a
+    /// week's fares? (The road out is not checked here.)
+    pub fn way_to_towns(&self, rid: ResidentId) -> bool {
+        use crate::transport::{CAR_BUFFER_P, CAR_PRICE_P};
+        let r = self.resident(rid);
+        let cash = self.households[r.household.index()].cash_p;
+        self.free_car_for(rid).is_some()
+            || cash >= CAR_PRICE_P + CAR_BUFFER_P
+            || (self.bus.enabled && cash >= 10 * self.bus.fare_p && self.stop_near(r.home).is_some())
+    }
+
     /// Someone with a way to the towns looks for work there today.
     pub(crate) fn regional_search(&mut self, rid: ResidentId) -> bool {
         let day = self.tick / TICKS_PER_DAY;
@@ -338,22 +355,28 @@ impl World {
         if let Some(n) = &self.regional.note {
             out.push(n.clone());
         }
-        let mut able = 0;
-        let mut stuck = 0;
+        let (mut applying, mut no_way, mut minding) = (0, 0, 0);
         for r in &self.residents {
-            if r.state == ResState::Gone || !r.seeking_work || r.job.is_some() {
+            if r.state == ResState::Gone
+                || !r.seeking_work
+                || r.job.is_some()
+                || !is_adult(r.age)
+                || is_retired(r.age)
+            {
                 continue;
             }
-            if r.last_note.starts_with("looking for work in the towns") {
-                able += 1;
+            if self.cannot_leave_children(r.id).is_some() {
+                minding += 1;
+            } else if self.way_to_towns(r.id) {
+                applying += 1;
             } else {
-                stuck += 1;
+                no_way += 1;
             }
         }
-        if able + stuck > 0 {
+        if applying + no_way + minding > 0 {
             out.push(format!(
-                "Looking for work: {} ({able} applying in the towns, where about 28% find a post a villager quarter; {stuck} kept from it: no way to the towns, or children to mind)",
-                able + stuck
+                "Looking for work: {} ({applying} applying in the towns, where about 28% find a post a villager quarter; {no_way} with no car, not the savings for one and no bus; {minding} minding children)",
+                applying + no_way + minding
             ));
         }
         out

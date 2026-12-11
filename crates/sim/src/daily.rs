@@ -568,6 +568,16 @@ impl World {
             if !(r.seeking_work && r.job.is_none() && is_adult(r.age) && !is_retired(r.age)) {
                 continue;
             }
+            // The regional economy: newcomers spend moving day moving in,
+            // and look for work from the next day.
+            if self.regional.on && self.resident(*m).plan_day == 0 {
+                let why = "moving in today; looking for work from tomorrow";
+                let r = &mut self.residents[m.index()];
+                if r.last_note != why {
+                    r.last_note = why.into();
+                }
+                continue;
+            }
             // Nobody takes work that would leave a young child alone at home
             // in the day.
             if let Some(why) = self.cannot_leave_children(*m) {

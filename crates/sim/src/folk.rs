@@ -566,9 +566,19 @@ impl World {
             }
         }
         if self.residents[rid.index()].plan_day == 0 {
-            // Just moved in: the household plans the rest of today.
+            // Just moved in: the household plans the rest of today. With the
+            // regional economy, once anyone still driving in from the towns
+            // is home too.
             let day = tick / TICKS_PER_DAY + 1;
             let h = self.residents[rid.index()].household;
+            if self.regional.on
+                && self.households[h.index()].members.iter().any(|m| {
+                    let r = self.resident(*m);
+                    *m != rid && r.plan_day == 0 && matches!(r.state, ResState::Driving(_))
+                })
+            {
+                return;
+            }
             self.plan_household_now(h, day);
             return;
         }

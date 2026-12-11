@@ -91,6 +91,9 @@ impl World {
     pub(crate) fn on_settlement_tick(&mut self) {
         let next = self.tick + SETTLE_INTERVAL;
         self.schedule(next, Event::SettlementTick);
+        if self.regional.on {
+            self.regional_look();
+        }
         if !self.settlement.enabled {
             return;
         }
@@ -447,9 +450,31 @@ impl World {
                     carry: vec![],
                 };
                 if let Err(e) = self.start_drive(*d, towns, &act) {
-                    // Checked before they set out: a road reaches the home.
-                    debug_assert!(false, "arriving car {id}: {e}");
-                    self.log(format!("{hid}: arriving car {id} could not set off: {e}"));
+                    // A road to the home was checked a moment ago, so this
+                    // should not happen; if it does, the driver walks in
+                    // with the others and the car waits in the towns.
+                    self.log(format!("{hid}: arriving car {id} could not set off ({e})"));
+                    self.transport.vehicles[id.index()].note =
+                        "came with the household; left in the towns".into();
+                    let r = &mut self.residents[d.index()];
+                    r.state = ResState::Walking(Trip {
+                        from: gw,
+                        to: home,
+                        route: route.clone(),
+                        depart: self.tick,
+                        arrive,
+                        purpose: Purpose::Home,
+                    });
+                    r.trip_seq = 1;
+                    self.part_touch(*d);
+                    self.schedule(
+                        arrive,
+                        Event::Arrive {
+                            resident: *d,
+                            seq: 1,
+                        },
+                    );
+                    self.walk_changed(*d, walkers.first().copied());
                 }
             }
         }
