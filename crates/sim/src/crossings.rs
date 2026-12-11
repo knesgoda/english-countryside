@@ -29,7 +29,7 @@
 //! walking then is picked up. Until then a world saves exactly as before.
 
 use crate::folk::WALK_MM_PER_TICK;
-use crate::geo::{CrossingKind, Turn};
+use crate::geo::{unit, CrossingKind, Turn};
 use crate::model::*;
 use crate::world::{Event, World};
 use ec_sim_core::ids::*;
@@ -63,6 +63,15 @@ pub const STREET_ZONE_MM: i64 = 3_000;
 
 /// Prefix of a vehicle's wait reason when people on foot hold it.
 pub const FOR_PEOPLE: &str = "giving way to people";
+
+/// After waiting this long to cross between junctions, they look for a
+/// junction to cross at instead (G1 decision 8: "about 60 s").
+pub const REPLAN_WAIT: Tick = 60;
+/// How far along the road, either way, they look for a junction.
+pub const REPLAN_LOOK_MM: i64 = 250_000;
+/// The most extra walking they take on to cross at a junction (about two
+/// and a half minutes at walking pace).
+pub const REPLAN_EXTRA_MM: i64 = 200_000;
 
 impl World {
     // ------------------------------------------------------- records
@@ -174,7 +183,24 @@ impl World {
             Some(o) => o.mm_at(now),
             None => (now.saturating_sub(start) as i64 * speed).min(route.length_mm),
         };
-        let kerbs = self.walk_kerbs_cached(&route);
+        // Gave up crossing between junctions: the kerbs behind them stay as
+        // they were, the rest are laid out from where they gave up.
+        let replanned = old.as_ref().and_then(|o| {
+            let rp = o.replan.as_ref()?;
+            let ahead = self.replan_layout(&route, rp, false)?.kerbs;
+            let mut kerbs: Vec<Kerb> = o
+                .kerbs
+                .iter()
+                .filter(|k| k.off_mm <= rp.from_mm)
+                .cloned()
+                .collect();
+            kerbs.extend(ahead);
+            Some((kerbs, rp.clone()))
+        });
+        let (kerbs, replan) = match replanned {
+            Some((k, rp)) => (k, Some(rp)),
+            None => (self.walk_kerbs_cached(&route), None),
+        };
         let next = kerbs
             .iter()
             .position(|k| k.kerb_mm >= here)
@@ -193,6 +219,7 @@ impl World {
             step: old.as_ref().map(|o| o.step + 1).unwrap_or(0),
             why: String::new(),
             down_mm: None,
+            replan,
         };
         if let Some(o) = old.as_ref().filter(|o| o.down_mm.is_some()) {
             // Stopped in the road (hit, or staying with someone who was):
@@ -221,7 +248,7 @@ impl World {
             // Released from a wait they no longer need.
             w.waited += now - o.held_at;
         }
-        if w.kerbs.is_empty() && w.waited == 0 && !w.held {
+        if w.kerbs.is_empty() && w.waited == 0 && !w.held && w.replan.is_none() {
             self.contact_walker_changed(rid);
             return; // nothing to cross and no time lost: nothing to keep
         }
@@ -312,6 +339,7 @@ impl World {
                 step: 0,
                 why: String::new(),
                 down_mm: None,
+                replan: None,
             });
         }
         let w = self.walkers.walker_mut(rid).unwrap();
@@ -429,11 +457,30 @@ impl World {
                 }
             }
             Err((retry, why)) => {
+                // Between junctions, after a minute at the kerb: they look
+                // once for a junction to cross at instead.
+                let due = (k.junction.is_none())
+                    .then(|| self.walkers.walker(rid))
+                    .flatten()
+                    .filter(|w| w.held && w.replan.is_none() && w.down_mm.is_none())
+                    .map(|w| w.held_at + REPLAN_WAIT);
+                if due == Some(now) && self.cross_elsewhere(rid, &k, &members) {
+                    return;
+                }
                 for m in &members {
                     self.hold_walker(*m, &why);
                 }
+                let due = self
+                    .walkers
+                    .walker(rid)
+                    .filter(|w| k.junction.is_none() && w.replan.is_none())
+                    .map(|w| w.held_at + REPLAN_WAIT)
+                    .filter(|d| *d > now);
                 match retry {
-                    Some(t) => self.walk_step_at(rid, t.max(now + 1)),
+                    Some(t) => {
+                        let t = t.max(now + 1);
+                        self.walk_step_at(rid, due.map_or(t, |d| d.min(t)))
+                    }
                     // The button is pressed: woken by the green man.
                     None => {
                         if let Some(j) = k.junction {
@@ -443,6 +490,163 @@ impl World {
                 }
             }
         }
+    }
+
+    /// `rid` (with `members`, those walking with them at this kerb) has
+    /// waited a minute to cross the street at `k`, between junctions: they
+    /// walk round to the nearest junction along that road and cross there,
+    /// if that crosses fewer roads between junctions and adds at most
+    /// `REPLAN_EXTRA_MM` of walking. False (and nothing changed) if there is
+    /// no such junction: they keep waiting.
+    fn cross_elsewhere(&mut self, rid: ResidentId, k: &Kerb, members: &[ResidentId]) -> bool {
+        let now = self.tick;
+        let Some(street) = k.street else {
+            return false;
+        };
+        let ResState::Walking(trip) = &self.resident(rid).state else {
+            return false;
+        };
+        let (old, to) = (trip.route.clone(), trip.to);
+        // Everyone in the party is going the same way.
+        if members.iter().any(|m| {
+            !matches!(&self.resident(*m).state, ResState::Walking(t) if t.to == to && t.route == old)
+        }) {
+            return false;
+        }
+        // Where the kerb's node is on their route.
+        let mut cum = 0;
+        let mut i = 0;
+        while i < old.edges.len() && (old.nodes[i] != k.node || cum < k.kerb_mm || i == 0) {
+            cum += self.graph.edge(old.edges[i]).length_mm;
+            i += 1;
+        }
+        if old.nodes.get(i) != Some(&k.node) || i >= old.edges.len() {
+            return false;
+        }
+        let Some(w) = self.walkers.walker(rid) else {
+            return false;
+        };
+        let mid_now = w.kerbs[w.next as usize..]
+            .iter()
+            .filter(|x| x.junction.is_none())
+            .count();
+        let here = w.mm_at(now);
+        let Some(pos) = self.walker_body_at(rid, now) else {
+            return false;
+        };
+        let dest = self.place(to).node;
+        let road = self.graph.edge(street).road;
+        let dpos = self.graph.node(k.node).pos;
+        // The first junction each way along the road.
+        let mut best: Option<(i64, JunctionId, Route, Replan)> = None;
+        let mut firsts: Vec<EdgeId> = self.graph.adjacency[k.node.index()]
+            .iter()
+            .copied()
+            .filter(|e| {
+                let ed = self.graph.edge(*e);
+                !ed.removed && ed.kind == crate::geo::EdgeKind::Street && ed.road == road
+            })
+            .collect();
+        firsts.sort();
+        for e0 in firsts {
+            let (mut nodes, mut edges) = (vec![k.node], vec![]);
+            let (mut n, mut e, mut len) = (k.node, e0, 0i64);
+            let j = loop {
+                let ed = self.graph.edge(e);
+                if !self.graph.open_for(ed, crate::geo::Mode::Walk) {
+                    break None;
+                }
+                len += ed.length_mm;
+                if len > REPLAN_LOOK_MM {
+                    break None;
+                }
+                n = ed.other(n);
+                nodes.push(n);
+                edges.push(e);
+                if let Some(j) = self.junctions.junction_at(n) {
+                    break Some(j.id);
+                }
+                let next = self.graph.adjacency[n.index()].iter().copied().find(|x| {
+                    let xd = self.graph.edge(*x);
+                    *x != e
+                        && !xd.removed
+                        && xd.kind == crate::geo::EdgeKind::Street
+                        && xd.road == road
+                });
+                match next {
+                    Some(x) => e = x,
+                    None => break None,
+                }
+            };
+            let Some(j) = j else { continue };
+            let jn = self.junctions.junctions[j.index()].node;
+            let Some(on) = self.graph.route_open(jn, dest, crate::geo::Mode::Walk) else {
+                continue;
+            };
+            nodes.extend(&on.nodes[1..]);
+            edges.extend(&on.edges);
+            let rest_len = len + on.length_mm;
+            let extra = rest_len - (old.length_mm - cum);
+            if extra > REPLAN_EXTRA_MM {
+                continue;
+            }
+            let route = Route {
+                nodes: old.nodes[..i].iter().chain(&nodes).copied().collect(),
+                edges: old.edges[..i].iter().chain(&edges).copied().collect(),
+                length_mm: cum + rest_len,
+            };
+            // Which side of the way on they stand.
+            let npos = self.graph.node(nodes[1]).pos;
+            let l = crate::bodies::left_of(unit(npos.x - dpos.x, npos.y - dpos.y));
+            let left = (pos.x - dpos.x) * l.0 + (pos.y - dpos.y) * l.1 >= 0;
+            let rp = Replan {
+                from_mm: here,
+                from_pos: pos,
+                at_mm: cum,
+                left,
+                junction: j,
+                street,
+                at: now,
+            };
+            let Some(plan) = self.replan_layout(&route, &rp, false) else {
+                continue;
+            };
+            let mid = plan.kerbs.iter().filter(|x| x.junction.is_none()).count();
+            if mid >= mid_now {
+                continue;
+            }
+            if best.as_ref().is_none_or(|b| (extra, j) < (b.0, b.1)) {
+                best = Some((extra, j, route, rp));
+            }
+        }
+        let Some((_, j, route, rp)) = best else {
+            return false;
+        };
+        let road_name = self.street_name(k);
+        let at_j = self.junction_with(j, street);
+        let waited = now.saturating_sub(self.walkers.walker(rid).map_or(now, |w| w.held_at));
+        for m in members {
+            let Some(pos) = self.walker_body_at(*m, now) else {
+                continue;
+            };
+            let from_mm = self.walk_mm_at(*m, now).unwrap_or(rp.from_mm);
+            let r = &mut self.residents[m.index()];
+            if let ResState::Walking(t) = &mut r.state {
+                t.route = route.clone();
+            }
+            r.last_note = format!(
+                "gave up waiting to cross {road_name} after {waited}s; walking round to cross at {at_j}"
+            );
+            if let Some(w) = self.walkers.walker_mut(*m) {
+                w.replan = Some(Replan {
+                    from_mm,
+                    from_pos: pos,
+                    ..rp.clone()
+                });
+            }
+            self.walk_changed(*m, None);
+        }
+        true
     }
 
     fn hold_walker(&mut self, m: ResidentId, why: &str) {
@@ -982,6 +1186,48 @@ impl World {
             w.why,
             self.tick.saturating_sub(w.held_at)
         ))
+    }
+
+    /// "walking round to cross at the junction with Road 1 (JCT-0003); gave
+    /// up crossing Road 2 at Day 1 14:02:11" for the person panel while a
+    /// re-planned walk goes on.
+    pub fn walker_replan_line(&self, rid: ResidentId) -> Option<String> {
+        let w = self.walkers.walker(rid)?;
+        let rp = w.replan.as_ref()?;
+        let road = match self.graph.edge(rp.street).road {
+            Some(r) => self.roads[r.index()].name.clone(),
+            None => self.graph.edge(rp.street).label.clone(),
+        };
+        Some(format!(
+            "walking round to cross at {}; gave up crossing {road} at {}",
+            self.junction_with(rp.junction, rp.street),
+            ec_sim_core::time::fmt_tick(rp.at)
+        ))
+    }
+
+    /// "the junction with Road 1" (the other roads there than `street`'s),
+    /// and its id.
+    pub fn junction_with(&self, j: JunctionId, street: EdgeId) -> String {
+        let own = self.graph.edge(street).road;
+        let mut names: Vec<String> = Vec::new();
+        for a in &self.junctions.junctions[j.index()].approaches {
+            let ap = self.junctions.approach(*a);
+            if ap.road.is_some() && ap.road == own {
+                continue;
+            }
+            let n = self.approach_name(*a);
+            if !names.contains(&n) {
+                names.push(n);
+            }
+        }
+        names.sort();
+        match names.split_last() {
+            None => format!("the junction ({j})"),
+            Some((last, [])) => format!("the junction with {last} ({j})"),
+            Some((last, rest)) => {
+                format!("the junction with {} and {last} ({j})", rest.join(", "))
+            }
+        }
     }
 
     /// Panel lines for the crossings at `j`.

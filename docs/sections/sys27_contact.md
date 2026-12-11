@@ -160,7 +160,8 @@ Real people would walk to the lights and cross on the green man. See G1 notes.
 
 - **People never re-plan to the lights.** Someone who must cross between junctions waits there however
   long it takes, even when a signal crossing is 50 m away (the 222 s above). Re-planning a walk to cross
-  at the junction instead once a wait passes some limit is the obvious next step.
+  at the junction instead once a wait passes some limit is the obvious next step. *Done in Section 23
+  (G1 decision 8): after 60 s they walk round to the nearest junction; see `sys27_walk_round.md`.*
 - **The gap rule between junctions is cautious.** It assumes every vehicle near could set off at once at
   full speed. Fine at village traffic; at the lights it holds people while the queue stands.
 - **Contacts only come from the T-31 fault hooks.** In normal play everyone crosses by the rules and the

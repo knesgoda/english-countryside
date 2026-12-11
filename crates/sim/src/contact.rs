@@ -179,7 +179,7 @@ impl World {
         match &self.resident(rid).state {
             ResState::Walking(trip) => Track::Walk {
                 rid,
-                knots: self.walk_plan(&trip.route).knots,
+                knots: self.walker_plan(rid, &trip.route).knots,
                 back,
             },
             ResState::At(p) => Track::Still(self.graph.node(self.place(*p).node).pos),

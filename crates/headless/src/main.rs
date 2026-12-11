@@ -656,6 +656,26 @@ fn t30_cmd(out: &Path) -> ExitCode {
         )
         .expect("write note");
     }
+    // Someone who gave up waiting behind the queue at the lights, a few
+    // seconds into walking round to cross at the junction (G1 decision 8).
+    let c = t30::Control::OnFootLights;
+    let o = t30::run(&f, c, None);
+    if let Some((rid, seen)) = o.round_at.first().copied() {
+        let (_, w) = t30::run_world(&f, c, None, Some(seen + 8));
+        fs::write(out.join("t30_walk_round.ecsave"), w.save_string()).expect("write save");
+        fs::write(
+            out.join("t30_walk_round.txt"),
+            format!(
+                "junction {} at {}\nresident {}: {}\n  {}\n",
+                f.j.0,
+                ec_sim_core::time::fmt_tick(w.tick),
+                rid.0,
+                w.resident(rid).last_note,
+                w.walker_replan_line(rid).unwrap_or_default()
+            ),
+        )
+        .expect("write note");
+    }
     let pass = rep.checks.iter().filter(|c| c.pass).count();
     println!(
         "T-30 G2: {pass} of {} checks pass\nWrote {}",

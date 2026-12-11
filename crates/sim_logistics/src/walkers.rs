@@ -115,12 +115,48 @@ pub struct Walker {
     /// vehicle and down in the road, or staying with someone who was. Held
     /// here (distance along the route) rather than at a kerb.
     pub down_mm: Option<i64>,
+    /// They gave up waiting to cross between junctions and walk round to a
+    /// junction to cross there (G1 decision 8). Their way from there on is
+    /// laid out afresh from the side of the road they were on.
+    pub replan: Option<Replan>,
 }
+
+/// A walk re-planned at a kerb between junctions: where they stood when
+/// they gave up waiting, and the route node (by distance along the route)
+/// from which their way is laid out again, starting on the side of the road
+/// they were on.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Replan {
+    /// Distance along the route and where on the ground they stood.
+    pub from_mm: i64,
+    pub from_pos: PosMm,
+    /// Distance along the route of the node the new layout starts from.
+    pub at_mm: i64,
+    /// On the left of the way on from that node (false: on the right).
+    pub left: bool,
+    /// The junction they walk round to, and the road they gave up crossing.
+    pub junction: JunctionId,
+    pub street: EdgeId,
+    /// When they gave up.
+    pub at: Tick,
+}
+persist_struct!(Replan {
+    from_mm,
+    from_pos,
+    at_mm,
+    left,
+    junction,
+    street,
+    at
+});
 
 impl Persist for Walker {
     fn save(&self, e: &mut Enc) {
-        // Nobody stopped in the road: saved as before (Sections 9 to 13).
-        e.tag(if self.down_mm.is_some() {
+        // Nobody stopped in the road and no re-plan: saved as before
+        // (Sections 9 to 13); stopped in the road: as Sections 14 to 22.
+        e.tag(if self.replan.is_some() {
+            "Walker3"
+        } else if self.down_mm.is_some() {
             "Walker2"
         } else {
             "Walker"
@@ -137,15 +173,24 @@ impl Persist for Walker {
         self.waited.save(e);
         self.step.save(e);
         self.why.save(e);
-        if let Some(d) = self.down_mm {
-            d.save(e);
+        match &self.replan {
+            Some(r) => {
+                self.down_mm.save(e);
+                r.save(e);
+            }
+            None => {
+                if let Some(d) = self.down_mm {
+                    d.save(e);
+                }
+            }
         }
         e.nl();
     }
     fn load(d: &mut Dec) -> Result<Self, DecodeError> {
-        let v2 = match d.tag()? {
-            "Walker" => false,
-            "Walker2" => true,
+        let v = match d.tag()? {
+            "Walker" => 1,
+            "Walker2" => 2,
+            "Walker3" => 3,
             t => return Err(DecodeError(format!("bad walker record `{t}`"))),
         };
         let mut w = Walker {
@@ -162,9 +207,15 @@ impl Persist for Walker {
             step: Persist::load(d)?,
             why: Persist::load(d)?,
             down_mm: None,
+            replan: None,
         };
-        if v2 {
-            w.down_mm = Some(Persist::load(d)?);
+        match v {
+            2 => w.down_mm = Some(Persist::load(d)?),
+            3 => {
+                w.down_mm = Persist::load(d)?;
+                w.replan = Some(Persist::load(d)?);
+            }
+            _ => {}
         }
         Ok(w)
     }
