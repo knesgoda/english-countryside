@@ -52,6 +52,7 @@ impl World {
             partitions: Default::default(),
             health: Default::default(),
             emergency: Default::default(),
+            police: Default::default(),
             trace: vec![],
             trace_enabled: false,
             rejected_motion: 0,

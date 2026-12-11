@@ -135,7 +135,7 @@ impl World {
         }
     }
 
-    fn fault_of(&self, a: Actor, t: Tick) -> Option<usize> {
+    pub(crate) fn fault_of(&self, a: Actor, t: Tick) -> Option<usize> {
         self.contact
             .faults
             .iter()
@@ -836,7 +836,7 @@ impl World {
             let Some(m) = self.traffic.mover(id).cloned() else {
                 continue;
             };
-            if m.queued || m.brake.is_some() {
+            if m.queued || m.brake.is_some() || !self.looking(id) {
                 continue;
             }
             let Some((tc, dc)) = self.first_touch(f.actor, id, self.tick, f.end() + 1) else {

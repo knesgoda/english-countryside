@@ -1,6 +1,6 @@
 # Status
 
-## Section 14: what a collision does, and the emergency services (SYS-27 COL-02/03, T-31 G2 part 1): in review
+## Section 14: what a collision does, and the emergency services (SYS-27 COL-02/03, T-31 G2 part 1): merged to main (PR #15)
 
 Branch `sys27/emergency`. Design, numbers, limits and evidence: `docs/sections/sys27_emergency.md`.
 

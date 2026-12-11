@@ -1825,6 +1825,7 @@ fn draw(v: Res<Village>, mut gizmos: Gizmos) {
             Service::Ambulance => Color::srgb(0.95, 0.9, 0.35),
             Service::Police => Color::srgb(0.95, 0.95, 0.95),
             Service::AnimalRescue => Color::srgb(0.3, 0.6, 0.35),
+            Service::Recovery => Color::srgb(0.95, 0.55, 0.1),
         };
         gizmos.cube(
             Transform::from_translation(c)
@@ -1832,6 +1833,15 @@ fn draw(v: Res<Village>, mut gizmos: Gizmos) {
                 .with_scale(Vec3::new(sv.size.0, 2.2, sv.size.1)),
             colour,
         );
+        if sv.towing {
+            // The seized car on the back of the recovery truck.
+            gizmos.cube(
+                Transform::from_translation(c + Vec3::new(0.0, 1.9, 0.0))
+                    .with_rotation(turn)
+                    .with_scale(Vec3::new(4.2, 1.4, 1.8)),
+                Color::srgb(0.6, 0.6, 0.65),
+            );
+        }
         if sv.service == Service::Police {
             gizmos.cube(
                 Transform::from_translation(c)

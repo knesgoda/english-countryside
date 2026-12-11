@@ -765,6 +765,9 @@ pub struct World {
     /// Injuries, 999 calls and the county's emergency vehicles (SYS-27
     /// COL-02/03). Off (no chunk) until a world turns harm on.
     pub emergency: crate::emergency::Emergency,
+    /// Investigations, arrests and seized cars after collisions (SYS-27
+    /// COL-04). Empty until the police attend one.
+    pub police: crate::police::Police,
     /// Transient human-readable trace. Not part of saved state or the hash.
     pub trace: Vec<String>,
     pub trace_enabled: bool,
@@ -1144,6 +1147,7 @@ impl World {
             partitions: Default::default(),
             health: Default::default(),
             emergency: Default::default(),
+            police: Default::default(),
             trace: Vec::new(),
             trace_enabled: false,
             rejected_motion: 0,

@@ -611,6 +611,11 @@ impl World {
                         v.push(format!("{} was sold but still has a commuter", c.id));
                     }
                 }
+                VehicleState::Held(case) => {
+                    if !self.car_held_by(c.id, case) {
+                        v.push(format!("{} is held by {case}, which does not hold it", c.id));
+                    }
+                }
             }
             if c.state != VehicleState::Gone && self.households[c.owner.index()].members.is_empty()
             {

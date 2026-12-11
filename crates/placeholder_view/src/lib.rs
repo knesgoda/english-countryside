@@ -133,6 +133,8 @@ pub struct ServiceVisual {
     pub blue: bool,
     /// Pulled up at the scene, the crew at work.
     pub at_scene: bool,
+    /// The recovery truck carrying a seized car.
+    pub towing: bool,
 }
 
 /// Where a person or dog and a vehicle touched.
@@ -538,6 +540,7 @@ pub fn frame(w: &World, alpha: f32) -> VisualFrame {
                 size: (l as f32 / 1000.0, wd as f32 / 1000.0),
                 blue: r.blue,
                 at_scene: r.phase == ec_sim::emergency::Stage::OnScene,
+                towing: w.towing(r.id).is_some(),
             });
         }
     }

@@ -495,6 +495,7 @@ impl World {
                     VehicleState::Parked(p) => format!("parked in {}", self.place(p).name),
                     VehicleState::Driven(r) => format!("{} is driving it", self.resident(r).name),
                     VehicleState::Gone => "sold".to_string(),
+                    VehicleState::Held(_) => self.held_car_line(v.id),
                 };
                 let user = v
                     .commuter
