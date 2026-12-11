@@ -7,7 +7,7 @@
 
 pub mod seam;
 
-use ec_sim::geo::EdgeKind;
+use ec_sim::geo::{EdgeKind, Mode};
 use ec_sim::model::*;
 use ec_sim::World;
 use ec_sim_core::ids::*;
@@ -70,6 +70,10 @@ pub enum ResidentLook {
     Working,
     /// In a car: the car is drawn, not the person.
     Driving,
+    /// On the county bus: the bus is drawn, not the person.
+    Riding,
+    /// Waiting at a bus stop: drawn standing there.
+    Waiting,
     /// At work in the towns beyond the map: not drawn.
     Away,
     /// Died or moved away: not drawn.
@@ -79,7 +83,10 @@ pub enum ResidentLook {
 impl ResidentLook {
     /// Is the person drawn on the map as a figure?
     pub fn shown(self) -> bool {
-        matches!(self, ResidentLook::Walking | ResidentLook::Working)
+        matches!(
+            self,
+            ResidentLook::Walking | ResidentLook::Working | ResidentLook::Waiting
+        )
     }
 }
 
@@ -89,6 +96,18 @@ pub struct CarVisual {
     pub pos: P3,
     /// Being driven (otherwise parked).
     pub moving: bool,
+}
+
+#[derive(Clone, Debug)]
+pub struct BusVisual {
+    pub id: BusId,
+    pub pos: P3,
+    /// Which way it faces on the map (unit vector, x east, y north).
+    pub heading: (f32, f32),
+    /// People on board.
+    pub riders: usize,
+    /// Standing at a stop (otherwise moving or held).
+    pub at_stop: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -125,6 +144,7 @@ pub struct VisualFrame {
     /// Cars on the map: parked at homes, or on the road. Cars in the towns
     /// are not drawn.
     pub cars: Vec<CarVisual>,
+    pub buses: Vec<BusVisual>,
 }
 
 /// Static scenery: edges, buildings and access points.
@@ -191,6 +211,68 @@ pub fn scenery(w: &World) -> (Vec<EdgeVisual>, Vec<BuildingVisual>, Vec<AccessVi
     (edges, buildings, accesses)
 }
 
+/// Where someone waiting at a bus stop stands: spread 0.7 m apart along the
+/// kerb either side of the stop (across the line from the kerb to the
+/// shelter), earliest arrivals nearest, half a metre back. Display only.
+fn queue_spot(w: &World, stop: PlaceId, who: ResidentId, kerb: P3) -> P3 {
+    let i = w
+        .bus
+        .waiting
+        .iter()
+        .filter(|x| x.at == stop)
+        .position(|x| x.who == who)
+        .unwrap_or(0) as f32;
+    let building = w.place(stop).building;
+    let Some(f) = w.graph.footprints.iter().find(|f| f.building == building) else {
+        return kerb;
+    };
+    let (lo, hi) = (p3(f.min), p3(f.max));
+    let (dx, dy) = ((lo.x + hi.x) / 2.0 - kerb.x, (lo.y + hi.y) / 2.0 - kerb.y);
+    let len = (dx * dx + dy * dy).sqrt();
+    if len < 0.01 {
+        return kerb;
+    }
+    let (ux, uy) = (dx / len, dy / len);
+    let side = if (i as u32).is_multiple_of(2) {
+        1.0
+    } else {
+        -1.0
+    };
+    let along = side * 0.7 * ((i + 1.0) / 2.0).floor();
+    P3 {
+        x: kerb.x + ux * 0.5 - uy * along,
+        y: kerb.y + uy * 0.5 + ux * along,
+        z: kerb.z,
+    }
+}
+
+/// Which way a bus faces: the way it is moving, or along the road where it
+/// stands. Display only.
+fn bus_heading(w: &World, run: &Run, t: u64) -> (f32, f32) {
+    let unit = |dx: i64, dy: i64| {
+        let (x, y) = (dx as f32, dy as f32);
+        let l = (x * x + y * y).sqrt();
+        (l > 50.0).then(|| (x / l, y / l))
+    };
+    if let (Some(a), Some(b)) = (w.bus_pos_at(run.bus, t), w.bus_pos_at(run.bus, t + 2)) {
+        if let Some(d) = unit(b.x - a.x, b.y - a.y) {
+            return d;
+        }
+    }
+    let here = w.graph.node(run.at).pos;
+    for e in &w.graph.adjacency[run.at.index()] {
+        let e = w.graph.edge(*e);
+        if e.removed || !e.kind.allows(Mode::Car) {
+            continue;
+        }
+        let o = w.graph.node(e.other(run.at)).pos;
+        if let Some(d) = unit(o.x - here.x, o.y - here.y) {
+            return d;
+        }
+    }
+    (1.0, 0.0)
+}
+
 /// Dynamic state at the current tick. `alpha` in [0,1) interpolates toward the
 /// next tick for display only.
 pub fn frame(w: &World, alpha: f32) -> VisualFrame {
@@ -211,15 +293,21 @@ pub fn frame(w: &World, alpha: f32) -> VisualFrame {
             );
             let look = match r.state {
                 ResState::At(p) if w.is_region(p) => ResidentLook::Away,
+                ResState::At(p) if w.place(p).kind == PlaceKind::BusStop => ResidentLook::Waiting,
+                ResState::Riding { .. } => ResidentLook::Riding,
                 ResState::At(_) => ResidentLook::Indoors,
                 ResState::Walking(_) => ResidentLook::Walking,
                 ResState::Driving(_) => ResidentLook::Driving,
                 ResState::WithCart { .. } => ResidentLook::Working,
                 ResState::Gone => ResidentLook::Gone,
             };
+            let pos = match (look, &r.state) {
+                (ResidentLook::Waiting, ResState::At(stop)) => queue_spot(w, *stop, r.id, a),
+                _ => lerp(a, b),
+            };
             ResidentVisual {
                 id: r.id,
-                pos: lerp(a, b),
+                pos,
                 look,
             }
         })
@@ -285,6 +373,19 @@ pub fn frame(w: &World, alpha: f32) -> VisualFrame {
             _ => {}
         }
     }
+    let mut buses = Vec::new();
+    for run in &w.bus.runs {
+        let (Some(a), Some(b)) = (w.bus_pos_at(run.bus, t0), w.bus_pos_at(run.bus, t1)) else {
+            continue;
+        };
+        buses.push(BusVisual {
+            id: run.bus,
+            pos: lerp(p3(a), p3(b)),
+            heading: bus_heading(w, run, t0),
+            riders: run.riders.len(),
+            at_stop: run.phase == RunPhase::AtStop,
+        });
+    }
     VisualFrame {
         banner: PLACEHOLDER_BANNER,
         edges,
@@ -294,5 +395,6 @@ pub fn frame(w: &World, alpha: f32) -> VisualFrame {
         carts,
         payloads,
         cars,
+        buses,
     }
 }

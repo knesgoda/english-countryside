@@ -3,6 +3,7 @@
 //! a copy of the network and is committed whole, or not at all.
 
 use crate::content::{self, BuildingDef};
+use crate::geo::Mode;
 use crate::geo::{
     bbox_overlaps, closest_on_segment, segment_crossing, EdgeKind, Footprint, Graph, Road,
 };
@@ -827,6 +828,9 @@ impl World {
             }
         }
         self.network_changed();
+        if def.units.iter().any(|u| u.place == PlaceKind::BusStop) {
+            self.bus_stop_built();
+        }
         let mut msg = format!("built {name}");
         for w in warnings {
             msg.push_str("; warning: ");
@@ -1014,22 +1018,102 @@ impl World {
                 "{stranded} people travelling on it would be stranded with no way on or back; wait for them to pass"
             ));
         }
-        // People at work in the towns must still be able to drive home, and
-        // those who drive there from home must still have a road out.
+        // The county bus: a bus in the village must not be on the road, must
+        // still have a road back to the towns, and must still reach the stop
+        // of everyone on board. A bus still coming from the towns (off the
+        // map) must still reach the stop of everyone on board from the
+        // county boundary.
+        if self.bus.enabled {
+            let boundary = self.bus_times().boundary;
+            for r in &self.bus.runs {
+                let on_map = matches!(
+                    r.phase,
+                    RunPhase::Driving | RunPhase::AtStop | RunPhase::Held
+                );
+                let coming = matches!(r.phase, RunPhase::HeldInTowns | RunPhase::ToBoundary);
+                if !on_map && !coming {
+                    continue;
+                }
+                let from = if on_map {
+                    if let Some(leg) = &r.leg {
+                        if leg.route.edges.iter().any(|e| edges.contains(e)) {
+                            return Err(format!(
+                                "the county bus ({}) is on {}; wait a minute for it to pass",
+                                r.bus, road.name
+                            ));
+                        }
+                    }
+                    let from = r
+                        .leg
+                        .as_ref()
+                        .map(|l| *l.route.nodes.last().unwrap())
+                        .unwrap_or(r.at);
+                    let back = boundary
+                        .is_some_and(|b| g.route_through_closures(from, b, Mode::Car).is_some());
+                    if !back {
+                        return Err(format!(
+                            "the county bus ({}) would have no road back to the towns; wait until it has gone",
+                            r.bus
+                        ));
+                    }
+                    from
+                } else {
+                    match boundary {
+                        Some(b) => b,
+                        None => continue,
+                    }
+                };
+                let lost = r
+                    .riders
+                    .iter()
+                    .filter(|x| !self.is_region(x.to))
+                    .filter(|x| {
+                        crate::transport::kerb_path(&g, self.place(x.to).node)
+                            .and_then(|k| {
+                                g.route_through_closures(from, *k.nodes.last().unwrap(), Mode::Car)
+                            })
+                            .is_none()
+                    })
+                    .count();
+                if lost > 0 {
+                    return Err(if on_map {
+                        format!(
+                            "{lost} people on the county bus would not get to their stop; wait until it has gone"
+                        )
+                    } else {
+                        format!(
+                            "{lost} people on the county bus coming from the towns would not get to their stop; wait until they are home"
+                        )
+                    });
+                }
+            }
+        }
+        // People at work in the towns must still be able to get home (by car
+        // or by bus), and those who go there from home must still have a way
+        // out.
         if let (Some(gw), Some(region)) = (self.gateway_place(), self.transport.region) {
             let gw = self.place(gw).node;
             let mut away = 0;
+            let mut away_bus = 0;
             for res in &self.residents {
                 // (Drivers coming home are rerouted or counted as stranded
                 // above; drivers heading out who are turned back are fine.)
                 let in_towns = match &res.state {
                     ResState::At(p) => *p == region,
                     ResState::Driving(t) => t.to == region && !rep.turned_back.contains(&res.id),
+                    ResState::Riding { to, .. } => *to == region,
                     _ => false,
                 };
-                let home = self.place(res.home).node;
-                if in_towns && crate::transport::drive_path(&mut g, gw, home).is_err() {
-                    away += 1;
+                if !in_towns {
+                    continue;
+                }
+                if self.commuter_car(res.id).is_some() {
+                    let home = self.place(res.home).node;
+                    if crate::transport::drive_path(&mut g, gw, home).is_err() {
+                        away += 1;
+                    }
+                } else if self.bus.enabled && !self.bus_serves_on(&g, res.home) {
+                    away_bus += 1;
                 }
             }
             if away > 0 {
@@ -1037,18 +1121,50 @@ impl World {
                     "{away} people driving to or at work in the towns would have no road home for the car; wait until they are back"
                 ));
             }
+            if away_bus > 0 {
+                return Err(format!(
+                    "{away_bus} people at work in the towns would have no bus home; wait until they are back"
+                ));
+            }
             for &j in &self.transport.posts {
                 let Some(rid) = self.jobs[j.index()].holder else {
                     continue;
                 };
-                let home = self.place(self.resident(rid).home).node;
-                if crate::transport::drive_path(&mut g, home, gw).is_err() {
+                let home = self.resident(rid).home;
+                let lost = if self.commuter_car(rid).is_some() {
+                    crate::transport::drive_path(&mut g, self.place(home).node, gw).is_err()
+                } else {
+                    !self.bus_serves_on(&g, home)
+                };
+                if lost {
                     rep.commutes_lost.push(rid);
                 }
             }
             rep.commutes_lost.sort();
         }
         Ok(rep)
+    }
+
+    /// On network `g`, does the bus call at a stop within walking distance
+    /// of `home` (counting roads closed for now)?
+    fn bus_serves_on(&self, g: &Graph, home: PlaceId) -> bool {
+        let Some(gw) = self.gateway_place() else {
+            return false;
+        };
+        let Some(b) =
+            crate::transport::kerb_path(g, self.place(gw).node).map(|r| *r.nodes.last().unwrap())
+        else {
+            return false;
+        };
+        let walk = g.connected_from(self.place(home).node, Mode::Walk);
+        self.places
+            .iter()
+            .filter(|p| p.kind == PlaceKind::BusStop && walk[p.node.index()])
+            .any(|p| {
+                crate::transport::kerb_path(g, p.node)
+                    .and_then(|k| g.route_through_closures(b, *k.nodes.last().unwrap(), Mode::Car))
+                    .is_some()
+            })
     }
 
     pub(crate) fn cmd_remove_road(&mut self, r: RoadId) -> Result<String, String> {
@@ -1122,16 +1238,23 @@ impl World {
                 },
             );
         }
-        // Commuters with no road out give up their posts in the towns.
+        // Commuters with no way out give up their posts in the towns.
         for rid in &rep.commutes_lost {
-            if let Some(car) = self.commuter_car(*rid) {
+            let by_car = self.commuter_car(*rid);
+            if let Some(car) = by_car {
                 self.transport.vehicles[car.index()].commuter = None;
             }
             if let Some((title, _)) = self.give_up_job(*rid) {
                 let tick = self.tick;
-                let note = format!(
-                    "gave up work as {title}: {name} was removed and the car has no road out"
-                );
+                let note = if by_car.is_some() {
+                    format!(
+                        "gave up work as {title}: {name} was removed and the car has no road out"
+                    )
+                } else {
+                    format!(
+                        "gave up work as {title}: {name} was removed and no bus calls near home"
+                    )
+                };
                 let res = &mut self.residents[rid.index()];
                 res.seeking_work = true;
                 res.exception(tick, note.clone());
@@ -1165,7 +1288,7 @@ impl World {
         if !rep.commutes_lost.is_empty() {
             msg.push_str(&n(
                 rep.commutes_lost.len(),
-                "gave up work in the towns (no road out for the car)",
+                "gave up work in the towns (no way out by car or bus)",
             ));
         }
         Ok(msg)

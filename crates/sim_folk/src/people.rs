@@ -266,6 +266,14 @@ pub enum ResState {
     /// Driving the household's car (worlds with transport). The car is the
     /// one whose driver this resident is.
     Driving(Trip),
+    /// On the county bus, getting off at `to` (a village stop or the towns).
+    /// Where they are is where the bus is.
+    Riding {
+        bus: BusId,
+        to: PlaceId,
+        since: Tick,
+        purpose: Purpose,
+    },
 }
 
 // Written out so the common checks (`state == ResState::At(p)`, `Gone`)
@@ -281,6 +289,20 @@ impl PartialEq for ResState {
             }
             (ResState::Walking(a), ResState::Walking(b))
             | (ResState::Driving(a), ResState::Driving(b)) => trips_eq(a, b),
+            (
+                ResState::Riding {
+                    bus: a,
+                    to: t,
+                    since: s,
+                    purpose: p,
+                },
+                ResState::Riding {
+                    bus: b,
+                    to: u,
+                    since: v,
+                    purpose: q,
+                },
+            ) => a == b && t == u && s == v && p == q,
             _ => false,
         }
     }
@@ -329,6 +351,18 @@ impl Persist for ResState {
                 e.tag("drive");
                 e.put(t)
             }
+            ResState::Riding {
+                bus,
+                to,
+                since,
+                purpose,
+            } => {
+                e.tag("ride");
+                e.put(bus);
+                e.put(to);
+                e.u64(*since);
+                e.put(purpose)
+            }
         }
     }
     fn load(d: &mut Dec) -> Result<Self, DecodeError> {
@@ -341,6 +375,12 @@ impl Persist for ResState {
             },
             "gone" => ResState::Gone,
             "drive" => ResState::Driving(d.get()?),
+            "ride" => ResState::Riding {
+                bus: d.get()?,
+                to: d.get()?,
+                since: d.u64()?,
+                purpose: d.get()?,
+            },
             t => return Err(DecodeError(format!("bad resident state `{t}`"))),
         })
     }

@@ -480,8 +480,20 @@ fn life_cmd(out: &Path, years: u64) -> ExitCode {
     const HOMES: usize = 150;
     let t0 = Instant::now();
     let run =
-        |years: u64, rows: &mut Vec<String>, notes: &mut Vec<String>, cars: &mut Vec<String>| {
+        |years: u64,
+         rows: &mut Vec<String>,
+         notes: &mut Vec<String>,
+         cars: &mut Vec<String>,
+         buses: &mut Vec<String>| {
             let (mut w, b) = build_town(SEED, HOMES, Mix::Village, 10);
+            // A bus stop beside the spine street, near the county road.
+            w.submit(ec_sim::world::Command::PlaceBuilding {
+                def: "ec.bus_stop".into(),
+                front: ec_sim_core::PosMm::new(284_000, 12_000, 0),
+                rot: 3,
+            })
+            .expect("bus stop");
+            let mut bus_before = ec_sim::model::BusStats::default();
             let start_day = w.tick / TICKS_PER_DAY + 1;
             notes.push(format!(
                 "Village of {HOMES} homes filled in {} days: {} people in {} households",
@@ -561,6 +573,25 @@ fn life_cmd(out: &Path, years: u64) -> ExitCode {
                 km_before = km;
                 spent_before = spent;
                 drives_failed = failed;
+                let st = w.bus.stats.clone();
+                let by_bus = w
+                    .transport
+                    .posts
+                    .iter()
+                    .filter_map(|j| w.jobs[j.index()].holder)
+                    .filter(|r| w.commuter_car(*r).is_none())
+                    .count();
+                buses.push(format!(
+                    "| {year} | {by_bus} | {} | {} | {} | {} | {} | {} | {} |",
+                    st.runs - bus_before.runs,
+                    st.boardings - bus_before.boardings,
+                    money_text(st.fares_p - bus_before.fares_p),
+                    st.left_behind - bus_before.left_behind,
+                    st.calls_cancelled - bus_before.calls_cancelled,
+                    st.gave_up - bus_before.gave_up,
+                    w.bus.buses.len()
+                ));
+                bus_before = st;
                 rows.push(format!(
                 "| {year} | {} | {} | {} / {} / {} / {} | {} | {} | {} | {} | {} | {} | {} | {} |",
                 w.population(),
@@ -587,9 +618,16 @@ fn life_cmd(out: &Path, years: u64) -> ExitCode {
     let mut rows = Vec::new();
     let mut notes = Vec::new();
     let mut cars = Vec::new();
-    let (w, mid) = run(years, &mut rows, &mut notes, &mut cars);
+    let mut buses = Vec::new();
+    let (w, mid) = run(years, &mut rows, &mut notes, &mut cars, &mut buses);
     let wall = t0.elapsed();
-    let (w2, _) = run(years, &mut Vec::new(), &mut Vec::new(), &mut Vec::new());
+    let (w2, _) = run(
+        years,
+        &mut Vec::new(),
+        &mut Vec::new(),
+        &mut Vec::new(),
+        &mut Vec::new(),
+    );
     let same = w.state_hash() == w2.state_hash();
     let mut md = String::new();
     md.push_str("# Villagers' lifecycle (SYS-08): ten villager years\n\n");
@@ -617,6 +655,12 @@ fn life_cmd(out: &Path, years: u64) -> ExitCode {
     md.push_str("\n## Cars and work in the towns (SYS-10 part 1)\n\nVillagers with no work in the village drive to posts in the towns (one post for every four homes). Cars are never removed: sold ones stay on the books.\n\n");
     md.push_str("| Year | Posts held | Cars | Sold | Km driven | Spent on cars | Drives that could not set off |\n|---|---|---|---|---|---|---|\n");
     for r in &cars {
+        md.push_str(r);
+        md.push('\n');
+    }
+    md.push_str("\n## The county bus (SYS-10 part 2a)\n\nOne bus stop beside the spine street. Villagers with no car who find no work in the village take the hourly bus to posts in the towns. Runs and boardings count every bus and every person getting on; duplicates are second buses put on after people were left behind.\n\n");
+    md.push_str("| Year | Go to work by bus | Runs | Boardings | Fares | Left behind (bus full) | Calls missed | Gave up and missed work | Buses |\n|---|---|---|---|---|---|---|---|---|\n");
+    for r in &buses {
         md.push_str(r);
         md.push('\n');
     }

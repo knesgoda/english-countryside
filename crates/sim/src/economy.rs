@@ -1127,6 +1127,7 @@ impl World {
             bg.last_week = std::mem::take(&mut bg.week);
         }
         self.transport.roll_week();
+        self.bus.roll_week();
         self.finance.paydays += 1;
         self.update_hardship();
     }
@@ -1450,6 +1451,10 @@ impl World {
                 "Car last week: {} (fuel, tax and insurance)",
                 money(car)
             ));
+        }
+        let fares = self.bus.last_week_p(h);
+        if self.finance.paydays > 0 && fares > 0 {
+            out.push(format!("Bus fares last week: {}", money(fares)));
         }
         if b.arrears_p > 0 {
             out.push(format!("Behind on rent and tax by {}", money(b.arrears_p)));

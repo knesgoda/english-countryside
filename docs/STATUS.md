@@ -1,6 +1,29 @@
 # Status
 
-## Section 6: SYS-10 transport, part 1: cars and work in the wider region: in review
+## Section 7: SYS-10 transport, part 2a: the county bus: in review
+
+Branch `sys10/buses`. Design, numbers and evidence: `docs/sections/sys10_buses.md`.
+
+1. A bus stop the player builds (in the build menu). The first one brings an hourly county bus from the
+   towns, Monday to Saturday 06:00 to 19:00, calling at every stop it can reach by road, nearest first.
+2. Villagers with no car walk to the nearest served stop, queue, board if there is a seat, pay £3 through
+   the ledger (children free), ride, and get off at their stop or in the towns. A full bus leaves people
+   waiting and the company puts on a second bus. A stop the bus cannot reach is skipped with a reason;
+   after 75 minutes people give up, walk home, miss work and the family replans.
+3. Job seekers with no car can take posts in the towns by bus. The planner and the care scheduler use the
+   bus timetable, so a parent on the bus still collects the children.
+4. Road removal is refused while the bus, its riders (also on a bus still on its way from the towns) or
+   someone at work in the towns by bus would be cut off. Buses and riders are checked every tick with the other invariants. New optional save chunk `bus`.
+5. Builder: the bus drawn on the road and at the stop, people waiting at the stop, a stop panel, "on the
+   county bus ..." in the person panel, bus lines in the village and house panels.
+6. 11 new tests. T-05 15 of 15, T-07 14 of 14, frozen G0 fixture unchanged (9dbdd319df11ba21). The ten-year
+   run now fills all 38 posts in the towns in year 1 (17 by year 10 with cars only), with nobody left
+   behind and every invariant passing. Ladder: `ladder_sys10_buses.md` (unchanged; no stops in ladder towns).
+
+Not yet: cars and buses at junction controls (part 2b, T-30 G2), rail and T-06, freight vans, vehicle
+contact checks (T-31). Bus drivers are company staff from the towns, not villagers.
+
+## Section 6: SYS-10 transport, part 1: cars and work in the wider region: merged to main (PR #6)
 
 Branch `sys10/vehicles`. Design, numbers and evidence: `docs/sections/sys10_transport.md`.
 
@@ -19,7 +42,7 @@ Branch `sys10/vehicles`. Design, numbers and evidence: `docs/sections/sys10_tran
 
 Not yet (part 2 and later): cars and junction controls (queues, give way, signals; T-30 G2), buses and rail
 (T-06), freight vans, vehicle contact checks (T-31). Most unemployed adults in the ten-year village still
-cannot afford a car; buses are the natural fix.
+cannot afford a car; buses are the natural fix (Section 7).
 
 ## Section 5: villagers' lifecycle (SYS-08 continued): merged to main (PR #5)
 

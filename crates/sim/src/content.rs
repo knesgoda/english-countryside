@@ -428,6 +428,29 @@ pub fn catalogue() -> Vec<BuildingDef> {
             }],
             opening_stock: 0,
         },
+        BuildingDef {
+            id: "ec.bus_stop",
+            name: "Bus stop",
+            width_mm: 3_000,
+            depth_mm: 1_500,
+            units: vec![UnitDef {
+                floor: 0,
+                usage: UnitUse::Shelter,
+                label: "Bus shelter",
+                place: PlaceKind::BusStop,
+                capacity: 0,
+            }],
+            accesses: vec![AccessDef {
+                kind: AccessKind::Public,
+                unit: 0,
+                x: 0,
+                y: 0,
+                floor: 0,
+                label: "kerb",
+            }],
+            jobs: vec![],
+            opening_stock: 0,
+        },
     ]
 }
 

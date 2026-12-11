@@ -77,6 +77,8 @@ pub const SCHOOL_ROLL: u32 = 120;
 struct Tl {
     /// Their home: drives to and from the towns start or end there.
     home: PlaceId,
+    /// No car of their own: legs to and from the towns are by bus.
+    rider: bool,
     at: PlaceId,
     t: Tick,
     legs: Vec<Activity>,
@@ -93,6 +95,22 @@ impl Tl {
     ) {
         if dest == self.at {
             self.t = self.t.max(not_before);
+            return;
+        }
+        // By bus: set off in time for the bus, get there when it does.
+        if self.rider && w.is_bus_leg(self.at, dest) {
+            let dep = self.t.max(not_before);
+            let (set, arr) = w
+                .bus_trip(self.at, dest, dep)
+                .unwrap_or((dep, dep + w.walk_est(self.at, dest)));
+            self.legs.push(Activity {
+                depart_at: set,
+                dest,
+                purpose,
+                carry,
+            });
+            self.at = dest;
+            self.t = arr;
             return;
         }
         // The car is kept at home: a drive to or from the towns goes by way
@@ -120,7 +138,7 @@ impl Tl {
         self.t = arr;
     }
     fn via_home(&self, w: &World, dest: PlaceId) -> bool {
-        w.via_home(self.at, dest, self.home)
+        !self.rider && w.via_home(self.at, dest, self.home)
     }
     fn arrive_by(
         &mut self,
@@ -130,6 +148,17 @@ impl Tl {
         by: Tick,
         carry: Vec<ResidentId>,
     ) {
+        if self.rider && w.is_bus_leg(self.at, dest) {
+            // The latest bus that gets there in time, if they can still
+            // catch it; otherwise the next one.
+            let set = w
+                .bus_trip_by(self.at, dest, by)
+                .map(|x| x.0)
+                .filter(|s| *s >= self.t)
+                .unwrap_or(self.t);
+            self.go(w, dest, purpose, set, carry);
+            return;
+        }
         let est = w.trip_est(self.at, dest, self.home);
         self.go(w, dest, purpose, by.saturating_sub(est), carry);
     }
@@ -210,7 +239,7 @@ impl World {
     pub(crate) fn kind_index(&self) -> std::sync::Arc<Vec<Vec<PlaceId>>> {
         self.places_by_kind
             .get_or_init(|| {
-                let mut v: Vec<Vec<PlaceId>> = vec![Vec::new(); PlaceKind::Region as usize + 1];
+                let mut v: Vec<Vec<PlaceId>> = vec![Vec::new(); PlaceKind::COUNT];
                 for p in &self.places {
                     v[p.kind as usize].push(p.id);
                 }
@@ -237,6 +266,34 @@ impl World {
         }
     }
 
+    /// When someone leaving `a` at `dep` gets to `b`: by the trip estimate,
+    /// or by the bus timetable for someone without a car going to or from
+    /// the towns.
+    pub fn reach_at(&self, a: PlaceId, b: PlaceId, home: PlaceId, rider: bool, dep: Tick) -> Tick {
+        if rider && self.is_bus_leg(a, b) {
+            return self
+                .bus_trip(a, b, dep)
+                .map(|x| x.1)
+                .unwrap_or(Tick::MAX / 4);
+        }
+        dep + self.trip_est(a, b, home)
+    }
+
+    /// The latest time someone can leave `a` and still get to `b` by `by`.
+    pub fn leave_by(
+        &self,
+        a: PlaceId,
+        b: PlaceId,
+        home: PlaceId,
+        rider: bool,
+        by: Tick,
+    ) -> Option<Tick> {
+        if rider && self.is_bus_leg(a, b) {
+            return self.bus_trip_by(a, b, by).map(|x| x.0);
+        }
+        Some(by.saturating_sub(self.trip_est(a, b, home)))
+    }
+
     /// Planning estimate for a leg: a walk, or a drive to or from the region.
     pub fn walk_est(&self, a: PlaceId, b: PlaceId) -> Tick {
         if self.drives(a, b) {
@@ -261,6 +318,7 @@ impl World {
             ResState::Walking(t) | ResState::Driving(t) => (t.to, t.arrive.max(self.tick)),
             ResState::WithCart { from, .. } => (*from, self.tick + 30 * MIN),
             ResState::Gone => (r.home, self.tick),
+            ResState::Riding { bus, to, .. } => (*to, self.ride_due(*bus, *to)),
         }
     }
 
@@ -327,6 +385,9 @@ impl World {
     /// Day boundary (also the hand-over from older saves): every household
     /// gets its own dawn planning event; those then repeat daily.
     pub(crate) fn plan_day(&mut self, day: u64) {
+        if self.bus.enabled {
+            self.bus_new_day(day);
+        }
         for h in 0..self.households.len() {
             let hid = HouseholdId(h as u32);
             if self.households[h].planned_day < day && !self.households[h].members.is_empty() {
@@ -638,10 +699,17 @@ impl World {
             .filter_map(|m| {
                 let r = self.resident(*m);
                 let j = &self.jobs[r.job?.index()];
-                (j.holder == Some(*m) && j.works_on(wd))
+                (j.holder == Some(*m) && j.works_on(wd) && !self.bus.is_off_work(*m, day))
                     .then(|| (*m, (j.place, tod(j.start_tod), tod(j.end_tod))))
             })
             .collect();
+        // Who goes to and from the towns by bus.
+        let riders: Vec<ResidentId> = members
+            .iter()
+            .copied()
+            .filter(|m| work.get(m).is_some_and(|w| self.is_region(w.0)) && self.rides_bus(*m))
+            .collect();
+        let rider = |m: &ResidentId| riders.contains(m);
         let reach_of: BTreeMap<HouseholdId, Reach> = group
             .iter()
             .map(|h| {
@@ -754,11 +822,6 @@ impl World {
                 // Drop-off.
                 let mut going: Vec<ResidentId> = at_school.clone();
                 if !at_home.is_empty() {
-                    let est_sw = |a: &ResidentId| {
-                        work.get(a)
-                            .map(|w| self.trip_est(school, w.0, home))
-                            .unwrap_or(0)
-                    };
                     let home_adults: Vec<ResidentId> = adults
                         .iter()
                         .copied()
@@ -766,8 +829,9 @@ impl World {
                         .collect();
                     // A working adult can drop off if work starts late enough.
                     let feasible = |a: &ResidentId, arr: Tick| {
-                        work.get(a)
-                            .is_some_and(|w| arr + est_sw(a) + 5 * MIN <= w.1)
+                        work.get(a).is_some_and(|w| {
+                            self.reach_at(school, w.0, home, rider(a), arr) + 5 * MIN <= w.1
+                        })
                     };
                     let mut choice: Option<(ResidentId, Tick, bool)> = home_adults
                         .iter()
@@ -843,11 +907,14 @@ impl World {
                     |a: &ResidentId, t: Tick, duties: &BTreeMap<ResidentId, Vec<Duty>>| {
                         free(a, duties)
                             || work.get(a).is_some_and(|w| {
-                                w.2 + self.trip_est(w.0, school, home) <= t
-                                    || t + 10 * MIN
-                                        + self.walk_est(school, home)
-                                        + self.walk_est(home, w.0)
-                                        <= w.1
+                                self.reach_at(w.0, school, home, rider(a), w.2) <= t
+                                    || self.reach_at(
+                                        home,
+                                        w.0,
+                                        home,
+                                        rider(a),
+                                        t + 10 * MIN + self.walk_est(school, home),
+                                    ) <= w.1
                             })
                     };
                 let mut done = false;
@@ -898,7 +965,7 @@ impl World {
                     {
                         let at = work
                             .get(&a)
-                            .map(|w| w.2 + self.trip_est(w.0, school, home))
+                            .map(|w| self.reach_at(w.0, school, home, rider(&a), w.2))
                             .unwrap_or(end)
                             .max(end);
                         duties.entry(a).or_default().push(Duty::Collect {
@@ -920,7 +987,10 @@ impl World {
                         let club = tod(CLUB_END);
                         let leave = work
                             .get(&a)
-                            .map(|w| club.saturating_sub(self.trip_est(w.0, school, home)))
+                            .map(|w| {
+                                self.leave_by(w.0, school, home, rider(&a), club)
+                                    .unwrap_or(w.1)
+                            })
                             .unwrap_or(club);
                         let d = duties.entry(a).or_default();
                         d.push(Duty::LeaveAt(leave));
@@ -1021,6 +1091,7 @@ impl World {
             let reach = &reach_of[&r.household];
             let mut tl = Tl {
                 home: r.home,
+                rider: rider(&m) || (self.is_region(at) && self.rides_bus(m)),
                 at,
                 t: t0.max(now),
                 legs: vec![],
@@ -1334,7 +1405,8 @@ impl World {
                 }
             }
             steps.sort_by_key(|s| s.at);
-            let walking = self.resident(m).state.trip().is_some();
+            let walking = self.resident(m).state.trip().is_some()
+                || matches!(self.resident(m).state, ResState::Riding { .. });
             let tick = self.tick;
             let r = &mut self.residents[m.index()];
             let mut plan = legs;
@@ -1347,6 +1419,19 @@ impl World {
                             depart_at: t.depart,
                             dest: t.to,
                             purpose: t.purpose,
+                            carry: vec![],
+                        },
+                    );
+                } else if let ResState::Riding {
+                    to, since, purpose, ..
+                } = r.state
+                {
+                    plan.insert(
+                        0,
+                        Activity {
+                            depart_at: since,
+                            dest: to,
+                            purpose,
                             carry: vec![],
                         },
                     );

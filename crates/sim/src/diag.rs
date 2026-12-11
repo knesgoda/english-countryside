@@ -210,6 +210,7 @@ impl World {
             // Not in the village; kept at their last home for reference.
             ResState::Gone => self.graph.node(self.place(self.resident(r).home).node).pos,
             ResState::Driving(t) => self.drive_pos(t, tick).0,
+            ResState::Riding { bus, .. } => self.rider_pos_at(*bus, tick),
         }
     }
 
@@ -499,6 +500,18 @@ impl World {
                                 && matches!(&a.state, ResState::Walking(x) if x.depart == t.depart && x.to == t.to)
                         })
                 }
+                // On the bus with one of their family.
+                ResState::Riding { bus, .. } => {
+                    let hh = &self.households[c.household.index()];
+                    hh.members
+                        .iter()
+                        .chain(c.kin.iter().map(|k| &k.who))
+                        .any(|a| {
+                            let a = self.resident(*a);
+                            is_adult(a.age)
+                                && matches!(&a.state, ResState::Riding { bus: b, .. } if b == bus)
+                        })
+                }
                 // Children are not driven anywhere yet.
                 ResState::WithCart { .. } | ResState::Driving(_) => false,
             };
@@ -566,9 +579,93 @@ impl World {
                 if self.is_regional_job(j)
                     && r.state != ResState::Gone
                     && self.commuter_car(r.id).is_none()
+                    && !(self.bus.enabled && self.stop_near(r.home).is_some())
                 {
-                    v.push(format!("{} works in the region with no car", r.id));
+                    v.push(format!("{} works in the region with no car or bus", r.id));
                 }
+            }
+        }
+        v.extend(self.bus_violations());
+        v
+    }
+
+    /// Buses and their passengers agree: every bus out is on one run under
+    /// way and every run has its bus; nobody is on two buses or on a bus
+    /// whose list lacks them; no bus is over its seats; everyone waiting is
+    /// where they wait, once; a bus driving is never on a removed road.
+    pub fn bus_violations(&self) -> Vec<String> {
+        let mut v = Vec::new();
+        let b = &self.bus;
+        for bus in &b.buses {
+            if let BusState::OnRun(id) = bus.state {
+                match b.run(id) {
+                    Some(r) if r.bus == bus.id => {}
+                    _ => v.push(format!(
+                        "{} is out on run {id}, which is not under way",
+                        bus.id
+                    )),
+                }
+            }
+        }
+        let mut on_board: Vec<ResidentId> = Vec::new();
+        for r in &b.runs {
+            if b.buses.get(r.bus.index()).map(|x| x.state) != Some(BusState::OnRun(r.id)) {
+                v.push(format!("run {} has {}, which is not on it", r.id, r.bus));
+            }
+            if r.riders.len() as u32 > b.seats {
+                v.push(format!(
+                    "run {} has {} on board, over its {} seats",
+                    r.id,
+                    r.riders.len(),
+                    b.seats
+                ));
+            }
+            for x in &r.riders {
+                on_board.push(x.who);
+                match self.resident(x.who).state {
+                    ResState::Riding { bus, to, .. } if bus == r.bus && to == x.to => {}
+                    _ => v.push(format!(
+                        "{} is listed on {} but is not riding it",
+                        x.who, r.bus
+                    )),
+                }
+            }
+            if let Some(leg) = &r.leg {
+                if leg.route.edges.iter().any(|e| self.graph.edge(*e).removed) {
+                    v.push(format!("{} is driving on a removed road", r.bus));
+                }
+            }
+            if r.phase == RunPhase::Driving && r.leg.is_none() {
+                v.push(format!("run {} is driving with no road", r.id));
+            }
+        }
+        on_board.sort();
+        for w in on_board.windows(2) {
+            if w[0] == w[1] {
+                v.push(format!("{} is on board twice", w[0]));
+            }
+        }
+        for r in &self.residents {
+            if let ResState::Riding { .. } = r.state {
+                if on_board.binary_search(&r.id).is_err() {
+                    v.push(format!("{} is riding a bus that does not list them", r.id));
+                }
+            }
+        }
+        let mut waiting: Vec<ResidentId> = Vec::new();
+        for w in &b.waiting {
+            waiting.push(w.who);
+            if self.resident(w.who).state != ResState::At(w.at) {
+                v.push(format!(
+                    "{} is listed as waiting at {} but is not there",
+                    w.who, w.at
+                ));
+            }
+        }
+        waiting.sort();
+        for w in waiting.windows(2) {
+            if w[0] == w[1] {
+                v.push(format!("{} is waiting twice", w[0]));
             }
         }
         v

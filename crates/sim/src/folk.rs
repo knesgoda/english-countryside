@@ -94,7 +94,7 @@ impl World {
                 .is_some_and(|a| !a.carry.is_empty())
     }
 
-    fn step_note(&mut self, rid: ResidentId, dest: PlaceId, note: &str) {
+    pub(crate) fn step_note(&mut self, rid: ResidentId, dest: PlaceId, note: &str) {
         let r = &mut self.residents[rid.index()];
         if let Some(s) = r
             .itinerary
@@ -112,7 +112,10 @@ impl World {
         }
         let here = match &r.state {
             ResState::At(p) => *p,
-            ResState::Walking(_) | ResState::Driving(_) | ResState::Gone => return, // arrival will schedule the next leg
+            ResState::Walking(_)
+            | ResState::Driving(_)
+            | ResState::Riding { .. }
+            | ResState::Gone => return, // arrival will schedule the next leg
             ResState::WithCart { .. } => {
                 // Busy with a delivery; try again shortly.
                 let t = self.tick + 5 * MIN;
@@ -171,6 +174,12 @@ impl World {
             }
             return;
         }
+        // Without a car of their own, trips to and from the towns are by bus.
+        if self.is_bus_leg(here, act.dest) && self.rides_bus(rid) {
+            self.bus_depart(rid, here, &act);
+            return;
+        }
+        self.leave_queue(rid);
         // Trips to and from the region are driven.
         if self.drives(here, act.dest) {
             if let Err(why) = self.start_drive(rid, here, &act) {
@@ -214,49 +223,8 @@ impl World {
             }
             return;
         }
-        let from = self.places[here.index()].node;
-        let to = self.places[act.dest.index()].node;
-        match self.walk_route(from, to) {
-            Ok(route) => {
-                self.clock_off(rid, here);
-                let dur = (route.length_mm + WALK_MM_PER_TICK - 1) / WALK_MM_PER_TICK;
-                let trip = Trip {
-                    from: here,
-                    to: act.dest,
-                    route,
-                    depart: self.tick,
-                    arrive: self.tick + dur as Tick,
-                    purpose: act.purpose,
-                };
-                let arrive = trip.arrive;
-                let dest_name = self.places[act.dest.index()].name.clone();
-                let mut names = Vec::new();
-                for c in &act.carry {
-                    if self.resident(*c).state != ResState::At(here) {
-                        continue;
-                    }
-                    names.push(self.resident(*c).name.clone());
-                    let leader = self.resident(rid).name.clone();
-                    let cr = &mut self.residents[c.index()];
-                    cr.trip_seq += 1;
-                    let seq = cr.trip_seq;
-                    let mut t = trip.clone();
-                    t.purpose = Purpose::Home;
-                    cr.state = ResState::Walking(t);
-                    cr.last_note = format!("walking to {dest_name} with {leader}");
-                    self.schedule(arrive, Event::Arrive { resident: *c, seq });
-                }
-                let r = &mut self.residents[rid.index()];
-                r.trip_seq += 1;
-                let seq = r.trip_seq;
-                r.state = ResState::Walking(trip);
-                r.last_note = if names.is_empty() {
-                    act.purpose.towards(&dest_name)
-                } else {
-                    format!("walking to {dest_name} with {}", names.join(" and "))
-                };
-                self.schedule(arrive, Event::Arrive { resident: rid, seq });
-            }
+        match self.start_walk(rid, here, act.dest, act.purpose, &act.carry) {
+            Ok(()) => {}
             Err(f) => {
                 let why = match f {
                     RouteFail::Closed { .. } => "the way is closed",
@@ -284,6 +252,60 @@ impl World {
                 self.schedule_next(rid);
             }
         }
+    }
+
+    /// `rid` walks from `here` to `dest`, leading `carry` (those of them who
+    /// are here). Err if there is no way.
+    pub(crate) fn start_walk(
+        &mut self,
+        rid: ResidentId,
+        here: PlaceId,
+        dest: PlaceId,
+        purpose: Purpose,
+        carry: &[ResidentId],
+    ) -> Result<(), RouteFail> {
+        let from = self.places[here.index()].node;
+        let to = self.places[dest.index()].node;
+        let route = self.walk_route(from, to)?;
+        self.clock_off(rid, here);
+        let dur = (route.length_mm + WALK_MM_PER_TICK - 1) / WALK_MM_PER_TICK;
+        let trip = Trip {
+            from: here,
+            to: dest,
+            route,
+            depart: self.tick,
+            arrive: self.tick + dur as Tick,
+            purpose,
+        };
+        let arrive = trip.arrive;
+        let dest_name = self.places[dest.index()].name.clone();
+        let mut names = Vec::new();
+        for c in carry {
+            if self.resident(*c).state != ResState::At(here) {
+                continue;
+            }
+            names.push(self.resident(*c).name.clone());
+            let leader = self.resident(rid).name.clone();
+            let cr = &mut self.residents[c.index()];
+            cr.trip_seq += 1;
+            let seq = cr.trip_seq;
+            let mut t = trip.clone();
+            t.purpose = Purpose::Home;
+            cr.state = ResState::Walking(t);
+            cr.last_note = format!("walking to {dest_name} with {leader}");
+            self.schedule(arrive, Event::Arrive { resident: *c, seq });
+        }
+        let r = &mut self.residents[rid.index()];
+        r.trip_seq += 1;
+        let seq = r.trip_seq;
+        r.state = ResState::Walking(trip);
+        r.last_note = if names.is_empty() {
+            purpose.towards(&dest_name)
+        } else {
+            format!("walking to {dest_name} with {}", names.join(" and "))
+        };
+        self.schedule(arrive, Event::Arrive { resident: rid, seq });
+        Ok(())
     }
 
     /// After giving up a leg, drop the stay there too: continue with the next
@@ -321,34 +343,61 @@ impl World {
             *trip.route.nodes.last().unwrap(),
             self.places[trip.to.index()].node
         );
+        // On the way to the bus: wait at the stop.
+        if self.bus.enabled && self.place(trip.to).kind == PlaceKind::BusStop {
+            let r = &self.residents[rid.index()];
+            let (gen, idx) = (r.plan_gen, r.plan_idx);
+            let onward = r
+                .plan
+                .get(idx as usize)
+                .is_some_and(|a| a.dest != trip.to && self.is_region(a.dest));
+            if onward {
+                self.residents[rid.index()].state = ResState::At(trip.to);
+                self.on_depart(rid, gen, idx);
+                return;
+            }
+        }
+        self.arrived(rid, trip.to, trip.purpose, trip.depart, seq);
+    }
+
+    /// `rid` has reached `to` at the end of a leg that set off at `depart`
+    /// (on foot, by car, or off the bus).
+    pub(crate) fn arrived(
+        &mut self,
+        rid: ResidentId,
+        to: PlaceId,
+        purpose: Purpose,
+        depart: Tick,
+        seq: u64,
+    ) {
         let tick = self.tick;
         {
             let r = &mut self.residents[rid.index()];
-            r.state = ResState::At(trip.to);
+            r.state = ResState::At(to);
             // The step this trip fulfils: planned to set off by now.
             if let Some(s) = r
                 .itinerary
                 .iter_mut()
-                .find(|s| s.done.is_none() && s.dest == trip.to && s.at <= trip.depart)
+                .find(|s| s.done.is_none() && s.dest == to && s.at <= depart)
             {
                 s.done = Some(tick);
             }
         }
         // Leaving the village, or turned back on the way out (a removed
         // road can send a leaver home with a different purpose).
-        if trip.purpose == Purpose::Leaving || self.life.is_leaving(rid) {
-            self.finish_leaving(rid, trip.to);
+        if purpose == Purpose::Leaving || self.life.is_leaving(rid) {
+            self.finish_leaving(rid, to);
             return;
         }
-        let place = self.place(trip.to).clone();
+        let place = self.place(to).clone();
         let tod = time_of_day(tick);
-        self.clock_on(rid, trip.to);
-        match trip.purpose {
+        self.clock_on(rid, to);
+        match purpose {
             Purpose::Work => {
                 let r = &self.residents[rid.index()];
                 let start = r.job.map(|j| self.jobs[j.index()].start_tod);
                 let r = &mut self.residents[rid.index()];
-                r.today.commute_ticks += tick - trip.depart;
+                r.today.commute_ticks += tick - depart;
                 if let Some(s) = start {
                     if tod > s + 5 * MIN {
                         r.today.late = true;
@@ -362,7 +411,7 @@ impl World {
             _ => {}
         }
         // Opening hours and room inside.
-        if matches!(trip.purpose, Purpose::Leisure | Purpose::Shopping) {
+        if matches!(purpose, Purpose::Leisure | Purpose::Shopping) {
             let (opens, closes, cap) = place_rules(place.kind);
             let open = place.kind == PlaceKind::Shop || (tod >= opens && tod < closes);
             let inside = cap.map(|_| {
@@ -385,18 +434,18 @@ impl World {
                 return;
             }
         }
-        if trip.purpose == Purpose::Shopping {
-            self.purchase(rid, trip.to, seq);
+        if purpose == Purpose::Shopping {
+            self.purchase(rid, to, seq);
         } else if self.finance.enabled
-            && trip.purpose == Purpose::Work
+            && purpose == Purpose::Work
             && place.kind == PlaceKind::Shop
             && self.households[self.resident(rid).household.index()].shop_list > 0
         {
             // Shop staff take the household's groceries from their own shop.
-            self.purchase(rid, trip.to, seq);
+            self.purchase(rid, to, seq);
         }
-        if trip.purpose == Purpose::Leisure && place.kind == PlaceKind::Pub {
-            if let Some(note) = self.pub_round(rid, trip.to) {
+        if purpose == Purpose::Leisure && place.kind == PlaceKind::Pub {
+            if let Some(note) = self.pub_round(rid, to) {
                 self.residents[rid.index()].last_note = note;
             }
         }
