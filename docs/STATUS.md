@@ -1,6 +1,26 @@
 # Status
 
-## Section 19: brooks, water levels and floods (SYS-13 part 2, T-09 part 2): in review
+## Section 20: farms, fields and winter wheat (SYS-12 part 1, T-09 part 3): in review
+
+Branch `farms/fields`. Design, numbers, limits and evidence: `docs/sections/sys12_farms.md`.
+
+1. A farmyard (farmer and farm hand) works fields drawn as shapes (`AddField`), each with a gate onto
+   a road, lane or yard; refused, saying why, over roads, buildings, brooks or other fields.
+2. Every field grows winter wheat by the village's own weather: up after 150 °C days, flowering and
+   ripe by warmth and daylength, losses for waterlogged or dry ground, rain on the ripe crop and late
+   sowing; with flood harm on, standing water kills it where it stands for four days.
+3. The hands walk out to sow and harvest only when it is light, dry overhead and the ground workable,
+   and walk back when it stops; while a field waits it says why.
+4. Seed, fertiliser and sprays are paid for at sowing (£600/ha), the grain is stored kilo by kilo and
+   sold to the towns (£205/t); every kilo and penny in the ledger.
+5. The game shows each field coloured by its crop, the work going row by row with the hands in it,
+   hedges and gates, and the squares the water killed; H draws a field. `ec_headless t09c`: 12 of 12
+   (a usual year, a wet autumn, a spring flood with flood harm on and off, split runs). 9 new tests.
+   Every earlier report and save unchanged.
+
+Not yet: pasture and sheep, other crops, farm traffic on the roads, grain to the village shops.
+
+## Section 19: brooks, water levels and floods (SYS-13 part 2, T-09 part 2): merged to main (PR #20)
 
 Branch `water/brooks`. Design, numbers, limits and evidence: `docs/sections/sys13_water.md`.
 

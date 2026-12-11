@@ -182,6 +182,15 @@ pub enum Task {
     Harvest,
 }
 
+/// A field that passed `AddField`'s checks: its corners (on the ground),
+/// the way its gate opens onto, the gate and where its track joins.
+struct FieldPlan {
+    corners: Vec<PosMm>,
+    edge: EdgeId,
+    gate: PosMm,
+    join: PosMm,
+}
+
 /// An arable field and its crop (SYS-12).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Field {
@@ -431,7 +440,12 @@ fn on_seg(a: PosMm, b: PosMm, p: PosMm) -> bool {
 
 /// Do segments a-b and c-d touch or cross?
 pub fn segs_meet(a: PosMm, b: PosMm, c: PosMm, d: PosMm) -> bool {
-    let (o1, o2, o3, o4) = (orient(a, b, c), orient(a, b, d), orient(c, d, a), orient(c, d, b));
+    let (o1, o2, o3, o4) = (
+        orient(a, b, c),
+        orient(a, b, d),
+        orient(c, d, a),
+        orient(c, d, b),
+    );
     if o1 != o2 && o3 != o4 && o1 * o2 <= 0 && o3 * o4 <= 0 {
         return true;
     }
@@ -483,14 +497,23 @@ fn seg_to_poly(c: &[PosMm], p: PosMm, q: PosMm) -> i64 {
     if inside(c, p) || inside(c, q) {
         return 0;
     }
-    sides(c).map(|(a, b)| seg_gap(p, q, a, b).0).min().unwrap_or(i64::MAX)
+    sides(c)
+        .map(|(a, b)| seg_gap(p, q, a, b).0)
+        .min()
+        .unwrap_or(i64::MAX)
 }
 
 /// Centres of the 10 m squares inside the field (row by row, south to
 /// north, west to east: their order is their number).
 pub fn cells_of(c: &[PosMm]) -> Vec<PosMm> {
-    let (x0, x1) = (c.iter().map(|p| p.x).min().unwrap_or(0), c.iter().map(|p| p.x).max().unwrap_or(0));
-    let (y0, y1) = (c.iter().map(|p| p.y).min().unwrap_or(0), c.iter().map(|p| p.y).max().unwrap_or(0));
+    let (x0, x1) = (
+        c.iter().map(|p| p.x).min().unwrap_or(0),
+        c.iter().map(|p| p.x).max().unwrap_or(0),
+    );
+    let (y0, y1) = (
+        c.iter().map(|p| p.y).min().unwrap_or(0),
+        c.iter().map(|p| p.y).max().unwrap_or(0),
+    );
     let grid = |v: i64| v.div_euclid(CELL_MM) * CELL_MM + CELL_MM / 2;
     let mut v = Vec::new();
     let mut y = grid(y0);
@@ -697,13 +720,31 @@ impl World {
 
     // ------------------------------------------------------------ drawing a field
 
-    /// `AddField`.
-    pub(crate) fn cmd_add_field(
-        &mut self,
+    /// What adding this field would do, without doing it (the builder's
+    /// preview while a field is drawn): its area and gate, or why it
+    /// cannot be.
+    pub fn preview_field(
+        &self,
         name: &str,
         corners: &[PosMm],
         farm: PlaceId,
     ) -> Result<String, String> {
+        let plan = self.check_field(name, corners, farm)?;
+        Ok(format!(
+            "{} of arable worked from {}, its gate onto {}",
+            fmt_ha(area_m2(&plan.corners)),
+            self.place(farm).name,
+            self.graph.edge(plan.edge).label
+        ))
+    }
+
+    /// Everything `AddField` checks; the field's corners and its gate.
+    fn check_field(
+        &self,
+        name: &str,
+        corners: &[PosMm],
+        farm: PlaceId,
+    ) -> Result<FieldPlan, String> {
         use crate::geo::EdgeKind;
         let name = name.trim();
         if name.is_empty() {
@@ -736,10 +777,12 @@ impl World {
         }
         let area = area_m2(&c);
         if !(MIN_M2..=MAX_M2).contains(&area) {
-            return Err(format!(
-                "a field is 0.5 to 50 hectares (this is {})",
+            let this = if area < 10_000 {
+                format!("{area} m²")
+            } else {
                 fmt_ha(area)
-            ));
+            };
+            return Err(format!("a field is 0.5 to 50 hectares (this is {this})"));
         }
         if !self.weather.on {
             return Err("crops grow by the weather: turn the weather on first".into());
@@ -768,7 +811,10 @@ impl World {
             if e.removed || matches!(e.kind, EdgeKind::Footpath | EdgeKind::Stair) {
                 continue;
             }
-            let (p, q) = (flat(self.graph.node(e.a).pos), flat(self.graph.node(e.b).pos));
+            let (p, q) = (
+                flat(self.graph.node(e.a).pos),
+                flat(self.graph.node(e.b).pos),
+            );
             let gap = seg_to_poly(&c, p, q);
             if gap == 0 {
                 return Err(format!("{} runs through it", e.label));
@@ -796,7 +842,10 @@ impl World {
         for e in &self.graph.edges {
             if e.removed
                 || e.closed_by.is_some()
-                || !matches!(e.kind, EdgeKind::Street | EdgeKind::ServiceLane | EdgeKind::Yard)
+                || !matches!(
+                    e.kind,
+                    EdgeKind::Street | EdgeKind::ServiceLane | EdgeKind::Yard
+                )
             {
                 continue;
             }
@@ -818,12 +867,36 @@ impl World {
                 }
             }
         }
-        let Some((_, _, edge, gate_pos, join)) = best else {
+        let Some((_, _, edge, gate, join)) = best else {
             return Err(format!(
                 "no road, lane or yard within {} m of it for a gate",
                 GATE_REACH_MM / 1000
             ));
         };
+        Ok(FieldPlan {
+            corners: c,
+            edge,
+            gate,
+            join,
+        })
+    }
+
+    /// `AddField`.
+    pub(crate) fn cmd_add_field(
+        &mut self,
+        name: &str,
+        corners: &[PosMm],
+        farm: PlaceId,
+    ) -> Result<String, String> {
+        use crate::geo::EdgeKind;
+        let FieldPlan {
+            corners: c,
+            edge,
+            gate: gate_pos,
+            join,
+        } = self.check_field(name, corners, farm)?;
+        let name = name.trim();
+        let area = area_m2(&c);
         let road_name = self.graph.edge(edge).label.clone();
         let mut g = self.graph.clone();
         let s = crate::construction::join_at(&mut g, edge, join, "field gateway")?;
@@ -941,12 +1014,7 @@ impl World {
     fn farm_grow(&mut self, t: Tick) {
         let doy = day_of_year(day_of(t));
         let (temp, soil, sky) = self.field_weather(t);
-        let floods = self.water.harm
-            && self
-                .water
-                .brooks
-                .iter()
-                .any(|b| b.depth_mm > b.bank_mm);
+        let floods = self.water.harm && self.water.brooks.iter().any(|b| b.depth_mm > b.bank_mm);
         for i in 0..self.farm.fields.len() {
             // The window closes on a field never sown.
             {
@@ -978,10 +1046,9 @@ impl World {
                 let text = match s {
                     Stage::Growing => "the wheat is up".to_string(),
                     Stage::Flowering => "the wheat is flowering".to_string(),
-                    Stage::Ripe => format!(
-                        "ripe, {} °C days after sowing: ready to cut",
-                        f.tt / CD
-                    ),
+                    Stage::Ripe => {
+                        format!("ripe, {} °C days after sowing: ready to cut", f.tt / CD)
+                    }
                     _ => s.label().to_string(),
                 };
                 self.farm_note(i, text);
@@ -1125,7 +1192,10 @@ impl World {
                     .map(|c| c.resident)
                     .collect();
                 for rid in out {
-                    if self.start_walk(rid, place, farm, Purpose::FarmWork, &[]).is_ok() {
+                    if self
+                        .start_walk(rid, place, farm, Purpose::FarmWork, &[])
+                        .is_ok()
+                    {
                         self.farm.trips += 1;
                     }
                 }
@@ -1206,10 +1276,8 @@ impl World {
             let field = self.farm.crew[i].field as usize;
             if self.farm.fields[field].place == to {
                 self.farm.crew[i].since = Some(t);
-                self.residents[rid.index()].last_note = format!(
-                    "working at {}",
-                    self.farm.fields[field].name
-                );
+                self.residents[rid.index()].last_note =
+                    format!("working at {}", self.farm.fields[field].name);
             } else {
                 self.farm.crew.remove(i);
             }
@@ -1507,7 +1575,10 @@ impl World {
                 _ => true,
             };
             if !ok {
-                v.push(format!("{} counted at {} but is not there", c.resident, f.name));
+                v.push(format!(
+                    "{} counted at {} but is not there",
+                    c.resident, f.name
+                ));
             }
         }
         for (i, f) in self.farm.fields.iter().enumerate() {

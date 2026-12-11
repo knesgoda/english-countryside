@@ -183,9 +183,14 @@ fn watch(w: &mut World, farm: PlaceId, end: Tick) -> Watch {
         }
         t += MIN;
         w.run_until(t);
-        if (t - MIN) % STEP == 0 {
-            let blocked = (0..w.farm.fields.len()).map(|i| w.field_blocked(i)).collect();
-            wa.halves.push(Half { t: t - MIN, blocked });
+        if (t - MIN).is_multiple_of(STEP) {
+            let blocked = (0..w.farm.fields.len())
+                .map(|i| w.field_blocked(i))
+                .collect();
+            wa.halves.push(Half {
+                t: t - MIN,
+                blocked,
+            });
         }
         if day_of(t) != day {
             day = day_of(t);
@@ -290,27 +295,45 @@ pub fn run() -> T09cReport {
         };
         try_field(
             "across Bridge Lane",
-            &add(corners(&[(-40, -50), (60, -50), (60, -130), (-40, -130)]), "Lane Ground"),
+            &add(
+                corners(&[(-40, -50), (60, -50), (60, -130), (-40, -130)]),
+                "Lane Ground",
+            ),
         );
         try_field(
             "over the farmyard",
-            &add(corners(&[(-95, -95), (-30, -95), (-30, -200), (-95, -200)]), "Yard Close"),
+            &add(
+                corners(&[(-95, -95), (-30, -95), (-30, -200), (-95, -200)]),
+                "Yard Close",
+            ),
         );
         try_field(
             "over Top Field",
-            &add(corners(&[(-150, -150), (-50, -150), (-50, -300), (-150, -300)]), "Overlap"),
+            &add(
+                corners(&[(-150, -150), (-50, -150), (-50, -300), (-150, -300)]),
+                "Overlap",
+            ),
         );
         try_field(
             "across the brook",
-            &add(corners(&[(60, -250), (140, -250), (140, -400), (60, -400)]), "Brook Meadow"),
+            &add(
+                corners(&[(60, -250), (140, -250), (140, -400), (60, -400)]),
+                "Brook Meadow",
+            ),
         );
         try_field(
             "with its sides crossing",
-            &add(corners(&[(-300, -300), (-200, -400), (-200, -300), (-300, -400)]), "Bow Tie"),
+            &add(
+                corners(&[(-300, -300), (-200, -400), (-200, -300), (-300, -400)]),
+                "Bow Tie",
+            ),
         );
         try_field(
             "with no road in reach",
-            &add(corners(&[(-300, -320), (-100, -320), (-100, -420), (-300, -420)]), "Far Ground"),
+            &add(
+                corners(&[(-300, -320), (-100, -320), (-100, -420), (-300, -420)]),
+                "Far Ground",
+            ),
         );
         try_field("with the weather off", &|t: &mut World| {
             t.submit(Command::SetWeather { on: false })?;
@@ -367,12 +390,15 @@ pub fn run() -> T09cReport {
                 .iter()
                 .filter(|h| h.t >= sow_open && h.t + STEP <= s)
                 .collect();
-            let held: BTreeMap<String, usize> =
-                before.iter().fold(BTreeMap::new(), |mut m, h| {
-                    *m.entry(h.blocked[f].clone().unwrap_or_else(|| "nobody free yet".into()))
-                        .or_default() += 1;
-                    m
-                });
+            let held: BTreeMap<String, usize> = before.iter().fold(BTreeMap::new(), |mut m, h| {
+                *m.entry(
+                    h.blocked[f]
+                        .clone()
+                        .unwrap_or_else(|| "nobody free yet".into()),
+                )
+                .or_default() += 1;
+                m
+            });
             ok &= s >= sow_open && doy(s) == crate::farm::SOW_FROM;
             parts.push(format!(
                 "{}: sowing started {} and was done {}; before that, {}",
@@ -422,7 +448,12 @@ pub fn run() -> T09cReport {
                 && (6..=9).contains(&doy(fl))
                 && (10..=13).contains(&doy(ripe))
                 && cut - ripe <= 2 * TICKS_PER_DAY;
-            for (what, t) in [("came up", up), ("flowering", fl), ("ripe", ripe), ("harvested", cut)] {
+            for (what, t) in [
+                ("came up", up),
+                ("flowering", fl),
+                ("ripe", ripe),
+                ("harvested", cut),
+            ] {
                 rep.calendar.push((name.clone(), what.into(), day_time(t)));
             }
             parts.push(format!(
@@ -456,7 +487,11 @@ pub fn run() -> T09cReport {
         for b in bits {
             let f = b.field as usize;
             if let Some(Some(why)) = wa.half(b.from).map(|h| h.blocked[f].clone()) {
-                bad_weather.push(format!("{} at {}: {why}", w.farm.fields[f].name, day_time(b.from)));
+                bad_weather.push(format!(
+                    "{} at {}: {why}",
+                    w.farm.fields[f].name,
+                    day_time(b.from)
+                ));
             }
             let place = w.farm.fields[f].place;
             let mut t = b.from - b.from % MIN + MIN;
@@ -472,7 +507,9 @@ pub fn run() -> T09cReport {
                 t += MIN;
             }
             // Each first bit after arriving: they had walked out.
-            let first = !bits.iter().any(|o| o.resident == b.resident && o.to == b.from);
+            let first = !bits
+                .iter()
+                .any(|o| o.resident == b.resident && o.to == b.from);
             if first {
                 let before = b.from - b.from % MIN;
                 let walked = (1..=30).any(|k| {
@@ -480,7 +517,11 @@ pub fn run() -> T09cReport {
                         && wa.spot(b.resident, before - (k - 1) * MIN) == Spot::Walking(place)
                 });
                 if !walked {
-                    no_walk.push(format!("{} at {}", w.resident(b.resident).name, day_time(b.from)));
+                    no_walk.push(format!(
+                        "{} at {}",
+                        w.resident(b.resident).name,
+                        day_time(b.from)
+                    ));
                 }
             }
             area[f][b.task as usize - 1] += b.m2;
@@ -648,11 +689,15 @@ pub fn run() -> T09cReport {
             ),
         ));
     }
-    rep.snaps.push((
-        "usual_year".into(),
-        w.tick,
-        w.save_string(),
-    ));
+    rep.snaps
+        .push(("usual_year".into(), w.tick, w.save_string()));
+
+    {
+        // The hands out drilling Top Field on the first morning.
+        let mut s = base.w.clone();
+        s.run_until(at(SOW_DAY, 7, 50));
+        rep.snaps.push(("sowing".into(), s.tick, s.save_string()));
+    }
 
     // 8. A wet autumn.
     {
@@ -686,8 +731,12 @@ pub fn run() -> T09cReport {
                 .iter()
                 .filter(|h| h.t >= sow_open && h.t + STEP <= s)
                 .fold(BTreeMap::new(), |mut m, h| {
-                    *m.entry(h.blocked[f].clone().unwrap_or_else(|| "nobody free yet".into()))
-                        .or_default() += 1;
+                    *m.entry(
+                        h.blocked[f]
+                            .clone()
+                            .unwrap_or_else(|| "nobody free yet".into()),
+                    )
+                    .or_default() += 1;
                     m
                 });
             let wet_waits = waits
@@ -742,6 +791,9 @@ pub fn run() -> T09cReport {
             t += STEP;
             on.run_until(t);
             deepest = deepest.max(on.water.brooks[0].depth_mm);
+            if t == at(FLOOD_DAY, 18, 0) {
+                rep.snaps.push(("spring_flood".into(), t, on.save_string()));
+            }
         }
         let killed = on.farm.fields[brook].dead.clone();
         let top_dead = on.farm.fields[top].dead.len();
@@ -756,11 +808,34 @@ pub fn run() -> T09cReport {
         let lost = on.farm.fields[brook].dead_m2();
         on.run_until(at(END_DAY, 0, 0));
         off.run_until(at(END_DAY, 0, 0));
-        let h_on = on.farm.harvests.iter().find(|h| h.field == brook as u32).cloned();
-        let h_off = off.farm.harvests.iter().find(|h| h.field == brook as u32).cloned();
-        let t_on = on.farm.harvests.iter().find(|h| h.field == top as u32).map(|h| h.kg);
-        let t_off = off.farm.harvests.iter().find(|h| h.field == top as u32).map(|h| h.kg);
-        for (label, x) in [("spring flood, harm on", &on), ("spring flood, harm off", &off)] {
+        let h_on = on
+            .farm
+            .harvests
+            .iter()
+            .find(|h| h.field == brook as u32)
+            .cloned();
+        let h_off = off
+            .farm
+            .harvests
+            .iter()
+            .find(|h| h.field == brook as u32)
+            .cloned();
+        let t_on = on
+            .farm
+            .harvests
+            .iter()
+            .find(|h| h.field == top as u32)
+            .map(|h| h.kg);
+        let t_off = off
+            .farm
+            .harvests
+            .iter()
+            .find(|h| h.field == top as u32)
+            .map(|h| h.kg);
+        for (label, x) in [
+            ("spring flood, harm on", &on),
+            ("spring flood, harm off", &off),
+        ] {
             for h in &x.farm.harvests {
                 rep.harvests.push(harvest_line(label, x, h));
             }
@@ -770,12 +845,27 @@ pub fn run() -> T09cReport {
             .notes
             .iter()
             .filter(|n| n.text.contains("water"))
-            .map(|n| format!("{} {}: {}", day_time(n.t), on.farm.fields[n.field as usize].name, n.text))
+            .map(|n| {
+                format!(
+                    "{} {}: {}",
+                    day_time(n.t),
+                    on.farm.fields[n.field as usize].name,
+                    n.text
+                )
+            })
             .collect();
         rep.notes.extend(flood_notes.iter().cloned());
         let (Some(hon), Some(hoff)) = (h_on, h_off) else {
-            rep.checks.push(check("A long flood drowns the low end of Brook Piece (flood harm on)", false, "no harvest"));
-            rep.checks.push(check("With flood harm off, the flood harms no crop", false, "no harvest"));
+            rep.checks.push(check(
+                "A long flood drowns the low end of Brook Piece (flood harm on)",
+                false,
+                "no harvest",
+            ));
+            rep.checks.push(check(
+                "With flood harm off, the flood harms no crop",
+                false,
+                "no harvest",
+            ));
             return finish(rep, &base);
         };
         rep.checks.push(check(
@@ -849,7 +939,9 @@ fn finish(mut rep: T09cReport, base: &FarmWorld) -> T09cReport {
         let p = brookside::village();
         let mut plain = p.w.clone();
         plain.run_until(at(p.day, 0, 0));
-        plain.submit(Command::SetWeather { on: true }).expect("weather");
+        plain
+            .submit(Command::SetWeather { on: true })
+            .expect("weather");
         plain
             .submit(Command::PlaceBuilding {
                 def: "ec.farmyard".into(),
@@ -859,7 +951,9 @@ fn finish(mut rep: T09cReport, base: &FarmWorld) -> T09cReport {
             .expect("farmyard");
         plain.run_until(at(p.day + 2, 0, 0));
         let save = plain.save_string();
-        let no_chunk = !save.contains("\nfarm ") && !save.starts_with("farm ") && plain.farm == Farms::default();
+        let no_chunk = !save.contains("\nfarm ")
+            && !save.starts_with("farm ")
+            && plain.farm == Farms::default();
         let no_step = !plain
             .events
             .values()
