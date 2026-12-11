@@ -4,13 +4,13 @@ Source: PRD v0.18 SYS-27 COL-04 (police and accountability), COL-03 (recovery re
 ("fault-based arrest and unavoidable-crash no-arrest, household/driver changes"). Builds on Section 14
 (cases, the county's vehicles, hospital and coming home).
 
-Status: branch `sys27/accountability`, in review. Evidence: `evidence/sys27_accountability/t31g2b_report.md`
+Status: merged to main (PR #16). Evidence: `evidence/sys27_accountability/t31g2b_report.md`
 (14 of 14) and its saves, `evidence/sys27_accountability_recovery_truck.png`,
 `evidence/sys27_accountability_custody.png`. Tests: `crates/sim/tests/police.rs` (3). Run it:
 `cargo run --release -p ec_headless -- t31g2b`.
 
-Not in this section (next): traffic rerouting round a scene, mutual aid from the next county, courts and
-sentences (PRD: Next), the hidden exception the PRD keeps for later.
+Not in this section: traffic rerouting round a scene and help from the next county (Section 16), courts
+and sentences (PRD: Next), the hidden exception the PRD keeps for later.
 
 ## Design
 
@@ -107,4 +107,4 @@ county road, 20 min to load.
 - Courts, charges and sentences are not modelled (PRD: Next). "Released under investigation" is where
   it ends.
 - The rules are data in the save but there is no command or panel to change them yet.
-- Nobody reroutes round the closed road while the car waits for the truck; no mutual aid.
+- Rerouting round the scene and help from the next county came in Section 16.
