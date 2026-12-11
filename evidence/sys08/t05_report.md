@@ -2,10 +2,10 @@
 
 - Fixture: t05-daily-routine v2
 - Seed: 0xEC0005DA11E5
-- Build: ec_headless 0.1.0 (bcf9516, release, linux x86_64)
+- Build: ec_headless 0.1.0 (2af9ec7, release, linux x86_64)
 - Village built from a blank map with player commands; households invited, not scripted
-- Final state hash: b4d5354c4001477a
-- Wall time: 1.96ms
+- Final state hash: efa2eaa28ece1f50
+- Wall time: 2.54ms
 
 | Result | Check | Detail |
 |---|---|---|
@@ -82,13 +82,13 @@ Priya Shah (44)
 Dev Shah (46)
   00:05 at Village shop 1, flat above the shop
   07:53 left Village shop 1, flat above the shop: going to work at Village school 1
-  07:54 at Village school 1
+  07:55 at Village school 1
   16:01 left Village school 1: going home to Village shop 1, flat above the shop
   16:02 at Village shop 1, flat above the shop
 Asha Shah (14)
   00:05 at Village shop 1, flat above the shop
   08:38 left Village shop 1, flat above the shop: going to school at Village school 1
-  08:39 at Village school 1
+  08:40 at Village school 1
   15:16 left Village school 1: going home to Village shop 1, flat above the shop
   15:17 at Village shop 1, flat above the shop
 Frank Dawes (58)
@@ -161,12 +161,12 @@ Priya Shah (44)
   19:01 at Village shop 1, flat above the shop
 Dev Shah (46)
   07:53 left Village shop 1, flat above the shop: going to work at Village school 1
-  07:54 at Village school 1
+  07:55 at Village school 1
   16:01 left Village school 1: going home to Village shop 1, flat above the shop
   16:02 at Village shop 1, flat above the shop
 Asha Shah (14)
   08:38 left Village shop 1, flat above the shop: going to school at Village school 1
-  08:39 at Village school 1
+  08:40 at Village school 1
   15:16 left Village school 1: going home to Village shop 1, flat above the shop
   15:17 at Village shop 1, flat above the shop
 Frank Dawes (58)
@@ -238,7 +238,7 @@ Priya Shah (44)
   19:01 at Village shop 1, flat above the shop
 Dev Shah (46)
   07:53 left Village shop 1, flat above the shop: going to work at Village school 1
-  07:54 at Village school 1
+  07:55 at Village school 1
   16:01 left Village school 1: going home to Village shop 1, flat above the shop
   16:02 at Village shop 1, flat above the shop
   19:45 left Village shop 1, flat above the shop: going out to Pub 1
@@ -247,7 +247,7 @@ Dev Shah (46)
   21:43 at Village shop 1, flat above the shop
 Asha Shah (14)
   08:38 left Village shop 1, flat above the shop: going to school at Village school 1
-  08:39 at Village school 1
+  08:40 at Village school 1
   15:16 left Village school 1: going home to Village shop 1, flat above the shop
   15:17 at Village shop 1, flat above the shop
 Frank Dawes (59)
@@ -313,12 +313,12 @@ Priya Shah (44)
   19:01 at Village shop 1, flat above the shop
 Dev Shah (46)
   07:53 left Village shop 1, flat above the shop: going to work at Village school 1
-  07:54 at Village school 1
+  07:55 at Village school 1
   16:01 left Village school 1: going home to Village shop 1, flat above the shop
   16:02 at Village shop 1, flat above the shop
 Asha Shah (14)
   08:38 left Village shop 1, flat above the shop: going to school at Village school 1
-  08:39 at Village school 1
+  08:40 at Village school 1
   15:16 left Village school 1: going shopping at Village shop 1
   15:17 at Village shop 1
   15:28 left Village shop 1: going home to Village shop 1, flat above the shop
@@ -406,12 +406,12 @@ Priya Shah (44)
   19:01 at Village shop 1, flat above the shop
 Dev Shah (46)
   07:53 left Village shop 1, flat above the shop: going to work at Village school 1
-  07:54 at Village school 1
+  07:55 at Village school 1
   16:01 left Village school 1: going home to Village shop 1, flat above the shop
   16:02 at Village shop 1, flat above the shop
 Asha Shah (14)
   08:38 left Village shop 1, flat above the shop: going to school at Village school 1
-  08:39 at Village school 1
+  08:40 at Village school 1
   15:16 left Village school 1: going shopping at Village shop 1
   15:17 at Village shop 1
   15:28 left Village shop 1: going home to Village shop 1, flat above the shop

@@ -24,6 +24,11 @@ pub const DOOR_REACH_MM: i64 = 25_000;
 const MERGE_MM: i64 = 1_000;
 /// Height of one storey, for stair landings.
 pub const STOREY_MM: i64 = 3_000;
+/// One storey of stairs as level walking that takes as long: 13 m, about
+/// 10 s at walking pace (a 3 m rise climbed at roughly 0.3 m/s, the usual
+/// rate on domestic stairs). Up and down take the same time for now.
+/// Provisional, to calibrate with lifts and taller buildings.
+pub const STAIR_MM_PER_STOREY: i64 = 13_000;
 /// Deck height of a raised road and the length of each ramp.
 pub const BRIDGE_Z_MM: i64 = 5_000;
 pub const RAMP_MM: i64 = 20_000;
@@ -613,7 +618,13 @@ impl World {
                         None => {
                             let pz = PosMm::new(p.x, p.y, f as i64 * STOREY_MM);
                             let n = g.add_node(pz, &format!("floor {f} landing"));
-                            g.add_edge(below, n, EdgeKind::Stair, &format!("{} stair", def.name));
+                            g.add_timed_edge(
+                                below,
+                                n,
+                                EdgeKind::Stair,
+                                &format!("{} stair", def.name),
+                                STAIR_MM_PER_STOREY,
+                            );
                             spots.insert((a.x, a.y, f), n);
                             n
                         }

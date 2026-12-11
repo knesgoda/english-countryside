@@ -2,6 +2,7 @@
 //! playable village slice. No rendering, windowing or engine dependency.
 
 pub mod acceptance;
+pub mod audit;
 pub mod blank;
 pub mod bodies;
 pub mod bus;
@@ -20,10 +21,13 @@ pub mod life;
 pub mod lights;
 pub mod logistics;
 pub mod model;
+pub mod paired;
 pub mod persist;
 pub mod settlement;
+pub mod t04;
 pub mod t05;
 pub mod t07;
+pub mod t22;
 pub mod t30;
 pub mod t31;
 pub mod town;

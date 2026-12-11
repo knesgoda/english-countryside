@@ -1,6 +1,27 @@
 # Status
 
-## Section 10: people, dogs and vehicles take up real space (SYS-27 COL-01, T-31 G1): in review
+## Section 11: shops with homes above them, timed stairs, mid-trip replay (T-22 G1, T-04 G1): in review
+
+Branch `g1/prep`. Design, numbers, G1 notes and evidence: `docs/sections/g1_structure_replay.md`.
+
+1. Stairs take 10 s a storey (13 m of level walking each); someone on the stairs is part way up them, and
+   the person panel says so. The village shop's flat now has a stair (its door was at street level).
+2. Three read-only audits: ways cross only at a junction or one over the other; upstairs homes are reached
+   only by stairs a storey at a time; shops and the homes above keep separate occupants, doors and books.
+3. The paired reference worlds, both built by ordinary commands: a village (90 people) and a dense
+   district (3,244 people), each with shops with homes above, a bus stop and a footbridge.
+4. T-22 G1 (`ec_headless t22`): 20 of 20, including every walk down from upstairs checked at each landing
+   (5,471 checks in the district), the older fixture worlds, and six faults put in by hand all caught.
+5. T-04 G1 (`ec_headless t04`): 7 of 7. People caught on the stairs, walking, on the bus and driving to the
+   towns are saved, loaded and replayed from the journal; all three copies agree every second and at the
+   end of the day.
+6. The G0 village is now fixture v2: the audit found its flat had no stairs and Mill Lane ran through a
+   house. Acceptance 23 of 23, hash 9dbdd319df11ba21 -> c0ff95a6546aab60. T-05 15 of 15, T-07 14 of 14
+   (hashes moved: stairs), T-30 and T-31 unchanged. 7 new tests.
+
+Not yet: T-28 G1 (needs partitions), lifts, the T-11 playtest.
+
+## Section 10: people, dogs and vehicles take up real space (SYS-27 COL-01, T-31 G1): merged to main (PR #10)
 
 Branch `sys27/contact`. Design, numbers, G1 notes and evidence: `docs/sections/sys27_contact.md`.
 
