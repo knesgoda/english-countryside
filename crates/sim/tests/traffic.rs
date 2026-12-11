@@ -699,7 +699,7 @@ fn traffic_lights_change_for_each_approach_in_turn() {
     // for Mark's side, which comes first in turn.
     assert_eq!(w.aspect(j, east), Some(Aspect::Amber));
     let save = w.save_string();
-    let mut entered = vec![None; 2];
+    let mut entered = [None; 2];
     let ids = [car_of(&w, main), car_of(&w, ann)];
     while entered.iter().any(Option::is_none) {
         assert!(w.tick < line + 120);
