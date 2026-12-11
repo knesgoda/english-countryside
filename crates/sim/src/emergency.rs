@@ -110,7 +110,7 @@ impl Hurt {
             Hurt::Unhurt => "unhurt",
             Hurt::Minor => "minor injury",
             Hurt::Serious => "serious injury",
-            Hurt::Fatal => "fatal",
+            Hurt::Fatal => "killed",
         }
     }
 }
@@ -560,6 +560,31 @@ pub fn risk(rel_mm_s: i64, age: Option<u32>) -> (i64, i64) {
     (severe, death)
 }
 
+/// "an ambulance", "3 ambulances and the police".
+fn asked_for(needs: &[Need]) -> String {
+    let mut parts: Vec<String> = Vec::new();
+    for s in [Service::Ambulance, Service::Police, Service::AnimalRescue] {
+        let n = needs.iter().filter(|x| x.service == s).count();
+        if n == 0 {
+            continue;
+        }
+        parts.push(match (s, n) {
+            (_, 1) => s.label().to_string(),
+            (Service::Ambulance, n) => format!("{n} ambulances"),
+            (Service::Police, n) => format!("{n} police cars"),
+            (Service::AnimalRescue, n) => format!("{n} animal rescue vans"),
+        });
+    }
+    match parts.len() {
+        0 => "nothing".into(),
+        1 => parts.remove(0),
+        _ => {
+            let last = parts.pop().unwrap();
+            format!("{} and {last}", parts.join(", "))
+        }
+    }
+}
+
 fn day_of(t: Tick) -> u64 {
     t / TICKS_PER_DAY + 1
 }
@@ -667,7 +692,7 @@ impl World {
         let ci = match open {
             Some(ci) => ci,
             None => {
-                let Some(scene) = self.scene_of(i.vehicle, i.at, i.pos, &i.place) else {
+                let Some(scene) = self.scene_of(i.vehicle, i.at, i.at_milli, i.pos, &i.place) else {
                     return;
                 };
                 let id = CaseId(self.emergency.cases.len() as u32);
@@ -721,9 +746,12 @@ impl World {
     }
 
     /// Where on the roads vehicle `id` was at `t` (its front).
-    fn scene_of(&self, id: MoverId, t: Tick, pos: PosMm, place: &str) -> Option<Scene> {
+    fn scene_of(&self, id: MoverId, t: Tick, milli: u32, pos: PosMm, place: &str) -> Option<Scene> {
         let (route, _) = self.mover_route_ref(id)?;
-        let d = self.mover_mm_at(id, t)?;
+        // The vehicle's front at the moment of impact.
+        let d0 = self.mover_mm_at(id, t)?;
+        let d1 = self.mover_mm_at(id, t + 1).unwrap_or(d0);
+        let d = d0 + (d1 - d0) * milli as i64 / 1000;
         let mut cum = 0;
         for (i, e) in route.edges.iter().enumerate() {
             let ed = self.graph.edge(*e);
@@ -926,6 +954,34 @@ impl World {
         let id = self.emergency.cases[ci].id;
         self.log(format!("{id} {text}"));
         self.emergency.cases[ci].notes.push(Note { at: now, text });
+    }
+
+    /// Is `a` stopped at the scene of an open case (hurt, or staying with
+    /// someone who is)?
+    pub fn at_scene(&self, a: Actor) -> bool {
+        self.emergency.cases.iter().any(|c| {
+            c.open()
+                && c
+                    .casualties
+                    .iter()
+                    .any(|x| x.actor == a && x.state == CasState::Down)
+        })
+    }
+
+    /// Are the adults of child `rid`'s household all in an ambulance or in
+    /// hospital (and at least one of them is)?
+    pub fn carers_in_care(&self, rid: ResidentId) -> bool {
+        if self.emergency.cases.is_empty() {
+            return false;
+        }
+        let h = self.resident(rid).household;
+        let adults: Vec<&Resident> = self.households[h.index()]
+            .members
+            .iter()
+            .map(|m| self.resident(*m))
+            .filter(|m| is_adult(m.age) && m.state != ResState::Gone)
+            .collect();
+        !adults.is_empty() && adults.iter().all(|m| matches!(m.state, ResState::Care { .. }))
     }
 
     /// Is dog `d` away from home because of a case?
@@ -1240,13 +1296,13 @@ impl World {
             MoverId::Bus(_) => "the bus driver".into(),
             MoverId::Service(_) => "the crew".into(),
         };
-        let asked: Vec<&str> = needs.iter().map(|n| n.service.label()).collect();
+        let asked = asked_for(&needs);
         self.emergency.stats.calls += 1;
         self.emergency.stats.asked += needs.len() as u32;
         let c = &mut self.emergency.cases[ci];
         c.reported = Some(now);
         c.needs = needs;
-        self.case_note(ci, format!("999 call by {caller}, asking for {}", asked.join(", ")));
+        self.case_note(ci, format!("999 call by {caller}, asking for {asked}"));
         self.case_check_clear(ci);
     }
 
@@ -1280,7 +1336,7 @@ impl World {
                 }
                 let n = &mut self.emergency.cases[ci].needs[k];
                 n.why = why.clone();
-                self.case_note(ci, format!("{} cannot come yet: {why}", service.label()));
+                self.case_note(ci, format!("{} must wait: {why}", service.label()));
             }
         }
     }
@@ -1313,13 +1369,19 @@ impl World {
         if ed.removed {
             return Err("the road where it happened has gone".into());
         }
+        // A road closed for a while (works) does not stop a vehicle being
+        // sent: it waits at the edge of the village until it can get in.
         let ok = [ed.a, ed.b].into_iter().any(|n| {
-            n == b || self.graph.route(b, n, crate::geo::Mode::Car).is_ok()
+            n == b
+                || self
+                    .graph
+                    .route_through_closures(b, n, crate::geo::Mode::Car)
+                    .is_some()
         });
         if ok {
             Ok(())
         } else {
-            Err("there is no open road to the scene from the county road".into())
+            Err("there is no road to the scene from the county road".into())
         }
     }
 
@@ -1337,13 +1399,18 @@ impl World {
             .responders
             .iter()
             .filter(|r| r.service == s)
-            .map(|r| match &r.job {
-                Some(j) if j.home => format!("{} is taking someone home", r.name),
-                Some(j) => format!("{} is at {}", r.name, j.case),
-                None => format!("{} is on its way back to base", r.name),
-            })
+            .map(|r| format!("{} {}", r.name, self.responder_doing(r)))
             .collect();
-        format!("every vehicle is busy ({})", busy.join("; "))
+        let n = busy.len();
+        format!(
+            "{} busy ({})",
+            match n {
+                1 => "the only one in the county is".to_string(),
+                2 => "both in the county are".to_string(),
+                _ => format!("all {n} in the county are"),
+            },
+            busy.join("; ")
+        )
     }
 
     /// Casualties of `ci` ready to come home: send a free vehicle for

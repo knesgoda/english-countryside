@@ -536,6 +536,10 @@ impl World {
             };
             let ok = match &c.state {
                 ResState::Gone => true,
+                // At the scene of a collision, the crews and the police look
+                // after them; while every adult of theirs is in hospital,
+                // others do (provisional: no carer is modelled yet).
+                _ if self.at_scene(Actor::Resident(c.id)) || self.carers_in_care(c.id) => true,
                 ResState::At(p) => {
                     self.school_cares(*p) || self.carers_present(c.id, *p, None) || fetching(*p)
                 }

@@ -390,7 +390,14 @@ impl World {
             }
             let close = matches!(k.rel, Rel::Partner | Rel::Parent | Rel::Child);
             let o = &mut self.residents[k.who.index()];
-            o.exception(tick, format!("{name}, their {}, died", k.rel.label()));
+            // A sudden death is told as it happened ("was killed in a road
+            // collision on ..."); old age and illness as "died".
+            let how = if cause.starts_with("killed") {
+                format!("was {cause}")
+            } else {
+                "died".to_string()
+            };
+            o.exception(tick, format!("{name}, their {}, {how}", k.rel.label()));
             o.wellbeing = (o.wellbeing - if close { 150 } else { 80 }).max(0);
         }
         self.log(format!("{rid} {name} died aged {age} ({cause})"));

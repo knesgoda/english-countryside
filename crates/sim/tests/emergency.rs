@@ -13,16 +13,8 @@ fn explore_minor() {
 
 #[test]
 #[ignore]
-fn explore_serious() {
-    for l in t31g2::explore(Hurt::Serious, 12) {
-        println!("{l}");
-    }
+fn explore_report() {
+    let rep = t31g2::report(t31g2::SEED);
+    println!("{}", t31g2::markdown(&rep, "dev", "-"));
 }
 
-#[test]
-#[ignore]
-fn debug_leave() {
-    for l in t31g2::debug_leave() {
-        println!("{l}");
-    }
-}

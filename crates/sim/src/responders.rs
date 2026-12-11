@@ -158,11 +158,56 @@ impl World {
                     self.responder_leg_end(u);
                 }
             }
-            Stage::OnScene => self.responder_leave_scene(u),
+            Stage::OnScene => {
+                if !self.police_stay(u) {
+                    self.responder_leave_scene(u)
+                }
+            }
             Stage::AtHome => self.responder_after_home(u),
             Stage::ToTowns => self.responder_in_towns(u),
             Stage::Handover => self.responder_free(u),
         }
+    }
+
+    /// The police stay at the scene while anyone hurt is still in the road
+    /// waiting for an ambulance. True if they stay.
+    fn police_stay(&mut self, u: ResponderId) -> bool {
+        let r = &self.emergency.responders[u.index()];
+        if r.service != Service::Police {
+            return false;
+        }
+        let Some(job) = r.job.clone() else {
+            return false;
+        };
+        let ci = job.case.index();
+        let down: Vec<Actor> = self.emergency.cases[ci]
+            .casualties
+            .iter()
+            .filter(|x| {
+                x.state == CasState::Down
+                    && x.incident.is_some()
+                    && x.hurt >= Hurt::Minor
+                    && matches!(x.actor, Actor::Resident(_))
+            })
+            .map(|x| x.actor)
+            .collect();
+        if down.is_empty() {
+            return false;
+        }
+        if self.emergency.responders[u.index()].note.is_empty() {
+            let names: Vec<String> = down.iter().map(|a| self.actor_name(*a)).collect();
+            self.case_note(
+                ci,
+                format!(
+                    "the police stay with {} until an ambulance comes",
+                    names.join(" and ")
+                ),
+            );
+            self.emergency.responders[u.index()].note = "staying at the scene".into();
+        }
+        let now = self.tick;
+        self.responder_wake(u, now + MIN);
+        true
     }
 
     /// The node where the county road meets the village roads.
