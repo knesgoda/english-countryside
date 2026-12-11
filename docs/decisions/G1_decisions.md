@@ -8,7 +8,7 @@ playtest with people who have never seen the game, and Kevin's call that it pass
 |---|---|---|---|
 | 1 | Economy | Prices stay in 2026 pounds until eras exist, then scale by era. | Heritage (G2): eras and price scaling |
 | 2 | Economy | The state support floor stays the default (nobody starves); harsher hardship comes later as an optional rule. | Later rules options |
-| 3 | Economy | Building costs money from G2, once the parish has a budget: public works are paid by the parish; Creative stays free. | Next G2 economy section: parish budget and building costs |
+| 3 | Economy | Building costs money from G2, once the parish has a budget: public works are paid by the parish; Creative stays free. | Section 24 (`docs/sections/sys09_public_works.md`) |
 | 4 | Lifecycle | Growth of about 2% a year and the young adults leaving stay provisional, tuned after real players have watched a village age. | After playtests |
 | 5 | Lifecycle | Households arrive on their own at G2 once the region has housing demand; couples separating comes later. | G2 regional economy section |
 | 6 | Lifecycle | Funerals and a churchyard come with heritage, when the church is built. | Heritage (G2) |

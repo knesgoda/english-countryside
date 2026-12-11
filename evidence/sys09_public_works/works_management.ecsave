@@ -1,0 +1,242 @@
+ECSAVE 2 18
+meta 31 6814e2a6bad16fd8
+geography 2430 22aefa8497120573
+built 1946 7e973119f1c5a464
+economy 1959 b4ac814480d33f2a
+folk 231 89f8108f372f9780
+logistics 6 5b920ea7ab80d86f
+journal 3933 db573db995e002b0
+events 133 3a4d81121364ae9b
+construction 164 ddf94e1dea8b65c5
+network 1071 08a6fd7470bb1689
+finance 302 9745bc35e5b8dcdc
+life 53 30dfe038623e4590
+transport 23 f7c22e4eae4d667a
+bus 188 6e189e4be76cb831
+traffic 56 0151aa9bf34442c2
+walkers 17 f3dfed05e3f9cf97
+contact 56 ae3b75e5a942e2df
+works 1223 29b0b20146e042e9
+259484746514433 410460 0 0 760
+graph2 28 0 400000 0 0 "county%20boundary 1 300000 0 0 "end%20of%20the%20regional%20road 2 100000 0 0 "junction 3 200000 0 0 "junction 4 200000 160000 0 "junction 5 160000 0 0 "junction 6 160000 -60000 0 "junction 7 240000 200000 0 "junction 8 110000 6000 0 "front%20door 9 110000 0 0 "doorstep 10 122000 6000 0 "front%20door 11 122000 0 0 "doorstep 12 134000 6000 0 "front%20door 13 134000 0 0 "doorstep 14 110000 -6000 0 "front%20door 15 122000 -6000 0 "front%20door 16 134000 -6000 0 "front%20door 17 146000 6000 0 "shop%20front 18 146000 0 0 "doorstep 19 152500 6000 0 "flat%20door 20 152500 0 0 "doorstep 21 152500 6000 3000 "floor%201%20landing 22 148000 18000 0 "goods-in 23 230000 6000 0 "school%20gate 24 230000 0 0 "doorstep 25 230000 -6000 0 "surgery%20door 26 265000 5000 0 "kerb 27 265000 0 0 "doorstep
+35 0 0 1 0 100000 "Regional%20road - 0 - 1 1 2 0 200000 "Road%201 - 1 + 0 2 1 3 0 100000 "Road%201 - 1 + 0 3 3 2 0 100000 "Road%201 - 1 + 0 4 3 4 0 160000 "Road%202 - 0 + 1 5 3 5 0 40000 "Road%201 - 0 + 0 6 5 2 0 60000 "Road%201 - 1 + 0 7 5 6 2 60000 "Service%20lane%201 - 0 + 2 8 4 7 1 56568 "Footpath%201 - 0 + 3 9 5 9 0 50000 "Road%201 - 1 + 0 10 9 2 0 10000 "Road%201 - 0 + 0 11 8 9 1 6000 "Cottage%20path - 0 - 12 5 11 0 38000 "Road%201 - 1 + 0 13 11 9 0 12000 "Road%201 - 0 + 0 14 10 11 1 6000 "Cottage%20path - 0 - 15 5 13 0 26000 "Road%201 - 1 + 0 16 13 11 0 12000 "Road%201 - 0 + 0 17 12 13 1 6000 "Cottage%20path - 0 - 18 14 9 1 6000 "Cottage%20path - 0 - 19 15 11 1 6000 "Cottage%20path - 0 - 20 16 13 1 6000 "Cottage%20path - 0 - 21 5 18 0 14000 "Road%201 - 1 + 0 22 18 13 0 12000 "Road%201 - 0 + 0 23 17 18 1 6000 "Village%20shop%20path - 0 - 24 5 20 0 7500 "Road%201 - 0 + 0 25 20 18 0 6500 "Road%201 - 0 + 0 26 19 20 1 6000 "Village%20shop%20path - 0 - 27 19 21 5 13000 "Village%20shop%20stair - 0 - 28 1 24 0 70000 "Road%201 - 1 + 0 29 24 3 0 30000 "Road%201 - 0 + 0 30 23 24 1 6000 "Village%20school%20path - 0 - 31 25 24 1 6000 "Doctors'%20surgery%20path - 0 - 32 1 27 0 35000 "Road%201 - 0 + 0 33 27 24 0 35000 "Road%201 - 0 + 0 34 26 27 1 5000 "Bus%20stop%20path - 0 -
+10 1 106000 6000 0 114000 15000 0 2 118000 6000 0 126000 15000 0 3 130000 6000 0 138000 15000 0 4 106000 -15000 0 114000 -6000 0 5 118000 -15000 0 126000 -6000 0 6 130000 -15000 0 138000 -6000 0 7 142000 6000 0 154000 18000 0 8 218000 6000 0 242000 22000 0 9 223000 -16000 0 237000 -6000 0 10 263500 5000 0 266500 6500 0 196
+11 Building 0 "The%20wider%20region 1 0 1 0
+Building 1 "Cottage%201 1 1 1 1
+Building 2 "Cottage%202 1 2 1 2
+Building 3 "Cottage%203 1 3 1 3
+Building 4 "Cottage%204 1 4 1 4
+Building 5 "Cottage%205 1 5 1 5
+Building 6 "Cottage%206 1 6 1 6
+Building 7 "Village%20shop%201 2 7 8 4 7 8 9 10
+Building 8 "Village%20school%201 1 9 1 11
+Building 9 "Doctors'%20surgery%201 1 10 1 12
+Building 10 "Bus%20stop%201 1 11 1 13
+
+12 Unit 0 0 0 2 "Road%20to%20the%20region
+Unit 1 1 0 0 "Cottage
+Unit 2 2 0 0 "Cottage
+Unit 3 3 0 0 "Cottage
+Unit 4 4 0 0 "Cottage
+Unit 5 5 0 0 "Cottage
+Unit 6 6 0 0 "Cottage
+Unit 7 7 0 1 "Shop
+Unit 8 7 1 0 "Flat%20above%20the%20shop
+Unit 9 8 0 2 "School
+Unit 10 9 0 2 "Surgery
+Unit 11 10 0 3 "Bus%20shelter
+
+14 AccessPoint 0 0 0 0 0 "regional%20road
+AccessPoint 1 1 1 1 8 "Cottage%201%20front%20door
+AccessPoint 2 2 2 1 10 "Cottage%202%20front%20door
+AccessPoint 3 3 3 1 12 "Cottage%203%20front%20door
+AccessPoint 4 4 4 1 14 "Cottage%204%20front%20door
+AccessPoint 5 5 5 1 15 "Cottage%205%20front%20door
+AccessPoint 6 6 6 1 16 "Cottage%206%20front%20door
+AccessPoint 7 7 7 0 17 "Village%20shop%201%20shop%20front
+AccessPoint 8 7 8 1 19 "Village%20shop%201%20flat%20door
+AccessPoint 9 7 8 1 21 "Village%20shop%201%20flat%20landing
+AccessPoint 10 7 7 2 22 "Village%20shop%201%20goods-in
+AccessPoint 11 8 9 0 23 "Village%20school%201%20school%20gate
+AccessPoint 12 9 10 0 25 "Doctors'%20surgery%201%20surgery%20door
+AccessPoint 13 10 11 0 26 "Bus%20stop%201%20kerb
+
+12 Place 0 "The%20wider%20region 8 0 0 0 0
+Place 1 "Cottage%201 0 1 1 1 8
+Place 2 "Cottage%202 0 2 2 2 10
+Place 3 "Cottage%203 0 3 3 3 12
+Place 4 "Cottage%204 0 4 4 4 14
+Place 5 "Cottage%205 0 5 5 5 15
+Place 6 "Cottage%206 0 6 6 6 16
+Place 7 "Village%20shop%201 1 7 7 7 17
+Place 8 "Village%20shop%201,%20flat%20above%20the%20shop 0 7 8 9 21
+Place 9 "Village%20school%201 5 8 9 11 23
+Place 10 "Doctors'%20surgery%201 12 9 10 12 25
+Place 11 "Bus%20stop%201 11 10 11 13 26
+
+0
+1 Shop 0 "Village%20shop%201 7 7 10 40 0 520 25200 68400 0 0 -
+
+20 LedgerEntry 28800 0 ext parish 300000000 "county%20start-up%20grant%20for%20public%20works -
+LedgerEntry 28800 0 parish ext 16180000 "public%20works:%20Road%201,%20200%20m%20of%20street -
+LedgerEntry 28860 0 parish ext 12944000 "public%20works:%20Road%202,%20160%20m%20of%20street -
+LedgerEntry 28920 0 parish ext 2184000 "public%20works:%20Service%20lane%201,%2060%20m%20of%20service%20lane -
+LedgerEntry 28980 0 parish ext 701443 "public%20works:%20Footpath%201,%2057%20m%20of%20footpath -
+LedgerEntry 29040 0 ext parish 1416384 "infrastructure%20levy:%20Cottage%201%20(Cottage) -
+LedgerEntry 29100 0 ext parish 1416384 "infrastructure%20levy:%20Cottage%202%20(Cottage) -
+LedgerEntry 29160 0 ext parish 1416384 "infrastructure%20levy:%20Cottage%203%20(Cottage) -
+LedgerEntry 29220 0 ext parish 1416384 "infrastructure%20levy:%20Cottage%204%20(Cottage) -
+LedgerEntry 29280 0 ext parish 1416384 "infrastructure%20levy:%20Cottage%205%20(Cottage) -
+LedgerEntry 29340 0 ext parish 1416384 "infrastructure%20levy:%20Cottage%206%20(Cottage) -
+LedgerEntry 29400 1 ext shelf 0 40 "opening%20stock -
+LedgerEntry 29400 0 ext parish 2478672 "infrastructure%20levy:%20Village%20shop%201%20(Village%20shop) -
+LedgerEntry 29460 0 parish ext 149260800 "public%20works:%20Village%20school -
+LedgerEntry 29520 0 parish ext 52360000 "public%20works:%20Doctors'%20surgery -
+LedgerEntry 29580 0 parish ext 1500000 "public%20works:%20Bus%20stop -
+LedgerEntry 29640 0 parish ext 5900000 "public%20works:%20zebra%20crossing%20at%20the%20junction%20of%20Road%201%20and%20Road%202 -
+LedgerEntry 29820 0 parish ext 12500000 "public%20works:%20signal-controlled%20crossing%20at%20the%20junction%20of%20Road%201%20and%20Road%202 -
+LedgerEntry 29880 0 parish ext 21615000 "public%20works:%20traffic%20lights%20at%20the%20junction%20of%20Road%201%20and%20Road%202 -
+LedgerEntry 410400 0 parish ext 1428 "road%20upkeep -
+
+0
+0
+6 Job2 0 7 "Shopkeeper - 25200 68400 63
+Job2 1 7 "Shop%20assistant - 32400 63000 63
+Job2 2 9 "Teacher - 28800 57600 31
+Job2 3 9 "Teacher - 28800 57600 31
+Job2 4 10 "GP - 28800 66600 31
+Job2 5 10 "Receptionist - 28800 66600 31
+
+0
+0
+0
+23 JournalEntry 0 28800 publicworks 2 300000000 1 "public%20works:%20Management;%20the%20parish%20pays,%20or%20the%20work%20waits;%20county%20start-up%20grant%20£3,000,000;%20parish%20account%20£3,000,000
+JournalEntry 1 28800 road2 300000 0 0 100000 0 0 0 - 0 1 "built%20Road%201:%20200%20m;%20public%20works%20£161,800%20from%20the%20parish%20(parish%20now%20£2,838,200)
+JournalEntry 2 28860 road2 200000 0 0 200000 160000 0 0 - 0 1 "built%20Road%202:%20160%20m;%20public%20works%20£129,440%20from%20the%20parish%20(parish%20now%20£2,708,760)
+JournalEntry 3 28920 road2 160000 0 0 160000 -60000 0 2 - 0 1 "built%20Service%20lane%201:%2060%20m;%20public%20works%20£21,840%20from%20the%20parish%20(parish%20now%20£2,686,920)
+JournalEntry 4 28980 road2 200000 160000 0 240000 200000 0 1 - 0 1 "built%20Footpath%201:%2056%20m;%20public%20works%20£7,014.43%20from%20the%20parish%20(parish%20now%20£2,679,905.57)
+JournalEntry 5 29040 building "ec.cottage 110000 6000 0 0 1 "built%20Cottage%201;%20levy%20£14,163.84%20paid%20to%20the%20parish%20by%20the%20builder%20(parish%20now%20£2,694,069.41)
+JournalEntry 6 29100 building "ec.cottage 122000 6000 0 0 1 "built%20Cottage%202;%20levy%20£14,163.84%20paid%20to%20the%20parish%20by%20the%20builder%20(parish%20now%20£2,708,233.25)
+JournalEntry 7 29160 building "ec.cottage 134000 6000 0 0 1 "built%20Cottage%203;%20levy%20£14,163.84%20paid%20to%20the%20parish%20by%20the%20builder%20(parish%20now%20£2,722,397.09)
+JournalEntry 8 29220 building "ec.cottage 110000 -6000 0 2 1 "built%20Cottage%204;%20levy%20£14,163.84%20paid%20to%20the%20parish%20by%20the%20builder%20(parish%20now%20£2,736,560.93)
+JournalEntry 9 29280 building "ec.cottage 122000 -6000 0 2 1 "built%20Cottage%205;%20levy%20£14,163.84%20paid%20to%20the%20parish%20by%20the%20builder%20(parish%20now%20£2,750,724.77)
+JournalEntry 10 29340 building "ec.cottage 134000 -6000 0 2 1 "built%20Cottage%206;%20levy%20£14,163.84%20paid%20to%20the%20parish%20by%20the%20builder%20(parish%20now%20£2,764,888.61)
+JournalEntry 11 29400 building "ec.shop_with_flat 148000 6000 0 0 1 "built%20Village%20shop%201;%20warning:%20goods-in%20has%20no%20cart%20way%20within%2025%20m:%20deliveries%20cannot%20reach%20it%20yet;%20levy%20£24,786.72%20paid%20to%20the%20parish%20by%20the%20builder%20(parish%20now%20£2,789,675.33)
+JournalEntry 12 29460 building "ec.school 230000 6000 0 0 1 "built%20Village%20school%201;%20public%20works%20£1,492,608%20from%20the%20parish%20(parish%20now%20£1,297,067.33)
+JournalEntry 13 29520 building "ec.surgery 230000 -6000 0 2 1 "built%20Doctors'%20surgery%201;%20public%20works%20£523,600%20from%20the%20parish%20(parish%20now%20£773,467.33)
+JournalEntry 14 29580 building "ec.bus_stop 265000 5000 0 0 1 "built%20Bus%20stop%201;%20public%20works%20£15,000%20from%20the%20parish%20(parish%20now%20£758,467.33)
+JournalEntry 15 29640 xing 1 1 1 "XNG-0001%20at%20JCT-0000:%20zebra%20crossing;%20public%20works%20£59,000%20from%20the%20parish%20(parish%20now%20£699,467.33)
+JournalEntry 16 29700 xing 1 0 1 "XNG-0001%20at%20JCT-0000:%20unmarked%20crossing
+JournalEntry 17 29760 xing 1 1 1 "XNG-0001%20at%20JCT-0000:%20zebra%20crossing
+JournalEntry 18 29820 xing 2 2 1 "XNG-0002%20at%20JCT-0000:%20signal-controlled%20crossing;%20public%20works%20£125,000%20from%20the%20parish%20(parish%20now%20£574,467.33)
+JournalEntry 19 29880 jlights 0 1 1 "traffic%20lights%20at%20JCT-0000;%20public%20works%20£216,150%20from%20the%20parish%20(parish%20now%20£358,317.33)
+JournalEntry 20 29940 jlights 0 0 1 "traffic%20lights%20at%20JCT-0000%20switched%20off;%20the%20signs%20apply
+JournalEntry 21 30000 jlights 0 1 1 "traffic%20lights%20at%20JCT-0000
+JournalEntry 22 30060 road2 280000 -60000 0 280000 60000 0 0 - 1 0 "the%20parish%20cannot%20afford%20it:%20Road%203,%2049%20m%20of%20street%20and%2072%20m%20of%20bridge%20costs%20£2,480,528.34%20and%20the%20parish%20has%20£358,317.33
+
+6
+411600 759 busstep 65 1
+411600 760 settle
+414000 758 busleave 5 19
+417600 616 econday 5
+439200 635 lifeday 6
+1015200 757 payday 12
+11 "ec.gateway "ec.cottage "ec.cottage "ec.cottage "ec.cottage "ec.cottage "ec.cottage "ec.shop_with_flat "ec.school "ec.surgery "ec.bus_stop
+Settlement 0 0 1 0 -
+
+4 Road 0 0 "Road%201 300000 0 0 100000 0 0 - 0 0
+Road 1 0 "Road%202 200000 0 0 200000 160000 0 - 0 0
+Road 2 2 "Service%20lane%201 160000 0 0 160000 -60000 0 - 0 0
+Road 3 1 "Footpath%201 200000 160000 0 240000 200000 0 - 0 0
+
+Junctions 2 Junction 0 3 3 0 1 2 1 0
+Junction 1 5 3 3 4 5 0 0
+6 Approach 0 0 29 + 0 1000 0 1 0 0
+Approach 1 0 4 + 1 0 1000 0 1 0
+Approach 2 0 5 + 0 -1000 0 1 0 0
+Approach 3 1 5 + 0 1000 0 1 0 0
+Approach 4 1 24 + 0 -1000 0 1 0 0
+Approach 5 1 7 + 2 0 -1000 0 1 0
+12 Movement 0 0 0 1 2 1 0
+Movement 1 0 0 2 1 1 0
+Movement 2 0 1 0 0 1 0
+Movement 3 0 1 2 2 1 0
+Movement 4 0 2 0 1 1 0
+Movement 5 0 2 1 0 1 0
+Movement 6 1 3 4 1 1 0
+Movement 7 1 3 5 0 1 0
+Movement 8 1 4 3 1 1 0
+Movement 9 1 4 5 2 1 0
+Movement 10 1 5 3 2 1 0
+Movement 11 1 5 4 0 1 0
+6 Crossing 0 0 0 0 0
+Crossing 1 0 1 1 0
+Crossing 2 0 2 2 0
+Crossing 3 1 3 0 0
+Crossing 4 1 4 0 0
+Crossing 5 1 5 0 0
+12 Conflict 0 3 0
+Conflict 0 4 0
+Conflict 0 5 1
+Conflict 1 3 1
+Conflict 2 4 1
+Conflict 3 4 0
+Conflict 6 9 0
+Conflict 6 10 0
+Conflict 6 11 1
+Conflict 7 9 1
+Conflict 8 10 1
+Conflict 9 10 0
+
+Finance 1 1 Business 0 "Village%20shop%201 0 7 + 0 - + 0 0 + Retail 400 4 0 0 0 0 0 "stock%20is%20enough%20for%20now:%2040%20on%20the%20shelf,%200%20coming 0
+WeekBook 0 0 0 0 0 0 0 0 0 0
+WeekBook 0 0 0 0 0 0 0 0 0 0
+
+0 Parish 35830305 ParishBook 0 0 0 0 0 0 0 0
+ParishBook 0 0 0 0 0 1428 0 0
+
+0 0 0 1
+
+Lifecycle 1 0 0 0 0 0 0 1 YearBook 1 0 0 0 0 0 0 0
+
+
+Transport 1 - 0 0 0 0
+
+BusService 1 30 300 1 Bus 0 run 65 1967550 65 "single-decker,%20county%20bus%20company
+1 Run 65 0 410400 0 1 1 Call 11 411613 - - "
+0 0 - 0 1 412886 "
+66 0 0 0 0 BusStats 66 0 0 0 0 0 0
+
+
+Traffic 0 0 0 1 Lights 0 3 0 1 2 0 0 30002 2 0 1 7 30
+
+
+Walkers 1 0 0 0
+
+Contact 410460 0 0 0 0 ContactStats 0 0 0 0 0 0 0 0 0
+
+
+Works 2 1 WorksBook 0 0 0 0
+WorksBook 275145243 0 10976976 300000000
+WorksBook 275145243 0 10976976 300000000
+17 Project 28800 "Road%201,%20200%20m%20of%20street 16180000 0 0
+Project 28860 "Road%202,%20160%20m%20of%20street 12944000 0 0
+Project 28920 "Service%20lane%201,%2060%20m%20of%20service%20lane 2184000 0 0
+Project 28980 "Footpath%201,%2057%20m%20of%20footpath 701443 0 0
+Project 29040 "Cottage%201%20(Cottage) 1416384 1 0
+Project 29100 "Cottage%202%20(Cottage) 1416384 1 0
+Project 29160 "Cottage%203%20(Cottage) 1416384 1 0
+Project 29220 "Cottage%204%20(Cottage) 1416384 1 0
+Project 29280 "Cottage%205%20(Cottage) 1416384 1 0
+Project 29340 "Cottage%206%20(Cottage) 1416384 1 0
+Project 29400 "Village%20shop%201%20(Village%20shop) 2478672 1 0
+Project 29460 "Village%20school 149260800 0 0
+Project 29520 "Doctors'%20surgery 52360000 0 0
+Project 29580 "Bus%20stop 1500000 0 0
+Project 29640 "zebra%20crossing%20at%20the%20junction%20of%20Road%201%20and%20Road%202 5900000 0 0
+Project 29820 "signal-controlled%20crossing%20at%20the%20junction%20of%20Road%201%20and%20Road%202 12500000 0 0
+Project 29880 "traffic%20lights%20at%20the%20junction%20of%20Road%201%20and%20Road%202 21615000 0 0
+1 0 2 Fitted 1 1
+Fitted 2 2
+
+
