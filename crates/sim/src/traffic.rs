@@ -54,6 +54,10 @@ pub fn cross_ticks(turn: Turn) -> Tick {
     }
 }
 
+/// Why a vehicle may not enter yet: when to try again (None: when the
+/// lights change), the reason, and the crossing if people on foot hold it.
+pub(crate) type Blocked = (Option<Tick>, String, Option<CrossingId>);
+
 impl World {
     /// The junctions on `route` where a vehicle starting at `from_mm` must
     /// be let in. A junction whose stop line it has already passed is not
@@ -122,6 +126,8 @@ impl World {
         length_mm: i64,
     ) {
         let now = self.tick;
+        // The first vehicle on the roads: people on foot start to matter.
+        self.walk_tracking_on();
         let old = self.traffic.remove(id);
         let mut m = Mover {
             id,
@@ -355,7 +361,15 @@ impl World {
         }
         match self.may_enter(id, &c) {
             Ok(()) => self.enter_junction(id, &c),
-            Err((retry, why)) => {
+            Err((retry, why, xing)) => {
+                // Giving way to people on foot: counted once for each time
+                // a vehicle stops for them.
+                if let Some(x) = xing {
+                    let before = &self.traffic.mover(id).unwrap().why;
+                    if !before.starts_with(crate::crossings::FOR_PEOPLE) {
+                        self.walkers.stats_mut(x).gave_way += 1;
+                    }
+                }
                 self.traffic.mover_mut(id).unwrap().why = why;
                 match retry {
                     Some(t) => self.traffic_step_at(id, t.max(now + 1)),
@@ -368,7 +382,7 @@ impl World {
 
     /// May `id`, at the head of its approach, enter now? Err with when to
     /// try again (None: when the lights give it green) and why it waits.
-    fn may_enter(&self, id: MoverId, c: &Control) -> Result<(), (Option<Tick>, String)> {
+    fn may_enter(&self, id: MoverId, c: &Control) -> Result<(), Blocked> {
         let now = self.tick;
         let m = self.traffic.mover(id).unwrap();
         let ap = self.junctions.approach(c.approach);
@@ -377,8 +391,13 @@ impl World {
         let lit = self.aspect(c.junction, c.approach);
         if let Some(a) = lit {
             if a != Aspect::Green {
-                return Err((None, format!("waiting at the lights ({})", a.label())));
+                return Err((None, format!("waiting at the lights ({})", a.label()), None));
             }
+        }
+        // People on foot on (or about to step on) a crossing it would use,
+        // or pedestrian lights showing red to traffic.
+        if let Some(b) = self.walkers_block(c) {
+            return Err(b);
         }
         // At a Stop sign each vehicle stops at the line itself: from when it
         // got there, or when the one in front went.
@@ -390,12 +409,17 @@ impl World {
                 return Err((
                     Some(at_line + STOP_DWELL),
                     "stopped at the Stop line".into(),
+                    None,
                 ));
             }
         }
         if let Some(t) = jt.and_then(|j| j.last_in(c.approach)) {
             if now < t + HEADWAY {
-                return Err((Some(t + HEADWAY), "following the vehicle in front".into()));
+                return Err((
+                    Some(t + HEADWAY),
+                    "following the vehicle in front".into(),
+                    None,
+                ));
             }
         }
         let Some(jt) = jt else {
@@ -414,6 +438,7 @@ impl World {
                     "waiting for {} to clear the junction",
                     self.mover_name(x.who)
                 ),
+                None,
             ));
         }
         // Give way to priority traffic about to cross our path. On the main
@@ -441,6 +466,7 @@ impl World {
                 return Err((
                     Some(at.max(now) + 1),
                     format!("giving way to traffic on {}", self.approach_label(a)),
+                    None,
                 ));
             }
         }
@@ -461,6 +487,7 @@ impl World {
                 return Err((
                     Some(now + HEADWAY),
                     "the road ahead is queued back to the junction".into(),
+                    None,
                 ));
             }
         }

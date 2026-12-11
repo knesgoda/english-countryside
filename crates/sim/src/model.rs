@@ -10,3 +10,4 @@ pub use ec_sim_logistics::bus::*;
 pub use ec_sim_logistics::delivery::*;
 pub use ec_sim_logistics::traffic::*;
 pub use ec_sim_logistics::transport::*;
+pub use ec_sim_logistics::walkers::*;

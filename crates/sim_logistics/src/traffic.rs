@@ -257,11 +257,18 @@ pub enum LightState {
     Amber,
     /// Red and amber together: green is next.
     RedAmber,
+    /// Red for every approach; the green man shows at the junction's signal
+    /// crossings.
+    Walk,
+    /// Red for every approach while people already crossing finish.
+    Clear,
 }
 persist_unit_enum!(LightState {
     Green = 0,
     Amber = 1,
-    RedAmber = 2
+    RedAmber = 2,
+    Walk = 3,
+    Clear = 4
 });
 
 /// What one approach sees.
@@ -333,6 +340,7 @@ impl Lights {
             LightState::Green => Aspect::Green,
             LightState::Amber => Aspect::Amber,
             LightState::RedAmber => Aspect::RedAmber,
+            LightState::Walk | LightState::Clear => Aspect::Red,
         }
     }
 }

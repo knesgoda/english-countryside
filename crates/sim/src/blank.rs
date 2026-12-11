@@ -46,6 +46,7 @@ impl World {
             transport: Default::default(),
             bus: Default::default(),
             traffic: Default::default(),
+            walkers: Default::default(),
             trace: vec![],
             trace_enabled: false,
             rejected_motion: 0,

@@ -116,6 +116,17 @@ pub enum Event {
         junction: JunctionId,
         step: u64,
     },
+    /// Someone on foot reaches the kerb at a junction crossing, or looks
+    /// again while waiting there.
+    WalkStep {
+        resident: ResidentId,
+        step: u64,
+    },
+    /// Pedestrian lights (without traffic lights) at a junction change.
+    PelicanStep {
+        junction: JunctionId,
+        step: u64,
+    },
 }
 
 impl Persist for Event {
@@ -222,6 +233,16 @@ impl Persist for Event {
                 e.put(junction);
                 e.u64(*step)
             }
+            Event::WalkStep { resident, step } => {
+                e.tag("walk");
+                e.put(resident);
+                e.u64(*step)
+            }
+            Event::PelicanStep { junction, step } => {
+                e.tag("pelican");
+                e.put(junction);
+                e.u64(*step)
+            }
         }
     }
     fn load(d: &mut Dec) -> Result<Self, DecodeError> {
@@ -278,6 +299,14 @@ impl Persist for Event {
                 step: d.u64()?,
             },
             "lights" => Event::LightsStep {
+                junction: d.get()?,
+                step: d.u64()?,
+            },
+            "walk" => Event::WalkStep {
+                resident: d.get()?,
+                step: d.u64()?,
+            },
+            "pelican" => Event::PelicanStep {
                 junction: d.get()?,
                 step: d.u64()?,
             },
@@ -616,6 +645,8 @@ pub struct World {
     pub bus: BusService,
     /// Cars and buses under junction control (SYS-10 part 2b).
     pub traffic: Traffic,
+    /// People on foot at junction crossings. Empty until crossings matter.
+    pub walkers: Walkers,
     /// Transient human-readable trace. Not part of saved state or the hash.
     pub trace: Vec<String>,
     pub trace_enabled: bool,
@@ -760,6 +791,8 @@ impl World {
             Event::BusWait { resident, since } => self.on_bus_wait(resident, since),
             Event::TrafficStep { mover, step } => self.on_traffic_step(mover, step),
             Event::LightsStep { junction, step } => self.on_lights_step(junction, step),
+            Event::WalkStep { resident, step } => self.on_walk_step(resident, step),
+            Event::PelicanStep { junction, step } => self.on_pelican_step(junction, step),
         }
     }
 
@@ -799,17 +832,29 @@ impl World {
                 self.junctions.set_sign(*approach, *sign)
             }
             Command::SetCrossing { crossing, kind } => {
-                self.junctions.set_crossing(*crossing, *kind)
+                let r = self.junctions.set_crossing(*crossing, *kind);
+                if r.is_ok() {
+                    let j = self.junctions.crossings[crossing.index()].junction;
+                    self.crossings_changed(j);
+                }
+                r
             }
             Command::ResetJunction { junction } => {
                 let r = self.junctions.reset(*junction);
                 if r.is_ok() {
                     self.lights_off(*junction);
                     self.sync_turn_bans();
+                    self.crossings_changed(*junction);
                 }
                 r
             }
-            Command::SetJunctionLights { junction, on } => self.cmd_set_lights(*junction, *on),
+            Command::SetJunctionLights { junction, on } => {
+                let r = self.cmd_set_lights(*junction, *on);
+                if r.is_ok() {
+                    self.crossings_changed(*junction);
+                }
+                r
+            }
             Command::SetTurnAllowed { movement, allowed } => self.cmd_set_turn(*movement, *allowed),
             Command::SetSignalPlan {
                 junction,
@@ -927,6 +972,7 @@ impl World {
             transport: Default::default(),
             bus: Default::default(),
             traffic: Default::default(),
+            walkers: Default::default(),
             trace: Vec::new(),
             trace_enabled: false,
             rejected_motion: 0,

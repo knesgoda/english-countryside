@@ -223,6 +223,51 @@ fn t30_cmd(out: &Path) -> ExitCode {
         )
         .expect("write note");
     }
+    // People on foot: waiting for the green man, and a driver giving way
+    // at a zebra.
+    let f = t30::crossroads_on_foot(t30::T30_SEED);
+    for (c, name) in [
+        (t30::Control::OnFootSignals, "t30_on_foot_signals"),
+        (t30::Control::OnFootZebras, "t30_on_foot_zebras"),
+    ] {
+        let o = t30::run(&f, c, None);
+        let at = if c == t30::Control::OnFootSignals {
+            o.kerb_busiest.0
+        } else {
+            o.yield_busiest.0
+        };
+        let (_, w) = t30::run_world(&f, c, None, Some(at));
+        let mut lines: Vec<String> = w
+            .walkers
+            .walkers
+            .iter()
+            .filter_map(|x| {
+                w.walker_wait_line(x.who)
+                    .map(|l| format!("{} {l}", x.who.0))
+            })
+            .collect();
+        lines.extend(w.traffic.movers.iter().filter_map(|m| {
+            let l = w.mover_wait_line(m.id)?;
+            match m.id {
+                ec_sim::model::MoverId::Car(v) => match w.transport.vehicle(v).state {
+                    ec_sim::model::VehicleState::Driven(r) => Some(format!("{} {l}", r.0)),
+                    _ => None,
+                },
+                _ => None,
+            }
+        }));
+        fs::write(out.join(format!("{name}.ecsave")), w.save_string()).expect("write save");
+        fs::write(
+            out.join(format!("{name}.txt")),
+            format!(
+                "junction {} at {}\n{}\n",
+                f.j.0,
+                ec_sim_core::time::fmt_tick(w.tick),
+                lines.join("\n")
+            ),
+        )
+        .expect("write note");
+    }
     let pass = rep.checks.iter().filter(|c| c.pass).count();
     println!(
         "T-30 G2: {pass} of {} checks pass\nWrote {}",

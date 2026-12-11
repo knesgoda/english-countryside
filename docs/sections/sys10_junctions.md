@@ -5,7 +5,8 @@ turn bans under fixed demand, with throughput, queues and delay measured, determ
 vehicle accounted for). Builds on Section 2 (junctions with signs, crossings and a conflict graph, stored
 but not yet obeyed), Section 6 (cars) and Section 7 (the county bus).
 
-Status: branch `sys10/junctions`, in review.
+Status: merged to main as PR #8 (3115389). Pedestrian crossings followed in Section 9
+(`docs/sections/sys02_crossings.md`).
 
 ## Why this slice next
 

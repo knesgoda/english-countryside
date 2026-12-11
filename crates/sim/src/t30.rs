@@ -14,9 +14,14 @@
 //! check keeps its own records (when each driver set off and arrived, the
 //! longest queue it saw, every junction on every route) and compares them
 //! with what the simulation reports.
+//!
+//! People on foot: the crossroads again, with the same drivers and people
+//! walking from one arm to another through the junction in the same peak,
+//! under unmarked crossings, zebras, pedestrian lights and traffic lights
+//! with a green-man stage.
 
 use crate::acceptance::Check;
-use crate::geo::{EdgeKind, Sign, Turn};
+use crate::geo::{CrossingKind, EdgeKind, Sign, Turn};
 use crate::model::*;
 use crate::settlement::MemberSpec;
 use crate::world::{Command, World};
@@ -55,6 +60,16 @@ pub struct Arm {
     pub home_coming: u32,
 }
 
+/// Someone walking through the junction in the peak.
+#[derive(Clone, Debug)]
+pub struct OnFoot {
+    pub rid: ResidentId,
+    pub arm: usize,
+    pub to_arm: usize,
+    pub dest: PlaceId,
+    pub depart: Tick,
+}
+
 /// A driver in the timetable.
 #[derive(Clone, Debug)]
 pub struct Timed {
@@ -76,6 +91,8 @@ pub struct Fixture {
     pub back: Option<NodeId>,
     pub arms: Vec<Arm>,
     pub timetable: Vec<Timed>,
+    /// People walking through the junction (the people-on-foot fixture).
+    pub walks: Vec<OnFoot>,
     pub region: PlaceId,
 }
 
@@ -92,6 +109,15 @@ pub enum Control {
     LightsPlanChange,
     /// Default signs, and no right turn out of the south lane.
     NoRightTurn,
+    /// Default signs; people cross where they like (unmarked crossings).
+    OnFootUnmarked,
+    /// Default signs, a zebra on every arm.
+    OnFootZebras,
+    /// Default signs, pedestrian lights on every arm.
+    OnFootSignals,
+    /// Traffic lights, with signal crossings on every arm (a green-man
+    /// stage, all traffic on red).
+    OnFootLights,
 }
 
 impl Control {
@@ -102,6 +128,10 @@ impl Control {
             Control::Lights => "Traffic lights (green 7 to 30 s)",
             Control::LightsPlanChange => "Lights, plan changed to 10 to 45 s at 04:07:30",
             Control::NoRightTurn => "Defaults, no right turn out of the south lane",
+            Control::OnFootUnmarked => "Unmarked crossings (defaults)",
+            Control::OnFootZebras => "A zebra on every arm",
+            Control::OnFootSignals => "Pedestrian lights on every arm",
+            Control::OnFootLights => "Traffic lights with a green-man stage",
         }
     }
 }
@@ -137,6 +167,22 @@ pub struct Outcome {
     pub end: Tick,
     /// When the most vehicles were queued at the junction, and how many.
     pub busiest: (Tick, usize),
+    /// People on foot: how many set off and arrived, roads they were to
+    /// cross at the junction (from their routes) and crossings counted
+    /// there, time lost waiting at the kerb (total and worst), vehicles
+    /// giving way to them, and green-man stages.
+    pub walkers: usize,
+    pub walked: usize,
+    pub legs_planned: u64,
+    pub legs_crossed: u64,
+    pub walk_wait: Tick,
+    pub walk_worst: Tick,
+    pub gave_way: u64,
+    pub walk_stages: u64,
+    /// When the most people waited at the kerb, and how many; when the most
+    /// vehicles were held for people on foot, and how many.
+    pub kerb_busiest: (Tick, usize),
+    pub yield_busiest: (Tick, usize),
 }
 
 fn road(w: &mut World, a: (i64, i64), b: (i64, i64)) {
@@ -199,6 +245,7 @@ fn build(
     north: bool,
     back_lane: bool,
     demand: [(u32, u32); 3],
+    on_foot: u32,
 ) -> Fixture {
     let mut w = World::blank(seed);
     w.submit(Command::SetSettlement {
@@ -320,6 +367,60 @@ fn build(
             });
         }
     }
+    // People on foot: one in each of the next empty homes along each arm,
+    // walking to a home on another arm, timed to reach the junction in the
+    // peak.
+    let mut walks = Vec::new();
+    if on_foot > 0 {
+        let spare: Vec<Vec<PlaceId>> = arms
+            .iter()
+            .map(|a| {
+                let used = ((a.out + a.home_coming) as usize).div_ceil(2);
+                a.homes[used..].to_vec()
+            })
+            .collect();
+        let gap = WINDOW / on_foot as Tick;
+        let jn = w.junctions.junctions[j.index()].node;
+        let jpos = w.graph.node(jn).pos;
+        for (ai, homes) in spare.iter().enumerate() {
+            assert!(
+                homes.len() >= on_foot as usize,
+                "{}: spare homes",
+                arms[ai].name
+            );
+            for i in 0..on_foot as usize {
+                let home = homes[i];
+                let first = w.residents.len() as u32;
+                w.submit(Command::InviteHousehold {
+                    home,
+                    surname: format!("Walker {}", walks.len() + 1),
+                    members: vec![MemberSpec {
+                        given: "Robin".into(),
+                        age: 30,
+                        job: None,
+                        sociable: Some(0),
+                    }],
+                    kin: None,
+                })
+                .expect("invite a walker");
+                let to_arm = (ai + 1 + i % (arms.len() - 1)) % arms.len();
+                let dest = spare[to_arm][(i / 2) % on_foot as usize];
+                // Reach the junction a slot into the window.
+                let hp = w.graph.node(w.place(home).node).pos;
+                let dist = (hp.x - jpos.x).abs() + (hp.y - jpos.y).abs();
+                let lead = (dist / crate::folk::WALK_MM_PER_TICK) as Tick;
+                let jitter = mix(seed ^ 0x0F00 ^ ((ai as u64) << 32) ^ i as u64) % (gap / 2).max(1);
+                walks.push(OnFoot {
+                    rid: ResidentId(first),
+                    arm: ai,
+                    to_arm,
+                    dest,
+                    depart: (peak + i as Tick * gap + jitter).saturating_sub(lead),
+                });
+            }
+        }
+        walks.sort_by_key(|x| (x.depart, x.rid));
+    }
     w.run_until(at(1, 1, 0));
     for t in &timetable {
         let h = w.resident(t.rid).household;
@@ -352,6 +453,7 @@ fn build(
         back,
         arms,
         timetable,
+        walks,
         region,
     }
 }
@@ -363,6 +465,7 @@ pub fn rural(seed: u64) -> Fixture {
         false,
         false,
         [(30, 12), (24, 12), (0, 0)],
+        0,
     )
 }
 
@@ -373,6 +476,20 @@ pub fn crossroads(seed: u64) -> Fixture {
         true,
         true,
         [(60, 24), (40, 16), (40, 16)],
+        0,
+    )
+}
+
+/// People on foot at the busy crossroads: the same drivers, and eight
+/// people from each arm walking through the junction to another arm.
+pub fn crossroads_on_foot(seed: u64) -> Fixture {
+    build(
+        "Busy crossroads with people on foot",
+        seed,
+        true,
+        true,
+        [(60, 24), (40, 16), (40, 16)],
+        8,
     )
 }
 
@@ -447,12 +564,52 @@ pub fn run_world(
                 },
             )
         }
+        Control::OnFootUnmarked => {}
+        Control::OnFootZebras | Control::OnFootSignals | Control::OnFootLights => {
+            if control == Control::OnFootLights {
+                set(
+                    &mut w,
+                    Command::SetJunctionLights {
+                        junction: j,
+                        on: true,
+                    },
+                );
+            }
+            let kind = if control == Control::OnFootZebras {
+                CrossingKind::Zebra
+            } else {
+                CrossingKind::Signal
+            };
+            let xs: Vec<CrossingId> = w
+                .junctions
+                .crossings
+                .iter()
+                .filter(|c| c.junction == j && !c.removed)
+                .map(|c| c.id)
+                .collect();
+            for c in xs {
+                set(&mut w, Command::SetCrossing { crossing: c, kind });
+            }
+        }
     }
     let peak = at(1, PEAK.0, PEAK.1);
-    let start = f.timetable[0].depart.min(peak);
+    let start = f.timetable[0]
+        .depart
+        .min(peak)
+        .min(f.walks.first().map_or(peak, |x| x.depart));
     w.run_until(start);
     let aps = w.junctions.junctions[j.index()].approaches.clone();
     let s0: Vec<ApproachStats> = aps.iter().map(|a| w.traffic.stats(*a)).collect();
+    let xings: Vec<CrossingId> = aps
+        .iter()
+        .filter_map(|a| w.junctions.crossing_on(*a).map(|c| c.id))
+        .collect();
+    let x0: Vec<CrossingStats> = xings.iter().map(|c| w.walkers.stats(*c)).collect();
+    out.walkers = f.walks.len();
+    // Per walker: free arrival, arrival.
+    let mut walk_free: BTreeMap<ResidentId, Tick> = BTreeMap::new();
+    let mut walk_in: BTreeMap<ResidentId, Tick> = BTreeMap::new();
+    let mut next_walk = 0usize;
     let greens0 = w.traffic.lights(j).map_or(0, |l| l.greens);
     let mut longest_q = vec![0usize; aps.len()];
     // Per driver: free-flow arrival, set-off tick, arrival tick.
@@ -511,7 +668,38 @@ pub fn run_world(
                     .push(format!("{}: {e}", w.resident(t.rid).name)),
             }
         }
+        while next_walk < f.walks.len() && f.walks[next_walk].depart <= now {
+            let x = &f.walks[next_walk];
+            next_walk += 1;
+            match w.walk_now(x.rid, x.dest, &[]) {
+                Ok(()) => {
+                    let ResState::Walking(tr) = &w.resident(x.rid).state else {
+                        unreachable!()
+                    };
+                    walk_free.insert(x.rid, tr.arrive);
+                    out.legs_planned += w
+                        .walk_kerbs(&tr.route)
+                        .iter()
+                        .filter(|k| k.junction == j)
+                        .map(|k| k.legs.len() as u64)
+                        .sum::<u64>();
+                }
+                Err(e) => out
+                    .not_set_off
+                    .push(format!("{} (on foot): {e}", w.resident(x.rid).name)),
+            }
+        }
         w.run_until(now + 1);
+        // Arrived this second.
+        let came: Vec<ResidentId> = walk_free
+            .keys()
+            .filter(|r| !walk_in.contains_key(r))
+            .filter(|r| matches!(w.resident(**r).state, ResState::At(_)))
+            .copied()
+            .collect();
+        for rid in came {
+            walk_in.insert(rid, now);
+        }
         let v = w.vehicle_violations();
         if !v.is_empty() && out.violations.len() < 20 {
             out.violations
@@ -526,6 +714,29 @@ pub fn run_world(
             }
             if all > out.busiest.1 {
                 out.busiest = (w.tick, all);
+            }
+        }
+        if !f.walks.is_empty() {
+            let at_kerb = w
+                .walkers
+                .walkers
+                .iter()
+                .filter(|x| x.held && x.kerb().is_some_and(|k| k.junction == j))
+                .count();
+            if at_kerb > out.kerb_busiest.1 {
+                out.kerb_busiest = (w.tick, at_kerb);
+            }
+            let held = w
+                .traffic
+                .movers
+                .iter()
+                .filter(|m| {
+                    m.why.starts_with(crate::crossings::FOR_PEOPLE)
+                        || m.why.starts_with("stopped at the pedestrian")
+                })
+                .count();
+            if held > out.yield_busiest.1 {
+                out.yield_busiest = (w.tick, held);
             }
         }
         if stop_at == Some(w.tick) {
@@ -544,7 +755,10 @@ pub fn run_world(
                 arrived.insert(*rid, w.tick);
             }
         }
-        let done = next >= f.timetable.len() && arrived.len() == set_off.len();
+        let done = next >= f.timetable.len()
+            && arrived.len() == set_off.len()
+            && next_walk >= f.walks.len()
+            && walk_in.len() == walk_free.len();
         if done || w.tick >= limit {
             break;
         }
@@ -591,6 +805,18 @@ pub fn run_world(
         }
     }
     out.greens = w.traffic.lights(j).map_or(0, |l| l.greens) - greens0;
+    out.walked = walk_in.len();
+    for (rid, t) in &walk_in {
+        let d = t.saturating_sub(walk_free[rid]);
+        out.walk_wait += d;
+        out.walk_worst = out.walk_worst.max(d);
+    }
+    for (c, s0) in xings.iter().zip(&x0) {
+        let s = w.walkers.stats(*c);
+        out.legs_crossed += s.across - s0.across;
+        out.gave_way += s.gave_way - s0.gave_way;
+        out.walk_stages = out.walk_stages.max(s.walk_stages - s0.walk_stages);
+    }
     let inv = w.check_invariants();
     out.violations.extend(inv);
     out.final_hash = w.state_hash();
@@ -655,6 +881,15 @@ pub fn report(seed: u64) -> T30Report {
                 Control::NoRightTurn,
             ],
         ),
+        (
+            crossroads_on_foot(seed),
+            vec![
+                Control::OnFootUnmarked,
+                Control::OnFootZebras,
+                Control::OnFootSignals,
+                Control::OnFootLights,
+            ],
+        ),
     ];
     let peak = at(1, PEAK.0, PEAK.1);
     for (f, controls) in fixtures {
@@ -669,17 +904,31 @@ pub fn report(seed: u64) -> T30Report {
             })
             .collect::<Vec<_>>()
             .join("; ");
+        let demand = if f.walks.is_empty() {
+            demand
+        } else {
+            format!(
+                "{demand}; and {} people on foot, {} from each arm, walking to another arm through the junction",
+                f.walks.len(),
+                f.walks.len() / f.arms.len()
+            )
+        };
         let mut outs = Vec::new();
         for c in controls {
             let o = run(&f, c, None);
             let again = run(&f, c, None);
             let via_save = run(&f, c, Some(peak + WINDOW / 3));
             let tag = format!("{}, {}", f.name, c.label());
+            let on_foot = if o.walkers > 0 {
+                format!(", {} of {} on foot", o.walked, o.walkers)
+            } else {
+                String::new()
+            };
             rep.check(
                 &format!("{tag}: everyone set off and arrived"),
-                o.not_set_off.is_empty() && o.arrived == o.drivers,
+                o.not_set_off.is_empty() && o.arrived == o.drivers && o.walked == o.walkers,
                 format!(
-                    "{} of {} arrived by {}{}",
+                    "{} of {} drivers{on_foot} arrived by {}{}",
                     o.arrived,
                     o.drivers,
                     fmt_tick(o.end),
@@ -708,6 +957,16 @@ pub fn report(seed: u64) -> T30Report {
                     o.passes_on_map, o.passes_controlled
                 ),
             );
+            if o.walkers > 0 {
+                rep.check(
+                    &format!("{tag}: every road crossed on foot was counted at its crossing"),
+                    o.legs_planned == o.legs_crossed,
+                    format!(
+                        "{} roads to cross on the walkers' routes, {} crossings counted",
+                        o.legs_planned, o.legs_crossed
+                    ),
+                );
+            }
             rep.check(
                 &format!("{tag}: deterministic, and through a save mid-peak"),
                 o.final_hash == again.final_hash && o.final_hash == via_save.final_hash,
@@ -794,6 +1053,45 @@ pub fn report(seed: u64) -> T30Report {
             cross_signs.south_out_route_m
         ),
     );
+    // People on foot.
+    let unmarked = find(&rep, 2, Control::OnFootUnmarked);
+    let zebras = find(&rep, 2, Control::OnFootZebras);
+    let signals = find(&rep, 2, Control::OnFootSignals);
+    let walk_lights = find(&rep, 2, Control::OnFootLights);
+    let per = |o: &Outcome| tenths(o.walk_wait, o.walked as u64);
+    rep.check(
+        "On foot: at zebras people wait less, and drivers give way more, than at unmarked crossings",
+        zebras.walk_wait < unmarked.walk_wait && zebras.gave_way > unmarked.gave_way,
+        format!(
+            "mean wait {}s at zebras against {}s unmarked; drivers gave way {} times against {}",
+            per(&zebras),
+            per(&unmarked),
+            zebras.gave_way,
+            unmarked.gave_way
+        ),
+    );
+    let cycle =
+        crate::crossings::PEL_CLEAR + crate::crossings::PEL_TRAFFIC + crate::crossings::PEL_AMBER;
+    rep.check(
+        "On foot: pedestrian lights stop the traffic for the green man, and nobody waits more than a cycle",
+        signals.walk_stages > 0 && signals.walk_worst <= cycle + crate::traffic::HEADWAY * 2,
+        format!(
+            "{} green men; worst wait {}s (a cycle from the end of a green man is {}s, plus a vehicle clearing the crossing)",
+            signals.walk_stages, signals.walk_worst, cycle
+        ),
+    );
+    rep.check(
+        "On foot: traffic lights give people a stage of their own, at a cost to drivers",
+        walk_lights.walk_stages > 0
+            && walk_lights.delay * (lights.arrived.max(1) as Tick)
+                > lights.delay * (walk_lights.arrived.max(1) as Tick),
+        format!(
+            "{} green-man stages; mean driver delay {}s against {}s at the lights without them",
+            walk_lights.walk_stages,
+            tenths(walk_lights.delay, walk_lights.arrived as u64),
+            tenths(lights.delay, lights.arrived as u64)
+        ),
+    );
     rep
 }
 
@@ -860,7 +1158,27 @@ pub fn markdown(rep: &T30Report, build: &str, wall: &str) -> String {
             }
             md.push('\n');
         }
+        if outs.iter().any(|o| o.walkers > 0) {
+            md.push_str("\nPeople on foot (roads crossed at the junction; time lost waiting at the kerb against walking with nobody about):\n\n| Control | Arrived | Roads crossed | Wait per walker (s, mean / worst) | Vehicles gave way | Green men |\n|---|---|---|---|---|---|\n");
+            for o in outs {
+                md.push_str(&format!(
+                    "| {} | {} of {} | {} | {} / {} | {} | {} |\n",
+                    o.control,
+                    o.walked,
+                    o.walkers,
+                    o.legs_crossed,
+                    tenths(o.walk_wait, o.walked as u64),
+                    o.walk_worst,
+                    o.gave_way,
+                    if o.walk_stages > 0 {
+                        o.walk_stages.to_string()
+                    } else {
+                        "-".into()
+                    }
+                ));
+            }
+        }
     }
-    md.push_str("\n## Not in this run\n\n- Pedestrian crossings (zebra, unmarked, signal) acting on walkers and vehicles: the next section.\n- Comparison across fidelity tiers: only the detailed tier exists so far; the comparison is made when the coarser tiers are built.\n");
+    md.push_str("\n## Not in this run\n\n- Comparison across fidelity tiers: only the detailed tier exists so far; the comparison is made when the coarser tiers are built.\n- Crossings away from junctions (mid-block zebras), footways and pavement sides: people cross at the junction's legs only.\n");
     md
 }

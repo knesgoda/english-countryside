@@ -729,6 +729,7 @@ impl World {
                 seq: 1,
             },
         );
+        self.walk_changed(rid, Some(rid));
         // Brother or sister of the parents who died; guardian of the children.
         let parents: Vec<ResidentId> = kids
             .iter()

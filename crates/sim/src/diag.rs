@@ -202,7 +202,7 @@ impl World {
         match &self.resident(r).state {
             ResState::At(p) => self.graph.node(self.place(*p).node).pos,
             ResState::Walking(t) => {
-                let d = (tick.saturating_sub(t.depart) as i64) * crate::folk::WALK_MM_PER_TICK;
+                let d = self.walk_mm_at(r, tick).unwrap_or(0);
                 self.graph
                     .pos_along(&t.route.nodes, d.min(t.route.length_mm))
             }
@@ -587,6 +587,7 @@ impl World {
         }
         v.extend(self.bus_violations());
         v.extend(self.traffic_violations());
+        v.extend(self.walker_violations());
         v
     }
 

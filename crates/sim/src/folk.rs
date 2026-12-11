@@ -280,10 +280,12 @@ impl World {
         let arrive = trip.arrive;
         let dest_name = self.places[dest.index()].name.clone();
         let mut names = Vec::new();
+        let mut led = Vec::new();
         for c in carry {
             if self.resident(*c).state != ResState::At(here) {
                 continue;
             }
+            led.push(*c);
             names.push(self.resident(*c).name.clone());
             let leader = self.resident(rid).name.clone();
             let cr = &mut self.residents[c.index()];
@@ -305,6 +307,11 @@ impl World {
             format!("walking to {dest_name} with {}", names.join(" and "))
         };
         self.schedule(arrive, Event::Arrive { resident: rid, seq });
+        // At junction crossings they wait and cross together.
+        self.walk_changed(rid, Some(rid));
+        for c in led {
+            self.walk_changed(c, Some(rid));
+        }
         Ok(())
     }
 
@@ -338,6 +345,8 @@ impl World {
         };
         if drove {
             self.end_drive(rid, &trip);
+        } else {
+            self.walk_ended(rid);
         }
         debug_assert_eq!(
             *trip.route.nodes.last().unwrap(),

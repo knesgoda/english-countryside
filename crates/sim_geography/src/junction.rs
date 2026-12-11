@@ -260,6 +260,77 @@ impl Junctions {
     pub fn junction_at(&self, n: NodeId) -> Option<&Junction> {
         self.junctions.iter().find(|j| j.node == n && !j.removed)
     }
+    /// The live crossing over approach `a`.
+    pub fn crossing_on(&self, a: ApproachId) -> Option<&Crossing> {
+        self.crossings
+            .iter()
+            .find(|c| !c.removed && c.approach == a)
+    }
+
+    /// The legs (approaches) a person on foot crosses going through junction
+    /// `j`, coming in along edge `ein` and leaving along `eout` (either may
+    /// be a footpath rather than a road).
+    ///
+    /// They come in on the left of the way they are walking (keep left) and
+    /// go round the junction that way, crossing each road in between; or
+    /// they cross the road they came along first and go round the other way.
+    /// Whichever crosses fewer roads; on a tie, fewer main-road legs; then
+    /// the left-hand way. Integer only (no trigonometry).
+    pub fn walk_legs(
+        &self,
+        g: &Graph,
+        j: JunctionId,
+        ein: EdgeId,
+        eout: EdgeId,
+    ) -> Vec<ApproachId> {
+        let Some(jn) = self.junctions.get(j.index()).filter(|x| !x.removed) else {
+            return vec![];
+        };
+        if ein == eout {
+            return vec![];
+        }
+        let n = jn.node;
+        let mut spokes: Vec<((i64, i64), EdgeId, Option<ApproachId>)> = jn
+            .approaches
+            .iter()
+            .map(|a| {
+                let ap = self.approach(*a);
+                (ap.dir, ap.edge, Some(*a))
+            })
+            .collect();
+        for e in [ein, eout] {
+            if !spokes.iter().any(|s| s.1 == e) {
+                let np = g.node(n).pos;
+                let o = g.node(g.edge(e).other(n)).pos;
+                spokes.push((unit(o.x - np.x, o.y - np.y), e, None));
+            }
+        }
+        spokes.sort_by_key(|s| (angle_key(s.0), s.1));
+        let k = spokes.len();
+        let ia = spokes.iter().position(|s| s.1 == ein).unwrap();
+        let ib = spokes.iter().position(|s| s.1 == eout).unwrap();
+        // Round to the right (clockwise, from the left-hand kerb).
+        let mut cw = Vec::new();
+        let mut i = (ia + k - 1) % k;
+        while i != ib {
+            cw.extend(spokes[i].2);
+            i = (i + k - 1) % k;
+        }
+        // Across the road they came along, then round to the left.
+        let mut acw: Vec<ApproachId> = spokes[ia].2.into_iter().collect();
+        let mut i = (ia + 1) % k;
+        while i != ib {
+            acw.extend(spokes[i].2);
+            i = (i + 1) % k;
+        }
+        let main = |v: &[ApproachId]| v.iter().filter(|a| self.approach(**a).priority).count();
+        if (acw.len(), main(&acw)) < (cw.len(), main(&cw)) {
+            acw
+        } else {
+            cw
+        }
+    }
+
     pub fn live_movements(&self, j: JunctionId) -> impl Iterator<Item = &Movement> {
         self.movements
             .iter()

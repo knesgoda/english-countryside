@@ -130,6 +130,13 @@ fn chunks(w: &World) -> Vec<(&'static str, String)> {
         e.nl();
         out.push(("traffic", e.finish()));
     }
+    // Optional: only once crossings matter (vehicles, lights or signals).
+    if w.walkers != Default::default() {
+        let mut e = Enc::new();
+        e.put(&w.walkers);
+        e.nl();
+        out.push(("walkers", e.finish()));
+    }
     out
 }
 
@@ -285,6 +292,11 @@ impl World {
             Some(body) => Dec::new(body).get()?,
             None => Default::default(),
         };
+        let had_walkers = bodies.contains_key("walkers");
+        let walkers = match bodies.get("walkers") {
+            Some(body) => Dec::new(body).get()?,
+            None => Default::default(),
+        };
         let mut w = World {
             seed,
             tick,
@@ -316,6 +328,7 @@ impl World {
             transport,
             bus,
             traffic,
+            walkers,
             trace: Vec::new(),
             trace_enabled: false,
             rejected_motion: 0,
@@ -331,6 +344,11 @@ impl World {
             w.refresh_junctions();
         }
         w.sync_turn_bans();
+        if !had_walkers {
+            // Saves from before crossings acted on people: turn them on if
+            // they already matter.
+            w.walkers_from_older_save();
+        }
         Ok(w)
     }
 

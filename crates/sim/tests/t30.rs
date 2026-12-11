@@ -13,7 +13,7 @@ fn junction_controls_under_fixed_demand_pass_every_check() {
         .map(|c| format!("{}: {}", c.name, c.detail))
         .collect();
     assert!(failed.is_empty(), "{failed:#?}");
-    assert!(rep.checks.len() >= 30);
+    assert!(rep.checks.len() >= 50);
     // The same seed gives the same comparison.
     let again = t30::report(t30::T30_SEED);
     let hashes = |r: &t30::T30Report| -> Vec<u64> {

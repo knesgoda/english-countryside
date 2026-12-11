@@ -1,6 +1,26 @@
 # Status
 
-## Section 8: SYS-10 transport, part 2b: cars and buses at junction controls: in review
+## Section 9: people on foot at junction crossings: in review
+
+Branch `sys02/crossings`. Design, numbers and evidence: `docs/sections/sys02_crossings.md`.
+
+1. People walking through a junction cross the fewest roads they can (keep left, prefer the side road),
+   wait at the kerb 3 m back and are clear 3 m beyond.
+2. Unmarked crossings: wait for a gap in straight-on traffic; drivers turning in or out give way to them
+   (Highway Code H2). Zebras: people walk on and drivers give way. Signal crossings: the green man, from
+   pedestrian lights of their own or a green-man stage (all red) in a junction's traffic lights.
+3. Families wait and cross together. A wait survives saves and changes to the roads; removing a signal
+   crossing releases people under the new rule.
+4. Builder: amber ring for people at the kerb, green or red man on signal poles, crossing counts and the
+   pedestrian lights in the junction panel, "at the kerb ... waiting for the green man" in the person
+   panel. New optional save chunk `walkers`, kept only once there are vehicles, lights or signal crossings.
+5. T-30: 56 of 56 checks, adding 24 people on foot at the busy crossroads under unmarked, zebra, pedestrian
+   lights and traffic lights. 11 new tests. T-05 15 of 15, T-07 14 of 14, frozen G0 fixture unchanged
+   (9dbdd319df11ba21). Ladder hashes unchanged.
+
+Not yet: crossings away from junctions, pavements and sides of the road, people at different paces.
+
+## Section 8: SYS-10 transport, part 2b: cars and buses at junction controls: merged to main (PR #8)
 
 Branch `sys10/junctions`. Design, numbers and evidence: `docs/sections/sys10_junctions.md`.
 
@@ -18,8 +38,8 @@ Branch `sys10/junctions`. Design, numbers and evidence: `docs/sections/sys10_jun
    T and a busy crossroads, deterministic through a save. 17 new tests. T-05 15 of 15, T-07 14 of 14,
    frozen G0 fixture unchanged (9dbdd319df11ba21). Ladder hashes unchanged.
 
-Not yet: pedestrian crossings acting on walkers and vehicles (next section), acceleration and lanes,
-costs for lights, vehicle contact checks (T-31), rail and T-06.
+Not yet: acceleration and lanes, costs for lights, vehicle contact checks (T-31), rail and T-06.
+Pedestrian crossings followed in Section 9.
 
 ## Section 7: SYS-10 transport, part 2a: the county bus: merged to main (PR #7)
 
