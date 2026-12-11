@@ -1,6 +1,6 @@
 # Status
 
-## Section 20: farms, fields and winter wheat (SYS-12 part 1, T-09 part 3): in review
+## Section 20: farms, fields and winter wheat (SYS-12 part 1, T-09 part 3): merged to main (PR #21)
 
 Branch `farms/fields`. Design, numbers, limits and evidence: `docs/sections/sys12_farms.md`.
 
