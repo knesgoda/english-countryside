@@ -64,6 +64,7 @@ impl World {
                 p.kind == PlaceKind::Home
                     && !taken[p.id.index()]
                     && self.units[p.unit.index()].usage == UnitUse::Dwelling
+                    && !self.home_under_repair(p.id)
             })
             .map(|p| p.id)
             .collect()

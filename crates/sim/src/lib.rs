@@ -14,6 +14,7 @@ pub mod content;
 pub mod controls;
 pub mod crossings;
 pub mod daily;
+pub mod damage;
 pub mod detours;
 pub mod diag;
 pub mod dogs;

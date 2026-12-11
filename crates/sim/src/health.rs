@@ -370,6 +370,10 @@ impl World {
         }
         let surgeries = self.kind_index()[PlaceKind::Surgery as usize].clone();
         for s in surgeries {
+            // Shut for flood repairs (SYS-13): no surgery today.
+            if self.shut_for_repairs(s) {
+                continue;
+            }
             self.surgery_list(s, day);
         }
     }

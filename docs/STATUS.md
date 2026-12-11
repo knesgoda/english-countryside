@@ -1,6 +1,6 @@
 # Status
 
-## Section 21: pasture and sheep (SYS-12 part 2, T-09 part 4): in review
+## Section 21: pasture and sheep (SYS-12 part 2, T-09 part 4): merged to main (PR #22)
 
 Branch `farms/sheep`. Design, numbers, sources, limits and evidence: `docs/sections/sys12_sheep.md`.
 

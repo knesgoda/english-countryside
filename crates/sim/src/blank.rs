@@ -61,6 +61,7 @@ impl World {
             water_ways: Vec::new(),
             farm: Default::default(),
             sheep: Default::default(),
+            damage: Default::default(),
             trace: vec![],
             trace_enabled: false,
             rejected_motion: 0,

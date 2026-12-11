@@ -373,6 +373,7 @@ impl World {
                 .iter()
                 .filter(|s| tod >= s.opens && tod + 15 * MIN <= s.closes)
                 .filter(|s| self.staffed_at(s.place, at))
+                .filter(|s| !self.shut_for_repairs(s.place))
                 .map(|s| self.place(s.place))
                 .filter(|p| p.kind == kind && reach[p.node.index()])
                 .min_by_key(|p| key(p))
@@ -385,6 +386,7 @@ impl World {
             .map(|p| self.place(*p))
             .filter(|p| reach[p.node.index()])
             .filter(|_| tod.is_none_or(|t| t >= opens && t < closes))
+            .filter(|p| !self.shut_for_repairs(p.id))
             .min_by_key(|p| key(p))
             .map(|p| p.id)
     }
@@ -751,8 +753,12 @@ impl World {
             .filter_map(|m| {
                 let r = self.resident(*m);
                 let j = &self.jobs[r.job?.index()];
-                (j.holder == Some(*m) && j.works_on(wd) && !self.bus.is_off_work(*m, day))
-                    .then(|| (*m, (j.place, tod(j.start_tod), tod(j.end_tod))))
+                // A workplace shut for flood repairs (SYS-13): nobody works.
+                (j.holder == Some(*m)
+                    && j.works_on(wd)
+                    && !self.bus.is_off_work(*m, day)
+                    && !self.shut_for_repairs(j.place))
+                .then(|| (*m, (j.place, tod(j.start_tod), tod(j.end_tod))))
             })
             .collect();
         // Who goes to and from the towns by bus.
@@ -876,7 +882,9 @@ impl World {
                     .copied()
                     .filter(|m| {
                         let r = self.resident(*m);
-                        needs_escort(r.age) && school_age(r.age) && r.school.is_some()
+                        needs_escort(r.age)
+                            && school_age(r.age)
+                            && r.school.is_some_and(|s| !self.shut_for_repairs(s))
                     })
                     .collect()
             } else {
@@ -1250,7 +1258,7 @@ impl World {
             if !is_adult(r.age) {
                 // Teenagers go to school on their own.
                 if school_day {
-                    if let Some(s) = r.school {
+                    if let Some(s) = r.school.filter(|s| !self.shut_for_repairs(*s)) {
                         if tl.t < tod(SCHOOL_START) {
                             tl.arrive_by(
                                 self,

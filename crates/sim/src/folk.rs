@@ -460,6 +460,17 @@ impl World {
             }
             return;
         }
+        // Shut after a flood (SYS-13): turned away at the door, saying why.
+        if purpose != Purpose::Home && self.shut_for_repairs(to) {
+            let note = format!("turned away: {}", self.shut_reason(to).unwrap_or_default());
+            let r = &mut self.residents[rid.index()];
+            r.today.missed += 1;
+            r.exception(tick, note.clone());
+            r.last_note = note;
+            r.plan_idx += 1;
+            self.schedule_next(rid);
+            return;
+        }
         let place = self.place(to).clone();
         let tod = time_of_day(tick);
         self.clock_on(rid, to);
