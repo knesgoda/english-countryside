@@ -193,6 +193,44 @@ impl World {
         out
     }
 
+    /// "on the stairs, going down from the second floor to the first" while
+    /// someone walking is on a flight of stairs; nothing otherwise.
+    pub fn on_stairs_line(&self, r: ResidentId) -> Option<String> {
+        let ResState::Walking(t) = &self.resident(r).state else {
+            return None;
+        };
+        let d = self.walk_mm_at(r, self.tick)?;
+        let mut cum = 0;
+        for (i, e) in t.route.edges.iter().enumerate() {
+            let ed = self.graph.edge(*e);
+            if d < cum + ed.length_mm {
+                if ed.kind != EdgeKind::Stair {
+                    return None;
+                }
+                let floor = |n: NodeId| {
+                    let f = self.graph.node(n).pos.z / crate::construction::STOREY_MM;
+                    match f {
+                        0 => "the ground floor".to_string(),
+                        1 => "the first floor".into(),
+                        2 => "the second floor".into(),
+                        3 => "the third floor".into(),
+                        f => format!("floor {f}"),
+                    }
+                };
+                let (a, b) = (t.route.nodes[i], t.route.nodes[i + 1]);
+                let up = self.graph.node(b).pos.z > self.graph.node(a).pos.z;
+                return Some(format!(
+                    "on the stairs, going {} from {} to {}",
+                    if up { "up" } else { "down" },
+                    floor(a),
+                    floor(b)
+                ));
+            }
+            cum += ed.length_mm;
+        }
+        None
+    }
+
     pub fn resident_pos(&self, r: ResidentId) -> PosMm {
         self.resident_pos_at(r, self.tick)
     }
@@ -204,7 +242,7 @@ impl World {
             ResState::Walking(t) => {
                 let d = self.walk_mm_at(r, tick).unwrap_or(0);
                 self.graph
-                    .pos_along(&t.route.nodes, d.min(t.route.length_mm))
+                    .pos_along_route(&t.route, d.min(t.route.length_mm))
             }
             ResState::WithCart { cart, .. } => self.cart_pos_at(*cart, tick),
             // Not in the village; kept at their last home for reference.

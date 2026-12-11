@@ -13,7 +13,10 @@ use ec_sim_core::{PosMm, SimRng, Tick, TICKS_PER_HOUR, TICKS_PER_MINUTE};
 /// Frozen seed for the acceptance run. Change only with a recorded decision.
 pub const ACCEPTANCE_SEED: u64 = 0x00EC_0001_5EED;
 pub const FIXTURE_NAME: &str = "village100-rear-lane-repair";
-pub const FIXTURE_VERSION: u32 = 1;
+/// v2 (T-22 G1 audit): the flat above the Stores is reached by a stair to a
+/// first-floor landing (it had its door at street level), and no house
+/// stands on Mill Lane (the lane ran through 39 High Street).
+pub const FIXTURE_VERSION: u32 = 2;
 pub const RESIDENT_COUNT: usize = 100;
 pub const HOUSEHOLD_COUNT: usize = 40;
 
@@ -242,6 +245,18 @@ pub fn build(seed: u64) -> (World, FixtureRefs) {
     );
     let house_door = b.node(5, 6, "Flat street door");
     b.edge(house_door, hs_at(0), EdgeKind::Footpath, "Flat door step");
+    // Up the stairs to the flat's own door on the first floor.
+    let landing = b.w.graph.add_node(
+        PosMm::new(5_000, 6_000, crate::construction::STOREY_MM),
+        "Flat landing",
+    );
+    b.w.graph.add_timed_edge(
+        house_door,
+        landing,
+        EdgeKind::Stair,
+        "Flat stair",
+        crate::construction::STAIR_MM_PER_STOREY,
+    );
     let rear_yard = b.node(0, 26, "Stores rear yard (goods in)");
     let yard_gate = b.node(-11, 24, "Stores yard side gate");
     b.edge(yard_gate, rear_yard, EdgeKind::Yard, "Stores rear yard");
@@ -264,8 +279,8 @@ pub fn build(seed: u64) -> (World, FixtureRefs) {
         shop_b,
         flat,
         AccessKind::Residential,
-        house_door,
-        "Flat street door",
+        landing,
+        "Flat door upstairs",
     );
     let service_access = b.access(
         shop_b,
@@ -363,14 +378,15 @@ pub fn build(seed: u64) -> (World, FixtureRefs) {
     let mut door_spots: Vec<((i64, i64), bool)> = Vec::new();
     for x in (-190..=170).step_by(20) {
         let x = x as i64;
-        if !(-35..=30).contains(&x) && x != -190 {
+        // Not on Mill Lane (x = 50), which runs north from the street.
+        if !(-35..=30).contains(&x) && x != -190 && x != 50 {
             door_spots.push(((x, 6), true));
         }
         if !(-65..=-35).contains(&x) && !(10..=40).contains(&x) && !(-165..=-135).contains(&x) {
             door_spots.push(((x, -6), false));
         }
     }
-    for y in [-30, -70, -120, -170] {
+    for y in [-30, -70, -120, -170, -190] {
         door_spots.push(((-94, y), true));
         door_spots.push(((-106, y), false));
     }

@@ -169,6 +169,19 @@ pub struct TownBuild {
 /// Lay out a town on a blank map, welcome newcomers, and run until every home
 /// is taken (or `max_days` pass).
 pub fn build_town(seed: u64, target_homes: usize, mix: Mix, max_days: u64) -> (World, TownBuild) {
+    build_town_with(seed, target_homes, mix, max_days, |_| {})
+}
+
+/// As `build_town`, with `before_settlers` run once the town is laid out and
+/// before newcomers start arriving (to invite chosen households first or add
+/// buildings, through ordinary commands).
+pub fn build_town_with(
+    seed: u64,
+    target_homes: usize,
+    mix: Mix,
+    max_days: u64,
+    before_settlers: impl FnOnce(&mut World),
+) -> (World, TownBuild) {
     let mut w = World::blank(seed);
     let cmds = town_commands(target_homes, mix, 600);
     let mut rejected = Vec::new();
@@ -177,6 +190,7 @@ pub fn build_town(seed: u64, target_homes: usize, mix: Mix, max_days: u64) -> (W
             rejected.push(format!("{}: {e}", crate::world::command_label(c)));
         }
     }
+    before_settlers(&mut w);
     w.submit(Command::SetSettlement {
         enabled: true,
         max_households: u32::MAX,

@@ -3,8 +3,10 @@
 //!   ec-headless acceptance [--out DIR]
 //!   ec-headless bench [--days N] [--out DIR]
 //!   ec-headless ladder [--sizes 100,1000,10000] [--out DIR]
+//!   ec-headless t04 [--out DIR]
 //!   ec-headless t05 [--out DIR]
 //!   ec-headless t07 [--out DIR]
+//!   ec-headless t22 [--out DIR]
 //!   ec-headless life [--years N] [--out DIR]
 
 use ec_sim::acceptance;
@@ -60,6 +62,8 @@ fn main() -> ExitCode {
         Some("t07") => t07_cmd(&out),
         Some("t30") => t30_cmd(&out),
         Some("t31") => t31_cmd(&out),
+        Some("t22") => t22_cmd(&out),
+        Some("t04") => t04_cmd(&out),
         Some("life") => {
             let years: u64 = arg(&args, "--years")
                 .and_then(|d| d.parse().ok())
@@ -81,7 +85,7 @@ fn main() -> ExitCode {
             ladder_cmd(&out, &sizes)
         }
         _ => {
-            eprintln!("usage: ec-headless acceptance | t05 | t07 | t30 | t31 | life [--years N] | bench [--days N] | ladder [--sizes A,B] [--out DIR]");
+            eprintln!("usage: ec-headless acceptance | t04 | t05 | t07 | t22 | t30 | t31 | life [--years N] | bench [--days N] | ladder [--sizes A,B] [--out DIR]");
             ExitCode::from(2)
         }
     }
@@ -175,6 +179,54 @@ fn t05_cmd(out: &Path) -> ExitCode {
     print!("{md}");
     println!("\nWrote {}/t05_report.md", out.display());
     if rep.all_pass() {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
+}
+
+fn t04_cmd(out: &Path) -> ExitCode {
+    use ec_sim::t04;
+    let t0 = Instant::now();
+    let rep = t04::run();
+    let wall = format!("{:.2?}", t0.elapsed());
+    let md = t04::markdown(&rep, &build_id(), &wall);
+    let path = out.join("t04_report.md");
+    fs::write(&path, &md).expect("write T-04 report");
+    println!("Wrote {}", path.display());
+    // The saves made at each moment caught (to load and look at).
+    for c in &rep.cases {
+        let slug: String = format!("{} {}", c.world, c.kind.label())
+            .to_lowercase()
+            .chars()
+            .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+            .collect();
+        let p = out.join(format!("t04_{slug}.ecsave"));
+        fs::write(&p, &c.save).expect("write T-04 save");
+    }
+    for c in &rep.checks {
+        println!("{} {}", if c.pass { "PASS" } else { "FAIL" }, c.name);
+    }
+    if rep.checks.iter().all(|c| c.pass) {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
+}
+
+fn t22_cmd(out: &Path) -> ExitCode {
+    use ec_sim::t22;
+    let t0 = Instant::now();
+    let rep = t22::run();
+    let wall = format!("{:.2?}", t0.elapsed());
+    let md = t22::markdown(&rep, &build_id(), &wall);
+    let path = out.join("t22_report.md");
+    fs::write(&path, &md).expect("write T-22 report");
+    println!("Wrote {}", path.display());
+    for c in &rep.checks {
+        println!("{} {}", if c.pass { "PASS" } else { "FAIL" }, c.name);
+    }
+    if rep.checks.iter().all(|c| c.pass) {
         ExitCode::SUCCESS
     } else {
         ExitCode::FAILURE

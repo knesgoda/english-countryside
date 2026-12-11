@@ -14,7 +14,7 @@ service access, and the same pending shipment is replanned and delivered.
 | `crates/sim_core` | Ticks, typed stable IDs, seeded RNG, text codec, state hashing | none (std only) |
 | `crates/sim` | Authoritative world: graph and routing, folk, shop, deliveries, repairs, commands, journal, save/load, diagnostics, invariants, frozen fixture, acceptance run | none (std only) |
 | `crates/placeholder_view` | PLACEHOLDER view adapter (read-only) and the art seam map | none |
-| `crates/headless` | `ec_headless acceptance`, `t05`, `t07`, `t30`, `t31`, `life`, `bench` and `ladder` | none |
+| `crates/headless` | `ec_headless acceptance`, `t04`, `t05`, `t07`, `t22`, `t30`, `t31`, `life`, `bench` and `ladder` | none |
 | `crates/game` | Bevy app: placeholder 3D view, inspector, temporary-access tool, frame benchmark | Bevy 0.20.1 |
 
 The simulation never reads the wall clock, scene nodes or animation names. Bevy reads
@@ -30,8 +30,10 @@ cargo test                                         # unit + acceptance tests (no
 cargo run --release -p ec_headless -- acceptance   # writes out/acceptance_report.md, trace, 3 saves
 cargo run --release -p ec_headless -- bench        # headless tick + path-request p50/p95/p99, RSS, hash
 cargo run --release -p ec_game                     # play the placeholder village
+cargo run --release -p ec_headless -- t04          # T-04 save, reload and replay with people mid-trip (out/t04_report.md, saves)
 cargo run --release -p ec_headless -- t05          # T-05 daily routine report (out/t05_report.md)
 cargo run --release -p ec_headless -- t07          # T-07 village economy report (out/t07_report.md)
+cargo run --release -p ec_headless -- t22          # T-22 shops with homes above, stairs and crossings (out/t22_report.md)
 cargo run --release -p ec_headless -- t30          # T-30 junction controls and people on foot (out/t30_report.md)
 cargo run --release -p ec_headless -- t31          # T-31 people, dogs and vehicles in the same space (out/t31_report.md, saves)
 cargo run --release -p ec_headless -- life         # ten villager years in a 150-home village (out/life_report.md, out/life_town.ecsave)
@@ -72,6 +74,7 @@ placement, recovery time and rejected attempts.
 - Junction controls (SYS-10 part 2b): `evidence/sys10_junctions/t30_report.md` (T-30, 56 checks with people on foot), `crates/sim/tests/traffic.rs`, and `evidence/sys10_junction_lights.png`, `sys10_waiting_driver.png`, `sys10_turn_ban.png`.
 - People on foot at junction crossings (Section 9): `crates/sim/tests/crossings.rs`, `evidence/sys02_crossings/` (T-30 saves), `evidence/sys02_crossings_green_man.png`, `sys02_crossings_person_waiting.png`, `sys02_crossings_zebra.png`.
 - People, dogs and vehicles in the same space (Section 10, SYS-27): `evidence/sys27_contact/t31_report.md` (T-31, 12 checks) and its saves, `crates/sim/tests/contact.rs`, and `evidence/sys27_contact_room_to_stop.png`, `sys27_contact_harmless.png`, `sys27_contact_dog.png`.
+- Shops with homes above, timed stairs and mid-trip replay (Section 11, T-22 and T-04 G1): `evidence/g1_paired/t22_report.md` (20 checks), `evidence/g1_paired/t04_report.md` (7 checks) and the village saves, `crates/sim/tests/structure.rs`, and `evidence/g1_paired/stairs_inspector.png`.
 
 See `docs/STATUS.md` for what is done, what is not and the open questions.
 

@@ -1,15 +1,15 @@
 # Villagers' lifecycle (SYS-08): ten villager years
 
 - Seed: 0xEC11FE
-- Build: ec_headless 0.1.0 (bcf9516, release, linux x86_64)
+- Build: ec_headless 0.1.0 (2af9ec7, release, linux x86_64)
 - A villager year is 28 game days (founder decision 2026-12-11)
-- 10 villager years after the village fills; final state hash 7b986dd395348dc9
+- 10 villager years after the village fills; final state hash 2191751762cc5e86
 - Run twice from scratch: identical hashes
-- Saved mid-run, loaded and run on a year: identical (8e01c55fda08475f)
-- Wall time (one run): 4.46s
+- Saved mid-run, loaded and run on a year: identical (597f5b975150487d)
+- Wall time (one run): 4.05s
 - Village of 150 homes filled in 1 days: 337 people in 150 households
 - Hourly care checks: 6696, children found without an adult: 0
-- People, dogs and vehicles (SYS-27): 48 dogs came with their households; someone stepped into a road 121238 times; 0 close vehicle-body pairs swept; drivers braked for someone 0 times; crossings of a street away from a junction: 68645 (waited 0 s in all, longest 0 s); contacts: 0
+- People, dogs and vehicles (SYS-27): 48 dogs came with their households; someone stepped into a road 121224 times; 0 close vehicle-body pairs swept; drivers braked for someone 0 times; crossings of a street away from a junction: 68631 (waited 0 s in all, longest 0 s); contacts: 0
 
 ## Year by year
 

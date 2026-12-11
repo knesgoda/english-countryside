@@ -179,6 +179,21 @@ impl Graph {
     pub fn add_edge(&mut self, a: NodeId, b: NodeId, kind: EdgeKind, label: &str) -> EdgeId {
         self.add_road_edge(a, b, kind, label, None)
     }
+    /// An edge whose travel length is set rather than measured: a stair,
+    /// whose length is the level walking it takes the same time as (so
+    /// every trip over it takes the stair's real time).
+    pub fn add_timed_edge(
+        &mut self,
+        a: NodeId,
+        b: NodeId,
+        kind: EdgeKind,
+        label: &str,
+        length_mm: i64,
+    ) -> EdgeId {
+        let id = self.add_road_edge(a, b, kind, label, None);
+        self.edges[id.index()].length_mm = length_mm.max(1);
+        id
+    }
     pub fn add_road_edge(
         &mut self,
         a: NodeId,
@@ -525,6 +540,27 @@ impl Graph {
     /// Reachability probe that does not count as a path request (diagnostics only).
     pub fn reachable(&self, from: NodeId, to: NodeId, mode: Mode) -> bool {
         self.dijkstra(from, to, mode, false).is_some()
+    }
+
+    /// Position along a route after travelling `dist_mm` of its length (as
+    /// its edges count it, so a stair's timed length is climbed over its
+    /// whole time). Same as `pos_along` wherever edges are as long as they
+    /// measure.
+    pub fn pos_along_route(&self, route: &Route, dist_mm: i64) -> PosMm {
+        if route.edges.len() + 1 != route.nodes.len() {
+            return self.pos_along(&route.nodes, dist_mm);
+        }
+        let mut left = dist_mm.max(0);
+        for (i, e) in route.edges.iter().enumerate() {
+            let p = self.node(route.nodes[i]).pos;
+            let q = self.node(route.nodes[i + 1]).pos;
+            let l = self.edge(*e).length_mm.max(1);
+            if left <= l {
+                return p.lerp(q, left, l);
+            }
+            left -= l;
+        }
+        self.node(*route.nodes.last().unwrap()).pos
     }
 
     /// Position along a route after travelling `dist_mm` from its start.

@@ -148,6 +148,14 @@ pub fn catalogue() -> Vec<BuildingDef> {
                     label: "flat door",
                 },
                 AccessDef {
+                    kind: AccessKind::Residential,
+                    unit: 1,
+                    x: 4_500,
+                    y: 0,
+                    floor: 1,
+                    label: "flat landing",
+                },
+                AccessDef {
                     kind: AccessKind::Service,
                     unit: 0,
                     x: 0,
