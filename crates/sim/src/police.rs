@@ -210,14 +210,25 @@ pub enum Seized {
     Returning,
     /// Back at its owner's home.
     Returned,
+    /// Sold when the police released it: its household had ended with no
+    /// family to pass it to.
+    Sold,
 }
 persist_unit_enum!(Seized {
     AtScene = 0,
     OnTruck = 1,
     Compound = 2,
     Returning = 3,
-    Returned = 4
+    Returned = 4,
+    Sold = 5
 });
+
+impl Seized {
+    /// Done with: back home, or sold.
+    pub fn done(self) -> bool {
+        matches!(self, Seized::Returned | Seized::Sold)
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Seizure {
@@ -284,6 +295,109 @@ pub(crate) fn load_chunk(s: &str) -> Result<Police, DecodeError> {
 
 pub(crate) fn wanted(w: &World) -> bool {
     w.police != Police::default()
+}
+
+/// What evidence `ev` says about the driver, with the limit `limit`.
+pub fn finding(r: &Rules, ev: &Evidence, limit: i64) -> Finding {
+    let over = ev.speed_mm_s > limit * (100 + r.margin_pct) / 100 + r.margin_mm_s;
+    let speed = over && ev.gap_mm.is_some_and(|g| g > stop_mm(limit));
+    let careless = !ev.braked && ev.gap_mm.is_some_and(|g| g > stop_mm(ev.speed_mm_s));
+    match (speed, careless) {
+        (true, true) => Finding::SpeedNotLooking,
+        (true, false) => Finding::Speed,
+        (false, true) => Finding::NotLooking,
+        (false, false) if over => Finding::Speeding,
+        (false, false) => Finding::Unavoidable,
+    }
+}
+
+/// Did the driver cause it (not just speed)?
+pub fn at_fault(f: Finding) -> bool {
+    matches!(
+        f,
+        Finding::Speed | Finding::NotLooking | Finding::SpeedNotLooking
+    )
+}
+
+/// What the police decide on a case.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Decision {
+    pub finding: Finding,
+    /// The impact it turns on (index in the evidence).
+    pub lead: usize,
+    pub outcome: Outcome,
+    pub offence: String,
+}
+
+/// Decide a case from the evidence of each of its impacts. Each impact is
+/// judged on its own evidence, and a death or serious injury counts
+/// against the driver only when that impact was their fault: an
+/// unavoidable death in the same collision as an avoidable dog's is not
+/// "causing death". The case turns on a death the driver caused, else a
+/// serious injury they caused, else the worst finding.
+pub fn decide(r: &Rules, limit: i64, evidence: &[Evidence], driver: bool) -> Decision {
+    let judged: Vec<(usize, Finding)> = evidence
+        .iter()
+        .enumerate()
+        .map(|(i, e)| (i, finding(r, e, limit)))
+        .collect();
+    let person = |i: usize, h: Hurt| {
+        evidence[i].hurt == h && matches!(evidence[i].actor, Actor::Resident(_))
+    };
+    let caused = |h: Hurt| {
+        judged
+            .iter()
+            .filter(|(i, f)| at_fault(*f) && person(*i, h))
+            .max_by_key(|(_, f)| *f)
+            .copied()
+    };
+    let killed = caused(Hurt::Fatal);
+    let serious = caused(Hurt::Serious);
+    let worst = judged.iter().max_by_key(|(_, f)| *f).copied();
+    let Some((lead, finding)) = killed.or(serious).or(worst) else {
+        return Decision {
+            finding: Finding::Unavoidable,
+            lead: 0,
+            outcome: Outcome::NoFurtherAction,
+            offence: String::new(),
+        };
+    };
+    let ev = &evidence[lead];
+    let speed = matches!(finding, Finding::Speed | Finding::SpeedNotLooking);
+    let manner = if speed && ev.speed_mm_s * 100 >= limit * r.dangerous_pct {
+        "dangerous"
+    } else {
+        "careless"
+    };
+    let speeding = format!(
+        "speeding ({} mph in a {} limit)",
+        mph(ev.speed_mm_s),
+        mph(limit)
+    );
+    let (outcome, offence) = match finding {
+        Finding::Unavoidable | Finding::Open => (Outcome::NoFurtherAction, String::new()),
+        Finding::Speeding => (Outcome::Reported, speeding),
+        _ if killed.is_some() => (
+            if r.arrest_if_killed && driver {
+                Outcome::Arrested
+            } else {
+                Outcome::Reported
+            },
+            format!("causing death by {manner} driving"),
+        ),
+        _ if serious.is_some() => (
+            Outcome::Reported,
+            format!("causing serious injury by {manner} driving"),
+        ),
+        Finding::Speed => (Outcome::Reported, speeding),
+        _ => (Outcome::Reported, "careless driving".to_string()),
+    };
+    Decision {
+        finding,
+        lead,
+        outcome,
+        offence,
+    }
 }
 
 impl World {
@@ -425,18 +539,8 @@ impl World {
     // ------------------------------------------------------- deciding
 
     /// What evidence `ev` says about the driver (with the limit `limit`).
-    fn finding_of(&self, ev: &Evidence, limit: i64) -> Finding {
-        let r = &self.police.rules;
-        let over = ev.speed_mm_s > limit * (100 + r.margin_pct) / 100 + r.margin_mm_s;
-        let speed = over && ev.gap_mm.is_some_and(|g| g > stop_mm(limit));
-        let careless = !ev.braked && ev.gap_mm.is_some_and(|g| g > stop_mm(ev.speed_mm_s));
-        match (speed, careless) {
-            (true, true) => Finding::SpeedNotLooking,
-            (true, false) => Finding::Speed,
-            (false, true) => Finding::NotLooking,
-            (false, false) if over => Finding::Speeding,
-            (false, false) => Finding::Unavoidable,
-        }
+    pub fn finding_of(&self, ev: &Evidence, limit: i64) -> Finding {
+        finding(&self.police.rules, ev, limit)
     }
 
     /// The reason for finding `f` on `ev`, in words.
@@ -498,52 +602,10 @@ impl World {
             .driver
             .map(|d| self.resident(d).name.clone())
             .unwrap_or_else(|| "the driver".into());
-        // The worst finding over every impact, and its evidence.
-        let (finding, ev) = v
-            .evidence
-            .iter()
-            .map(|e| (self.finding_of(e, limit), e))
-            .max_by_key(|(f, _)| *f)
-            .map(|(f, e)| (f, e.clone()))
-            .unwrap_or((Finding::Unavoidable, v.evidence[0].clone()));
+        let d = decide(&self.police.rules, limit, &v.evidence, v.driver.is_some());
+        let (finding, outcome, offence) = (d.finding, d.outcome, d.offence);
+        let ev = v.evidence[d.lead].clone();
         let reason = self.reason_of(finding, &ev, limit, &driver_name);
-        let killed = v
-            .evidence
-            .iter()
-            .any(|e| e.hurt == Hurt::Fatal && matches!(e.actor, Actor::Resident(_)));
-        let serious = v
-            .evidence
-            .iter()
-            .any(|e| e.hurt == Hurt::Serious && matches!(e.actor, Actor::Resident(_)));
-        let speed = matches!(finding, Finding::Speed | Finding::SpeedNotLooking);
-        let manner = if speed && ev.speed_mm_s * 100 >= limit * self.police.rules.dangerous_pct {
-            "dangerous"
-        } else {
-            "careless"
-        };
-        let speeding = format!(
-            "speeding ({} mph in a {} limit)",
-            mph(ev.speed_mm_s),
-            mph(limit)
-        );
-        let (outcome, offence) = match finding {
-            Finding::Unavoidable | Finding::Open => (Outcome::NoFurtherAction, String::new()),
-            Finding::Speeding => (Outcome::Reported, speeding.clone()),
-            _ if killed => (
-                if self.police.rules.arrest_if_killed && v.driver.is_some() {
-                    Outcome::Arrested
-                } else {
-                    Outcome::Reported
-                },
-                format!("causing death by {manner} driving"),
-            ),
-            _ if serious => (
-                Outcome::Reported,
-                format!("causing serious injury by {manner} driving"),
-            ),
-            Finding::Speed => (Outcome::Reported, speeding),
-            _ => (Outcome::Reported, "careless driving".to_string()),
-        };
         let inv = &mut self.police.investigations[k];
         inv.finding = finding;
         inv.outcome = outcome;
@@ -709,7 +771,7 @@ impl World {
         self.police
             .seizures
             .iter()
-            .any(|s| s.vehicle == v && s.case == case && s.state != Seized::Returned)
+            .any(|s| s.vehicle == v && s.case == case && !s.state.done())
     }
 
     fn seizure_of_case(&self, case: CaseId) -> Option<usize> {
@@ -796,6 +858,10 @@ impl World {
         if sz.state != Seized::Compound || sz.until > now {
             return;
         }
+        if self.owner_gone(sz.vehicle) {
+            self.sell_held_car(s);
+            return;
+        }
         let Some(u) = self.free_responder(Service::Recovery) else {
             return;
         };
@@ -834,6 +900,11 @@ impl World {
         };
         let v = self.police.seizures[s].vehicle;
         let case = self.police.seizures[s].case;
+        // The household ended while it was on its way: sold instead.
+        if self.owner_gone(v) {
+            self.sell_held_car(s);
+            return;
+        }
         let sz = &mut self.police.seizures[s];
         sz.state = Seized::Returned;
         sz.truck = None;
@@ -847,6 +918,33 @@ impl World {
         self.case_note(case.index(), "the car was brought home".to_string());
     }
 
+    /// Has the household that owns `v` ended (with no family to pass it
+    /// to: an heir would own it by now)?
+    fn owner_gone(&self, v: VehicleId) -> bool {
+        let owner = self.transport.vehicles[v.index()].owner;
+        self.households[owner.index()].members.is_empty()
+    }
+
+    /// Seizure `s`'s car is released but its household has ended: it is
+    /// sold, like the household's other cars.
+    fn sell_held_car(&mut self, s: usize) {
+        let (v, case) = (
+            self.police.seizures[s].vehicle,
+            self.police.seizures[s].case,
+        );
+        let sz = &mut self.police.seizures[s];
+        sz.state = Seized::Sold;
+        sz.truck = None;
+        let c = &mut self.transport.vehicles[v.index()];
+        c.state = VehicleState::Gone;
+        c.commuter = None;
+        c.note = "sold when the police released it: the household had ended".into();
+        self.case_note(
+            case.index(),
+            "the car was sold when the police released it: its household had ended".to_string(),
+        );
+    }
+
     /// "Held by the police: in the compound until Day 12 10:00".
     pub fn held_car_line(&self, v: VehicleId) -> String {
         let Some(s) = self
@@ -854,7 +952,7 @@ impl World {
             .seizures
             .iter()
             .rev()
-            .find(|s| s.vehicle == v && s.state != Seized::Returned)
+            .find(|s| s.vehicle == v && !s.state.done())
         else {
             return "held by the police".into();
         };
@@ -864,6 +962,7 @@ impl World {
             Seized::Compound => format!("in the police compound until {}", fmt_hm(s.until)),
             Seized::Returning => "on the recovery truck, coming home".into(),
             Seized::Returned => "parked at home".into(),
+            Seized::Sold => "sold".into(),
         }
     }
 
@@ -924,6 +1023,7 @@ impl World {
                 }
                 Seized::Compound => st == VehicleState::Held(s.case) && !on_road,
                 Seized::Returned => st != VehicleState::Held(s.case),
+                Seized::Sold => st == VehicleState::Gone,
             };
             if !ok {
                 out.push(format!(

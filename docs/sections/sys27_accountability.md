@@ -28,6 +28,11 @@ sentences (PRD: Next), the hidden exception the PRD keeps for later.
    - **Speeding only**: over the limit, but so close that even from the limit it could not have
      stopped. The speed did not cause it.
    - **Unavoidable**: none of these. The person or dog came into the road too close to stop.
+
+   Each impact is judged on its own evidence. A death or serious injury counts against the driver only
+   if that impact was their fault: a dog hit when the car could have stopped, and a person killed in
+   the same collision who stepped out too close to stop, is speeding (reported), not causing death. The
+   case turns on a death the driver caused, else a serious injury they caused, else the worst finding.
 3. **Outcomes** (fictional, provisional rules kept as data in the save, not a statement of UK law):
    - driver at fault and someone killed: **arrest** on suspicion of causing death by careless (or, at
      more than half as fast again as the limit, dangerous) driving;
@@ -42,6 +47,8 @@ sentences (PRD: Next), the hidden exception the PRD keeps for later.
    worlds without an arrest are unchanged) comes from the towns, loads it at the scene and takes it to
    the police compound. The road stays closed until it has gone. The car is returned to its owner's
    home by the truck after 7 to 14 days (seeded). Meanwhile the household has no car: nobody drives it.
+   If the household ends while the car is held (an heir takes it over and it comes to their home; with
+   no heir it is sold when the police release it, like the household's other cars).
 6. **Records.** Each investigation keeps its evidence, finding, reason in words, outcome and times; the
    case line, person panel and village panel say them. Counts: investigations, no further action,
    reported, arrested, cars seized.

@@ -620,7 +620,9 @@ impl World {
                     }
                 }
             }
-            if c.state != VehicleState::Gone && self.households[c.owner.index()].members.is_empty()
+            // A car the police hold is sold when they release it.
+            if !matches!(c.state, VehicleState::Gone | VehicleState::Held(_))
+                && self.households[c.owner.index()].members.is_empty()
             {
                 v.push(format!("{} belongs to {}, which has ended", c.id, c.owner));
             }
