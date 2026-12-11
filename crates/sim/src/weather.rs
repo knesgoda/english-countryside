@@ -20,10 +20,11 @@
 //! - **Sunrise and sunset** for each day of the villager year ([`SUNRISE`],
 //!   [`SUNSET`]): the year's 28 days stand for its 365, spring day 1 for
 //!   early March, with summer time (BST) from spring day 3 to autumn day 4.
-//! - **The ground** holds up to 100 mm of water: rain soaks in, the sun and
+//! - **The top of the ground** holds up to 40 mm of water: rain soaks in, the sun and
 //!   wind dry it in daylight (more when warm), water above what the soil
-//!   holds drains away over a few hours, and what cannot soak in runs off
-//!   (kept by day for the brooks to come). Snow lies, and melts above 1 °C.
+//!   holds drains away over a few hours (kept by day, with what runs off
+//!   ground that can take no more, for the brooks to come). Snow lies, and
+//!   melts above 1 °C.
 //!
 //! **What it changes.** Deciding at the door: someone about to leave home
 //! for an evening at the pub, a Sunday service or an afternoon with family
@@ -112,11 +113,11 @@ impl Sky {
     }
 
     /// Water falling in half an hour while this spell holds, µm (1,000 is
-    /// a millimetre): drizzle 0.2 mm an hour, rain 1.2, heavy rain 4.
+    /// a millimetre): drizzle 0.2 mm an hour, rain 1, heavy rain 4.
     fn fall_um(self) -> i64 {
         match self {
             Sky::Drizzle => 100,
-            Sky::Rain | Sky::Snow => 600,
+            Sky::Rain | Sky::Snow => 500,
             Sky::HeavyRain => 2_000,
             _ => 0,
         }
@@ -243,14 +244,20 @@ pub const SPELL_STEPS: [(u64, u64); 7] = [(6, 24), (4, 16), (6, 24), (3, 8), (2,
 /// more in autumn and winter.
 const SPELL_WIND: [(i64, i64); 7] = [(4, 14), (8, 20), (10, 24), (0, 6), (8, 20), (14, 32), (20, 48)];
 
-/// The most the ground holds (µm of water in the top soil).
-pub const SOIL_MAX_UM: i64 = 100_000;
+/// Chance (percent) that a winter or summer spell brings much colder or
+/// warmer air.
+const SNAP_CHANCE: u64 = 12;
+
+/// The most the top of the ground holds (µm of water).
+pub const SOIL_MAX_UM: i64 = 40_000;
 /// What it holds once surplus water has drained away.
-pub const FIELD_CAPACITY_UM: i64 = 70_000;
+pub const FIELD_CAPACITY_UM: i64 = 30_000;
 /// Waterlogged from here up.
-pub const WATERLOGGED_UM: i64 = 85_000;
-/// Snow lies deep enough to keep people in, mm.
-pub const DEEP_SNOW_MM: i64 = 30;
+pub const WATERLOGGED_UM: i64 = 36_000;
+/// Surplus water drains away at this share each half hour.
+const DRAIN_PER_STEP: i64 = 24;
+/// Snow lies deep enough to keep people in: 30 mm (as water).
+pub const DEEP_SNOW_UM: i64 = 3_000;
 /// Rain falls as snow at or below this, tenths of a degree.
 pub const SNOW_AT_DC: i64 = 10;
 
@@ -258,9 +265,9 @@ pub const SNOW_AT_DC: i64 = 10;
 pub fn ground_label(soil_um: i64) -> &'static str {
     match soil_um {
         s if s >= WATERLOGGED_UM => "waterlogged",
-        s if s >= 68_000 => "wet",
-        s if s >= 50_000 => "moist",
-        s if s >= 30_000 => "firm",
+        s if s >= 29_000 => "wet",
+        s if s >= 20_000 => "moist",
+        s if s >= 12_000 => "firm",
         _ => "dry",
     }
 }
@@ -295,10 +302,13 @@ pub struct DayWx {
     pub fall_um: i64,
     /// Half hours of each sky (by [`Sky::code`]).
     pub skies: Vec<u32>,
-    /// The ground and lying snow at the end of the day.
+    /// The ground and lying snow (as water) at the end of the day.
     pub soil_um: i64,
-    pub snow_mm: i64,
-    /// Water that ran off ground that could take no more, µm.
+    pub snow_um: i64,
+    /// Water the sun and wind took from the ground, µm.
+    pub dried_um: i64,
+    /// Water that drained from the ground or ran off it (for the brooks),
+    /// µm.
     pub runoff_um: i64,
     /// People who stayed in because of the weather.
     pub stayed_in: u32,
@@ -310,7 +320,8 @@ persist_struct!(DayWx {
     fall_um,
     skies,
     soil_um,
-    snow_mm,
+    snow_um,
+    dried_um,
     runoff_um,
     stayed_in
 });
@@ -336,7 +347,9 @@ pub struct Weather {
     pub last: Tick,
     pub now: Now,
     pub soil_um: i64,
-    pub snow_mm: i64,
+    /// Snow lying, as water (ten of snow for one of water: 100 µm of water
+    /// is a millimetre of snow).
+    pub snow_um: i64,
     /// Every day's weather since it was turned on.
     pub days: Vec<DayWx>,
     /// People who stayed in: evenings out, family visits, church.
@@ -355,7 +368,7 @@ persist_struct!(Weather {
     last,
     now,
     soil_um,
-    snow_mm,
+    snow_um,
     days,
     evenings_in,
     visits_in,
@@ -443,10 +456,10 @@ impl Weather {
         if self.spell == 0 {
             self.kind = Sky::Cloudy;
             self.soil_um = match season_of(day_of(t)) {
-                SPRING => 65_000,
-                SUMMER => 45_000,
-                AUTUMN => 55_000,
-                _ => 70_000,
+                SPRING => 26_000,
+                SUMMER => 18_000,
+                AUTUMN => 22_000,
+                _ => 30_000,
             };
         }
         if self.spell == 0 || self.spell_until <= t {
@@ -475,7 +488,13 @@ impl Weather {
         self.kind = Sky::ALL[next];
         let (lo, hi) = SPELL_STEPS[next];
         self.spell_until = t + rng.range(lo as i64, hi as i64) as Tick * STEP;
-        self.anomaly_dc = (self.anomaly_dc * 3 / 4 + rng.range(-15, 15)).clamp(-60, 60);
+        // Now and then a cold snap in winter or a hot spell in summer.
+        // (as often colder as warmer, so the season's average holds).
+        let mut nudge = rng.range(-20, 20);
+        if matches!(season, WINTER | SUMMER) && rng.chance(SNAP_CHANCE) {
+            nudge += if rng.chance(50) { -30 } else { 30 };
+        }
+        self.anomaly_dc = (self.anomaly_dc * 3 / 4 + nudge).clamp(-80, 60);
         let (wl, wh) = SPELL_WIND[next];
         let extra = if season >= AUTUMN { 4 } else { 0 };
         self.spell_wind = (rng.range(wl, wh) + extra) as u32;
@@ -486,6 +505,12 @@ impl Weather {
     fn work_out(&self, t: Tick) -> Now {
         let base = self.hold.unwrap_or(self.kind);
         let temp_dc = temp_at(t, base, self.anomaly_dc);
+        // Held snow brings air cold enough for it to lie.
+        let temp_dc = if self.hold == Some(Sky::Snow) {
+            temp_dc.min(0)
+        } else {
+            temp_dc
+        };
         let wind = self.spell_wind;
         let day = day_of(t);
         let (rise, set) = sun_times(day);
@@ -536,41 +561,52 @@ impl Weather {
         let part = |x: i64| x * span / STEP as i64;
         let now = self.now.clone();
         let mut runoff = 0;
+        let mut dried = 0;
+        let fell = part(now.fall_um);
         if now.sky == Sky::Snow {
-            // Ten of snow for one of water.
-            self.snow_mm += part(now.fall_um) / 100;
+            self.snow_um += fell;
         } else {
-            self.soil_um += part(now.fall_um);
+            self.soil_um += fell;
         }
-        if self.snow_mm > 0 && now.temp_dc > SNOW_AT_DC {
-            let melt = part((now.temp_dc - SNOW_AT_DC) / 5 + now.fall_um / 100).max(1);
-            let melt = melt.min(self.snow_mm);
-            self.snow_mm -= melt;
-            self.soil_um += melt * 100;
+        if self.snow_um > 0 && now.temp_dc > SNOW_AT_DC {
+            // Two millimetres of snow an hour for each degree above 1 °C,
+            // faster in rain.
+            let melt = part((now.temp_dc - SNOW_AT_DC) * 10 + now.fall_um).max(1);
+            let melt = melt.min(self.snow_um);
+            self.snow_um -= melt;
+            self.soil_um += melt;
         }
         let light = !dark_at(self.last);
-        if light && !now.sky.wet() && self.snow_mm == 0 {
+        if light && !now.sky.wet() && self.snow_um == 0 {
             let f = match now.sky {
                 Sky::Clear => 5,
                 Sky::Cloudy => 4,
                 Sky::Overcast => 3,
                 _ => 0,
             };
-            let et = (20 + now.temp_dc.max(0) / 2) * f / 4 + now.wind_kph as i64 * 2;
-            self.soil_um -= part(et);
+            // About 4 mm a day on a warm sunny summer day, half a
+            // millimetre on a grey winter one.
+            let et = now.temp_dc.max(0) * f / 8 + now.wind_kph as i64;
+            dried = part(et).min(self.soil_um);
+            self.soil_um -= dried;
         }
         if self.soil_um > FIELD_CAPACITY_UM {
-            self.soil_um -= part((self.soil_um - FIELD_CAPACITY_UM) / 12);
+            let drain = part((self.soil_um - FIELD_CAPACITY_UM) / DRAIN_PER_STEP);
+            self.soil_um -= drain;
+            runoff += drain;
         }
         if self.soil_um > SOIL_MAX_UM {
-            runoff = self.soil_um - SOIL_MAX_UM;
+            runoff += self.soil_um - SOIL_MAX_UM;
             self.soil_um = SOIL_MAX_UM;
         }
-        self.soil_um = self.soil_um.max(0);
-        let fell = part(now.fall_um);
+        let (soil, snow) = (self.soil_um, self.snow_um);
         let d = self.day_mut(day_of(self.last));
         d.fall_um += fell;
+        d.dried_um += dried;
         d.runoff_um += runoff;
+        // The day's water ends with this half hour's.
+        d.soil_um = soil;
+        d.snow_um = snow;
         if let Some(s) = d.skies.get_mut(now.sky.code()) {
             *s += 1;
         }
@@ -593,12 +629,12 @@ impl Weather {
     }
 
     fn note_day(&mut self, t: Tick) {
-        let (temp, soil, snow) = (self.now.temp_dc, self.soil_um, self.snow_mm);
+        let (temp, soil, snow) = (self.now.temp_dc, self.soil_um, self.snow_um);
         let d = self.day_mut(day_of(t));
         d.min_dc = d.min_dc.min(temp);
         d.max_dc = d.max_dc.max(temp);
         d.soil_um = soil;
-        d.snow_mm = snow;
+        d.snow_um = snow;
     }
 
     /// Work the weather out at `t`: what the last half hour did to the
@@ -633,8 +669,8 @@ impl Weather {
             n.wind_kph,
             ground_label(self.soil_um)
         );
-        if self.snow_mm > 0 {
-            s.push_str(&format!(", snow lying {} mm", self.snow_mm));
+        if self.snow_um > 0 {
+            s.push_str(&format!(", snow lying {} mm", (self.snow_um + 99) / 100));
         } else if n.temp_dc <= 0 {
             s.push_str(", frost");
         }
@@ -674,11 +710,11 @@ pub enum Outing {
 
 /// Whether someone who would `homebody` (0 to 9) rather stay home goes on
 /// `outing` in this weather: None if they go, else why they stay in.
-pub fn puts_off(now: &Now, snow_mm: i64, homebody: u32, outing: Outing) -> Option<&'static str> {
+pub fn puts_off(now: &Now, snow_um: i64, homebody: u32, outing: Outing) -> Option<&'static str> {
     match now.sky {
         Sky::HeavyRain => Some("heavy rain"),
         Sky::Snow => Some("snow"),
-        _ if snow_mm >= DEEP_SNOW_MM => Some("snow lying"),
+        _ if snow_um >= DEEP_SNOW_UM => Some("snow lying"),
         Sky::Rain => {
             let limit = match outing {
                 Outing::Pub => 5,
@@ -732,11 +768,19 @@ impl World {
     /// The half-hourly weather step.
     pub(crate) fn on_weather_step(&mut self, step: u64) {
         let t = self.tick;
-        if !self.weather.on || step * STEP != t || self.weather.last >= t {
+        if !self.weather.on || step * STEP != t {
             return;
         }
+        // (Already worked out at this tick by a command.)
         self.weather.advance(self.seed, t);
-        self.schedule(t + STEP, Event::WeatherStep { step: step + 1 });
+        let next = t + STEP;
+        let scheduled = self
+            .events
+            .range((next, 0)..=(next, u64::MAX))
+            .any(|(_, e)| matches!(e, Event::WeatherStep { .. }));
+        if !scheduled {
+            self.schedule(next, Event::WeatherStep { step: step + 1 });
+        }
     }
 
     /// The weather now, if the village has weather.
@@ -806,7 +850,7 @@ impl World {
             return false;
         };
         let homebody = self.resident(rid).traits.homebody;
-        let Some(why) = puts_off(&self.weather.now, self.weather.snow_mm, homebody, outing) else {
+        let Some(why) = puts_off(&self.weather.now, self.weather.snow_um, homebody, outing) else {
             return false;
         };
         let dest = self.resident(rid).plan[idx].dest;
@@ -836,8 +880,8 @@ impl World {
         if !(0..=SOIL_MAX_UM).contains(&w.soil_um) {
             v.push(format!("weather: ground water {} µm out of range", w.soil_um));
         }
-        if w.snow_mm < 0 {
-            v.push(format!("weather: snow lying {} mm", w.snow_mm));
+        if w.snow_um < 0 {
+            v.push(format!("weather: snow lying {} µm", w.snow_um));
         }
         if w.now.sky == Sky::Snow && w.now.temp_dc > SNOW_AT_DC && w.hold != Some(Sky::Snow) {
             v.push(format!(
