@@ -131,7 +131,11 @@ pub struct Fault {
 impl Persist for Fault {
     fn save(&self, e: &mut Enc) {
         // Never held: saved as at G1.
-        e.tag(if self.hold.is_some() { "Fault2" } else { "Fault" });
+        e.tag(if self.hold.is_some() {
+            "Fault2"
+        } else {
+            "Fault"
+        });
         self.actor.save(e);
         self.kind.save(e);
         self.start.save(e);

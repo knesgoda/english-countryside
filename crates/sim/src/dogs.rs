@@ -147,7 +147,9 @@ impl World {
         let dog = &self.dogs[d.index()];
         let hh = &self.households[dog.household.index()].name;
         let care = self.care_line(Actor::Dog(d));
-        let doing = if let Some(c) = care.filter(|_| dog.gone || self.dog_away(d)) {
+        let doing = if let Some(c) =
+            care.filter(|_| dog.gone || self.dog_away(d) || self.is_down(Actor::Dog(d)))
+        {
             c
         } else if dog.gone {
             "left the village".to_string()

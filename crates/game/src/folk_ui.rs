@@ -97,11 +97,22 @@ pub fn person_text(w: &SimWorld, rid: ResidentId) -> String {
         ),
         ResState::WithCart { .. } => "working with a cart".into(),
         ResState::Gone => "no longer in the village".into(),
+        ResState::Care { .. } => w
+            .care_line(Actor::Resident(rid))
+            .unwrap_or_else(|| "in the care of the emergency services".into()),
     };
-    // Out in the road on a scripted fault (T-31): that, before anything.
-    let now = match w.in_road_line(Actor::Resident(rid)) {
-        Some(l) => format!("{l}\n  (otherwise {now})"),
-        None => now,
+    // Stopped at the scene of a collision, or out in the road on a scripted
+    // fault (T-31): that, before anything.
+    let now = if w.at_scene(Actor::Resident(rid)) {
+        format!(
+            "{}\n  (otherwise {now})",
+            w.care_line(Actor::Resident(rid)).unwrap_or_default()
+        )
+    } else {
+        match w.in_road_line(Actor::Resident(rid)) {
+            Some(l) => format!("{l}\n  (otherwise {now})"),
+            None => now,
+        }
     };
     let role = r
         .job
@@ -131,6 +142,13 @@ pub fn person_text(w: &SimWorld, rid: ResidentId) -> String {
     for l in w.life_story(rid) {
         s.push_str(&l);
         s.push('\n');
+    }
+    // After a collision: hurt today, home again, or killed (SYS-27).
+    if !w.at_scene(Actor::Resident(rid)) && !matches!(r.state, ResState::Care { .. }) {
+        if let Some(l) = w.care_line(Actor::Resident(rid)) {
+            s.push_str(&l);
+            s.push('\n');
+        }
     }
     // Their GP, and any appointment (SYS-11).
     if r.state != ResState::Gone {

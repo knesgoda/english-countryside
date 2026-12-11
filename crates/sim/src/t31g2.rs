@@ -368,7 +368,7 @@ fn sample(run: &mut Run, w: &World, fine: bool) {
     for c in &w.emergency.cases {
         for x in &c.casualties {
             if x.incident.is_some() {
-                run.bodies.push((t, x.actor, w.body_at(x.actor, t)));
+                run.bodies.push((t, x.actor, w.actor_body_at(x.actor, t)));
             }
         }
     }
@@ -440,14 +440,19 @@ fn check(name: &str, pass: bool, detail: String) -> Check {
 
 // ------------------------------------------------------------ the report
 
+/// Impact speed (mph), and the odds (per thousand) of serious injury or
+/// worse and of death at age 30 and at age 70.
+pub type OddsRow = (i64, (i64, i64), (i64, i64));
+
 #[derive(Default)]
 pub struct G2Report {
     pub seed: u64,
     pub checks: Vec<Check>,
     /// Each scenario: name, what happens, the case lines and notes.
     pub timelines: Vec<(String, String, Vec<String>)>,
-    /// The odds table: mph, (severe, death) per thousand at 30 and at 70.
-    pub odds: Vec<(i64, (i64, i64), (i64, i64))>,
+    /// The odds table: mph, then (severe, death) per thousand at 30 and at
+    /// 70.
+    pub odds: Vec<OddsRow>,
     /// Saves for screenshots: (slug, tick, save).
     pub snaps: Vec<(String, Tick, String)>,
     pub notes: Vec<String>,
@@ -711,7 +716,7 @@ pub fn report(seed: u64) -> G2Report {
         let away = matches!(p.resident(robin).state, ResState::Care { .. });
         let not_counted = !p.present_members(h).contains(&robin);
         let off_map =
-            p.care_pos_at(robin, p.tick).is_none() && p.body_at(robin_a, p.tick).is_none();
+            p.care_pos_at(robin, p.tick).is_none() && p.actor_body_at(robin_a, p.tick).is_none();
         rep.checks.push(check(
             "In hospital they are away from home: not counted at home and not on the map",
             away && not_counted && off_map,
@@ -848,10 +853,12 @@ pub fn report(seed: u64) -> G2Report {
         let p = e.peek.as_ref().expect("mid-stay");
         let h = w.dogs[g.f.dog.index()].household;
         let dname = w.dogs[g.f.dog.index()].name.clone();
-        let told = w.households[h.index()]
-            .members
-            .iter()
-            .any(|m| w.resident(*m).exceptions.iter().any(|(_, x)| x.contains(&dname)));
+        let told = w.households[h.index()].members.iter().any(|m| {
+            w.resident(*m)
+                .exceptions
+                .iter()
+                .any(|(_, x)| x.contains(&dname))
+        });
         let vet = note_at(w, 0, "vet");
         let home_now = w.dog_at_home(h) == Some(g.f.dog);
         rep.checks.push(check(
@@ -888,10 +895,12 @@ pub fn report(seed: u64) -> G2Report {
         let w = &fk.w;
         let h = w.dogs[g.f.dog.index()].household;
         let dname = w.dogs[g.f.dog.index()].name.clone();
-        let told = w.households[h.index()]
-            .members
-            .iter()
-            .any(|m| w.resident(*m).exceptions.iter().any(|(_, x)| x.contains(&dname)));
+        let told = w.households[h.index()].members.iter().any(|m| {
+            w.resident(*m)
+                .exceptions
+                .iter()
+                .any(|(_, x)| x.contains(&dname))
+        });
         let c = w.emergency.cases.first();
         let pol = c.and_then(|c| c.needs.iter().find(|n| n.service == Service::Police));
         let done = note_at(w, 0, "police finished");
@@ -1224,4 +1233,3 @@ pub fn explore(hurt: Hurt, days: u64) -> Vec<String> {
     v.extend(r.violations);
     v
 }
-

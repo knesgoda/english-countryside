@@ -78,6 +78,8 @@ pub enum ResidentLook {
     Away,
     /// Died or moved away: not drawn.
     Gone,
+    /// Hurt in a collision and lying in the road until the crew are done.
+    Down,
 }
 
 impl ResidentLook {
@@ -85,7 +87,10 @@ impl ResidentLook {
     pub fn shown(self) -> bool {
         matches!(
             self,
-            ResidentLook::Walking | ResidentLook::Working | ResidentLook::Waiting
+            ResidentLook::Walking
+                | ResidentLook::Working
+                | ResidentLook::Waiting
+                | ResidentLook::Down
         )
     }
 }
@@ -109,6 +114,25 @@ pub struct DogVisual {
     pub id: DogId,
     pub pos: P3,
     pub loose: bool,
+    /// Hurt and lying in the road.
+    pub down: bool,
+}
+
+/// An ambulance, police car or animal rescue van on the village roads.
+#[derive(Clone, Debug)]
+pub struct ServiceVisual {
+    pub id: ResponderId,
+    pub service: ec_sim::emergency::Service,
+    /// Middle of the vehicle.
+    pub pos: P3,
+    /// Which way it faces on the map (unit vector, x east, y north).
+    pub heading: (f32, f32),
+    /// Its real size on the ground (m): length, width.
+    pub size: (f32, f32),
+    /// On blue lights.
+    pub blue: bool,
+    /// Pulled up at the scene, the crew at work.
+    pub at_scene: bool,
 }
 
 /// Where a person or dog and a vehicle touched.
@@ -168,6 +192,7 @@ pub struct VisualFrame {
     pub buses: Vec<BusVisual>,
     pub dogs: Vec<DogVisual>,
     pub incidents: Vec<IncidentVisual>,
+    pub services: Vec<ServiceVisual>,
 }
 
 /// Static scenery: edges, buildings and access points.
@@ -323,7 +348,10 @@ pub fn frame(w: &World, alpha: f32) -> VisualFrame {
             };
             let (a, b) = (body(t0), body(t1));
             let look = match r.state {
+                _ if w.is_down(Actor::Resident(r.id)) => ResidentLook::Down,
                 _ if out => ResidentLook::Walking,
+                // In an ambulance or in hospital: the ambulance is drawn.
+                ResState::Care { .. } => ResidentLook::Away,
                 ResState::At(p) if w.is_region(p) => ResidentLook::Away,
                 ResState::At(p) if w.place(p).kind == PlaceKind::BusStop => ResidentLook::Waiting,
                 ResState::Riding { .. } => ResidentLook::Riding,
@@ -461,6 +489,7 @@ pub fn frame(w: &World, alpha: f32) -> VisualFrame {
             id: d.id,
             pos: lerp(p3(a), p3(b)),
             loose,
+            down: w.is_down(Actor::Dog(d.id)),
         });
     }
     let incidents = w
@@ -496,6 +525,22 @@ pub fn frame(w: &World, alpha: f32) -> VisualFrame {
             at_stop: run.phase == RunPhase::AtStop,
         });
     }
+    let mut services = Vec::new();
+    for r in &w.emergency.responders {
+        let id = MoverId::Service(r.id);
+        if let Some((pos, heading, _)) = body(id) {
+            let (l, wd) = ec_sim::responders::responder_size(r.id);
+            services.push(ServiceVisual {
+                id: r.id,
+                service: r.service,
+                pos,
+                heading,
+                size: (l as f32 / 1000.0, wd as f32 / 1000.0),
+                blue: r.blue,
+                at_scene: r.phase == ec_sim::emergency::Stage::OnScene,
+            });
+        }
+    }
     VisualFrame {
         banner: PLACEHOLDER_BANNER,
         edges,
@@ -508,5 +553,6 @@ pub fn frame(w: &World, alpha: f32) -> VisualFrame {
         buses,
         dogs,
         incidents,
+        services,
     }
 }

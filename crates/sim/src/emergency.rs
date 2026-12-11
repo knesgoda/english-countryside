@@ -692,7 +692,8 @@ impl World {
         let ci = match open {
             Some(ci) => ci,
             None => {
-                let Some(scene) = self.scene_of(i.vehicle, i.at, i.at_milli, i.pos, &i.place) else {
+                let Some(scene) = self.scene_of(i.vehicle, i.at, i.at_milli, i.pos, &i.place)
+                else {
                     return;
                 };
                 let id = CaseId(self.emergency.cases.len() as u32);
@@ -711,7 +712,10 @@ impl World {
                 });
                 self.crash_stop(i.vehicle, i.at);
                 let ci = id.index();
-                self.case_note(ci, format!("{} stopped after the collision", self.mover_name(i.vehicle)));
+                self.case_note(
+                    ci,
+                    format!("{} stopped after the collision", self.mover_name(i.vehicle)),
+                );
                 self.hold_traffic(id);
                 self.case_wake(ci, i.at + REPORT);
                 ci
@@ -732,7 +736,11 @@ impl World {
         if hurt == Hurt::Fatal {
             self.killed(ci, i.actor);
         } else {
-            self.tell_family(i.actor, &format!("was hurt in a road collision ({})", hurt.label()), 40);
+            self.tell_family(
+                i.actor,
+                &format!("was hurt in a road collision ({})", hurt.label()),
+                40,
+            );
         }
         // The driver.
         if let MoverId::Car(v) = i.vehicle {
@@ -758,7 +766,11 @@ impl World {
             let l = ed.length_mm;
             if d <= cum + l || i + 1 == route.edges.len() {
                 let along = (d - cum).clamp(0, l);
-                let off = if ed.a == route.nodes[i] { along } else { l - along };
+                let off = if ed.a == route.nodes[i] {
+                    along
+                } else {
+                    l - along
+                };
                 return Some(Scene {
                     edge: *e,
                     off_mm: off,
@@ -865,7 +877,9 @@ impl World {
             Actor::Resident(r) => {
                 // A dog with them is left at the scene.
                 if let Some(d) = self.dog_with(r) {
-                    let p = self.actor_body_at(Actor::Dog(d), self.tick).unwrap_or(self.emergency.cases[ci].scene.pos);
+                    let p = self
+                        .actor_body_at(Actor::Dog(d), self.tick)
+                        .unwrap_or(self.emergency.cases[ci].scene.pos);
                     self.strand_dog(ci, d, p);
                 }
                 self.contact.faults.retain(|f| f.actor != a);
@@ -961,10 +975,22 @@ impl World {
     pub fn at_scene(&self, a: Actor) -> bool {
         self.emergency.cases.iter().any(|c| {
             c.open()
-                && c
-                    .casualties
+                && c.casualties
                     .iter()
                     .any(|x| x.actor == a && x.state == CasState::Down)
+        })
+    }
+
+    /// Is `a` hurt and lying in the road at an open scene?
+    pub fn is_down(&self, a: Actor) -> bool {
+        self.emergency.cases.iter().any(|c| {
+            c.open()
+                && c.casualties.iter().any(|x| {
+                    x.actor == a
+                        && x.state == CasState::Down
+                        && x.incident.is_some()
+                        && x.hurt >= Hurt::Minor
+                })
         })
     }
 
@@ -981,7 +1007,10 @@ impl World {
             .map(|m| self.resident(*m))
             .filter(|m| is_adult(m.age) && m.state != ResState::Gone)
             .collect();
-        !adults.is_empty() && adults.iter().all(|m| matches!(m.state, ResState::Care { .. }))
+        !adults.is_empty()
+            && adults
+                .iter()
+                .all(|m| matches!(m.state, ResState::Care { .. }))
     }
 
     /// Is dog `d` away from home because of a case?
@@ -1062,7 +1091,14 @@ impl World {
             let ed = self.graph.edge(*e);
             if *e == sc.edge {
                 let fwd = ed.a == route.nodes[i];
-                return Some((cum + if fwd { sc.off_mm } else { ed.length_mm - sc.off_mm }, fwd));
+                return Some((
+                    cum + if fwd {
+                        sc.off_mm
+                    } else {
+                        ed.length_mm - sc.off_mm
+                    },
+                    fwd,
+                ));
             }
             cum += ed.length_mm;
         }
@@ -1145,7 +1181,11 @@ impl World {
             (m.time_to(firm).max(now), firm, DECEL_FIRM)
         } else {
             let room = (stop - here).max(1);
-            (now, here, (v * v / (2 * room) + 1).clamp(DECEL_FIRM, DECEL_MAX))
+            (
+                now,
+                here,
+                (v * v / (2 * room) + 1).clamp(DECEL_FIRM, DECEL_MAX),
+            )
         };
         let rest = at + ((v + decel - 1) / decel) as Tick;
         let road = self.emergency.cases[ci].scene.road.clone();
@@ -1221,7 +1261,9 @@ impl World {
             return;
         }
         let now = self.tick;
-        if self.emergency.cases[ci].reported.is_none() && now >= self.emergency.cases[ci].at + REPORT {
+        if self.emergency.cases[ci].reported.is_none()
+            && now >= self.emergency.cases[ci].at + REPORT
+        {
             self.report(ci);
         }
         self.dispatch(ci);
@@ -1316,8 +1358,9 @@ impl World {
                 continue;
             }
             let service = n.service;
-            let why = match self.reach_scene(ci) {
-                Err(why) => why,
+            // Why it waits, and (for the case notes) the detail.
+            let (why, detail) = match self.reach_scene(ci) {
+                Err(why) => (why, String::new()),
                 Ok(()) => match self.free_responder(service) {
                     Some(u) => {
                         self.send_responder(u, ci, k);
@@ -1336,7 +1379,7 @@ impl World {
                 }
                 let n = &mut self.emergency.cases[ci].needs[k];
                 n.why = why.clone();
-                self.case_note(ci, format!("{} must wait: {why}", service.label()));
+                self.case_note(ci, format!("{} must wait: {why}{detail}", service.label()));
             }
         }
     }
@@ -1347,8 +1390,7 @@ impl World {
         for ci in 0..self.emergency.cases.len() {
             let c = &self.emergency.cases[ci];
             let waits = c.needs.iter().any(|n| n.state == NeedState::Waiting)
-                || c
-                    .casualties
+                || c.casualties
                     .iter()
                     .any(|x| x.state == CasState::Waiting && x.unit.is_none());
             if waits {
@@ -1393,7 +1435,7 @@ impl World {
             .map(|r| r.id)
     }
 
-    fn busy_reason(&self, s: Service) -> String {
+    fn busy_reason(&self, s: Service) -> (String, String) {
         let busy: Vec<String> = self
             .emergency
             .responders
@@ -1402,14 +1444,13 @@ impl World {
             .map(|r| format!("{} {}", r.name, self.responder_doing(r)))
             .collect();
         let n = busy.len();
-        format!(
-            "{} busy ({})",
+        (
             match n {
-                1 => "the only one in the county is".to_string(),
-                2 => "both in the county are".to_string(),
-                _ => format!("all {n} in the county are"),
+                1 => "the only one in the county is busy".to_string(),
+                2 => "both in the county are busy".to_string(),
+                _ => format!("all {n} in the county are busy"),
             },
-            busy.join("; ")
+            format!(" ({})", busy.join("; ")),
         )
     }
 
@@ -1451,7 +1492,12 @@ impl World {
                 match x.hurt {
                     Hurt::Minor => {
                         self.on_their_way(ci, k);
-                        self.case_note(ci, format!("{name}'s crew treated {who} at the scene; they went on their way"));
+                        self.case_note(
+                            ci,
+                            format!(
+                                "{name}'s crew treated {who} at the scene; they went on their way"
+                            ),
+                        );
                     }
                     Hurt::Serious => {
                         self.board_responder(ci, k, u);
@@ -1461,7 +1507,7 @@ impl World {
                 }
             }
             Service::Police => {
-                self.case_note(ci, format!("the police finished at the scene"));
+                self.case_note(ci, "the police finished at the scene".to_string());
             }
             Service::AnimalRescue => {
                 // Every dog of the case still at the scene, and the dog of
@@ -1479,7 +1525,9 @@ impl World {
                     let h = self.dogs[d.index()].household;
                     if x.hurt == Hurt::Unhurt && !self.households[h.index()].members.is_empty() {
                         let home = self.households[h.index()].home;
-                        self.emergency.responders[u.index()].drops.push((x.actor, home));
+                        self.emergency.responders[u.index()]
+                            .drops
+                            .push((x.actor, home));
                     }
                     let who = self.actor_name(x.actor);
                     let to = if x.hurt == Hurt::Unhurt {
@@ -1527,7 +1575,10 @@ impl World {
                 Actor::Resident(o) => {
                     party.is_some()
                         && (Some(o) == party
-                            || self.walkers.walker(o).is_some_and(|w| Some(w.party) == party))
+                            || self
+                                .walkers
+                                .walker(o)
+                                .is_some_and(|w| Some(w.party) == party))
                 }
                 Actor::Dog(_) => false,
             })
@@ -1601,11 +1652,9 @@ impl World {
         if c.needs.iter().any(|n| n.state != NeedState::Done) {
             return;
         }
-        if c
-            .casualties
-            .iter()
-            .any(|x| x.state == CasState::Down && (x.incident.is_some() || matches!(x.actor, Actor::Dog(_))))
-        {
+        if c.casualties.iter().any(|x| {
+            x.state == CasState::Down && (x.incident.is_some() || matches!(x.actor, Actor::Dog(_)))
+        }) {
             return;
         }
         let now = self.tick;
@@ -1621,7 +1670,13 @@ impl World {
         let c = &mut self.emergency.cases[ci];
         c.scene.cleared = Some(now);
         let vehicle = c.vehicle;
-        let held: Vec<MoverId> = c.scene.held.iter().filter(|h| !h.bay).map(|h| h.mover).collect();
+        let held: Vec<MoverId> = c
+            .scene
+            .held
+            .iter()
+            .filter(|h| !h.bay)
+            .map(|h| h.mover)
+            .collect();
         let n = held.len();
         self.release_held(vehicle);
         for m in held {
@@ -1638,7 +1693,10 @@ impl World {
                 "scene cleared; {} drove on{}",
                 self.mover_name(vehicle),
                 if n > 0 {
-                    format!(", and {n} held vehicles with it")
+                    format!(
+                        ", and {n} vehicle{} held behind the scene",
+                        if n == 1 { "" } else { "s" }
+                    )
                 } else {
                     String::new()
                 }
@@ -1658,13 +1716,18 @@ impl World {
         let ci = job.case.index();
         let carrying = std::mem::take(&mut self.emergency.responders[u.index()].carrying);
         for a in carrying {
-            let Some(k) = self.emergency.cases[ci].casualties.iter().position(|x| x.actor == a) else {
+            let Some(k) = self.emergency.cases[ci]
+                .casualties
+                .iter()
+                .position(|x| x.actor == a)
+            else {
                 continue;
             };
             let hurt = self.emergency.cases[ci].casualties[k].hurt;
             let days = match (a, hurt) {
                 (Actor::Resident(_), _) => {
-                    let mut rng = SimRng::stream(self.seed, "hospital", ((ci as u64) << 16) | k as u64);
+                    let mut rng =
+                        SimRng::stream(self.seed, "hospital", ((ci as u64) << 16) | k as u64);
                     rng.range(HOSPITAL_DAYS.0, HOSPITAL_DAYS.1)
                 }
                 (Actor::Dog(_), Hurt::Serious) => {
@@ -1699,8 +1762,15 @@ impl World {
                 }
                 Actor::Dog(_) => "the vet",
             };
-            self.tell_family(a, &format!("is in {place} in the towns until {}", fmt_hm(until)), 0);
-            self.case_note(ci, format!("{who} admitted to {place} until {}", fmt_hm(until)));
+            self.tell_family(
+                a,
+                &format!("is in {place} in the towns until {}", fmt_hm(until)),
+                0,
+            );
+            self.case_note(
+                ci,
+                format!("{who} admitted to {place} until {}", fmt_hm(until)),
+            );
         }
         self.case_rewake(ci);
     }
@@ -1713,8 +1783,10 @@ impl World {
         for a in carrying {
             let mine = match a {
                 Actor::Resident(r) => self.resident(r).home == home,
-                Actor::Dog(_) => drops.iter().any(|(d, p)| *d == a && *p == home)
-                    || self.dog_home(a) == Some(home),
+                Actor::Dog(_) => {
+                    drops.iter().any(|(d, p)| *d == a && *p == home)
+                        || self.dog_home(a) == Some(home)
+                }
             };
             if !mine {
                 left.push(a);
@@ -1791,7 +1863,11 @@ impl World {
             .iter()
             .rev()
             .flat_map(|c| c.casualties.iter())
-            .find(|x| x.actor == Actor::Dog(d) && x.state != CasState::Home && x.state != CasState::OnTheirWay)?;
+            .find(|x| {
+                x.actor == Actor::Dog(d)
+                    && x.state != CasState::Home
+                    && x.state != CasState::OnTheirWay
+            })?;
         match (x.state, x.unit) {
             (CasState::Down, _) => Some(x.pos),
             (CasState::Aboard, Some(u)) => self.responder_pos_at(u, t),
@@ -1822,9 +1898,14 @@ impl World {
                 let coming: Vec<String> = c
                     .needs
                     .iter()
-                    .filter(|n| n.for_who.is_none_or(|w| c.casualties.get(w as usize) == Some(x)))
+                    .filter(|n| {
+                        n.for_who
+                            .is_none_or(|w| c.casualties.get(w as usize) == Some(x))
+                    })
                     .map(|n| match n.state {
-                        NeedState::Waiting if c.reported.is_some() => format!("{} not sent yet: {}", n.service.label(), n.why),
+                        NeedState::Waiting if c.reported.is_some() => {
+                            format!("{} not sent yet: {}", n.service.label(), n.why)
+                        }
                         NeedState::Waiting => String::new(),
                         NeedState::Sent => format!("{} on its way", unit_name(n.unit)),
                         NeedState::Working => format!("{} here", unit_name(n.unit)),
@@ -1845,19 +1926,39 @@ impl World {
                 )
             }
             CasState::OnTheirWay if now < c.at + TICKS_PER_DAY => {
-                format!("Hurt on {road} today ({}); treated at the scene", x.hurt.label())
+                format!(
+                    "Hurt on {road} today ({}); treated at the scene",
+                    x.hurt.label()
+                )
             }
             CasState::OnTheirWay => return None,
-            CasState::Aboard => format!("In {} ({}, hit on {road})", unit_name(x.unit), x.hurt.label()),
+            CasState::Aboard => format!(
+                "In {} ({}, hit on {road})",
+                unit_name(x.unit),
+                x.hurt.label()
+            ),
             CasState::Away => match x.actor {
-                Actor::Resident(_) => format!("In hospital in the towns until {} ({}, hit on {road})", fmt_hm(x.until), x.hurt.label()),
-                Actor::Dog(_) => format!("At the vet in the towns until {} ({}, hit on {road})", fmt_hm(x.until), x.hurt.label()),
+                Actor::Resident(_) => format!(
+                    "In hospital in the towns until {} ({}, hit on {road})",
+                    fmt_hm(x.until),
+                    x.hurt.label()
+                ),
+                Actor::Dog(_) => format!(
+                    "At the vet in the towns until {} ({}, hit on {road})",
+                    fmt_hm(x.until),
+                    x.hurt.label()
+                ),
             },
-            CasState::Waiting => format!("Ready to come home, waiting for {}", match x.actor {
-                Actor::Resident(_) => "an ambulance",
-                Actor::Dog(_) => "the animal rescue van",
-            }),
-            CasState::Home if now < x.until + TICKS_PER_DAY => format!("Home again after a collision on {road}"),
+            CasState::Waiting => format!(
+                "Ready to come home, waiting for {}",
+                match x.actor {
+                    Actor::Resident(_) => "an ambulance",
+                    Actor::Dog(_) => "the animal rescue van",
+                }
+            ),
+            CasState::Home if now < x.until + TICKS_PER_DAY => {
+                format!("Home again after a collision on {road}")
+            }
             CasState::Home => return None,
             CasState::Died => format!("Killed in a road collision on {road} ({})", fmt_hm(c.at)),
         })
@@ -1865,7 +1966,11 @@ impl World {
 
     /// One line per case: what happened and the response.
     pub fn case_lines(&self) -> Vec<String> {
-        self.emergency.cases.iter().map(|c| self.case_line(c)).collect()
+        self.emergency
+            .cases
+            .iter()
+            .map(|c| self.case_line(c))
+            .collect()
     }
 
     pub fn case_line(&self, c: &Case) -> String {
@@ -1980,25 +2085,34 @@ impl World {
                         }
                         let n = self.life.archive.iter().filter(|a| a.who == r).count();
                         if n != 1 {
-                            v.push(format!("{r} died in {} but the archive has them {n} times", c.id));
+                            v.push(format!(
+                                "{r} died in {} but the archive has them {n} times",
+                                c.id
+                            ));
                         }
                     }
                     (Actor::Resident(r), CasState::Aboard | CasState::Away | CasState::Waiting) => {
                         if self.resident(r).state != (ResState::Care { case: c.id }) {
-                            v.push(format!("{r} is in the care of {} but not in that state", c.id));
+                            v.push(format!(
+                                "{r} is in the care of {} but not in that state",
+                                c.id
+                            ));
                         }
                     }
-                    (Actor::Dog(d), CasState::Died) => {
-                        if !self.dogs[d.index()].gone {
-                            v.push(format!("{d} was killed in {} but is not gone", c.id));
-                        }
+                    (Actor::Dog(d), CasState::Died) if !self.dogs[d.index()].gone => {
+                        v.push(format!("{d} was killed in {} but is not gone", c.id));
                     }
                     _ => {}
                 }
                 if x.state == CasState::Aboard {
-                    let ok = x.unit.is_some_and(|u| e.responders[u.index()].carrying.contains(&x.actor));
+                    let ok = x
+                        .unit
+                        .is_some_and(|u| e.responders[u.index()].carrying.contains(&x.actor));
                     if !ok {
-                        v.push(format!("{} is aboard in {} but no vehicle carries them", x.actor, c.id));
+                        v.push(format!(
+                            "{} is aboard in {} but no vehicle carries them",
+                            x.actor, c.id
+                        ));
                     }
                 }
             }
@@ -2008,7 +2122,10 @@ impl World {
                 let ok = e.cases.get(case.index()).is_some_and(|c| {
                     c.casualties.iter().any(|x| {
                         x.actor == Actor::Resident(r.id)
-                            && matches!(x.state, CasState::Aboard | CasState::Away | CasState::Waiting)
+                            && matches!(
+                                x.state,
+                                CasState::Aboard | CasState::Away | CasState::Waiting
+                            )
                     })
                 });
                 if !ok {
@@ -2022,7 +2139,9 @@ impl World {
                     .cases
                     .iter()
                     .flat_map(|c| c.casualties.iter())
-                    .filter(|x| x.actor == *a && x.unit == Some(u.id) && x.state == CasState::Aboard)
+                    .filter(|x| {
+                        x.actor == *a && x.unit == Some(u.id) && x.state == CasState::Aboard
+                    })
                     .count();
                 if n != 1 {
                     v.push(format!("{} carries {a} but {n} records say so", u.id));

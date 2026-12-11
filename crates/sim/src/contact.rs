@@ -128,13 +128,6 @@ impl World {
         }
     }
 
-    /// Where `a`'s body is at `t` while they are out (in the road, on a
-    /// walk, or a dog with them); None at home.
-    pub fn body_at(&self, a: Actor, t: Tick) -> Option<PosMm> {
-        let tr = self.track(a, t);
-        self.track_at(&tr, t)
-    }
-
     pub fn actor_name(&self, a: Actor) -> String {
         match a {
             Actor::Resident(r) => self.resident(r).name.clone(),

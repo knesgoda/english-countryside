@@ -252,9 +252,7 @@ impl World {
             // In an ambulance, or (in hospital in the towns) at the edge of
             // the map where the road goes to the towns.
             ResState::Care { .. } => self.care_pos_at(r, tick).unwrap_or_else(|| {
-                let p = self
-                    .gateway_place()
-                    .unwrap_or(self.resident(r).home);
+                let p = self.gateway_place().unwrap_or(self.resident(r).home);
                 self.graph.node(self.place(p).node).pos
             }),
         }

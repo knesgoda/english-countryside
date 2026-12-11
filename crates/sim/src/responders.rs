@@ -298,7 +298,12 @@ impl World {
             let Some(mut r) = self.route_from(from, near) else {
                 continue;
             };
-            let to_scene = r.length_mm + if near == ed.a { sc.off_mm } else { ed.length_mm - sc.off_mm };
+            let to_scene = r.length_mm
+                + if near == ed.a {
+                    sc.off_mm
+                } else {
+                    ed.length_mm - sc.off_mm
+                };
             r.nodes.push(far);
             r.edges.push(sc.edge);
             r.length_mm += ed.length_mm;
@@ -322,7 +327,9 @@ impl World {
         let r = &self.emergency.responders[u.index()];
         let served = match &r.job {
             Some(j) if j.home => !r.carrying.is_empty() && r.at.is_none(),
-            Some(j) => self.emergency.cases[j.case.index()].needs[j.need as usize].state == NeedState::Sent,
+            Some(j) => {
+                self.emergency.cases[j.case.index()].needs[j.need as usize].state == NeedState::Sent
+            }
             None => false,
         };
         match r.at {
@@ -444,7 +451,10 @@ impl World {
         }
         if let Some(job) = r.job.clone() {
             let ci = job.case.index();
-            self.emergency.cases[ci].scene.held.retain(|h| h.mover != id);
+            self.emergency.cases[ci]
+                .scene
+                .held
+                .retain(|h| h.mover != id);
         }
         if self.traffic.mover(id).is_some() {
             self.release_held(id);
