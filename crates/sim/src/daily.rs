@@ -1255,6 +1255,10 @@ impl World {
                 plans.insert(m, vec![]);
                 continue;
             }
+            // In a place a flood has shut (SYS-13): home first.
+            if at != r.home && self.shut_for_repairs(at) {
+                tl.go(self, r.home, Purpose::Home, tl.t, with(&[]));
+            }
             if !is_adult(r.age) {
                 // Teenagers go to school on their own.
                 if school_day {

@@ -233,6 +233,36 @@ impl World {
         match self.start_walk(rid, here, act.dest, act.purpose, &act.carry) {
             Ok(()) => {}
             Err(f) => {
+                let flooded = match &f {
+                    RouteFail::Closed { closed_edges } => {
+                        self.flooded_reason(closed_edges, crate::geo::Mode::Walk)
+                    }
+                    RouteFail::NoConnection => None,
+                };
+                // Kept from home by flood water (SYS-13): wait where they are
+                // (with any children) until it goes down, trying again every
+                // quarter hour, rather than staying out overnight.
+                if let Some(why) = flooded.as_ref().filter(|_| act.purpose == Purpose::Home) {
+                    const WAITING: &str = "waiting for the water to go down";
+                    if !self.residents[rid.index()].last_note.starts_with(WAITING) {
+                        let note = format!("{WAITING}: {why}");
+                        self.log(format!("{rid} {note}"));
+                        let tick = self.tick;
+                        let r = &mut self.residents[rid.index()];
+                        r.exception(tick, note.clone());
+                        r.last_note = note;
+                    }
+                    let t = self.tick + 15 * MIN;
+                    self.schedule(
+                        t,
+                        Event::Depart {
+                            resident: rid,
+                            stamp,
+                            idx,
+                        },
+                    );
+                    return;
+                }
                 let why = match f {
                     RouteFail::Closed { closed_edges } => self
                         .flooded_reason(&closed_edges, crate::geo::Mode::Walk)

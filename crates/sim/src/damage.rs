@@ -387,6 +387,27 @@ impl World {
             done: false,
             household,
         });
+        // Anyone there, or still meaning to go there today, re-plans the day
+        // without it (staff go home, shoppers go elsewhere or not at all).
+        if p.kind != PlaceKind::Home {
+            let mut hs: Vec<HouseholdId> = self
+                .residents
+                .iter()
+                .filter(|r| {
+                    matches!(r.state, ResState::At(x) if x == place)
+                        || r.plan
+                            .iter()
+                            .skip(r.plan_idx as usize)
+                            .any(|a| a.dest == place)
+                })
+                .map(|r| r.household)
+                .collect();
+            hs.sort();
+            hs.dedup();
+            for h in hs {
+                self.schedule(t, crate::world::Event::Replan { household: h });
+            }
+        }
         let mut text = format!("flood water came in, {} over the floor", fmt_cm(over));
         if household.is_some() {
             text.push_str("; the family moved upstairs");
@@ -411,14 +432,17 @@ impl World {
             BUSINESS_EXCESS_P
         }
         .min(bill);
+        // One claim, one excess: water in again before the repairs were
+        // done asks only for what is still owed.
+        let owed = (excess - w.excess_p).max(0);
         let payer = if w.kind == PlaceKind::Home {
             self.household_at(w.place).map(Account::Household)
         } else {
             self.business_at(w.place).map(|b| self.business_account(b))
         };
         let paid = match payer {
-            Some(a) if self.finance.enabled => {
-                self.move_money(a, Account::External, excess, "flood excess", None)
+            Some(a) if self.finance.enabled && owed > 0 => {
+                self.move_money(a, Account::External, owed, "flood excess", None)
             }
             _ => 0,
         };
@@ -443,7 +467,7 @@ impl World {
         } else if w.kind != PlaceKind::Home {
             text.push_str("; shut till then");
         }
-        if paid < excess && payer.is_some() && self.finance.enabled {
+        if paid < owed && payer.is_some() && self.finance.enabled {
             text.push_str(&format!(
                 " ({} of the excess paid: all they had)",
                 crate::economy::money(paid)
