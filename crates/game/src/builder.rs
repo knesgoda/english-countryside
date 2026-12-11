@@ -17,7 +17,7 @@ use ec_sim::geo::{closest_on_segment, CrossingKind, EdgeKind, Sign, Turn};
 use ec_sim::model::{AccessKind, PlaceKind, ResState, Support};
 use ec_sim::{Command, World as SimWorld};
 use ec_sim_core::ids::{BuildingId, JunctionId, ResidentId, RoadId};
-use ec_sim_core::time::{at, fmt_hm, fmt_tick};
+use ec_sim_core::time::{at, day_of, fmt_hm, fmt_tick};
 use ec_sim_core::{PosMm, Tick};
 use std::collections::VecDeque;
 use std::path::PathBuf;
@@ -383,6 +383,14 @@ fn setup(
     commands.spawn((text(13.0, 8.0, None, Some(8.0), 340.0), HelpText));
     if v.w.residents.is_empty() {
         v.msg("A blank map. The regional road comes in from the east. Build a street off it, then homes.");
+    } else if day_of(v.w.tick) > 1 {
+        // QA start later on: the opening story no longer fits.
+        let m = format!(
+            "The families' village, {} days on ({}).",
+            day_of(v.w.tick) - 1,
+            ec_sim::life::season_label(day_of(v.w.tick))
+        );
+        v.msg(m);
     } else {
         v.msg("Four households live here. Tom takes Lily to school, works, and his parents on Mill Lane fetch her at 15:15. Try removing Mill Lane in the afternoon.");
     }

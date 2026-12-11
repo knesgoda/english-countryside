@@ -2,10 +2,10 @@
 
 - Fixture: t05-daily-routine v2
 - Seed: 0xEC0005DA11E5
-- Build: ec_headless 0.1.0 (ce86dcc, release, linux x86_64)
+- Build: ec_headless 0.1.0 (e554cf5, release, linux x86_64)
 - Village built from a blank map with player commands; households invited, not scripted
-- Final state hash: 2c935ea8f2609187
-- Wall time: 1.65ms
+- Final state hash: bba062d18fc356af
+- Wall time: 1.87ms
 
 | Result | Check | Detail |
 |---|---|---|
@@ -250,7 +250,7 @@ Asha Shah (14)
   08:39 at Village school 1
   15:16 left Village school 1: going home to Village shop 1, flat above the shop
   15:17 at Village shop 1, flat above the shop
-Frank Dawes (58)
+Frank Dawes (59)
   09:49 left Cottage 2: going shopping at Village shop 1
   09:50 at Village shop 1
   10:53 left Village shop 1: going to work at Pub 1
@@ -323,7 +323,7 @@ Asha Shah (14)
   15:17 at Village shop 1
   15:28 left Village shop 1: going home to Village shop 1, flat above the shop
   15:28 at Village shop 1, flat above the shop
-Frank Dawes (58)
+Frank Dawes (59)
   10:00 left Cottage 2: going shopping at Village shop 1
   10:01 at Village shop 1
   10:53 left Village shop 1: going to work at Pub 1
@@ -416,7 +416,7 @@ Asha Shah (14)
   15:17 at Village shop 1
   15:28 left Village shop 1: going home to Village shop 1, flat above the shop
   15:28 at Village shop 1, flat above the shop
-Frank Dawes (58)
+Frank Dawes (59)
   09:37 left Cottage 2: going shopping at Village shop 1
   09:38 at Village shop 1
   09:54 left Village shop 1: going home to Cottage 2
@@ -449,7 +449,7 @@ Ruth Webb (19)
 Tom Hartwell (34)
   12:26 ! did not go to Village shop 1: stayed with Lily Hartwell
 Lily Hartwell (7)
-Joan Pryor (68)
+Joan Pryor (69)
   10:16 left Cottage 3: going shopping at Village shop 1
   10:22 at Village shop 1
   10:37 left Village shop 1: going home to Cottage 3
@@ -482,7 +482,7 @@ Dev Shah (46)
   22:15 left Pub 1: going home to Village shop 1, flat above the shop
   22:16 at Village shop 1, flat above the shop
 Asha Shah (14)
-Frank Dawes (58)
+Frank Dawes (59)
   09:47 left Cottage 2: going shopping at Village shop 1
   09:48 at Village shop 1
   10:53 left Village shop 1: going to work at Pub 1

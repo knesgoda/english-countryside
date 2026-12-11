@@ -137,8 +137,10 @@ pub fn person_text(w: &SimWorld, rid: ResidentId) -> String {
     let today = day_of(w.tick);
     if r.plan_day == today {
         s.push_str(&format!("Today (up at {}):\n", fmt_clock(r.wake_at)));
-    } else {
+    } else if r.itinerary.is_empty() {
         s.push_str("Today: not planned yet\n");
+    } else {
+        s.push_str("Today: not planned yet. Last plan:\n");
     }
     for st in r.itinerary.iter().take(9) {
         let with = st
@@ -276,6 +278,7 @@ pub fn village_folk_lines(w: &SimWorld) -> Vec<String> {
     let wrong = w
         .residents
         .iter()
+        .filter(|r| r.state != ResState::Gone)
         .flat_map(|r| r.exceptions.iter())
         .filter(|e| day_of(e.0) == today)
         .count();

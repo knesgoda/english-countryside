@@ -3,6 +3,7 @@
 //! couples and their homes, young adults leaving home or the village, deaths,
 //! estates, children taken in, a long run with the books checked, and saves.
 
+use ec_sim::life::{LEAVING_HOME_AGES, WORK_AWAY_AGES};
 use ec_sim::model::*;
 use ec_sim::settlement::{KinSpec, MemberSpec};
 use ec_sim::t05;
@@ -681,6 +682,29 @@ fn eight_villager_years_keep_people_and_books_real() {
             .filter(|a| a.how == Departure::Died)
             .count()
     );
+    // Everyone who moved away had a reason that fits who they were.
+    let mut for_work = 0;
+    for a in w
+        .life
+        .archive
+        .iter()
+        .filter(|a| a.how == Departure::MovedAway)
+    {
+        match a.reason.as_str() {
+            "no work in the village" => {
+                for_work += 1;
+                assert!(WORK_AWAY_AGES.contains(&a.age), "{} at {}", a.name, a.age);
+            }
+            "no home free in the village for a year" => {
+                // Old enough to want a home when they started waiting; a
+                // birthday may pass while they wait.
+                let (lo, hi) = (*LEAVING_HOME_AGES.start(), *LEAVING_HOME_AGES.end());
+                assert!((lo..=hi + 1).contains(&a.age), "{} at {}", a.name, a.age);
+            }
+            other => panic!("{} moved away for {other:?}", a.name),
+        }
+    }
+    assert!(for_work > 0, "nobody went to find work in eight years");
     let pop = w.population();
     assert!(
         pop * 2 > start_pop,

@@ -1,6 +1,22 @@
 # Status
 
-## Section 4: SYS-09 village economy: in review
+## Section 5: villagers' lifecycle (SYS-08 continued): in review
+
+Branch `sys08/lifecycle`. Design, rates and evidence: `docs/sections/sys08_lifecycle.md`.
+
+1. A villager year every 28 game days (Kevin, 2026-12-11): seasons on the clock, birthdays, ageing.
+   Leaving school at 17, retiring at 67.
+2. Deaths at home by a yearly chance that rises with age. Jobs reopen, the family is told, estates pass to
+   the nearest family (or the Crown), orphans are fetched by relatives or a relative arrives from the region.
+3. Births to couples living together, with a parent staying home while the baby is small.
+4. New couples, leaving home, waiting for a home, and moving away (walked to the regional road with a share
+   of the savings). Nobody is deleted: people who died or left stay as records.
+5. `ec_headless life`: ten villager years in a 150-home village, deterministic, saves continue, no child
+   ever left alone. T-05 15 of 15, T-07 14 of 14, frozen G0 fixture unchanged (9dbdd319df11ba21).
+6. Builder: season clock, birthdays and family history in the person panel, the year book in the village panel.
+7. The nightly round was the slowest tick at 10k (5.6 ms); now 1.7 ms. Ladder: `ladder_sys08_life.md`.
+
+## Section 4: SYS-09 village economy: merged to main (PR #4)
 
 Branch `sys09/economy`. Design, calibration and evidence: `docs/sections/sys09_economy.md`.
 
@@ -19,7 +35,8 @@ Branch `sys09/economy`. Design, calibration and evidence: `docs/sections/sys09_e
 8. Ladder towns now include carriers' yards. Three scaling hotspots found and fixed (see
    `evidence/bench_cloud_container/ladder_sys09.md`).
 
-Decided by Kevin (2026-12-11): a villager year passes every 28 game days. Ageing, births and deaths are next.
+Decided by Kevin (2026-12-11): a villager year passes every 28 game days. Ageing, births and deaths
+followed in Section 5.
 
 ## Section 3: SYS-08 folk, households and daily life: merged to main (PR #3)
 
@@ -36,8 +53,8 @@ Branch `sys08/folk`. Design and evidence: `docs/sections/sys08_folk.md`.
 6. `InviteHousehold` command and the T-05 fixture (`ec_headless t05`, 15 of 15 checks).
 7. Builder: person inspector, village wellbeing summary, `P` to step through people, `--families` start.
 
-Not yet: births, ageing and deaths (pace now decided: a year every 28 game days), rail in T-05 (SYS-10).
-Staffing and restocking arrived with SYS-09.
+Not yet: rail in T-05 (SYS-10). Staffing and restocking arrived with SYS-09; births, ageing and deaths
+with Section 5.
 
 ## Section 2: geography and road networks (SYS-01/02): merged to main (PR #2)
 
