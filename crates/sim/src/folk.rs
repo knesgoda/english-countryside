@@ -454,6 +454,7 @@ impl World {
         // next leg fell due on the way, it goes now.
         if purpose == Purpose::FarmWork {
             self.farm_arrived(rid, to);
+            self.flock_arrived(rid, to);
             if !self.depart_pending(rid) {
                 self.schedule_next(rid);
             }

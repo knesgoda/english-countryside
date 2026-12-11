@@ -53,6 +53,12 @@ pub enum Account {
     /// A farm's grain store (kilograms, in the grain ledger), by the
     /// farmyard's place.
     Granary(PlaceId),
+    /// A farm's flock (head of sheep, in the sheep ledger), by the
+    /// farmyard's place.
+    Fold(PlaceId),
+    /// A farm's hay store (kilograms, in the hay ledger), by the farmyard's
+    /// place.
+    HayLoft(PlaceId),
 }
 
 impl Persist for Account {
@@ -89,6 +95,14 @@ impl Persist for Account {
                 e.tag("granary");
                 e.put(p)
             }
+            Account::Fold(p) => {
+                e.tag("fold");
+                e.put(p)
+            }
+            Account::HayLoft(p) => {
+                e.tag("hayloft");
+                e.put(p)
+            }
         }
     }
     fn load(d: &mut Dec) -> Result<Self, DecodeError> {
@@ -103,6 +117,8 @@ impl Persist for Account {
             "biz" => Account::Business(d.get()?),
             "parish" => Account::Parish,
             "granary" => Account::Granary(d.get()?),
+            "fold" => Account::Fold(d.get()?),
+            "hayloft" => Account::HayLoft(d.get()?),
             t => return Err(DecodeError(format!("bad account `{t}`"))),
         })
     }
@@ -116,8 +132,18 @@ pub enum Ledger {
     Stock,
     /// Grain, kilograms (SYS-12).
     Grain,
+    /// Sheep, head (SYS-12).
+    Sheep,
+    /// Hay, kilograms (SYS-12).
+    Hay,
 }
-persist_unit_enum!(Ledger { Money = 0, Stock = 1, Grain = 2 });
+persist_unit_enum!(Ledger {
+    Money = 0,
+    Stock = 1,
+    Grain = 2,
+    Sheep = 3,
+    Hay = 4
+});
 
 /// Double-entry transfer. Every change to money or stock is one of these.
 #[derive(Clone, Debug, PartialEq, Eq)]
