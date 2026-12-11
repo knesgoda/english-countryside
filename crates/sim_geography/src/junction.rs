@@ -182,7 +182,7 @@ pub fn vehicle_arm(k: EdgeKind) -> bool {
     matches!(k, EdgeKind::Street | EdgeKind::ServiceLane)
 }
 
-fn unit(dx: i64, dy: i64) -> (i64, i64) {
+pub fn unit(dx: i64, dy: i64) -> (i64, i64) {
     let l = ec_sim_core::isqrt((dx as i128 * dx as i128 + dy as i128 * dy as i128) as u128) as i64;
     if l == 0 {
         (1000, 0)
@@ -192,7 +192,7 @@ fn unit(dx: i64, dy: i64) -> (i64, i64) {
 }
 
 /// Anticlockwise angular order starting from east (integer, no trig).
-fn angle_key(d: (i64, i64)) -> impl Ord {
+pub fn angle_key(d: (i64, i64)) -> impl Ord {
     let half = if d.1 > 0 || (d.1 == 0 && d.0 > 0) {
         0
     } else {

@@ -1,6 +1,31 @@
 # Status
 
-## Section 9: people on foot at junction crossings: in review
+## Section 10: people, dogs and vehicles take up real space (SYS-27 COL-01, T-31 G1): in review
+
+Branch `sys27/contact`. Design, numbers, G1 notes and evidence: `docs/sections/sys27_contact.md`.
+
+1. Bodies: cars (4.2 x 1.8 m) and the bus (11 x 2.5 m) in the left-hand lane, turned the way they face,
+   at their height on bridges; people and dogs with a size. People walk on a pavement on one side of each
+   street, from their own front door's side, and cross between junctions only where they must, by a
+   cautious gap.
+2. Contact checks in sub-steps (nothing moves more than 0.25 m between them), only against vehicles that
+   can reach someone in the road; different levels never touch. Same result tick by tick, in one jump or
+   through a save.
+3. Drivers brake for someone in the road (1 s to react, then a firm stop or the hardest braking) and wait
+   until the road is clear. Incidents record time, place, speeds, cause and whether harmless; injury and
+   response are G2.
+4. Dogs: one household in four brings one; it goes out on a lead with a grown-up to the pub or family.
+5. Builder: real-size cars (amber while braking), dogs, contact rings, contact lines in the village panel,
+   the dog in the household panel. New optional save chunks `contact` and `dogs`; Section 9 saves load
+   with people still waiting at the kerb.
+6. T-31: 12 of 12 checks. T-30: 60 of 60 (people now start from their doors, so they cross more roads;
+   two checks reworded, see the section doc). 12 new tests. T-05 15 of 15, T-07 14 of 14 (hashes moved:
+   dogs), frozen G0 fixture unchanged (9dbdd319df11ba21). Ten-year town 3.8% more work than main.
+
+Not yet: re-planning a walk to cross at the lights, what a contact does to someone (G2), parking,
+vehicle-to-vehicle contact.
+
+## Section 9: people on foot at junction crossings: merged to main (PR #9)
 
 Branch `sys02/crossings`. Design, numbers and evidence: `docs/sections/sys02_crossings.md`.
 
@@ -18,7 +43,8 @@ Branch `sys02/crossings`. Design, numbers and evidence: `docs/sections/sys02_cro
    lights and traffic lights. 11 new tests. T-05 15 of 15, T-07 14 of 14, frozen G0 fixture unchanged
    (9dbdd319df11ba21). Ladder hashes unchanged.
 
-Not yet: crossings away from junctions, pavements and sides of the road, people at different paces.
+Not yet: people at different paces. (Pavements, sides of the road and crossings away from junctions came
+in Section 10.)
 
 ## Section 8: SYS-10 transport, part 2b: cars and buses at junction controls: merged to main (PR #8)
 

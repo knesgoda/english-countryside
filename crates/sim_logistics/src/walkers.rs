@@ -13,25 +13,75 @@
 //! a world with no traffic saves exactly as before.
 
 use ec_sim_core::ids::*;
-use ec_sim_core::{persist_struct, persist_unit_enum, Dec, DecodeError, Enc, Persist, Tick};
+use ec_sim_core::{persist_struct, persist_unit_enum, Dec, DecodeError, Enc, Persist, PosMm, Tick};
 
-/// A junction on someone's walk where they cross one or more legs.
+/// A place on someone's walk where they cross a road: the legs of a
+/// junction, or a street between junctions (at their door, or where a
+/// footpath meets the road).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Kerb {
-    pub junction: JunctionId,
-    /// The legs (approaches) they cross, by their crossings.
+    /// The junction they cross at (None: between junctions).
+    pub junction: Option<JunctionId>,
+    /// The route node they cross at.
+    pub node: NodeId,
+    /// The legs (approaches) they cross, by their crossings (junctions).
     pub legs: Vec<ApproachId>,
+    /// Between junctions: the piece of street they cross.
+    pub street: Option<EdgeId>,
     /// Distance along the route where they step off the kerb, and where they
     /// are clear on the far side (mm).
     pub kerb_mm: i64,
     pub off_mm: i64,
+    /// Where their body goes from kerb to far kerb (SYS-27 COL-01): corner
+    /// to corner across each road, on the ground. Walked evenly between
+    /// `kerb_mm` and `off_mm`.
+    pub path: Vec<PosMm>,
 }
-persist_struct!(Kerb {
-    junction,
-    legs,
-    kerb_mm,
-    off_mm
-});
+
+impl Persist for Kerb {
+    fn save(&self, e: &mut Enc) {
+        e.tag("Kerb2");
+        self.junction.save(e);
+        self.node.save(e);
+        self.legs.save(e);
+        self.street.save(e);
+        self.kerb_mm.save(e);
+        self.off_mm.save(e);
+        self.path.save(e);
+        e.nl();
+    }
+    fn load(d: &mut Dec) -> Result<Self, DecodeError> {
+        match d.tag()? {
+            // Section 9 saves: junction crossings only, no body path. The
+            // world rebuilds every walk from its route after loading.
+            "Kerb" => {
+                let junction: JunctionId = Persist::load(d)?;
+                let legs = Persist::load(d)?;
+                let kerb_mm = Persist::load(d)?;
+                let off_mm = Persist::load(d)?;
+                Ok(Kerb {
+                    junction: Some(junction),
+                    node: NodeId(0),
+                    legs,
+                    street: None,
+                    kerb_mm,
+                    off_mm,
+                    path: Vec::new(),
+                })
+            }
+            "Kerb2" => Ok(Kerb {
+                junction: Persist::load(d)?,
+                node: Persist::load(d)?,
+                legs: Persist::load(d)?,
+                street: Persist::load(d)?,
+                kerb_mm: Persist::load(d)?,
+                off_mm: Persist::load(d)?,
+                path: Persist::load(d)?,
+            }),
+            t => Err(DecodeError(format!("bad kerb `{t}`"))),
+        }
+    }
+}
 
 /// Someone on foot whose walk takes them over a junction crossing.
 ///
@@ -235,7 +285,7 @@ impl Walkers {
     pub fn put(&mut self, w: Walker) {
         self.unindex(w.who);
         let who = w.who;
-        let js: Vec<JunctionId> = w.kerbs.iter().map(|k| k.junction).collect();
+        let js: Vec<JunctionId> = w.kerbs.iter().filter_map(|k| k.junction).collect();
         match self.walkers.binary_search_by_key(&w.who, |x| x.who) {
             Ok(i) => self.walkers[i] = w,
             Err(i) => self.walkers.insert(i, w),
@@ -269,7 +319,11 @@ impl Walkers {
         let Ok(i) = self.walkers.binary_search_by_key(&who, |w| w.who) else {
             return;
         };
-        let js: Vec<JunctionId> = self.walkers[i].kerbs.iter().map(|k| k.junction).collect();
+        let js: Vec<JunctionId> = self.walkers[i]
+            .kerbs
+            .iter()
+            .filter_map(|k| k.junction)
+            .collect();
         for j in js {
             if let Some(v) = self.by_junction.get_mut(j.index()) {
                 if let Ok(i) = v.binary_search(&who) {
@@ -284,7 +338,7 @@ impl Walkers {
         let all: Vec<(ResidentId, Vec<JunctionId>)> = self
             .walkers
             .iter()
-            .map(|w| (w.who, w.kerbs.iter().map(|k| k.junction).collect()))
+            .map(|w| (w.who, w.kerbs.iter().filter_map(|k| k.junction).collect()))
             .collect();
         for (who, js) in all {
             self.index(who, &js);

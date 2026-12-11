@@ -647,6 +647,11 @@ pub struct World {
     pub traffic: Traffic,
     /// People on foot at junction crossings. Empty until crossings matter.
     pub walkers: Walkers,
+    /// Bodies in the road and contacts with vehicles (SYS-27). Empty until
+    /// vehicles are on the roads.
+    pub contact: Contact,
+    /// Household dogs (SYS-08 basic animals).
+    pub dogs: Vec<Dog>,
     /// Transient human-readable trace. Not part of saved state or the hash.
     pub trace: Vec<String>,
     pub trace_enabled: bool,
@@ -659,6 +664,17 @@ pub struct World {
     /// change; never saved or hashed. A route is a pure function of the
     /// network, so a hit returns exactly what a fresh search would.
     pub(crate) walk_routes: BTreeMap<(NodeId, NodeId), ec_sim_core::Route>,
+    /// Transient cache of where each walk crosses roads (kerbs), by route.
+    /// Cleared whenever the roads or junctions may change (every command,
+    /// every junction refresh); never saved or hashed. A layout is a pure
+    /// function of the route, the roads and the junctions, so a hit returns
+    /// exactly what laying the walk out again would (checked in debug
+    /// builds).
+    /// Transient index: dog ids by household. Reset whenever a dog joins;
+    /// never saved or hashed.
+    pub(crate) dog_index: std::sync::OnceLock<std::sync::Arc<BTreeMap<HouseholdId, Vec<DogId>>>>,
+    pub(crate) walk_kerb_cache:
+        BTreeMap<(NodeId, Vec<EdgeId>), Vec<ec_sim_logistics::walkers::Kerb>>,
     /// Transient index: place ids by kind. Cleared on every network change.
     pub(crate) places_by_kind: std::sync::OnceLock<std::sync::Arc<Vec<Vec<PlaceId>>>>,
     /// Transient: pupils on each school's roll, kept in step with
@@ -735,6 +751,8 @@ impl World {
     /// Advance exactly one tick: process every event due at the current tick in
     /// insertion order, then move the clock forward.
     pub fn step(&mut self) {
+        // Bodies moved since the last events: check them for contact first.
+        self.contact_sweep(self.tick);
         loop {
             let key = match self.events.keys().next() {
                 Some(&k) if k.0 <= self.tick => k,
@@ -744,6 +762,8 @@ impl World {
             self.handle(ev);
         }
         self.tick += 1;
+        // And up to the new tick, as running to it would.
+        self.contact_sweep(self.tick);
     }
 
     /// Step until (but not including) `target` tick.
@@ -756,6 +776,7 @@ impl World {
                 _ => self.step(),
             }
         }
+        self.contact_sweep(target);
     }
 
     fn handle(&mut self, ev: Event) {
@@ -799,6 +820,8 @@ impl World {
     /// Apply a command at the current tick boundary. Journaled whether or not it
     /// is accepted, so replays reproduce rejections too.
     pub fn submit(&mut self, command: Command) -> Result<String, String> {
+        // Any command may change roads or junctions.
+        self.walk_kerb_cache.clear();
         let id = CommandId(self.journal.len() as u32);
         let result = match &command {
             Command::PlaceTemporaryAccess { a, b } => self.cmd_place_temp_access(*a, *b),
@@ -973,11 +996,15 @@ impl World {
             bus: Default::default(),
             traffic: Default::default(),
             walkers: Default::default(),
+            contact: Default::default(),
+            dogs: Vec::new(),
             trace: Vec::new(),
             trace_enabled: false,
             rejected_motion: 0,
             walk_comp: Default::default(),
             walk_routes: Default::default(),
+            walk_kerb_cache: Default::default(),
+            dog_index: Default::default(),
             places_by_kind: Default::default(),
             school_roll: None,
             jobs_at: Default::default(),
@@ -989,6 +1016,7 @@ impl World {
 
     /// Bring junction records in line with the network.
     pub fn refresh_junctions(&mut self) {
+        self.walk_kerb_cache.clear();
         let mut j = std::mem::take(&mut self.junctions);
         j.refresh(&self.graph);
         self.junctions = j;

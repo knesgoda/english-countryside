@@ -307,6 +307,7 @@ impl World {
             format!("walking to {dest_name} with {}", names.join(" and "))
         };
         self.schedule(arrive, Event::Arrive { resident: rid, seq });
+        self.dog_comes(rid, here, purpose);
         // At junction crossings they wait and cross together.
         self.walk_changed(rid, Some(rid));
         for c in led {
@@ -392,6 +393,7 @@ impl World {
                 s.done = Some(tick);
             }
         }
+        self.dog_arrives(rid, to);
         // Leaving the village, or turned back on the way out (a removed
         // road can send a leaver home with a different purpose).
         if purpose == Purpose::Leaving || self.life.is_leaving(rid) {

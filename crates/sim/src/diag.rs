@@ -281,6 +281,9 @@ impl World {
     /// Returns every violated invariant (empty = healthy).
     pub fn check_invariants(&self) -> Vec<String> {
         let mut v = self.vehicle_violations();
+        // People, dogs and vehicles (SYS-27): records in order, and a dog
+        // only ever out with someone of its own household.
+        v.extend(self.contact_violations());
         // Every resident in the village belongs to exactly one household,
         // which lists them and whose home is theirs. People who died or
         // moved away are listed by none, hold nothing, and are archived once.

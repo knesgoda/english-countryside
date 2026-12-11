@@ -357,6 +357,7 @@ impl World {
             r.last_note = format!("died ({cause})");
             (r.name.clone(), r.age)
         };
+        self.dogs_person_gone(rid);
         self.households[h.index()].members.retain(|m| *m != rid);
         self.forget(rid);
         self.life.archive.push(Archived {
@@ -1456,6 +1457,7 @@ impl World {
             r.last_note = format!("moved away ({reason})");
             (r.name.clone(), r.age)
         };
+        self.dogs_person_gone(rid);
         self.forget(rid);
         self.life.archive.push(Archived {
             who: rid,

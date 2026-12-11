@@ -142,12 +142,32 @@ impl World {
             waited,
             step: old.as_ref().map(|o| o.step + 1).unwrap_or(0),
             why: String::new(),
+            brake: None,
+            lag_mm: 0,
         };
         let here = match &old {
             Some(o) => o.mm_at(now),
             None => m.mm_at(now),
         };
+        // Same journey: keep the braking (and what braking cost it).
+        if let Some(o) = old.as_ref().filter(|o| o.start == start) {
+            m.lag_mm = o.lag_mm;
+            m.brake = o.brake.clone();
+        }
         m.controls = self.route_controls(route, here);
+        if let Some(until) = m.brake.as_ref().map(|b| b.until.max(now)) {
+            // Braking for someone in the road: it moves off when they are
+            // clear, from wherever it has stopped.
+            if old.as_ref().is_some_and(|o| o.control().is_none()) {
+                self.cancel_motion_done(id);
+            }
+            self.forget_mover(id, false);
+            m.why = "braking for someone in the road".into();
+            self.traffic.put(m);
+            self.traffic_step_at(id, until);
+            self.contact_mover_moved(id);
+            return;
+        }
         // The old motion had passed its last control, so its end is already
         // scheduled: call that off, the new motion schedules its own.
         if old.as_ref().is_some_and(|o| o.control().is_none()) {
@@ -178,6 +198,7 @@ impl World {
             if head == Some(id) {
                 self.traffic_step_at(id, now);
             }
+            self.contact_mover_moved(id);
             return;
         }
         if let Some(o) = &old {
@@ -190,6 +211,7 @@ impl World {
         }
         self.traffic.put(m);
         self.mover_go_on(id);
+        self.contact_mover_moved(id);
     }
 
     /// Take a vehicle off every junction list (queues too, unless `keep`).
@@ -217,7 +239,7 @@ impl World {
 
     /// Call off the scheduled end of a vehicle's motion: the driver's
     /// arrival, or the end of the bus's leg.
-    fn cancel_motion_done(&mut self, id: MoverId) {
+    pub(crate) fn cancel_motion_done(&mut self, id: MoverId) {
         match id {
             MoverId::Car(v) => {
                 if let VehicleState::Driven(rid) = self.transport.vehicles[v.index()].state {
@@ -255,7 +277,7 @@ impl World {
 
     /// Moving on from its current point: schedule its arrival at the next
     /// stop line, or the end of its journey.
-    fn mover_go_on(&mut self, id: MoverId) {
+    pub(crate) fn mover_go_on(&mut self, id: MoverId) {
         let m = self.traffic.mover(id).unwrap().clone();
         match m.control() {
             Some(c) => {
@@ -314,6 +336,14 @@ impl World {
             return;
         };
         if m.step != step {
+            return;
+        }
+        if let Some(b) = &m.brake {
+            if now >= b.until {
+                self.release_brake(id);
+                // Not into someone else still in the road ahead.
+                self.hold_for_anyone_ahead(id);
+            }
             return;
         }
         let Some(c) = m.control().cloned() else {
@@ -544,7 +574,7 @@ impl World {
     }
 
     /// Keep the driver's expected arrival (used by planners) up to date.
-    fn update_estimate(&mut self, id: MoverId) {
+    pub(crate) fn update_estimate(&mut self, id: MoverId) {
         let MoverId::Car(v) = id else {
             return;
         };
@@ -662,6 +692,7 @@ impl World {
             }
         }
         self.lights_network_changed();
+        self.contact_network_changed();
     }
 
     fn resplit_mover_route(&mut self, id: MoverId) {
@@ -770,6 +801,11 @@ impl World {
 
     /// The route a vehicle is following and when it was at its start.
     fn mover_route(&self, id: MoverId) -> Option<(Route, Tick)> {
+        self.mover_route_ref(id).map(|(r, t)| (r.clone(), t))
+    }
+
+    /// As `mover_route`, borrowed.
+    pub fn mover_route_ref(&self, id: MoverId) -> Option<(&Route, Tick)> {
         match id {
             MoverId::Car(v) => {
                 let VehicleState::Driven(rid) = self.transport.vehicles[v.index()].state else {
@@ -779,12 +815,12 @@ impl World {
                     return None;
                 };
                 let before = self.drive_times(t.from, t.to, t.route.length_mm).before;
-                Some((t.route.clone(), t.depart + before))
+                Some((&t.route, t.depart + before))
             }
             MoverId::Bus(b) => {
                 let r = self.bus.run_of_bus(b)?;
                 let leg = r.leg.as_ref()?;
-                Some((leg.route.clone(), leg.depart))
+                Some((&leg.route, leg.depart))
             }
         }
     }

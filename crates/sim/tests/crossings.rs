@@ -211,7 +211,11 @@ fn walk_plan(w: &World, rid: ResidentId, dest: PlaceId, j: JunctionId) -> (Vec<A
     let ResState::Walking(t) = &c.resident(rid).state else {
         panic!("walking")
     };
-    match c.walk_kerbs(&t.route).into_iter().find(|k| k.junction == j) {
+    match c
+        .walk_kerbs(&t.route)
+        .into_iter()
+        .find(|k| k.junction == Some(j))
+    {
         Some(k) => (
             k.legs,
             ((k.kerb_mm + WALK_MM_PER_TICK - 1) / WALK_MM_PER_TICK) as Tick,
@@ -300,8 +304,11 @@ fn people_cross_as_few_roads_as_they_can() {
     assert_eq!(walk_plan(w, c.hal, c.north, c.j).0, vec![west]);
     // Along Main Street from the east: over South Lane.
     assert_eq!(walk_plan(w, c.pat, c.west, c.j).0, vec![south]);
-    // From the east into North Lane: over Main Street, not over two lanes.
-    assert_eq!(walk_plan(w, c.pat, c.north, c.j).0, vec![east]);
+    // From the south side of Main Street east to a door on the west side of
+    // North Lane: over Main Street once and a lane once, at the junction
+    // (rather than over Main Street and then North Lane away from it). Of
+    // the two equally short ways round, the first found is kept.
+    assert_eq!(walk_plan(w, c.pat, c.north, c.j).0, vec![south, west]);
     // Round the corner from South Lane into Main Street west: no road.
     assert_eq!(walk_plan(w, c.hal, c.west, c.j).0, vec![]);
 }

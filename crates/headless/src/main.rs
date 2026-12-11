@@ -59,6 +59,7 @@ fn main() -> ExitCode {
         Some("t05") => t05_cmd(&out),
         Some("t07") => t07_cmd(&out),
         Some("t30") => t30_cmd(&out),
+        Some("t31") => t31_cmd(&out),
         Some("life") => {
             let years: u64 = arg(&args, "--years")
                 .and_then(|d| d.parse().ok())
@@ -80,7 +81,7 @@ fn main() -> ExitCode {
             ladder_cmd(&out, &sizes)
         }
         _ => {
-            eprintln!("usage: ec-headless acceptance | t05 | t07 | t30 | life [--years N] | bench [--days N] | ladder [--sizes A,B] [--out DIR]");
+            eprintln!("usage: ec-headless acceptance | t05 | t07 | t30 | t31 | life [--years N] | bench [--days N] | ladder [--sizes A,B] [--out DIR]");
             ExitCode::from(2)
         }
     }
@@ -174,6 +175,38 @@ fn t05_cmd(out: &Path) -> ExitCode {
     print!("{md}");
     println!("\nWrote {}/t05_report.md", out.display());
     if rep.all_pass() {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
+}
+
+fn t31_cmd(out: &Path) -> ExitCode {
+    use ec_sim::t31;
+    let t0 = Instant::now();
+    let rep = t31::report(t31::T31_SEED);
+    let wall = format!("{:.2?}", t0.elapsed());
+    let md = t31::markdown(&rep, &build_id(), &wall);
+    let path = out.join("t31_report.md");
+    fs::write(&path, &md).expect("write T-31 report");
+    println!("Wrote {}", path.display());
+    // Saves for screenshots: each scenario at the moment that shows it.
+    for o in &rep.outcomes {
+        if let Some((_, save)) = &o.snap {
+            let slug: String = o
+                .name
+                .to_lowercase()
+                .chars()
+                .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+                .collect();
+            let p = out.join(format!("t31_{slug}.ecsave"));
+            fs::write(&p, save).expect("write T-31 save");
+        }
+    }
+    for c in &rep.checks {
+        println!("{} {}", if c.pass { "PASS" } else { "FAIL" }, c.name);
+    }
+    if rep.checks.iter().all(|c| c.pass) {
         ExitCode::SUCCESS
     } else {
         ExitCode::FAILURE
@@ -581,120 +614,119 @@ fn life_cmd(out: &Path, years: u64) -> ExitCode {
     const SEED: u64 = 0x00EC_11FE;
     const HOMES: usize = 150;
     let t0 = Instant::now();
-    let run =
-        |years: u64,
-         rows: &mut Vec<String>,
-         notes: &mut Vec<String>,
-         cars: &mut Vec<String>,
-         buses: &mut Vec<String>| {
-            let (mut w, b) = build_town(SEED, HOMES, Mix::Village, 10);
-            // A bus stop beside the spine street, near the county road.
-            w.submit(ec_sim::world::Command::PlaceBuilding {
-                def: "ec.bus_stop".into(),
-                front: ec_sim_core::PosMm::new(284_000, 12_000, 0),
-                rot: 3,
-            })
-            .expect("bus stop");
-            let mut bus_before = ec_sim::model::BusStats::default();
-            let start_day = w.tick / TICKS_PER_DAY + 1;
-            notes.push(format!(
-                "Village of {HOMES} homes filled in {} days: {} people in {} households",
-                b.days_to_fill,
-                w.population(),
-                w.live_households()
+    let run = |years: u64,
+               rows: &mut Vec<String>,
+               notes: &mut Vec<String>,
+               cars: &mut Vec<String>,
+               buses: &mut Vec<String>| {
+        let (mut w, b) = build_town(SEED, HOMES, Mix::Village, 10);
+        // A bus stop beside the spine street, near the county road.
+        w.submit(ec_sim::world::Command::PlaceBuilding {
+            def: "ec.bus_stop".into(),
+            front: ec_sim_core::PosMm::new(284_000, 12_000, 0),
+            rot: 3,
+        })
+        .expect("bus stop");
+        let mut bus_before = ec_sim::model::BusStats::default();
+        let start_day = w.tick / TICKS_PER_DAY + 1;
+        notes.push(format!(
+            "Village of {HOMES} homes filled in {} days: {} people in {} households",
+            b.days_to_fill,
+            w.population(),
+            w.live_households()
+        ));
+        let mut care_checks = 0u64;
+        let mut care_bad = 0u64;
+        let mut mid_hash = None;
+        let first_year = year_of(start_day);
+        let mut km_before = 0i64;
+        let mut drives_failed = 0u64;
+        let mut spent_before = 0i64;
+        for y in 0..years {
+            let end = (first_year + y) * YEAR_DAYS + 1;
+            while w.tick < at(end, 0, 0) {
+                let next = w.tick + 3600;
+                w.run_until(next);
+                care_checks += 1;
+                care_bad += w.care_violations().len() as u64;
+            }
+            if y == years / 2 {
+                // Save, load and carry on: both copies must agree a year on.
+                let saved = w.save_string();
+                let mut b = ec_sim::World::load_string(&saved).expect("load");
+                let t = at(end + YEAR_DAYS, 0, 0);
+                let mut a = w.clone();
+                a.run_until(t);
+                b.run_until(t);
+                mid_hash = Some((a.state_hash() == b.state_hash(), a.state_hash()));
+            }
+            let year = first_year + y;
+            let yb = w
+                .life
+                .years
+                .iter()
+                .find(|x| x.year == year)
+                .cloned()
+                .unwrap_or_default();
+            let live = || w.residents.iter().filter(|r| r.state != ResState::Gone);
+            let band = |lo: u32, hi: u32| live().filter(|r| (lo..=hi).contains(&r.age)).count();
+            let inv = w.check_invariants();
+            // Cars and work in the towns this year.
+            let km: i64 = w.transport.vehicles.iter().map(|v| v.driven_m).sum::<i64>() / 1000;
+            let spent: i64 = w
+                .ledger
+                .iter()
+                .filter(|e| {
+                    matches!(
+                        e.reason.as_str(),
+                        "fuel" | "car tax and insurance" | "bought a used car"
+                    )
+                })
+                .map(|e| e.amount)
+                .sum();
+            let failed = w.transport.failed_drives;
+            let held = w
+                .transport
+                .posts
+                .iter()
+                .filter(|j| w.jobs[j.index()].holder.is_some())
+                .count();
+            let live_cars = w
+                .transport
+                .vehicles
+                .iter()
+                .filter(|v| v.state != ec_sim::model::VehicleState::Gone)
+                .count();
+            cars.push(format!(
+                "| {year} | {held} | {live_cars} | {} | {} | {} | {} |",
+                w.transport.vehicles.len() - live_cars,
+                km - km_before,
+                money_text(spent - spent_before),
+                failed.saturating_sub(drives_failed)
             ));
-            let mut care_checks = 0u64;
-            let mut care_bad = 0u64;
-            let mut mid_hash = None;
-            let first_year = year_of(start_day);
-            let mut km_before = 0i64;
-            let mut drives_failed = 0u64;
-            let mut spent_before = 0i64;
-            for y in 0..years {
-                let end = (first_year + y) * YEAR_DAYS + 1;
-                while w.tick < at(end, 0, 0) {
-                    let next = w.tick + 3600;
-                    w.run_until(next);
-                    care_checks += 1;
-                    care_bad += w.care_violations().len() as u64;
-                }
-                if y == years / 2 {
-                    // Save, load and carry on: both copies must agree a year on.
-                    let saved = w.save_string();
-                    let mut b = ec_sim::World::load_string(&saved).expect("load");
-                    let t = at(end + YEAR_DAYS, 0, 0);
-                    let mut a = w.clone();
-                    a.run_until(t);
-                    b.run_until(t);
-                    mid_hash = Some((a.state_hash() == b.state_hash(), a.state_hash()));
-                }
-                let year = first_year + y;
-                let yb = w
-                    .life
-                    .years
-                    .iter()
-                    .find(|x| x.year == year)
-                    .cloned()
-                    .unwrap_or_default();
-                let live = || w.residents.iter().filter(|r| r.state != ResState::Gone);
-                let band = |lo: u32, hi: u32| live().filter(|r| (lo..=hi).contains(&r.age)).count();
-                let inv = w.check_invariants();
-                // Cars and work in the towns this year.
-                let km: i64 = w.transport.vehicles.iter().map(|v| v.driven_m).sum::<i64>() / 1000;
-                let spent: i64 = w
-                    .ledger
-                    .iter()
-                    .filter(|e| {
-                        matches!(
-                            e.reason.as_str(),
-                            "fuel" | "car tax and insurance" | "bought a used car"
-                        )
-                    })
-                    .map(|e| e.amount)
-                    .sum();
-                let failed = w.transport.failed_drives;
-                let held = w
-                    .transport
-                    .posts
-                    .iter()
-                    .filter(|j| w.jobs[j.index()].holder.is_some())
-                    .count();
-                let live_cars = w
-                    .transport
-                    .vehicles
-                    .iter()
-                    .filter(|v| v.state != ec_sim::model::VehicleState::Gone)
-                    .count();
-                cars.push(format!(
-                    "| {year} | {held} | {live_cars} | {} | {} | {} | {} |",
-                    w.transport.vehicles.len() - live_cars,
-                    km - km_before,
-                    money_text(spent - spent_before),
-                    failed.saturating_sub(drives_failed)
-                ));
-                km_before = km;
-                spent_before = spent;
-                drives_failed = failed;
-                let st = w.bus.stats.clone();
-                let by_bus = w
-                    .transport
-                    .posts
-                    .iter()
-                    .filter_map(|j| w.jobs[j.index()].holder)
-                    .filter(|r| w.commuter_car(*r).is_none())
-                    .count();
-                buses.push(format!(
-                    "| {year} | {by_bus} | {} | {} | {} | {} | {} | {} | {} |",
-                    st.runs - bus_before.runs,
-                    st.boardings - bus_before.boardings,
-                    money_text(st.fares_p - bus_before.fares_p),
-                    st.left_behind - bus_before.left_behind,
-                    st.calls_cancelled - bus_before.calls_cancelled,
-                    st.gave_up - bus_before.gave_up,
-                    w.bus.buses.len()
-                ));
-                bus_before = st;
-                rows.push(format!(
+            km_before = km;
+            spent_before = spent;
+            drives_failed = failed;
+            let st = w.bus.stats.clone();
+            let by_bus = w
+                .transport
+                .posts
+                .iter()
+                .filter_map(|j| w.jobs[j.index()].holder)
+                .filter(|r| w.commuter_car(*r).is_none())
+                .count();
+            buses.push(format!(
+                "| {year} | {by_bus} | {} | {} | {} | {} | {} | {} | {} |",
+                st.runs - bus_before.runs,
+                st.boardings - bus_before.boardings,
+                money_text(st.fares_p - bus_before.fares_p),
+                st.left_behind - bus_before.left_behind,
+                st.calls_cancelled - bus_before.calls_cancelled,
+                st.gave_up - bus_before.gave_up,
+                w.bus.buses.len()
+            ));
+            bus_before = st;
+            rows.push(format!(
                 "| {year} | {} | {} | {} / {} / {} / {} | {} | {} | {} | {} | {} | {} | {} | {} |",
                 w.population(),
                 w.live_households(),
@@ -709,14 +741,33 @@ fn life_cmd(out: &Path, years: u64) -> ExitCode {
                 yb.moved_away,
                 yb.came_of_age,
                 yb.retirements,
-                if inv.is_empty() { "pass".to_string() } else { inv.join("; ") }
+                if inv.is_empty() {
+                    "pass".to_string()
+                } else {
+                    inv.join("; ")
+                }
             ));
-            }
-            notes.push(format!(
-                "Hourly care checks: {care_checks}, children found without an adult: {care_bad}"
+        }
+        notes.push(format!(
+            "Hourly care checks: {care_checks}, children found without an adult: {care_bad}"
+        ));
+        let cs = &w.contact.stats;
+        notes.push(format!(
+                "People, dogs and vehicles (SYS-27): {} dogs came with their households; someone stepped into a road {} times; {} close vehicle-body pairs swept; drivers braked for someone {} times; crossings of a street away from a junction: {} (waited {} s in all, longest {} s); contacts: {}",
+                w.dogs.len(),
+                cs.exposures,
+                cs.pair_ticks,
+                cs.brakes,
+                cs.street_crossings,
+                cs.street_waited,
+                cs.street_longest,
+                w.contact.incidents.len()
             ));
-            (w, mid_hash)
-        };
+        for l in w.incident_lines().into_iter().take(10) {
+            notes.push(format!("Contact: {l}"));
+        }
+        (w, mid_hash)
+    };
     let mut rows = Vec::new();
     let mut notes = Vec::new();
     let mut cars = Vec::new();
@@ -812,7 +863,8 @@ fn life_cmd(out: &Path, years: u64) -> ExitCode {
     let ok = same
         && matches!(mid, Some((true, _)))
         && rows.iter().all(|r| r.ends_with("| pass |"))
-        && notes.iter().any(|n| n.ends_with("without an adult: 0"));
+        && notes.iter().any(|n| n.ends_with("without an adult: 0"))
+        && w.contact.incidents.is_empty();
     if ok {
         ExitCode::SUCCESS
     } else {
