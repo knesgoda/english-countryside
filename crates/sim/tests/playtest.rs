@@ -3,6 +3,7 @@
 //! the record the facilitator finishes by hand.
 
 use ec_sim::geo::EdgeKind;
+use ec_sim::model::ResState;
 use ec_sim::paired;
 use ec_sim::playtest::{self, Preset, Session, PLAYTEST_SEED};
 use ec_sim::t11;
@@ -181,4 +182,91 @@ fn a_session_that_loads_an_earlier_save_carries_on() {
     let _ = s.observe(&start.w, 2.0);
     let _ = s.observe(&w, 3.0);
     assert_eq!(s.first_placement.as_ref().unwrap().wall, 1.0);
+}
+
+#[test]
+fn a_spur_joined_to_the_village_street_is_not_the_village_street() {
+    // Joining a new street to the middle of the old one splits the old
+    // section; people walking along the old street are not using the new.
+    let start = playtest::start(Preset::Creative);
+    let mut s = Session::new(&start);
+    let mut w = start.w.clone();
+    w.submit(Command::BuildRoad {
+        a: ec_sim_core::PosMm::new(220_000, 0, 0),
+        b: ec_sim_core::PosMm::new(220_000, 40_000, 0),
+        kind: EdgeKind::Street,
+        bend: None,
+        raised: false,
+    })
+    .unwrap();
+    let split = w.graph.edges.len() > start.base.edges + 1;
+    assert!(split, "the village street was split at the join");
+    let mut walked_through = false;
+    for _ in 0..3_600 {
+        w.step();
+        let _ = s.observe(&w, 0.0);
+        walked_through |= w.residents.iter().any(|r| match &r.state {
+            ResState::Walking(t) => t.route.edges.iter().any(|e| e.index() >= start.base.edges),
+            _ => false,
+        });
+    }
+    assert!(walked_through, "someone walked over the split sections");
+    assert!(s.first_use.is_none(), "{:?}", s.first_use);
+    assert!(s.followed_on_new_street.is_none());
+}
+
+#[test]
+fn loading_a_save_from_before_the_works_lets_them_happen_again() {
+    let start = playtest::start(Preset::Management);
+    let mut s = Session::new(&start);
+    let mut w = start.w.clone();
+    for c in t11::build_commands() {
+        w.submit(c).unwrap();
+    }
+    let mut early: Option<String> = None;
+    let mut works_at = None;
+    while w.tick < at(4, 12, 0) && works_at.is_none() {
+        w.step();
+        if early.is_none() && w.tick >= at(3, 5, 0) {
+            early = Some(w.save_string());
+        }
+        if let Some(c) = s.observe(&w, 0.0) {
+            w.submit(c).unwrap();
+            works_at = Some(w.tick);
+        }
+    }
+    assert!(works_at.is_some() && s.works.is_some(), "works happened");
+
+    // Load the save from before them: the session forgets the works, notes
+    // the load, and the works come again when the crate sets off.
+    let mut back = World::load_string(&early.unwrap()).unwrap();
+    let _ = s.observe(&back, 1.0);
+    assert!(s.works.is_none() && s.works_edge.is_none());
+    assert!(s
+        .ui
+        .iter()
+        .any(|m| m.what.contains("undone: ") && m.what.contains("road works")));
+    let mut again = false;
+    while back.tick < at(4, 12, 0) && !again {
+        back.step();
+        if let Some(c) = s.observe(&back, 2.0) {
+            back.submit(c).unwrap();
+            again = true;
+        }
+    }
+    assert!(again && s.works.is_some());
+    assert_eq!(
+        back.repairs
+            .iter()
+            .filter(|r| r.label == playtest::WORKS_LABEL)
+            .count(),
+        1
+    );
+
+    // Loading a save made after the works keeps them as this session's.
+    let later = back.save_string();
+    let mut s2 = Session::new(&start);
+    let loaded = World::load_string(&later).unwrap();
+    assert!(s2.observe(&loaded, 3.0).is_none());
+    assert!(s2.works.is_some());
 }

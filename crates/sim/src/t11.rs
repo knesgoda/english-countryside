@@ -147,7 +147,7 @@ pub fn rehearse(preset: Preset) -> Rehearsal {
     let start = playtest::start(preset);
     let start_hash = start.w.state_hash();
     let mut session = Session::new(&start);
-    let base_edges = start.base.edges;
+    let start_base = start.base;
     let mut w = start.w;
     let mut wall = 0.0f64;
     let mut p = Player { actions: vec![] };
@@ -192,7 +192,9 @@ pub fn rehearse(preset: Preset) -> Rehearsal {
                 .residents
                 .iter()
                 .find(|r| match &r.state {
-                    ResState::Walking(t) => t.route.edges.iter().any(|e| e.index() >= base_edges),
+                    ResState::Walking(t) => {
+                        t.route.edges.iter().any(|e| start_base.is_players(&w, *e))
+                    }
                     _ => false,
                 })
                 .map(|r| r.id);

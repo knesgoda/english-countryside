@@ -82,6 +82,16 @@ pub struct Baseline {
 }
 
 impl Baseline {
+    /// A section of a road the player drew. Joining a new street to the
+    /// middle of an old one splits the old section into new edges that keep
+    /// the old road, so ownership goes by road, not by edge age.
+    pub fn is_players(&self, w: &World, e: EdgeId) -> bool {
+        w.graph
+            .edge(e)
+            .road
+            .is_some_and(|r| r.index() >= self.roads)
+    }
+
     pub fn of(w: &World) -> Baseline {
         Baseline {
             roads: w.roads.len(),
@@ -290,7 +300,7 @@ pub fn works_target(w: &World, sid: ShipmentId, base: &Baseline) -> Option<EdgeI
     };
     let players = ahead
         .iter()
-        .filter(|e| e.index() >= base.edges)
+        .filter(|e| base.is_players(w, **e))
         .find(|e| candidate(e) && blocks(e));
     players
         .or_else(|| ahead.iter().find(|e| candidate(e) && blocks(e)))
@@ -312,6 +322,9 @@ pub struct Session {
     pub base: Baseline,
     pub start_tick: Tick,
     seen_journal: usize,
+    /// Game time at the last look: if it goes back, the player loaded an
+    /// earlier save.
+    last_tick: Tick,
     pub first_placement: Option<Moment>,
     /// The first time anyone used something the player built.
     pub first_use: Option<Moment>,
@@ -352,6 +365,7 @@ impl Session {
             base: s.base,
             start_tick: s.w.tick,
             seen_journal: s.base.journal,
+            last_tick: s.w.tick,
             first_placement: None,
             first_use: None,
             shop: None,
@@ -391,14 +405,92 @@ impl Session {
         }
     }
 
-    fn uses_new(&self, route: &ec_sim_core::Route) -> bool {
-        route.edges.iter().any(|e| e.index() >= self.base.edges)
+    fn uses_new(&self, w: &World, route: &ec_sim_core::Route) -> bool {
+        route.edges.iter().any(|e| self.base.is_players(w, *e))
+    }
+
+    /// The player loaded a save from before `w.tick`: what happened after
+    /// it is undone in the world, so it is undone here too (and noted, so
+    /// the record still shows it), and the Management works can happen
+    /// again.
+    fn rolled_back(&mut self, w: &World, wall: f64) {
+        let t = w.tick;
+        let mut undone: Vec<String> = vec![];
+        let slots: [(&str, &mut Option<Moment>); 19] = [
+            ("first placement", &mut self.first_placement),
+            ("first use", &mut self.first_use),
+            ("shop placed", &mut self.shop_placed),
+            ("flat taken", &mut self.flat_taken),
+            ("shopkeeper", &mut self.shopkeeper),
+            ("first sale", &mut self.first_sale),
+            ("order", &mut self.order),
+            ("crate waiting", &mut self.crate_waiting),
+            ("cart out", &mut self.cart_out),
+            ("road works", &mut self.works),
+            ("no road works", &mut self.works_skipped),
+            ("delivery held", &mut self.held),
+            ("reason on screen", &mut self.cause_seen),
+            ("change after the hold", &mut self.change),
+            ("cart moving again", &mut self.moving_again),
+            ("stock delivered", &mut self.delivered),
+            ("followed a resident", &mut self.followed),
+            (
+                "followed on the new street",
+                &mut self.followed_on_new_street,
+            ),
+            ("looked at the shop", &mut self.inspected_shop),
+        ];
+        for (name, slot) in slots {
+            if let Some(m) = slot.as_ref().filter(|m| m.tick > t) {
+                undone.push(format!("{name} ({}, {})", clock(m.wall), fmt_tick(m.tick)));
+                *slot = None;
+            }
+        }
+        if self.works.is_none() {
+            self.works_edge = None;
+        }
+        if self.delivered.is_none() || self.works.is_none() {
+            self.waited_out = false;
+        }
+        let what = if undone.is_empty() {
+            format!("Loaded a save from {}", fmt_tick(t))
+        } else {
+            format!(
+                "Loaded a save from {}; undone: {}",
+                fmt_tick(t),
+                undone.join(", ")
+            )
+        };
+        self.ui.push(Moment {
+            tick: t,
+            wall,
+            what,
+        });
     }
 
     /// Look at the world after a frame (or a step of the rehearsal).
     /// Returns the works to start, in Management, when the moment comes;
     /// the caller submits it like any command.
     pub fn observe(&mut self, w: &World, wall: f64) -> Option<Command> {
+        if w.tick < self.last_tick {
+            self.rolled_back(w, wall);
+        }
+        self.last_tick = w.tick;
+        // Works already in the world (a later save loaded): take them as
+        // this session's, so they are not started twice.
+        if self.works.is_none() {
+            if let Some(r) = w.repairs.iter().find(|r| r.label == WORKS_LABEL) {
+                self.works_edge = Some(r.edge);
+                self.works = Some(Moment {
+                    tick: r.start,
+                    wall,
+                    what: format!(
+                        "{WORKS_LABEL} on {} (in the loaded save)",
+                        w.graph.edge(r.edge).label
+                    ),
+                });
+            }
+        }
         // The player's commands since last time (after loading an earlier
         // save the journal is shorter: carry on from its end).
         self.seen_journal = self.seen_journal.min(w.journal.len());
@@ -464,7 +556,8 @@ impl Session {
         if self.first_use.is_none() {
             let used = w.residents.iter().find(|r| match &r.state {
                 ResState::Walking(t) | ResState::Driving(t) => {
-                    self.uses_new(&t.route) || w.place(t.to).building.index() >= self.base.buildings
+                    self.uses_new(w, &t.route)
+                        || w.place(t.to).building.index() >= self.base.buildings
                 }
                 _ => false,
             });
@@ -602,7 +695,7 @@ impl Session {
         let res = w.resident(r);
         Self::mark(&mut self.followed, w, wall, res.name.clone());
         if let ResState::Walking(t) | ResState::Driving(t) = &res.state {
-            if self.uses_new(&t.route) {
+            if self.uses_new(w, &t.route) {
                 let what = format!("{} on the way to {}", res.name, w.place(t.to).name);
                 Self::mark(&mut self.followed_on_new_street, w, wall, what);
             }
