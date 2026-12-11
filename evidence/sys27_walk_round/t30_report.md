@@ -2,10 +2,10 @@
 
 - Fixture: t30-junction-controls v1
 - Seed: 0xEC0000300001
-- Build: ec_headless 0.1.0 (2b669a1, release, linux x86_64)
+- Build: ec_headless 0.1.0 (5625553, release, linux x86_64)
 - Two junctions built from a blank map with player commands. The same timetable of drivers runs under each control: some set off for the towns between 04:00 and 04:15, others (who drove out at 02:00) come home in the same window. Controls are set at 03:30.
 - Each run is made twice from scratch and once through a save a third of the way into the peak; vehicle and junction checks run every second.
-- Wall time: 1.91s
+- Wall time: 1.90s
 
 64 of 64 checks pass.
 
@@ -44,28 +44,28 @@
 | PASS | Busy crossroads with people on foot, Unmarked crossings (defaults): no junction passed without its control | 392 junction passes on the routes, 392 let in by the rules |
 | PASS | Busy crossroads with people on foot, Unmarked crossings (defaults): every road crossed on foot was counted at its crossing | 30 roads to cross on the walkers' routes, 30 crossings counted |
 | PASS | Busy crossroads with people on foot, Unmarked crossings (defaults): no one on foot, and no dog, touched a vehicle | bodies swept every quarter metre: 375 close vehicle-body pairs checked, 0 contacts, 0 drivers had to brake |
-| PASS | Busy crossroads with people on foot, Unmarked crossings (defaults): nobody waited over a minute to cross between junctions (G1 decision 8) | longest wait to cross away from the junction 26 s; 0 walked round to the junction instead |
+| PASS | Busy crossroads with people on foot, Unmarked crossings (defaults): nobody waited over a minute to cross between junctions (G1 decision 8) | longest wait at a kerb between junctions 26 s, counting waits given up and waits still going (longest before crossing there 26 s); 0 walked round to the junction instead |
 | PASS | Busy crossroads with people on foot, Unmarked crossings (defaults): deterministic, and through a save mid-peak | ecd8ce7a0f22e503 / ecd8ce7a0f22e503 / ecd8ce7a0f22e503 |
 | PASS | Busy crossroads with people on foot, A zebra on every arm: everyone set off and arrived | 196 of 196 drivers, 24 of 24 on foot arrived by Day 1 04:36:05 |
 | PASS | Busy crossroads with people on foot, A zebra on every arm: no conflicting admissions, stranded queues or lost agents | vehicle and junction checks every second, invariants at the end: none |
 | PASS | Busy crossroads with people on foot, A zebra on every arm: no junction passed without its control | 392 junction passes on the routes, 392 let in by the rules |
 | PASS | Busy crossroads with people on foot, A zebra on every arm: every road crossed on foot was counted at its crossing | 30 roads to cross on the walkers' routes, 30 crossings counted |
 | PASS | Busy crossroads with people on foot, A zebra on every arm: no one on foot, and no dog, touched a vehicle | bodies swept every quarter metre: 444 close vehicle-body pairs checked, 0 contacts, 0 drivers had to brake |
-| PASS | Busy crossroads with people on foot, A zebra on every arm: nobody waited over a minute to cross between junctions (G1 decision 8) | longest wait to cross away from the junction 38 s; 0 walked round to the junction instead |
+| PASS | Busy crossroads with people on foot, A zebra on every arm: nobody waited over a minute to cross between junctions (G1 decision 8) | longest wait at a kerb between junctions 38 s, counting waits given up and waits still going (longest before crossing there 38 s); 0 walked round to the junction instead |
 | PASS | Busy crossroads with people on foot, A zebra on every arm: deterministic, and through a save mid-peak | 5819691ada305713 / 5819691ada305713 / 5819691ada305713 |
 | PASS | Busy crossroads with people on foot, Pedestrian lights on every arm: everyone set off and arrived | 196 of 196 drivers, 24 of 24 on foot arrived by Day 1 04:36:05 |
 | PASS | Busy crossroads with people on foot, Pedestrian lights on every arm: no conflicting admissions, stranded queues or lost agents | vehicle and junction checks every second, invariants at the end: none |
 | PASS | Busy crossroads with people on foot, Pedestrian lights on every arm: no junction passed without its control | 392 junction passes on the routes, 392 let in by the rules |
 | PASS | Busy crossroads with people on foot, Pedestrian lights on every arm: every road crossed on foot was counted at its crossing | 30 roads to cross on the walkers' routes, 30 crossings counted |
 | PASS | Busy crossroads with people on foot, Pedestrian lights on every arm: no one on foot, and no dog, touched a vehicle | bodies swept every quarter metre: 456 close vehicle-body pairs checked, 0 contacts, 0 drivers had to brake |
-| PASS | Busy crossroads with people on foot, Pedestrian lights on every arm: nobody waited over a minute to cross between junctions (G1 decision 8) | longest wait to cross away from the junction 38 s; 0 walked round to the junction instead |
+| PASS | Busy crossroads with people on foot, Pedestrian lights on every arm: nobody waited over a minute to cross between junctions (G1 decision 8) | longest wait at a kerb between junctions 38 s, counting waits given up and waits still going (longest before crossing there 38 s); 0 walked round to the junction instead |
 | PASS | Busy crossroads with people on foot, Pedestrian lights on every arm: deterministic, and through a save mid-peak | a4ddd157fd3afbee / a4ddd157fd3afbee / a4ddd157fd3afbee |
 | PASS | Busy crossroads with people on foot, Traffic lights with a green-man stage: everyone set off and arrived | 196 of 196 drivers, 24 of 24 on foot arrived by Day 1 04:36:18 |
 | PASS | Busy crossroads with people on foot, Traffic lights with a green-man stage: no conflicting admissions, stranded queues or lost agents | vehicle and junction checks every second, invariants at the end: none |
 | PASS | Busy crossroads with people on foot, Traffic lights with a green-man stage: no junction passed without its control | 392 junction passes on the routes, 392 let in by the rules |
 | PASS | Busy crossroads with people on foot, Traffic lights with a green-man stage: every road crossed on foot was counted at its crossing | 31 roads to cross on the walkers' routes, 31 crossings counted |
 | PASS | Busy crossroads with people on foot, Traffic lights with a green-man stage: no one on foot, and no dog, touched a vehicle | bodies swept every quarter metre: 542 close vehicle-body pairs checked, 0 contacts, 0 drivers had to brake |
-| PASS | Busy crossroads with people on foot, Traffic lights with a green-man stage: nobody waited over a minute to cross between junctions (G1 decision 8) | longest wait to cross away from the junction 6 s; 1 walked round to the junction instead |
+| PASS | Busy crossroads with people on foot, Traffic lights with a green-man stage: nobody waited over a minute to cross between junctions (G1 decision 8) | longest wait at a kerb between junctions 60 s, counting waits given up and waits still going (longest before crossing there 6 s); 1 walked round to the junction instead |
 | PASS | Busy crossroads with people on foot, Traffic lights with a green-man stage: deterministic, and through a save mid-peak | a3f6dacb029ca625 / a3f6dacb029ca625 / a3f6dacb029ca625 |
 | PASS | Rural T: the Stop sign costs the lane more time than Give Way | the lane waited 37s with Give Way and 94s with the Stop sign (24 vehicles, at least 3s each) |
 | PASS | Rural T: with signs the main road has priority over the lane | mean wait: main road 0.0s, lane 1.5s |

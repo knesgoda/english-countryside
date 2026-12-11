@@ -38,6 +38,9 @@ pub const T30_VERSION: u32 = 1;
 pub const PEAK: (u64, u64) = (4, 0);
 pub const WINDOW: Tick = 15 * MIN;
 const MIN: Tick = TICKS_PER_MINUTE;
+/// The G1 decision 8 bar: nobody waits longer than this to cross between
+/// junctions before crossing or walking round.
+const MINUTE: Tick = 60;
 /// Everyone should be home or in the towns by then.
 const LIMIT: Tick = 90 * MIN;
 
@@ -195,6 +198,10 @@ pub struct Outcome {
     pub street_crossings: u64,
     pub street_wait: Tick,
     pub street_worst: Tick,
+    /// The longest wait seen at a kerb between junctions however it ended:
+    /// crossed there, given up to walk round, or still waiting at the end.
+    /// Watched second by second here, apart from the crossing counts.
+    pub street_held_worst: Tick,
     /// Contact between bodies: incidents, drivers braking for someone in
     /// the road, and the pairs checked.
     pub incidents: usize,
@@ -646,6 +653,9 @@ pub fn run_world(
     // those who walked round to the junction (counted once).
     let mut legs_at_door: BTreeMap<ResidentId, u64> = BTreeMap::new();
     let mut round: BTreeSet<ResidentId> = BTreeSet::new();
+    // Per walker: since when they have been seen waiting at a kerb between
+    // junctions (the wait under way as of the last second).
+    let mut street_held: BTreeMap<ResidentId, Tick> = BTreeMap::new();
     let mut next_walk = 0usize;
     let greens0 = w.traffic.lights(j).map_or(0, |l| l.greens);
     let mut longest_q = vec![0usize; aps.len()];
@@ -747,6 +757,18 @@ pub fn run_world(
             out.legs_planned = out.legs_planned + now_legs - legs;
             round.insert(*rid);
             out.round_at.push((*rid, w.tick));
+            // The wait they gave up, to the tick they gave it up.
+            if let (Some(rp), Some(since)) = (&x.replan, street_held.get(rid)) {
+                out.street_held_worst = out.street_held_worst.max(rp.at - since);
+            }
+        }
+        // Waiting at a kerb between junctions now (not down in the road).
+        street_held.clear();
+        for x in &w.walkers.walkers {
+            if x.held && x.down_mm.is_none() && x.kerb().is_some_and(|k| k.junction.is_none()) {
+                street_held.insert(x.who, x.held_at);
+                out.street_held_worst = out.street_held_worst.max(w.tick - x.held_at);
+            }
         }
         // Arrived this second.
         let came: Vec<ResidentId> = walk_free
@@ -882,6 +904,7 @@ pub fn run_world(
     out.street_crossings = cs.street_crossings - c0.street_crossings;
     out.street_wait = cs.street_waited - c0.street_waited;
     out.street_worst = cs.street_longest;
+    out.street_held_worst = out.street_held_worst.max(out.street_worst);
     out.incidents = w.contact.incidents.len() - inc0;
     out.brakes = u64::from(cs.brakes - c0.brakes);
     out.pair_ticks = cs.pair_ticks - c0.pair_ticks;
@@ -1053,10 +1076,10 @@ pub fn report(seed: u64) -> T30Report {
             if o.walkers > 0 {
                 rep.check(
                     &format!("{tag}: nobody waited over a minute to cross between junctions (G1 decision 8)"),
-                    o.street_worst <= crate::crossings::REPLAN_WAIT,
+                    o.street_held_worst <= MINUTE,
                     format!(
-                        "longest wait to cross away from the junction {} s; {} walked round to the junction instead",
-                        o.street_worst, o.walked_round
+                        "longest wait at a kerb between junctions {} s, counting waits given up and waits still going (longest before crossing there {} s); {} walked round to the junction instead",
+                        o.street_held_worst, o.street_worst, o.walked_round
                     ),
                 );
             }

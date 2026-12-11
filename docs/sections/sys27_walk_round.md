@@ -47,7 +47,11 @@ Status: in review. Evidence: `evidence/sys27_walk_round/t30_report.md` (T-30, 64
 At the lights, Robin Walker 19 gave up after 60 s behind the queue, walked 15 m back to the
 junction, crossed Road 2 on the green man and walked back on the far side. That changed the queue
 enough that Robin Walker 23, who had waited 222 s, now crossed after 6 s. A new T-30 check per
-control: nobody waited over a minute to cross between junctions.
+control: nobody waited over a minute to cross between junctions. The run watches every wait at a
+kerb between junctions second by second, however it ends (crossed there, given up to walk round,
+or still going when the run stops), so the lights case reports the 60 s that Robin Walker 19 gave
+up, not only the 6 s of the crossings made there. With the wait set to 90 s to try it, the check
+fails as it should (review finding on PR #25).
 
 ## Regression
 
