@@ -669,16 +669,31 @@ impl World {
                 .copied()
                 .filter(|m| is_adult(self.resident(*m).age))
                 .collect();
-            // Collected at the gate, then walked to the surgery.
-            let gate = match res.school {
-                Some(s) => {
-                    (SCHOOL_END + 10 * MIN + self.walk_est(s, at)).max(SCHOOL_END + 30 * MIN)
-                }
-                None => SCHOOL_END + 30 * MIN,
+            // The adult fetches the child first (from school, or from home
+            // with no school place), then walks them to the surgery: five
+            // minutes at the gate, the walk, five minutes early.
+            let fetch = res.school.unwrap_or(home);
+            let onward = 10 * MIN + self.walk_est(fetch, at);
+            let gate = if res.school.is_some() {
+                (SCHOOL_END + onward).max(SCHOOL_END + 30 * MIN)
+            } else {
+                SCHOOL_END + 30 * MIN
+            };
+            let via_fetch = |a: ResidentId| -> Option<Tick> {
+                let ar = self.resident(a);
+                let j = ar
+                    .job
+                    .map(|j| &self.jobs[j.index()])
+                    .filter(|j| j.holder == Some(a) && j.works_on(wd) && !day_off)?;
+                let rider = self.is_region(j.place) && self.rides_bus(a);
+                let there = self
+                    .reach_at(j.place, fetch, ar.home, rider, day_start(day) + j.end_tod)
+                    .saturating_sub(day_start(day));
+                Some(there.max(SCHOOL_END) + onward)
             };
             let earliest = adults
                 .iter()
-                .map(|a| free_from(*a).unwrap_or(gate).max(gate))
+                .map(|a| via_fetch(*a).unwrap_or(gate).max(gate))
                 .min()?;
             return Some((earliest, latest));
         }
@@ -1015,3 +1030,7 @@ pub(crate) fn load_chunk(s: &str) -> Result<Health, DecodeError> {
 pub(crate) fn wanted(w: &World) -> bool {
     w.health != Health::default()
 }
+
+#[cfg(test)]
+#[path = "health_tests.rs"]
+mod tests;

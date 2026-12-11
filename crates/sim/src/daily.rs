@@ -1261,7 +1261,12 @@ impl World {
                         }
                         if tl.at == s || tl.t < tod(SCHOOL_END) {
                             tl.stay(tod(SCHOOL_END));
-                            if r.traits.sociable >= 6 && rng.chance(30) {
+                            // No dawdling at the shop on the way to the doctor
+                            // (the draw is made either way, so a day without an
+                            // appointment is planned as before).
+                            let browse = r.traits.sociable >= 6 && rng.chance(30);
+                            let seeing_gp = appts.iter().any(|a| a.0 == m);
+                            if browse && !seeing_gp {
                                 if let Some(sh) =
                                     self.nearest_of(PlaceKind::Shop, s, reach, Some(tl.t), m)
                                 {
@@ -1322,11 +1327,37 @@ impl World {
                         && kr.state != ResState::Gone
                 })
                 .collect();
-            let visit_leg = |tl: &mut Tl, v: &(Vec<ResidentId>, PlaceId, Tick)| {
-                let (kids, place, slot) = v;
+            // Back-to-back appointments at the same place (brothers and
+            // sisters, or a parent and child) are one visit: nobody goes
+            // home between them.
+            let mut groups: Vec<Vec<usize>> = vec![];
+            for (vi, v) in visits.iter().enumerate() {
+                if let Some(g) = groups.last_mut() {
+                    let last = &visits[*g.last().expect("a group has a visit")];
+                    if last.1 == v.1
+                        && !self.is_region(v.1)
+                        && v.2 <= last.2 + crate::health::CONSULT + 30 * MIN
+                    {
+                        g.push(vi);
+                        continue;
+                    }
+                }
+                groups.push(vec![vi]);
+            }
+            let group_kids = |g: &[usize]| -> Vec<ResidentId> {
+                let mut k: Vec<ResidentId> =
+                    g.iter().flat_map(|vi| visits[*vi].0.clone()).collect();
+                k.sort();
+                k.dedup();
+                k
+            };
+            let visit_leg = |tl: &mut Tl, g: &[usize]| {
+                let first = &visits[g[0]];
+                let last = &visits[*g.last().expect("a group has a visit")];
+                let place = first.1;
                 let back = tl.at;
-                let mut kids = kids.clone();
-                if back == r.home && !self.is_region(*place) {
+                let mut kids = group_kids(g);
+                if back == r.home && !self.is_region(place) {
                     for k in &homebound {
                         if !kids.contains(k) {
                             kids.push(*k);
@@ -1334,19 +1365,19 @@ impl World {
                     }
                 }
                 let kids = &kids;
-                let stay = if self.is_region(*place) {
+                let stay = if self.is_region(place) {
                     crate::health::TOWNS_VISIT
                 } else {
                     crate::health::CONSULT
                 };
                 tl.arrive_by(
                     self,
-                    *place,
+                    place,
                     Purpose::Appointment,
-                    slot.saturating_sub(crate::health::ARRIVE_EARLY),
+                    first.2.saturating_sub(crate::health::ARRIVE_EARLY),
                     with(kids),
                 );
-                tl.stay(slot + stay);
+                tl.stay(last.2 + stay);
                 if !kids.is_empty() {
                     // Bring the children back to where they were.
                     let purpose = if back == r.home {
@@ -1357,7 +1388,7 @@ impl World {
                     tl.go(self, back, purpose, tl.t, with(kids));
                 }
             };
-            let early = |v: &&(Vec<ResidentId>, PlaceId, Tick)| v.2 % TICKS_PER_DAY < SCHOOL_END;
+            let early = |g: &[usize]| visits[g[0]].2 % TICKS_PER_DAY < SCHOOL_END;
             let do_shop = |tl: &mut Tl, carry: Vec<ResidentId>, shopped: &mut bool| {
                 if *shopped {
                     return;
@@ -1415,19 +1446,21 @@ impl World {
             let regular = r.traits.sociable >= 8 && wd < 5;
             // An appointment after a school collection is reached from the
             // school gate, with all the children collected.
-            let mut after_collect: Vec<Option<usize>> = vec![None; visits.len()];
+            let mut after_collect: Vec<Option<usize>> = vec![None; groups.len()];
             let mut used = vec![false; collects.len()];
-            for (vi, v) in visits.iter().enumerate() {
+            for (gi, g) in groups.iter().enumerate() {
+                let v = &visits[g[0]];
                 if self.is_region(v.1) {
                     continue;
                 }
+                let kids = group_kids(g);
                 if let Some(ci) = (0..collects.len()).find(|&ci| {
                     !used[ci]
                         && collects[ci].2 + 5 * MIN <= v.2
-                        && v.0.iter().all(|k| collects[ci].0.contains(k))
+                        && kids.iter().all(|k| collects[ci].0.contains(k))
                 }) {
                     used[ci] = true;
-                    after_collect[vi] = Some(ci);
+                    after_collect[gi] = Some(ci);
                 }
             }
             let collect_leg = |tl: &mut Tl,
@@ -1437,16 +1470,18 @@ impl World {
                 let (kids, school, at, to) = c;
                 tl.arrive_by(self, *school, Purpose::Collect, *at, with(&[]));
                 tl.stay(at + 5 * MIN);
-                if let Some(vi) = after_collect.iter().position(|x| *x == Some(ci)) {
-                    let (_, place, slot) = &visits[vi];
+                if let Some(gi) = after_collect.iter().position(|x| *x == Some(ci)) {
+                    let g = &groups[gi];
+                    let first = &visits[g[0]];
+                    let last = &visits[*g.last().expect("a group has a visit")];
                     tl.arrive_by(
                         self,
-                        *place,
+                        first.1,
                         Purpose::Appointment,
-                        slot.saturating_sub(crate::health::ARRIVE_EARLY),
+                        first.2.saturating_sub(crate::health::ARRIVE_EARLY),
                         with(kids),
                     );
-                    tl.stay(slot + crate::health::CONSULT);
+                    tl.stay(last.2 + crate::health::CONSULT);
                 }
                 if shop && fetch.is_none() {
                     do_shop(tl, with(kids), shopped);
@@ -1493,9 +1528,9 @@ impl World {
                 for (ci, c) in collects.iter().enumerate().filter(|(_, c)| c.2 >= ws) {
                     collect_leg(&mut tl, ci, c, &mut shopped);
                 }
-                for (vi, v) in visits.iter().enumerate() {
-                    if after_collect[vi].is_none() {
-                        visit_leg(&mut tl, v);
+                for (gi, g) in groups.iter().enumerate() {
+                    if after_collect[gi].is_none() {
+                        visit_leg(&mut tl, g);
                     }
                 }
                 if collects.is_empty()
@@ -1512,9 +1547,9 @@ impl World {
                 }
             } else {
                 // A day without work: errands in the morning, family in the afternoon.
-                for (vi, v) in visits.iter().enumerate() {
-                    if early(&v) && after_collect[vi].is_none() {
-                        visit_leg(&mut tl, v);
+                for (gi, g) in groups.iter().enumerate() {
+                    if early(g) && after_collect[gi].is_none() {
+                        visit_leg(&mut tl, g);
                     }
                 }
                 if shop && fetch.is_none() {
@@ -1550,9 +1585,9 @@ impl World {
                 for (ci, c) in collects.iter().enumerate() {
                     collect_leg(&mut tl, ci, c, &mut shopped);
                 }
-                for (vi, v) in visits.iter().enumerate() {
-                    if !early(&v) && after_collect[vi].is_none() {
-                        visit_leg(&mut tl, v);
+                for (gi, g) in groups.iter().enumerate() {
+                    if !early(g) && after_collect[gi].is_none() {
+                        visit_leg(&mut tl, g);
                     }
                 }
                 if wd == 6 && r.traits.homebody < 6 && rng.chance(40) {
