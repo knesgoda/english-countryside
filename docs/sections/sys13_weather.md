@@ -6,7 +6,7 @@ moisture, daylight and season ... no independent random rain each frame"), the s
 "half-hour weather/daily fields" phase, SYS-08 ("daily planning selects feasible destinations using
 ... weather"), and T-09 G2 ("rainfall affects water, travel and field conditions").
 
-Status: branch `weather/seasons`, in review. Evidence: `evidence/sys13_weather/t09_report.md`
+Status: merged to main (PR #19). Evidence: `evidence/sys13_weather/t09_report.md`
 (16 of 16) and its saves, `evidence/sys13_weather_heavy_rain_dusk.png`,
 `evidence/sys13_weather_morning_mist.png`, `evidence/sys13_weather_held_snow.png`. Tests:
 `crates/sim/tests/weather.rs` (8). Run it: `cargo run --release -p ec_headless -- t09`.
@@ -91,8 +91,8 @@ letting go of snow; a world without weather unchanged.
 ## Limits (later sections)
 
 - Drivers: no slower driving, longer stopping or police "conditions" in rain, fog or snow yet.
-- No winter heating, brooks, floods, crops or grazing yet (the ground's drained water is kept for
-  the brooks).
+- No winter heating, crops or grazing yet (the ground's drained water feeds the brooks: Section 19,
+  `docs/sections/sys13_water.md`).
 - People do not yet change their minds once out (caught in the rain), take an umbrella, walk the dog
   in any weather, or go for a walk because it is fine.
 - One climate for the whole map; no regions or hills yet.
