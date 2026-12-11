@@ -129,6 +129,12 @@ pub enum Finding {
     NotLooking,
     /// Both.
     SpeedNotLooking,
+    /// Did not give way to someone already crossing (Section 17).
+    Crossing,
+    /// Did not stop for someone at a zebra.
+    Zebra,
+    /// Went through a red light (traffic or crossing lights).
+    RedLight,
 }
 persist_unit_enum!(Finding {
     Open = 0,
@@ -136,7 +142,10 @@ persist_unit_enum!(Finding {
     Speed = 2,
     NotLooking = 3,
     SpeedNotLooking = 4,
-    Speeding = 5
+    Speeding = 5,
+    RedLight = 6,
+    Zebra = 7,
+    Crossing = 8
 });
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -315,7 +324,12 @@ pub fn finding(r: &Rules, ev: &Evidence, limit: i64) -> Finding {
 pub fn at_fault(f: Finding) -> bool {
     matches!(
         f,
-        Finding::Speed | Finding::NotLooking | Finding::SpeedNotLooking
+        Finding::Speed
+            | Finding::NotLooking
+            | Finding::SpeedNotLooking
+            | Finding::Crossing
+            | Finding::Zebra
+            | Finding::RedLight
     )
 }
 
@@ -336,10 +350,30 @@ pub struct Decision {
 /// "causing death". The case turns on a death the driver caused, else a
 /// serious injury they caused, else the worst finding.
 pub fn decide(r: &Rules, limit: i64, evidence: &[Evidence], driver: bool) -> Decision {
+    decide_with(r, limit, evidence, &[], driver)
+}
+
+/// As [`decide`], where impact `i` followed from the driver going through
+/// control `broke[i]` (Section 17; missing: none). An impact that followed
+/// from a red light, a zebra or someone crossing is the driver's fault on
+/// that alone, whatever the speed or the gap.
+pub fn decide_with(
+    r: &Rules,
+    limit: i64,
+    evidence: &[Evidence],
+    broke: &[Option<crate::controls::Broke>],
+    driver: bool,
+) -> Decision {
     let judged: Vec<(usize, Finding)> = evidence
         .iter()
         .enumerate()
-        .map(|(i, e)| (i, finding(r, e, limit)))
+        .map(|(i, e)| {
+            let f = match broke.get(i).copied().flatten() {
+                Some(b) => b.finding(),
+                None => finding(r, e, limit),
+            };
+            (i, f)
+        })
         .collect();
     let person = |i: usize, h: Hurt| {
         evidence[i].hurt == h && matches!(evidence[i].actor, Actor::Resident(_))
@@ -364,7 +398,9 @@ pub fn decide(r: &Rules, limit: i64, evidence: &[Evidence], driver: bool) -> Dec
     };
     let ev = &evidence[lead];
     let speed = matches!(finding, Finding::Speed | Finding::SpeedNotLooking);
-    let manner = if speed && ev.speed_mm_s * 100 >= limit * r.dangerous_pct {
+    let manner = if (speed && ev.speed_mm_s * 100 >= limit * r.dangerous_pct)
+        || finding == Finding::RedLight
+    {
         "dangerous"
     } else {
         "careless"
@@ -390,6 +426,14 @@ pub fn decide(r: &Rules, limit: i64, evidence: &[Evidence], driver: bool) -> Dec
             format!("causing serious injury by {manner} driving"),
         ),
         Finding::Speed => (Outcome::Reported, speeding),
+        Finding::RedLight => (
+            Outcome::Reported,
+            "failing to stop at a red light".to_string(),
+        ),
+        Finding::Zebra => (
+            Outcome::Reported,
+            "failing to give way at a zebra crossing".to_string(),
+        ),
         _ => (Outcome::Reported, "careless driving".to_string()),
     };
     Decision {
@@ -546,6 +590,22 @@ impl World {
     /// The reason for finding `f` on `ev`, in words.
     fn reason_of(&self, f: Finding, ev: &Evidence, limit: i64, driver: &str) -> String {
         let who = self.actor_name(ev.actor);
+        if let Some(b) = self.breach_of(ev.incident) {
+            let place = &b.place;
+            let doing = &ev.doing;
+            return match f {
+                Finding::RedLight => format!(
+                    "{driver} {} {place} and hit {who}, who was {doing}: the car should have stopped at the line",
+                    b.broke.label()
+                ),
+                Finding::Zebra => format!(
+                    "{driver} did not stop for {who} at the zebra {place}: people on a zebra, or stepping onto it, have priority"
+                ),
+                _ => format!(
+                    "{driver} drove on {place} while {who} was {doing}: people already crossing have priority (and turning traffic gives way to them, Highway Code rule H2)"
+                ),
+            };
+        }
         let gap = ev
             .gap_mm
             .map(|g| format!("{} m ahead", (g + 500) / 1000))
@@ -602,7 +662,18 @@ impl World {
             .driver
             .map(|d| self.resident(d).name.clone())
             .unwrap_or_else(|| "the driver".into());
-        let d = decide(&self.police.rules, limit, &v.evidence, v.driver.is_some());
+        let broke: Vec<Option<crate::controls::Broke>> = v
+            .evidence
+            .iter()
+            .map(|e| self.breach_of(e.incident).map(|b| b.broke))
+            .collect();
+        let d = decide_with(
+            &self.police.rules,
+            limit,
+            &v.evidence,
+            &broke,
+            v.driver.is_some(),
+        );
         let (finding, outcome, offence) = (d.finding, d.outcome, d.offence);
         let ev = v.evidence[d.lead].clone();
         let reason = self.reason_of(finding, &ev, limit, &driver_name);

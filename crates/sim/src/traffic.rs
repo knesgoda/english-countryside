@@ -399,8 +399,16 @@ impl World {
             // Not at the head (it will be woken when it is).
             return;
         }
-        match self.may_enter(id, &c) {
-            Ok(()) => self.enter_junction(id, &c),
+        // A driver ignoring the controls (fixture hook, Section 17) goes
+        // through lights and past people on foot; it is recorded.
+        let ignoring = self.ignores_controls(id);
+        match self.may_enter(id, &c, ignoring) {
+            Ok(()) => {
+                if ignoring {
+                    self.note_breach(id, &c);
+                }
+                self.enter_junction(id, &c)
+            }
             Err((retry, why, xing)) => {
                 // Giving way to people on foot: counted once for each time
                 // a vehicle stops for them.
@@ -422,7 +430,7 @@ impl World {
 
     /// May `id`, at the head of its approach, enter now? Err with when to
     /// try again (None: when the lights give it green) and why it waits.
-    fn may_enter(&self, id: MoverId, c: &Control) -> Result<(), Blocked> {
+    fn may_enter(&self, id: MoverId, c: &Control, ignore: bool) -> Result<(), Blocked> {
         let now = self.tick;
         let m = self.traffic.mover(id).unwrap();
         let ap = self.junctions.approach(c.approach);
@@ -430,14 +438,16 @@ impl World {
         // Traffic lights take over from the signs: go only on green.
         let lit = self.aspect(c.junction, c.approach);
         if let Some(a) = lit {
-            if a != Aspect::Green {
+            if a != Aspect::Green && !ignore {
                 return Err((None, format!("waiting at the lights ({})", a.label()), None));
             }
         }
         // People on foot on (or about to step on) a crossing it would use,
         // or pedestrian lights showing red to traffic.
-        if let Some(b) = self.walkers_block(c) {
-            return Err(b);
+        if !ignore {
+            if let Some(b) = self.walkers_block(c) {
+                return Err(b);
+            }
         }
         // At a Stop sign each vehicle stops at the line itself: from when it
         // got there, or when the one in front went.

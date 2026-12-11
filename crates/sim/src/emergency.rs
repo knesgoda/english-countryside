@@ -2186,7 +2186,7 @@ impl World {
     pub fn emergency_lines(&self) -> Vec<String> {
         let e = &self.emergency;
         if !e.harm && e.cases.is_empty() {
-            return vec![];
+            return self.controls_line().into_iter().collect();
         }
         let s = &e.stats;
         let mut v = vec![format!(
@@ -2220,6 +2220,9 @@ impl World {
         }
         v.extend(self.police_lines());
         if let Some(l) = self.aid_line() {
+            v.push(l);
+        }
+        if let Some(l) = self.controls_line() {
             v.push(l);
         }
         v
@@ -2336,6 +2339,7 @@ impl World {
         v.extend(self.police_violations());
         v.extend(self.aid_violations());
         v.extend(self.detour_violations());
+        v.extend(self.controls_violations());
         v
     }
 }

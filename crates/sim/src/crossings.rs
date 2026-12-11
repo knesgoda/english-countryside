@@ -52,6 +52,10 @@ pub const PEL_CLEAR: Tick = 5;
 /// Nobody should wait at a kerb this long (invariant).
 pub const WALK_STRANDED: Tick = 20 * 60;
 
+/// The end of a walker's wait reason when a vehicle held at a collision
+/// scene stands over their crossing (it moves when the scene clears).
+pub const HELD_AT_SCENE: &str = " (held at a collision scene)";
+
 /// Crossing between junctions: a gap this much longer than the crossing,
 /// and vehicles this far either side of where they cross count as over it.
 pub const STREET_GAP: Tick = 2;
@@ -591,6 +595,26 @@ impl World {
             if rear > at + STREET_ZONE_MM {
                 continue;
             }
+            // Held at a collision scene (Section 14): it does not move until
+            // the scene clears, so only where it stops matters. One that
+            // stops short of the crossing is no danger; one standing over it
+            // is waited for.
+            if let Some(b) = m
+                .brake
+                .as_ref()
+                .filter(|b| b.until >= crate::emergency::HOLD)
+            {
+                if b.stop_mm < at - STREET_ZONE_MM {
+                    continue;
+                }
+                return Err((
+                    Some(now + 1),
+                    format!(
+                        "waiting for {} to move on along {road}{HELD_AT_SCENE}",
+                        self.mover_name(m.id)
+                    ),
+                ));
+            }
             if front >= at - STREET_ZONE_MM {
                 return Err((
                     Some(now + 1),
@@ -1040,10 +1064,19 @@ impl World {
                     "{name} has a crossing record but is not on that walk"
                 )),
             }
-            if w.next as usize > w.kerbs.len() || (w.held && w.next as usize >= w.kerbs.len()) {
+            // Someone down after a collision is held where they are, not
+            // at a kerb (the emergency checks cover them).
+            let down = w.down_mm.is_some();
+            if w.next as usize > w.kerbs.len()
+                || (w.held && !down && w.next as usize >= w.kerbs.len())
+            {
                 v.push(format!("{name}'s crossing record is past its end"));
             }
-            if w.held && now.saturating_sub(w.held_at) > WALK_STRANDED {
+            // Waiting for a vehicle held at an open scene ends when it
+            // clears (the emergency checks cover the scene).
+            let scene =
+                w.why.ends_with(HELD_AT_SCENE) && self.emergency.cases.iter().any(|c| c.open());
+            if w.held && !down && !scene && now.saturating_sub(w.held_at) > WALK_STRANDED {
                 v.push(format!(
                     "{name} has waited at a kerb since {}",
                     ec_sim_core::time::fmt_tick(w.held_at)
@@ -1056,9 +1089,13 @@ impl World {
                 let Some(kj) = k.junction else {
                     continue;
                 };
+                // A driver who went in against the controls is recorded
+                // (Section 17); nobody else may.
                 let over = self.traffic.at(kj).is_some_and(|t| {
                     t.inside.iter().any(|i| {
-                        i.until > now && k.legs.iter().any(|a| self.uses_leg(i.movement, *a))
+                        i.until > now
+                            && k.legs.iter().any(|a| self.uses_leg(i.movement, *a))
+                            && !self.inside_on_breach(i, kj)
                     })
                 });
                 if over {
