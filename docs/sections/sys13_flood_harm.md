@@ -6,7 +6,7 @@ that follows from the water, not from a script).
 
 Status: in review. Evidence: `evidence/sys13_flood_harm/t09e_report.md` (14 of 14) and its saves,
 `evidence/sys13_flood_harm_water_in.png`, `evidence/sys13_flood_harm_caravans.png`,
-`evidence/sys13_flood_harm_shop_shut.png`. Tests: `crates/sim/tests/damage.rs` (5), two in
+`evidence/sys13_flood_harm_shop_shut.png`. Tests: `crates/sim/tests/damage.rs` (7), two in
 `crates/sim/src/damage.rs` and one in `crates/game/src/damage_view.rs`. Run it:
 `cargo run --release -p ec_headless -- t09e`.
 
@@ -34,6 +34,9 @@ Status: in review. Evidence: `evidence/sys13_flood_harm/t09e_report.md` (14 of 1
    other workplace is shut from the moment the water comes in until it is repaired: its staff have no
    work, nobody plans to go there (shops, school, GP lists, jobs all skip it), whoever is in re-plans
    the day and goes home first, and anyone who arrives is turned away at the door with the reason.
+   Children in a school when it floods are fetched home straight away; a flooded surgery's booked
+   appointments are called off and the requests wait again (or go to the towns' practice), with no
+   missed appointment counted.
 5. **Kept from home by the water.** Anyone whose walk home is blocked by flood water now waits
    where they are (with any children) and tries again every quarter hour, going as soon as the way
    is clear, instead of staying out overnight. Other trips blocked by water are given up, as before.
@@ -84,8 +87,11 @@ rain for 36 hours puts the brook 29 cm over its banks:
 - The same twice, and the same when saved and loaded during the repairs.
 
 Tests add: someone on the way turned away at the shut shop's door and re-planning from there; a
-shut school keeping its pupils at home with nobody left alone; a shut surgery booking nobody; a home
-under repair taking no newcomers until it is done; the damage surviving a save.
+shut school keeping its pupils at home with nobody left alone; a school flooded in the day with its
+pupils in it, every one fetched home and looked after (an adult with a baby away from home when the
+day is re-planned stays with the baby); a shut surgery booking nobody, and one that floods calling
+off its booked appointments with no missed appointment against anyone; a home under repair taking
+no newcomers until it is done; the damage surviving a save.
 
 ## Limits (later sections)
 

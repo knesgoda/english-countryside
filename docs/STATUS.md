@@ -14,7 +14,8 @@ Branch `water/buildings`. Design, numbers, sources, limits and evidence: `docs/s
    repair. Shops, workplaces, schools and surgeries shut: nobody plans to go, whoever is in goes
    home, anyone arriving is turned away. People kept from home by flood water wait and go as soon as
    the way clears, instead of staying out overnight.
-5. `ec_headless t09e`: 14 of 14. 8 new tests. Game: flooded buildings muddy, pale while repaired,
+5. `ec_headless t09e`: 14 of 14. 10 new tests (two from review: a school flooding with pupils in
+   it, a surgery flooding with appointments booked). Game: flooded buildings muddy, pale while repaired,
    caravans on the drives, building and village panel lines. Every earlier report and save unchanged.
 
 Not yet: flood banks and defences, harm to roads and crops beyond closures, weather on the roads.

@@ -230,3 +230,110 @@ fn the_damage_survives_a_save_and_old_saves_have_no_chunk() {
     assert_eq!(b.save_string(), w.save_string());
     assert!(w.damage.wet.iter().all(|x| x.done));
 }
+
+#[test]
+fn a_school_flooded_in_the_day_sends_every_pupil_home_looked_after() {
+    let p = brookside::village();
+    let mut w = p.w;
+    w.run_until(at(p.day, 11, 0));
+    let school = w
+        .places
+        .iter()
+        .find(|x| x.kind == PlaceKind::School)
+        .unwrap()
+        .id;
+    let inside = w
+        .residents
+        .iter()
+        .filter(|r| r.state == ResState::At(school))
+        .count();
+    assert!(inside > 10, "a school day: {inside} in");
+    w.flood_place_now(school, 50);
+    assert!(w.shut_for_repairs(school));
+    while w.tick < at(p.day, 20, 0) {
+        w.run_until(w.tick + MIN);
+        let v = w.check_invariants();
+        assert!(v.is_empty(), "{v:?}");
+    }
+    let left: Vec<String> = w
+        .residents
+        .iter()
+        .filter(|r| r.state == ResState::At(school))
+        .map(|r| r.name.clone())
+        .collect();
+    assert!(left.is_empty(), "still at the flooded school: {left:?}");
+    // Nobody is taken there the next morning.
+    let next = at(p.day + 1, 0, 0);
+    w.run_until(next);
+    while w.tick < at(p.day + 1, 12, 0) {
+        w.run_until(w.tick + MIN);
+        for r in &w.residents {
+            if let ResState::Walking(t) = &r.state {
+                assert!(t.to != school, "{} set off for the shut school", r.name);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_flooded_surgery_calls_off_its_appointments_without_a_miss() {
+    let p = paired::village();
+    let mut w = p.w;
+    w.run_until(at(p.day, 0, 0));
+    w.submit(Command::SetHealthcare { on: true }).unwrap();
+    w.submit(Command::PlaceBuilding {
+        def: "ec.surgery".into(),
+        front: PosMm::new(284_000, -30_000, 0),
+        rot: 3,
+    })
+    .unwrap();
+    let s = w
+        .places
+        .iter()
+        .rev()
+        .find(|x| x.kind == PlaceKind::Surgery)
+        .unwrap()
+        .id;
+    // Run until appointments are booked there for later.
+    let booked = |w: &World| -> Vec<u32> {
+        w.health
+            .open
+            .iter()
+            .filter(|q| matches!(q.state, ReqState::Booked { at, slot, .. } if at == s && slot > w.tick))
+            .map(|q| q.id)
+            .collect()
+    };
+    while booked(&w).is_empty() && w.tick < at(p.day + 6, 0, 0) {
+        w.run_until(w.tick + 30 * MIN);
+    }
+    let ids = booked(&w);
+    assert!(!ids.is_empty(), "appointments booked");
+    let missed = w.health.stats.missed;
+    w.flood_place_now(s, 80);
+    w.run_until(w.tick + 3 * TICKS_PER_DAY);
+    assert_eq!(
+        w.health.stats.missed, missed,
+        "no missed appointment for the flood"
+    );
+    for id in ids {
+        let q = w
+            .health
+            .open
+            .iter()
+            .chain(w.health.done.iter())
+            .find(|q| q.id == id)
+            .unwrap();
+        assert_eq!(q.tries, 0);
+        assert!(
+            q.history.iter().any(|h| h.1.contains("called off")),
+            "{:?}",
+            q.history
+        );
+        assert!(
+            !matches!(q.state, ReqState::Booked { at, .. } | ReqState::Seen { at, .. } if at == s),
+            "{:?}",
+            q.state
+        );
+    }
+    assert!(w.check_invariants().is_empty());
+}

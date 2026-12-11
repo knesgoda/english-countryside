@@ -224,22 +224,31 @@ impl World {
         let reach = self.walk_reach(self.place(home).node);
         let idx = self.kind_index();
         // A GP registers with another practice, never their own.
-        let near = idx[PlaceKind::Surgery as usize]
+        let near: Vec<(Tick, PlaceId)> = idx[PlaceKind::Surgery as usize]
             .iter()
             .copied()
             .filter(|p| reach[self.place(*p).node.index()])
             .filter(|p| self.gp_at(*p) != Some(r))
             .map(|p| (self.walk_est(home, p), p))
             .filter(|(t, _)| *t <= CATCHMENT)
-            .min();
-        if let Some((_, p)) = near {
-            return Ok(Practice::Surgery(p));
+            .collect();
+        // A surgery shut by a flood (SYS-13) sees nobody until it is repaired.
+        if let Some((_, p)) = near
+            .iter()
+            .filter(|(_, p)| !self.shut_for_repairs(*p))
+            .min()
+        {
+            return Ok(Practice::Surgery(*p));
         }
+        let shut = near.iter().min().and_then(|(_, p)| self.shut_reason(*p));
         if !is_adult(res.age) {
-            return Err(
-                "no surgery within half an hour's walk (children are not taken to the towns' practice yet)"
+            return Err(match shut {
+                Some(why) => format!(
+                    "{why} (children are not taken to the towns' practice yet)"
+                ),
+                None => "no surgery within half an hour's walk (children are not taken to the towns' practice yet)"
                     .into(),
-            );
+            });
         }
         if self.towns_reachable(r) {
             return Ok(Practice::Towns);
@@ -827,6 +836,27 @@ impl World {
             self.request_note(id, format!("missed the appointment ({why}); booking again"));
             let t = self.tick;
             self.residents[who.index()].exception(t, format!("missed a GP appointment: {why}"));
+        }
+    }
+
+    /// A surgery the water has shut (SYS-13): its booked appointments are
+    /// called off and the requests wait again (or go to the towns'
+    /// practice), with no missed appointment against the patient.
+    pub(crate) fn surgery_flooded(&mut self, surgery: PlaceId) {
+        let name = self.place(surgery).name.clone();
+        let ids: Vec<u32> = self
+            .health
+            .open
+            .iter()
+            .filter(|q| matches!(q.state, ReqState::Booked { at, .. } if at == surgery))
+            .map(|q| q.id)
+            .collect();
+        for id in ids {
+            self.request_mut(id).state = ReqState::Waiting;
+            self.request_note(
+                id,
+                format!("appointment called off: {name} has flood water in it; booking again"),
+            );
         }
     }
 

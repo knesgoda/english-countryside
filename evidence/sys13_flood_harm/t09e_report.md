@@ -1,8 +1,8 @@
 # T-09 part 5: flood water into buildings (SYS-13)
 
 - Fixture: t09-flooded-buildings v1: Brookside (seed 0xEC0000090002) with Water Lane built down on the meadow beside Hazel Brook, through a winter storm of heavy rain for 36 hours, watched minute by minute until every building is repaired
-- Build: ec_headless 0.1.0 (0a268b5, release, linux x86_64)
-- Wall time: 274.56ms
+- Build: ec_headless 0.1.0 (0588461, release, linux x86_64)
+- Wall time: 278.38ms
 - Checks: 14 of 14 pass
 
 With flood harm on, water standing on the ground at a building gets in once it is deeper than the ground floor stands above the ground (150 mm, the least height of a damp-proof course). Damage follows the deepest water over the floor and the floor's area, shaped to give the ABI's average domestic claim (about £30,000) for a cottage at 60 cm. Owners pay the excess (Flood Re's £250 for a home); drying out and repairs take three months and more, on the village's clock 13 real days to its day. Families live in a caravan on the drive meanwhile; shops and workplaces are shut.

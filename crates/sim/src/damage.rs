@@ -346,6 +346,17 @@ impl World {
         }
     }
 
+    /// Flood water comes into `place` now, `over_mm` over its floor, as the
+    /// flood step would find it (for tests and tools; the flood step itself
+    /// finds water at the building).
+    #[doc(hidden)]
+    pub fn flood_place_now(&mut self, place: PlaceId, over_mm: i64) {
+        if self.damage.open_at(place).is_none() && over_mm > 0 {
+            let t = self.tick;
+            self.water_comes_in(place, over_mm, t);
+        }
+    }
+
     fn water_comes_in(&mut self, place: PlaceId, over: i64, t: Tick) {
         let p = self.place(place).clone();
         let household = if p.kind == PlaceKind::Home {
@@ -387,6 +398,9 @@ impl World {
             done: false,
             household,
         });
+        if p.kind == PlaceKind::Surgery {
+            self.surgery_flooded(place);
+        }
         // Anyone there, or still meaning to go there today, re-plans the day
         // without it (staff go home, shoppers go elsewhere or not at all).
         if p.kind != PlaceKind::Home {

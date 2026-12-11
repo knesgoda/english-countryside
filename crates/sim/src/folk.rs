@@ -491,7 +491,8 @@ impl World {
             return;
         }
         // Shut after a flood (SYS-13): turned away at the door, saying why.
-        if purpose != Purpose::Home && self.shut_for_repairs(to) {
+        // Fetching children from a shut place is let in.
+        if !matches!(purpose, Purpose::Home | Purpose::Collect) && self.shut_for_repairs(to) {
             let note = format!("turned away: {}", self.shut_reason(to).unwrap_or_default());
             let r = &mut self.residents[rid.index()];
             r.today.missed += 1;

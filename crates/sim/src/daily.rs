@@ -852,16 +852,19 @@ impl World {
                 .filter(|m| needs_constant_care(self.resident(*m).age))
                 .collect();
             if !infants.is_empty() {
+                // Whoever is with them (at home, or out with them when the
+                // day is re-planned) stays with them.
+                let with_them = pos[&infants[0]].0;
                 let carer = adults
                     .iter()
                     .copied()
-                    .find(|a| free(a, &duties) && pos[a].0 == home)
+                    .find(|a| free(a, &duties) && pos[a].0 == with_them)
                     .or_else(|| {
                         // Last resort: the adult who starts latest stays home.
                         let a = adults
                             .iter()
                             .copied()
-                            .filter(|a| pos[a].0 == home)
+                            .filter(|a| pos[a].0 == with_them)
                             .max_by_key(|a| {
                                 (work.get(a).map(|w| w.1).unwrap_or(0), std::cmp::Reverse(*a))
                             })?;
@@ -882,9 +885,12 @@ impl World {
                     .copied()
                     .filter(|m| {
                         let r = self.resident(*m);
+                        // A school shut by a flood (SYS-13) takes nobody, but
+                        // children already in it are fetched home.
                         needs_escort(r.age)
                             && school_age(r.age)
-                            && r.school.is_some_and(|s| !self.shut_for_repairs(s))
+                            && r.school
+                                .is_some_and(|s| !self.shut_for_repairs(s) || pos[m].0 == s)
                     })
                     .collect()
             } else {
@@ -899,10 +905,11 @@ impl World {
                     .push(*p);
             }
             for (school, kids) in by_school {
+                let shut = self.shut_for_repairs(school);
                 let at_home: Vec<ResidentId> = kids
                     .iter()
                     .copied()
-                    .filter(|k| pos[k].0 == home && now < tod(GATE_DROP))
+                    .filter(|k| pos[k].0 == home && now < tod(GATE_DROP) && !shut)
                     .collect();
                 let at_school: Vec<ResidentId> = kids
                     .iter()
@@ -988,8 +995,8 @@ impl World {
                     continue;
                 }
                 going.sort();
-                // Collection.
-                let end = tod(SCHOOL_END).max(now);
+                // Collection (straight away from a school the water has shut).
+                let end = if shut { now } else { tod(SCHOOL_END).max(now) };
                 // Free to be at the school gate at `t`: no work today, work
                 // over in time to walk there, or work that starts only after
                 // the children are home again.
