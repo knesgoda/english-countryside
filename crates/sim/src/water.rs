@@ -853,13 +853,7 @@ impl World {
     /// For the village panel.
     pub fn water_lines(&self) -> Vec<String> {
         let mut v = Vec::new();
-        for (i, b) in self.water.brooks.iter().enumerate() {
-            let usual = self
-                .water
-                .days
-                .iter()
-                .filter(|d| d.brook == i as u32)
-                .count();
+        for b in &self.water.brooks {
             let state = if b.depth_mm > b.bank_mm {
                 format!("over its banks by {}", fmt_m(b.depth_mm - b.bank_mm))
             } else {
@@ -868,7 +862,6 @@ impl World {
                     fmt_m(b.bank_mm - b.depth_mm)
                 )
             };
-            let _ = usual;
             v.push(format!(
                 "{}: {} deep, {} ({} litres a second)",
                 b.name,
