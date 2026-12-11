@@ -137,6 +137,12 @@ impl World {
             self.schedule_next(rid);
             return;
         }
+        // Deciding at the door: an outing for pleasure may wait for better
+        // weather.
+        if self.stays_in(rid, here, idx as usize) {
+            self.schedule_next(rid);
+            return;
+        }
         // Never walk away from a young child with nobody to look after them.
         if let Some(kid) = self.left_alone_if_leaves(rid, here, &act.carry) {
             let kid_name = self.resident(kid).name.clone();

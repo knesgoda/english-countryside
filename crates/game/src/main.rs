@@ -14,6 +14,7 @@
 
 mod builder;
 mod folk_ui;
+mod sky;
 
 use bevy::input::mouse::AccumulatedMouseScroll;
 use bevy::prelude::*;

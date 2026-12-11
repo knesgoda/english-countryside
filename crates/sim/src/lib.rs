@@ -37,6 +37,7 @@ pub mod settlement;
 pub mod t04;
 pub mod t05;
 pub mod t07;
+pub mod t09;
 pub mod t11;
 pub mod t22;
 pub mod t28;
@@ -50,6 +51,7 @@ pub mod town;
 pub mod traffic;
 pub mod transport;
 pub mod turns;
+pub mod weather;
 pub mod world;
 
 pub use diag::{DeliveryState, Diagnosis};

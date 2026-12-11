@@ -148,6 +148,10 @@ pub enum Event {
         unit: ResponderId,
         step: u64,
     },
+    /// The weather is worked out again (every half hour while it is on).
+    WeatherStep {
+        step: u64,
+    },
 }
 
 impl Persist for Event {
@@ -282,6 +286,10 @@ impl Persist for Event {
                 e.put(unit);
                 e.u64(*step)
             }
+            Event::WeatherStep { step } => {
+                e.tag("wx");
+                e.u64(*step)
+            }
         }
     }
     fn load(d: &mut Dec) -> Result<Self, DecodeError> {
@@ -359,6 +367,7 @@ impl Persist for Event {
                 unit: d.get()?,
                 step: d.u64()?,
             },
+            "wx" => Event::WeatherStep { step: d.u64()? },
             t => return Err(DecodeError(format!("bad event `{t}`"))),
         })
     }
@@ -478,6 +487,16 @@ pub enum Command {
     /// made before it existed and in the frozen fixtures.
     SetHarm {
         on: bool,
+    },
+    /// Turn the weather on (or off) (SYS-13). Off in worlds made before it
+    /// existed and in the frozen fixtures.
+    SetWeather {
+        on: bool,
+    },
+    /// Creative override: keep this sky until let go (None lets the
+    /// weather carry on).
+    HoldWeather {
+        sky: Option<crate::weather::Sky>,
     },
 }
 
@@ -611,6 +630,14 @@ impl Persist for Command {
                 e.tag("harm");
                 e.bool(*on)
             }
+            Command::SetWeather { on } => {
+                e.tag("weather");
+                e.bool(*on)
+            }
+            Command::HoldWeather { sky } => {
+                e.tag("wxhold");
+                e.put(sky)
+            }
         }
     }
     fn load(d: &mut Dec) -> Result<Self, DecodeError> {
@@ -687,6 +714,8 @@ impl Persist for Command {
             "districts" => Command::SetDistricts { metres: d.u32()? },
             "healthcare" => Command::SetHealthcare { on: d.bool()? },
             "harm" => Command::SetHarm { on: d.bool()? },
+            "weather" => Command::SetWeather { on: d.bool()? },
+            "wxhold" => Command::HoldWeather { sky: d.get()? },
             t => return Err(DecodeError(format!("bad command `{t}`"))),
         })
     }
@@ -775,6 +804,9 @@ pub struct World {
     /// Drivers ignoring traffic controls, and what they went through
     /// (SYS-27 COL-04). Empty unless a fixture hook says so.
     pub controls: crate::controls::Controls,
+    /// The weather, the ground and the seasons' daylight (SYS-13). Off (no
+    /// chunk) until a world turns it on.
+    pub weather: crate::weather::Weather,
     /// Transient human-readable trace. Not part of saved state or the hash.
     pub trace: Vec<String>,
     pub trace_enabled: bool,
@@ -956,6 +988,7 @@ impl World {
             Event::Consult { request } => self.on_consult(request),
             Event::CaseStep { case, step } => self.on_case_step(case, step),
             Event::ResponderStep { unit, step } => self.on_responder_step(unit, step),
+            Event::WeatherStep { step } => self.on_weather_step(step),
         }
     }
 
@@ -1050,6 +1083,8 @@ impl World {
             Command::SetDistricts { metres } => self.cmd_set_districts(*metres),
             Command::SetHealthcare { on } => self.cmd_set_healthcare(*on),
             Command::SetHarm { on } => self.cmd_set_harm(*on),
+            Command::SetWeather { on } => self.cmd_set_weather(*on),
+            Command::HoldWeather { sky } => self.cmd_hold_weather(*sky),
         };
         let (accepted, message) = match &result {
             Ok(m) => (true, m.clone()),
@@ -1158,6 +1193,7 @@ impl World {
             aid: Default::default(),
             detours: Default::default(),
             controls: Default::default(),
+            weather: Default::default(),
             trace: Vec::new(),
             trace_enabled: false,
             rejected_motion: 0,
@@ -1304,5 +1340,9 @@ pub fn command_label(c: &Command) -> String {
         Command::SetHealthcare { on: false } => "no GP visits".into(),
         Command::SetHarm { on: true } => "people and dogs can be hurt".into(),
         Command::SetHarm { on: false } => "nobody is hurt in collisions".into(),
+        Command::SetWeather { on: true } => "weather on".into(),
+        Command::SetWeather { on: false } => "weather off".into(),
+        Command::HoldWeather { sky: Some(s) } => format!("hold the sky: {}", s.label()),
+        Command::HoldWeather { sky: None } => "let the weather carry on".into(),
     }
 }

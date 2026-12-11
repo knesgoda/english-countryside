@@ -171,6 +171,9 @@ fn chunks(w: &World) -> Vec<(&'static str, String)> {
     if crate::controls::wanted(w) {
         out.push(("controls", crate::controls::save_chunk(w)));
     }
+    if crate::weather::wanted(w) {
+        out.push(("weather", crate::weather::save_chunk(w)));
+    }
     // Optional: only worlds split into districts (T-28).
     if w.partitions.cell_mm != 0 {
         out.push(("districts", crate::partition::save_chunk(w)));
@@ -381,6 +384,10 @@ impl World {
             Some(body) => crate::controls::load_chunk(body)?,
             None => Default::default(),
         };
+        let weather = match bodies.get("weather") {
+            Some(body) => crate::weather::load_chunk(body)?,
+            None => Default::default(),
+        };
         let (partitions, district_checks) = match bodies.get("districts") {
             Some(body) => crate::partition::load_chunk(body)?,
             None => (Default::default(), vec![]),
@@ -426,6 +433,7 @@ impl World {
             aid,
             detours,
             controls,
+            weather,
             trace: Vec::new(),
             trace_enabled: false,
             rejected_motion: 0,

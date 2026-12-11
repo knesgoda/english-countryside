@@ -4,7 +4,7 @@ Source: PRD v0.18 SYS-27 COL-04 ("Police attend, secure the scene and determine 
 from collision evidence, signals, give-way/stop controls, speed, conditions and actor behavior"), with
 SYS-02/10 junction controls and T-30 G2 ("no ... ignored control"). Builds on Sections 9 and 14 to 16.
 
-Status: branch `sys27/controls`, in review. Evidence: `evidence/sys27_controls/t31g2d_report.md` (8 of 8)
+Status: merged to main (PR #18). Evidence: `evidence/sys27_controls/t31g2d_report.md` (8 of 8)
 and its saves, `evidence/sys27_controls_red_light.png`, `evidence/sys27_controls_zebra.png`. Tests:
 `crates/sim/tests/controls.rs` (5). Run it: `cargo run --release -p ec_headless -- t31g2d`.
 

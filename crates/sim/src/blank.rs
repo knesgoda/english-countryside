@@ -56,6 +56,7 @@ impl World {
             aid: Default::default(),
             detours: Default::default(),
             controls: Default::default(),
+            weather: Default::default(),
             trace: vec![],
             trace_enabled: false,
             rejected_motion: 0,
