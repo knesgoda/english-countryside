@@ -209,7 +209,7 @@ impl World {
             ResState::WithCart { cart, .. } => self.cart_pos_at(*cart, tick),
             // Not in the village; kept at their last home for reference.
             ResState::Gone => self.graph.node(self.place(self.resident(r).home).node).pos,
-            ResState::Driving(t) => self.drive_pos(t, tick).0,
+            ResState::Driving(_) => self.drive_pos(r, tick).0,
             ResState::Riding { bus, .. } => self.rider_pos_at(*bus, tick),
         }
     }
@@ -586,6 +586,7 @@ impl World {
             }
         }
         v.extend(self.bus_violations());
+        v.extend(self.traffic_violations());
         v
     }
 

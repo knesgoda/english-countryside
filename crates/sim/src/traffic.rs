@@ -1,0 +1,815 @@
+//! Cars and buses at junction controls (SYS-10 part 2b, T-30 G2).
+//!
+//! Every car and bus on the village roads is a `Mover` (records in
+//! `ec_sim_logistics::traffic`). At each junction on its route it stops at
+//! the stop line of its approach and is let in only when the rules allow:
+//!
+//! - a Stop sign means a full stop first (`STOP_DWELL`);
+//! - a vehicle follows the one in front through the junction no sooner than
+//!   `HEADWAY` after it;
+//! - nobody enters while a vehicle making a conflicting movement (crossing or
+//!   merging, from the junction's conflict graph) is still inside;
+//! - an approach without priority (Give Way or Stop) also gives way to any
+//!   vehicle on a priority approach making a conflicting movement that is at
+//!   its stop line or will be within `GAP`;
+//! - nobody enters when the road ahead is queued back to the junction.
+//!
+//! Vehicles that cannot go wait at the stop line; later arrivals queue
+//! behind them in order and go one at a time. Ties are broken by event
+//! order, which is deterministic. A journey with no waiting takes exactly as
+//! long as it did before junctions had any effect.
+//!
+//! Simplifications (documented in docs/sections/sys10_junctions.md):
+//! vehicles stop and start at once (no acceleration), queue at fixed spacing,
+//! take a fixed time to clear a junction, and there is one lane each way.
+
+use crate::geo::{Sign, Turn};
+use crate::model::*;
+use crate::world::{Event, World};
+use ec_sim_core::ids::*;
+use ec_sim_core::{PosMm, Route, Tick};
+
+/// The stop line is this far back from the junction node.
+pub const STOP_BACK_MM: i64 = 6_000;
+/// A car and the gap behind it in a queue; a bus and its gap.
+pub const CAR_SPACE_MM: i64 = 7_000;
+pub const BUS_SPACE_MM: i64 = 14_000;
+/// Following through a junction.
+pub const HEADWAY: Tick = 2;
+/// A full stop at a Stop sign.
+pub const STOP_DWELL: Tick = 3;
+/// A Give Way vehicle waits for a conflicting priority vehicle closer than
+/// this to its stop line.
+pub const GAP: Tick = 4;
+/// Waits longer than this count as long in the junction panel.
+pub const LONG_WAIT: Tick = 120;
+/// Nobody should be queued this long under viable demand (invariant).
+pub const STRANDED: Tick = 20 * 60;
+
+/// Time to clear the junction from the stop line.
+pub fn cross_ticks(turn: Turn) -> Tick {
+    match turn {
+        Turn::Left | Turn::Straight => 3,
+        Turn::Right => 4,
+    }
+}
+
+impl World {
+    /// The junctions on `route` where a vehicle starting at `from_mm` must
+    /// be let in. A junction whose stop line it has already passed is not
+    /// listed (it is committed).
+    pub(crate) fn route_controls(&self, route: &Route, from_mm: i64) -> Vec<Control> {
+        let mut out = Vec::new();
+        if route.nodes.len() < 3 || self.junctions.junctions.is_empty() {
+            return out;
+        }
+        let mut cum = 0i64;
+        for i in 1..route.nodes.len() - 1 {
+            let before = cum;
+            cum += self.graph.edge(route.edges[i - 1]).length_mm;
+            let n = route.nodes[i];
+            if self.graph.node(n).pos.z != 0 {
+                continue;
+            }
+            let Some(j) = self.junctions.junction_at(n) else {
+                continue;
+            };
+            let (ein, eout) = (route.edges[i - 1], route.edges[i]);
+            let find = |e: EdgeId| {
+                j.approaches
+                    .iter()
+                    .copied()
+                    .find(|a| self.junctions.approach(*a).edge == e)
+            };
+            let (Some(from), Some(to)) = (find(ein), find(eout)) else {
+                continue;
+            };
+            if from == to {
+                continue;
+            }
+            let Some(m) = self
+                .junctions
+                .live_movements(j.id)
+                .find(|m| m.from == from && m.to == to)
+            else {
+                continue;
+            };
+            let stop = (cum - STOP_BACK_MM).max(before);
+            if stop < from_mm {
+                continue;
+            }
+            out.push(Control {
+                junction: j.id,
+                approach: from,
+                movement: m.id,
+                stop_mm: stop,
+                at: i as u32,
+            });
+        }
+        out
+    }
+
+    /// Start (or restart after a reroute) a vehicle's motion along `route`,
+    /// at the start of the route at `start` plus `waited` ticks already
+    /// stopped. It continues from where `route_mm`-wise it is now.
+    pub(crate) fn set_motion(
+        &mut self,
+        id: MoverId,
+        route: &Route,
+        start: Tick,
+        waited: Tick,
+        speed: i64,
+        length_mm: i64,
+    ) {
+        let now = self.tick;
+        let old = self.traffic.remove(id);
+        let mut m = Mover {
+            id,
+            speed,
+            length_mm,
+            route_mm: route.length_mm,
+            start,
+            controls: vec![],
+            next: 0,
+            queued: false,
+            line_at: 0,
+            waited,
+            step: old.as_ref().map(|o| o.step + 1).unwrap_or(0),
+            why: String::new(),
+        };
+        let here = match &old {
+            Some(o) => o.mm_at(now),
+            None => m.mm_at(now),
+        };
+        m.controls = self.route_controls(route, here);
+        // Still waiting at the same stop line for the same movement: keep
+        // its place in the queue.
+        let keep = old.as_ref().is_some_and(|o| {
+            o.queued
+                && m.controls
+                    .first()
+                    .zip(o.control())
+                    .is_some_and(|(a, b)| a.movement == b.movement && a.stop_mm == here)
+        });
+        self.forget_mover(id, keep);
+        if keep {
+            let o = old.unwrap();
+            m.queued = true;
+            m.line_at = o.line_at;
+            m.why = o.why;
+            m.waited = o.waited;
+            self.traffic.put(m);
+            // A head of queue needs its retry back.
+            let c = self.traffic.mover(id).unwrap().control().unwrap().clone();
+            let head = self
+                .traffic
+                .at(c.junction)
+                .and_then(|t| t.queue(c.approach).first().copied());
+            if head == Some(id) {
+                self.traffic_step_at(id, now);
+            }
+            return;
+        }
+        if let Some(o) = &old {
+            if o.queued {
+                // Released from a queue it no longer needs to be in: the time
+                // waited so far counts.
+                m.waited = o.waited + now.saturating_sub(o.line_at);
+                m.start = start;
+            }
+        }
+        self.traffic.put(m);
+        self.mover_go_on(id);
+    }
+
+    /// Take a vehicle off every junction list (queues too, unless `keep`).
+    fn forget_mover(&mut self, id: MoverId, keep_queue: bool) {
+        for jt in &mut self.traffic.junctions {
+            jt.coming.retain(|c| c.who != id);
+            if !keep_queue {
+                for q in &mut jt.queues {
+                    q.waiting.retain(|w| *w != id);
+                }
+            }
+        }
+    }
+
+    /// A vehicle's journey has ended (or it left the roads): forget it.
+    pub(crate) fn end_motion(&mut self, id: MoverId) {
+        if self.traffic.remove(id).is_some() {
+            self.forget_mover(id, false);
+        }
+    }
+
+    fn traffic_step_at(&mut self, id: MoverId, t: Tick) {
+        let Some(m) = self.traffic.mover_mut(id) else {
+            return;
+        };
+        m.step += 1;
+        let step = m.step;
+        self.schedule(t, Event::TrafficStep { mover: id, step });
+    }
+
+    /// Moving on from its current point: schedule its arrival at the next
+    /// stop line, or the end of its journey.
+    fn mover_go_on(&mut self, id: MoverId) {
+        let m = self.traffic.mover(id).unwrap().clone();
+        match m.control() {
+            Some(c) => {
+                let at = m.time_to(c.stop_mm).max(self.tick);
+                self.traffic.at_mut(c.junction).coming.push(Coming {
+                    who: id,
+                    approach: c.approach,
+                    movement: c.movement,
+                    at,
+                });
+                self.traffic_step_at(id, at);
+            }
+            None => {
+                let end = m.time_to(m.route_mm).max(self.tick);
+                self.motion_done(id, end);
+            }
+        }
+    }
+
+    /// The vehicle will reach the end of its route at `end`: hand back to
+    /// whoever drives it.
+    fn motion_done(&mut self, id: MoverId, end: Tick) {
+        match id {
+            MoverId::Car(v) => {
+                let VehicleState::Driven(rid) = self.transport.vehicles[v.index()].state else {
+                    return;
+                };
+                let r = &self.residents[rid.index()];
+                let ResState::Driving(t) = &r.state else {
+                    return;
+                };
+                let after = self.drive_times(t.from, t.to, t.route.length_mm).after;
+                let arrive = end + after;
+                let r = &mut self.residents[rid.index()];
+                if let ResState::Driving(t) = &mut r.state {
+                    t.arrive = arrive;
+                }
+                let seq = r.trip_seq;
+                self.schedule(arrive, Event::Arrive { resident: rid, seq });
+            }
+            MoverId::Bus(b) => {
+                let Some(run) = self.bus.run_of_bus(b).map(|r| r.id) else {
+                    return;
+                };
+                if let Some(leg) = self.bus.run_mut(run).and_then(|r| r.leg.as_mut()) {
+                    leg.arrive = end;
+                }
+                self.bus_leg_end_at(run, end);
+            }
+        }
+    }
+
+    pub(crate) fn on_traffic_step(&mut self, id: MoverId, step: u64) {
+        let now = self.tick;
+        let Some(m) = self.traffic.mover(id) else {
+            return;
+        };
+        if m.step != step {
+            return;
+        }
+        let Some(c) = m.control().cloned() else {
+            return;
+        };
+        let queued = m.queued;
+        if !queued {
+            // At the stop line.
+            let jt = self.traffic.at_mut(c.junction);
+            jt.coming.retain(|x| x.who != id);
+            let ahead = jt.queue(c.approach).len();
+            let m = self.traffic.mover_mut(id).unwrap();
+            m.queued = true;
+            m.line_at = now;
+            if ahead > 0 {
+                self.traffic
+                    .at_mut(c.junction)
+                    .queue_mut(c.approach)
+                    .push(id);
+                let n = ahead as u32 + 1;
+                let s = self.traffic.stats_mut(c.approach);
+                s.most_queued = s.most_queued.max(n);
+                let why = format!(
+                    "queueing at {} behind {ahead} {}",
+                    c.junction,
+                    if ahead == 1 { "vehicle" } else { "vehicles" }
+                );
+                self.traffic.mover_mut(id).unwrap().why = why;
+                return;
+            }
+            self.traffic
+                .at_mut(c.junction)
+                .queue_mut(c.approach)
+                .push(id);
+            let s = self.traffic.stats_mut(c.approach);
+            s.most_queued = s.most_queued.max(1);
+        } else if self
+            .traffic
+            .at(c.junction)
+            .and_then(|t| t.queue(c.approach).first().copied())
+            != Some(id)
+        {
+            // Not at the head (it will be woken when it is).
+            return;
+        }
+        match self.may_enter(id, &c) {
+            Ok(()) => self.enter_junction(id, &c),
+            Err((retry, why)) => {
+                self.traffic.mover_mut(id).unwrap().why = why;
+                self.traffic_step_at(id, retry.max(now + 1));
+            }
+        }
+    }
+
+    /// May `id`, at the head of its approach, enter now? Err with when to
+    /// try again and why it waits.
+    fn may_enter(&self, id: MoverId, c: &Control) -> Result<(), (Tick, String)> {
+        let now = self.tick;
+        let m = self.traffic.mover(id).unwrap();
+        let ap = self.junctions.approach(c.approach);
+        let jt = self.traffic.at(c.junction);
+        // At a Stop sign each vehicle stops at the line itself: from when it
+        // got there, or when the one in front went.
+        if ap.sign == Sign::Stop {
+            let at_line = jt
+                .and_then(|j| j.last_in(c.approach))
+                .map_or(m.line_at, |t| t.max(m.line_at));
+            if now < at_line + STOP_DWELL {
+                return Err((at_line + STOP_DWELL, "stopped at the Stop line".into()));
+            }
+        }
+        if let Some(t) = jt.and_then(|j| j.last_in(c.approach)) {
+            if now < t + HEADWAY {
+                return Err((t + HEADWAY, "following the vehicle in front".into()));
+            }
+        }
+        let Some(jt) = jt else {
+            return Ok(());
+        };
+        // Someone conflicting is still inside.
+        if let Some(x) = jt
+            .inside
+            .iter()
+            .filter(|x| x.until > now && x.who != id && self.conflicting(x.movement, c.movement))
+            .max_by_key(|x| x.until)
+        {
+            return Err((
+                x.until,
+                format!(
+                    "waiting for {} to clear the junction",
+                    self.mover_name(x.who)
+                ),
+            ));
+        }
+        // Give way to priority traffic about to cross our path. On the main
+        // road, a vehicle turning right gives way to oncoming traffic.
+        let turn = self.junctions.movements[c.movement.index()].turn;
+        if !ap.priority || turn == Turn::Right {
+            let soon = jt
+                .coming
+                .iter()
+                .filter(|x| x.who != id && x.at < now + GAP)
+                .map(|x| (x.who, x.approach, x.movement, x.at))
+                .chain(jt.queues.iter().filter_map(|q| {
+                    let w = *q.waiting.first()?;
+                    let mm = self.traffic.mover(w)?.control()?.movement;
+                    Some((w, q.approach, mm, now))
+                }))
+                .filter(|x| x.0 != id && x.1 != c.approach)
+                .filter(|x| self.junctions.approach(x.1).priority)
+                .filter(|x| {
+                    !ap.priority || self.junctions.movements[x.2.index()].turn != Turn::Right
+                })
+                .filter(|x| self.conflicting(x.2, c.movement))
+                .min_by_key(|x| (x.3, x.0));
+            if let Some((_, a, _, at)) = soon {
+                return Err((
+                    at.max(now) + 1,
+                    format!("giving way to traffic on {}", self.approach_name(a)),
+                ));
+            }
+        }
+        // Keep the junction clear when the road ahead is queued back to it.
+        if let Some((k, a2, room)) = self.exit_queue_room(c) {
+            let used: i64 = self
+                .traffic
+                .at(k)
+                .map(|t| {
+                    t.queue(a2)
+                        .iter()
+                        .filter_map(|w| self.traffic.mover(*w))
+                        .map(|w| w.length_mm)
+                        .sum()
+                })
+                .unwrap_or(0);
+            if used > 0 && used + m.length_mm > room {
+                return Err((
+                    now + HEADWAY,
+                    "the road ahead is queued back to the junction".into(),
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    /// The junction at the far end of the movement's exit road, the approach
+    /// it arrives on there, and the room (mm) between that stop line and
+    /// this junction.
+    fn exit_queue_room(&self, c: &Control) -> Option<(JunctionId, ApproachId, i64)> {
+        let mv = &self.junctions.movements[c.movement.index()];
+        let out = self.junctions.approach(mv.to);
+        let e = self.graph.edge(out.edge);
+        let here = self.junctions.junctions[c.junction.index()].node;
+        let far = e.other(here);
+        let k = self.junctions.junction_at(far)?;
+        let a2 = k
+            .approaches
+            .iter()
+            .copied()
+            .find(|a| self.junctions.approach(*a).edge == e.id)?;
+        Some((k.id, a2, (e.length_mm - STOP_BACK_MM).max(0)))
+    }
+
+    fn enter_junction(&mut self, id: MoverId, c: &Control) {
+        let now = self.tick;
+        let turn = self.junctions.movements[c.movement.index()].turn;
+        let jt = self.traffic.at_mut(c.junction);
+        jt.inside.retain(|x| x.until > now);
+        jt.inside.push(Inside {
+            who: id,
+            movement: c.movement,
+            until: now + cross_ticks(turn),
+        });
+        jt.set_last_in(c.approach, now);
+        let q = jt.queue_mut(c.approach);
+        q.retain(|w| *w != id);
+        let next_head = q.first().copied();
+        let m = self.traffic.mover_mut(id).unwrap();
+        let w = now.saturating_sub(m.line_at);
+        m.waited += w;
+        m.queued = false;
+        m.next += 1;
+        m.why.clear();
+        let s = self.traffic.stats_mut(c.approach);
+        s.through += 1;
+        s.waited += w;
+        s.longest = s.longest.max(w);
+        self.mover_go_on(id);
+        if let Some(h) = next_head {
+            self.traffic_step_at(h, now + HEADWAY);
+        }
+        self.update_estimate(id);
+    }
+
+    /// Keep the driver's expected arrival (used by planners) up to date.
+    fn update_estimate(&mut self, id: MoverId) {
+        let MoverId::Car(v) = id else {
+            return;
+        };
+        let VehicleState::Driven(rid) = self.transport.vehicles[v.index()].state else {
+            return;
+        };
+        let Some(m) = self.traffic.mover(id) else {
+            return;
+        };
+        let end = m.time_to(m.route_mm);
+        let r = &self.residents[rid.index()];
+        let ResState::Driving(t) = &r.state else {
+            return;
+        };
+        let after = self.drive_times(t.from, t.to, t.route.length_mm).after;
+        if let ResState::Driving(t) = &mut self.residents[rid.index()].state {
+            t.arrive = t.arrive.max(end + after);
+        }
+    }
+
+    /// Do two movements at one junction cross or merge?
+    pub fn conflicting(&self, a: MovementId, b: MovementId) -> bool {
+        if a == b {
+            return false;
+        }
+        let key = (a.min(b), a.max(b));
+        self.junctions
+            .conflicts
+            .binary_search_by_key(&key, |c| (c.a, c.b))
+            .is_ok()
+    }
+
+    pub fn mover_name(&self, id: MoverId) -> String {
+        match id {
+            MoverId::Car(v) => match self.transport.vehicles[v.index()].state {
+                VehicleState::Driven(r) => format!("{}'s car", self.resident(r).name),
+                _ => format!("{v}"),
+            },
+            MoverId::Bus(b) => format!("the county bus ({b})"),
+        }
+    }
+
+    pub fn approach_name(&self, a: ApproachId) -> String {
+        let ap = self.junctions.approach(a);
+        match ap.road {
+            Some(r) => self.roads[r.index()].name.clone(),
+            None => self.graph.edge(ap.edge).label.clone(),
+        }
+    }
+
+    /// Distance along its route of a vehicle at `t`, standing in its queue
+    /// (display: queued vehicles stand one behind another).
+    pub fn mover_mm_at(&self, id: MoverId, t: Tick) -> Option<i64> {
+        let m = self.traffic.mover(id)?;
+        let Some(c) = m.control() else {
+            return Some(m.mm_at(t));
+        };
+        let queue = self
+            .traffic
+            .at(c.junction)
+            .map(|j| j.queue(c.approach))
+            .unwrap_or(&[]);
+        let mut back = c.stop_mm;
+        for w in queue {
+            if *w == id {
+                return Some(back.max(0));
+            }
+            back -= self
+                .traffic
+                .mover(*w)
+                .map(|x| x.length_mm)
+                .unwrap_or(CAR_SPACE_MM);
+        }
+        // Moving up to the back of the queue.
+        Some(m.mm_at(t).min(back.max(0)).max(0))
+    }
+
+    /// Network edits: rebuild every vehicle's junctions from where it is.
+    /// A road built onto one a vehicle is following splits it; the vehicle
+    /// follows the new pieces (same way, same length), so the new junction
+    /// is on its route.
+    pub(crate) fn traffic_network_changed(&mut self) {
+        let ids: Vec<MoverId> = self.traffic.movers.iter().map(|m| m.id).collect();
+        for id in ids {
+            self.resplit_mover_route(id);
+            let Some((route, start)) = self.mover_route(id) else {
+                continue;
+            };
+            let m = self.traffic.mover(id).unwrap().clone();
+            self.set_motion(id, &route, start, m.waited, m.speed, m.length_mm);
+        }
+        let live = self.junctions.junctions.len();
+        for (i, jt) in self.traffic.junctions.iter_mut().enumerate() {
+            if i >= live || self.junctions.junctions[i].removed {
+                jt.queues.clear();
+                jt.coming.clear();
+            }
+        }
+    }
+
+    fn resplit_mover_route(&mut self, id: MoverId) {
+        match id {
+            MoverId::Car(v) => {
+                let VehicleState::Driven(rid) = self.transport.vehicles[v.index()].state else {
+                    return;
+                };
+                let ResState::Driving(t) = &self.resident(rid).state else {
+                    return;
+                };
+                if let Some(r) = self.resplit_route(&t.route) {
+                    if let ResState::Driving(t) = &mut self.residents[rid.index()].state {
+                        t.route = r;
+                    }
+                }
+            }
+            MoverId::Bus(b) => {
+                let Some(run) = self.bus.run_of_bus(b).map(|r| r.id) else {
+                    return;
+                };
+                let Some(r) = self
+                    .bus
+                    .run(run)
+                    .and_then(|r| r.leg.as_ref())
+                    .and_then(|l| self.resplit_route(&l.route))
+                else {
+                    return;
+                };
+                if let Some(leg) = self.bus.run_mut(run).and_then(|r| r.leg.as_mut()) {
+                    leg.route = r;
+                }
+            }
+        }
+    }
+
+    /// `route` through edges that have since been split by a road built
+    /// onto them, through the new pieces instead. None if none was split.
+    pub(crate) fn resplit_route(&self, route: &Route) -> Option<Route> {
+        if !route.edges.iter().any(|e| self.graph.edge(*e).removed) {
+            return None;
+        }
+        let mut nodes = vec![route.nodes[0]];
+        let mut edges = Vec::new();
+        let mut changed = false;
+        for (i, e) in route.edges.iter().enumerate() {
+            let b = route.nodes[i + 1];
+            let ed = self.graph.edge(*e);
+            if ed.removed {
+                if let Some((ns, es)) = self.split_pieces(*e, route.nodes[i], b) {
+                    nodes.extend(ns);
+                    edges.extend(es);
+                    changed = true;
+                    continue;
+                }
+            }
+            nodes.push(b);
+            edges.push(*e);
+        }
+        if !changed {
+            return None;
+        }
+        let length_mm = edges.iter().map(|e| self.graph.edge(*e).length_mm).sum();
+        Some(Route {
+            nodes,
+            edges,
+            length_mm,
+        })
+    }
+
+    /// The live pieces of removed edge `old` from `a` to `b`: edges of the
+    /// same road and kind, no longer in all than `old` was (to rounding).
+    /// Nodes returned exclude `a`.
+    fn split_pieces(
+        &self,
+        old: EdgeId,
+        a: NodeId,
+        b: NodeId,
+    ) -> Option<(Vec<NodeId>, Vec<EdgeId>)> {
+        let o = self.graph.edge(old);
+        let max = o.length_mm + 1_000;
+        let mut stack: Vec<(NodeId, Vec<NodeId>, Vec<EdgeId>, i64)> = vec![(a, vec![], vec![], 0)];
+        while let Some((n, ns, es, len)) = stack.pop() {
+            if n == b && !es.is_empty() {
+                return Some((ns, es));
+            }
+            for e in &self.graph.adjacency[n.index()] {
+                let ed = self.graph.edge(*e);
+                if ed.removed || ed.road != o.road || ed.kind != o.kind {
+                    continue;
+                }
+                let next = ed.other(n);
+                let l = len + ed.length_mm;
+                if l > max || next == a || ns.contains(&next) {
+                    continue;
+                }
+                let mut ns2 = ns.clone();
+                ns2.push(next);
+                let mut es2 = es.clone();
+                es2.push(*e);
+                stack.push((next, ns2, es2, l));
+            }
+        }
+        None
+    }
+
+    /// The route a vehicle is following and when it was at its start.
+    fn mover_route(&self, id: MoverId) -> Option<(Route, Tick)> {
+        match id {
+            MoverId::Car(v) => {
+                let VehicleState::Driven(rid) = self.transport.vehicles[v.index()].state else {
+                    return None;
+                };
+                let ResState::Driving(t) = &self.resident(rid).state else {
+                    return None;
+                };
+                let before = self.drive_times(t.from, t.to, t.route.length_mm).before;
+                Some((t.route.clone(), t.depart + before))
+            }
+            MoverId::Bus(b) => {
+                let r = self.bus.run_of_bus(b)?;
+                let leg = r.leg.as_ref()?;
+                Some((leg.route.clone(), leg.depart))
+            }
+        }
+    }
+
+    /// Position on the map of a vehicle under junction control at `t`.
+    pub fn mover_pos_at(&self, id: MoverId, route: &Route, t: Tick) -> Option<PosMm> {
+        let d = self.mover_mm_at(id, t)?;
+        Some(self.graph.pos_along(&route.nodes, d.min(route.length_mm)))
+    }
+
+    /// Lines for the junction panel: queues, waits and throughput.
+    pub fn junction_traffic_lines(&self, j: JunctionId) -> Vec<String> {
+        let mut v = Vec::new();
+        let Some(jn) = self
+            .junctions
+            .junctions
+            .get(j.index())
+            .filter(|x| !x.removed)
+        else {
+            return v;
+        };
+        let jt = self.traffic.at(j);
+        for a in &jn.approaches {
+            let s = self.traffic.stats(*a);
+            let q = jt.map(|t| t.queue(*a).len()).unwrap_or(0);
+            let avg = s.waited.checked_div(s.through).unwrap_or(0);
+            v.push(format!(
+                "  {} ({}): {} through, wait avg {}s, longest {}s, most queued {}{}",
+                self.approach_name(*a),
+                self.junctions.approach(*a).sign.label(),
+                s.through,
+                avg,
+                s.longest,
+                s.most_queued,
+                if q > 0 {
+                    format!("; {q} waiting now")
+                } else {
+                    String::new()
+                }
+            ));
+        }
+        if let Some(jt) = jt {
+            let inside: Vec<String> = jt
+                .inside
+                .iter()
+                .filter(|x| x.until > self.tick)
+                .map(|x| self.mover_name(x.who))
+                .collect();
+            if !inside.is_empty() {
+                v.push(format!("  Crossing now: {}", inside.join(", ")));
+            }
+        }
+        v
+    }
+
+    /// Traffic checks: queues and junction lists agree with the vehicles;
+    /// no two conflicting movements inside a junction at once; nobody is
+    /// stranded in a queue.
+    pub fn traffic_violations(&self) -> Vec<String> {
+        let mut v = Vec::new();
+        let now = self.tick;
+        for (j, jt) in self.traffic.junctions.iter().enumerate() {
+            let live: Vec<&Inside> = jt.inside.iter().filter(|x| x.until > now).collect();
+            for (i, a) in live.iter().enumerate() {
+                for b in &live[i + 1..] {
+                    if self.conflicting(a.movement, b.movement) {
+                        v.push(format!(
+                            "JCT-{j:04}: {} and {} are inside on conflicting movements",
+                            a.who, b.who
+                        ));
+                    }
+                }
+            }
+            for q in &jt.queues {
+                for w in &q.waiting {
+                    match self.traffic.mover(*w) {
+                        Some(m)
+                            if m.queued
+                                && m.control().is_some_and(|c| c.approach == q.approach) =>
+                        {
+                            if now.saturating_sub(m.line_at) > STRANDED {
+                                v.push(format!("{w} has waited at JCT-{j:04} since {}", m.line_at));
+                            }
+                        }
+                        _ => v.push(format!(
+                            "{w} is in a queue at JCT-{j:04} but not waiting there"
+                        )),
+                    }
+                }
+            }
+        }
+        for m in &self.traffic.movers {
+            if m.queued {
+                let Some(c) = m.control() else {
+                    v.push(format!("{} is queued past its last junction", m.id));
+                    continue;
+                };
+                let n = self
+                    .traffic
+                    .at(c.junction)
+                    .map(|t| t.queue(c.approach).iter().filter(|w| **w == m.id).count())
+                    .unwrap_or(0);
+                if n != 1 {
+                    v.push(format!(
+                        "{} is queued but in {n} queues at {}",
+                        m.id, c.junction
+                    ));
+                }
+            }
+            let alive = match m.id {
+                MoverId::Car(c) => {
+                    matches!(self.transport.vehicles[c.index()].state, VehicleState::Driven(r) if matches!(self.resident(r).state, ResState::Driving(_)))
+                }
+                MoverId::Bus(b) => self
+                    .bus
+                    .run_of_bus(b)
+                    .is_some_and(|r| r.phase == RunPhase::Driving && r.leg.is_some()),
+            };
+            if !alive {
+                v.push(format!("{} is in traffic but not on the road", m.id));
+            }
+        }
+        v
+    }
+}

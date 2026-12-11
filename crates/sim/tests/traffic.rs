@@ -1,0 +1,648 @@
+//! Cars and buses at junction controls (SYS-10 part 2b, T-30 G2): every
+//! vehicle stops at the stop line of each junction on its way and goes only
+//! when the rules let it. Side roads give way to the main road, a Stop sign
+//! means a full stop, vehicles queue in order and follow one another through,
+//! no two vehicles on crossing paths are ever inside a junction together,
+//! and a queue survives a save and a change to the roads.
+
+use ec_sim::geo::{EdgeKind, Sign, Turn};
+use ec_sim::model::*;
+use ec_sim::settlement::MemberSpec;
+use ec_sim::t05;
+use ec_sim::traffic::*;
+use ec_sim::*;
+use ec_sim_core::ids::*;
+use ec_sim_core::time::{at, fmt_tick, TICKS_PER_MINUTE};
+use ec_sim_core::{PosMm, Tick};
+
+const MIN: Tick = TICKS_PER_MINUTE;
+
+fn m(x: i64, y: i64) -> PosMm {
+    PosMm::new(x * 1000, y * 1000, 0)
+}
+
+fn healthy(w: &World) {
+    let v = w.check_invariants();
+    assert!(v.is_empty(), "{}: {v:?}", fmt_tick(w.tick));
+}
+
+/// Run a second at a time to `t`, with the vehicle and junction checks
+/// holding every second.
+fn run_checked(w: &mut World, t: Tick) {
+    while w.tick < t {
+        let next = w.tick + 1;
+        w.run_until(next);
+        let v = w.vehicle_violations();
+        assert!(v.is_empty(), "{}: {v:?}", fmt_tick(w.tick));
+    }
+}
+
+/// Run a second at a time until `pred` holds, up to `limit`.
+fn run_until_that(w: &mut World, limit: Tick, pred: impl Fn(&World) -> bool) {
+    while !pred(w) {
+        assert!(w.tick < limit, "not by {}", fmt_tick(limit));
+        let t = w.tick + 1;
+        w.run_until(t);
+        let v = w.vehicle_violations();
+        assert!(v.is_empty(), "{}: {v:?}", fmt_tick(w.tick));
+    }
+}
+
+fn savings(w: &mut World, h: HouseholdId, p: i64) {
+    w.households[h.index()].cash_p += p;
+    w.ledger.push(LedgerEntry {
+        tick: w.tick,
+        ledger: Ledger::Money,
+        from: Account::External,
+        to: Account::Household(h),
+        amount: p,
+        reason: "savings brought from the region".into(),
+        reference: None,
+    });
+}
+
+fn building(w: &mut World, front: PosMm, rot: u32) -> PlaceId {
+    w.submit(Command::PlaceBuilding {
+        def: "ec.cottage".into(),
+        front,
+        rot,
+    })
+    .unwrap();
+    let b = BuildingId(w.buildings.len() as u32 - 1);
+    w.places.iter().find(|p| p.building == b).unwrap().id
+}
+
+/// A newcomer with savings and no work, so they take a post in the towns
+/// and buy a car.
+fn driver(w: &mut World, home: PlaceId, surname: &str, given: &str) -> ResidentId {
+    let first = w.residents.len() as u32;
+    w.submit(Command::InviteHousehold {
+        home,
+        surname: surname.into(),
+        members: vec![MemberSpec {
+            given: given.into(),
+            age: 35,
+            job: None,
+            sociable: Some(0),
+        }],
+        kin: None,
+    })
+    .unwrap();
+    let rid = ResidentId(first);
+    let h = w.resident(rid).household;
+    savings(w, h, 400_000);
+    rid
+}
+
+/// T-05's village with every village post filled, a lane south off Main
+/// Street at x = -100 ("Brook Lane", a T-junction where it meets Main
+/// Street), and drivers: one on Main Street west of the junction, three on
+/// Brook Lane. It is 04:00 on day 2: they all have cars and posts in the
+/// towns and are at home.
+struct Tee {
+    w: World,
+    /// The T-junction.
+    j: JunctionId,
+    /// On Main Street, west of the junction.
+    main: ResidentId,
+    /// On Brook Lane, nearest the junction first.
+    side: Vec<ResidentId>,
+    region: PlaceId,
+}
+
+fn tee(seed: u64) -> Tee {
+    let (mut w, _) = t05::build(seed);
+    w.run_until(at(1, 3, 0));
+    let shaw = building(&mut w, m(-45, 6), 0);
+    w.submit(Command::InviteHousehold {
+        home: shaw,
+        surname: "Shaw".into(),
+        members: vec![MemberSpec {
+            given: "Jo".into(),
+            age: 34,
+            job: Some("Teacher".into()),
+            sociable: Some(0),
+        }],
+        kin: None,
+    })
+    .unwrap();
+    w.submit(Command::BuildRoad {
+        a: m(-100, 0),
+        b: m(-100, -150),
+        kind: EdgeKind::Street,
+        bend: None,
+        raised: false,
+    })
+    .expect("Brook Lane");
+    // Empty cottages across the lane: the towns offer a post for every four
+    // homes in the village.
+    for y in [-50, -80, -110] {
+        building(&mut w, m(-94, y), 3);
+    }
+    let main_home = building(&mut w, m(-125, 6), 0);
+    let main = driver(&mut w, main_home, "Lane", "Mark");
+    let mut side = Vec::new();
+    for (i, (y, name)) in [(-50, "Ann"), (-80, "Bea"), (-110, "Cal")]
+        .into_iter()
+        .enumerate()
+    {
+        let home = building(&mut w, m(-106, y), 1);
+        side.push(driver(&mut w, home, &format!("Reed{i}"), name));
+    }
+    w.run_until(at(2, 4, 0));
+    healthy(&w);
+    let node = w
+        .graph
+        .nodes
+        .iter()
+        .find(|n| n.pos == m(-100, 0))
+        .expect("a node where Brook Lane meets Main Street")
+        .id;
+    let j = w.junctions.junction_at(node).expect("a T-junction").id;
+    let region = w.transport.region.expect("the towns");
+    for r in std::iter::once(&main).chain(&side) {
+        assert!(w.commuter_car(*r).is_some(), "{}", w.resident(*r).last_note);
+        assert!(matches!(w.resident(*r).state, ResState::At(_)));
+    }
+    Tee {
+        w,
+        j,
+        main,
+        side,
+        region,
+    }
+}
+
+fn car_of(w: &World, r: ResidentId) -> MoverId {
+    MoverId::Car(w.commuter_car(r).expect("a car"))
+}
+
+fn approach_of(w: &World, r: ResidentId, j: JunctionId) -> ApproachId {
+    let m = w.traffic.mover(car_of(w, r)).expect("on the road");
+    m.controls
+        .iter()
+        .find(|c| c.junction == j)
+        .expect("the junction is on the way")
+        .approach
+}
+
+/// When `r`'s car, on its way, reaches its stop line at `j`.
+fn line_tick(w: &World, r: ResidentId, j: JunctionId) -> Tick {
+    let mv = w.traffic.mover(car_of(w, r)).expect("on the road");
+    let c = mv.controls.iter().find(|c| c.junction == j).unwrap();
+    mv.time_to(c.stop_mm)
+}
+
+/// Ticks from setting off for the towns until reaching the stop line at
+/// `j`, worked out on a copy of the world.
+fn to_line(w: &World, r: ResidentId, j: JunctionId, region: PlaceId) -> Tick {
+    let mut c = w.clone();
+    c.drive_now(r, region).unwrap();
+    let mv = c.traffic.mover(car_of(&c, r)).unwrap();
+    let ctl = mv.controls.iter().find(|x| x.junction == j).unwrap();
+    mv.time_to(ctl.stop_mm) - c.tick
+}
+
+/// When `r` arrives in the towns if they set off now with nobody else about.
+fn alone_arrival(w: &World, r: ResidentId, region: PlaceId) -> Tick {
+    let mut c = w.clone();
+    c.drive_now(r, region).unwrap();
+    let limit = c.tick + 30 * MIN;
+    run_until_that(&mut c, limit, |c| {
+        c.resident(r).state == ResState::At(region)
+    });
+    c.tick
+}
+
+/// Brook Lane's approach to the T-junction (the one without priority).
+fn lane_approach(w: &World, j: JunctionId) -> ApproachId {
+    let jn = &w.junctions.junctions[j.index()];
+    let side: Vec<ApproachId> = jn
+        .approaches
+        .iter()
+        .copied()
+        .filter(|a| !w.junctions.approach(*a).priority)
+        .collect();
+    assert_eq!(side.len(), 1, "one side road");
+    side[0]
+}
+
+/// Set the drivers off so that each reaches its stop line at `j` at
+/// `line + offset` (offsets in ticks, all >= 0), the latest starter last.
+/// Returns the tick each one set off.
+fn converge(
+    w: &mut World,
+    j: JunctionId,
+    region: PlaceId,
+    who: &[(ResidentId, Tick)],
+) -> Vec<Tick> {
+    let lead: Vec<Tick> = who.iter().map(|(r, _)| to_line(w, *r, j, region)).collect();
+    let line = w.tick
+        + who
+            .iter()
+            .zip(&lead)
+            .map(|((_, o), l)| l.saturating_sub(*o))
+            .max()
+            .unwrap();
+    let mut starts: Vec<(Tick, usize)> = who
+        .iter()
+        .zip(&lead)
+        .enumerate()
+        .map(|(i, ((_, o), l))| (line + o - l, i))
+        .collect();
+    starts.sort();
+    for (t, i) in &starts {
+        run_checked(w, *t);
+        w.drive_now(who[*i].0, region).unwrap();
+    }
+    let mut out = vec![0; who.len()];
+    for (t, i) in starts {
+        out[i] = t;
+    }
+    out
+}
+
+/// How long each would take to the towns with the roads to themselves.
+fn alone_times(w: &World, who: &[ResidentId], region: PlaceId) -> Vec<Tick> {
+    who.iter()
+        .map(|r| alone_arrival(w, *r, region) - w.tick)
+        .collect()
+}
+
+fn run_home_free(w: &mut World, who: &[ResidentId], region: PlaceId) -> Vec<Tick> {
+    let mut arrived = vec![None; who.len()];
+    let limit = w.tick + 30 * MIN;
+    while arrived.iter().any(Option::is_none) {
+        assert!(
+            w.tick < limit,
+            "not all in the towns by {}",
+            fmt_tick(limit)
+        );
+        let t = w.tick + 1;
+        run_checked(w, t);
+        for (i, r) in who.iter().enumerate() {
+            if arrived[i].is_none() && w.resident(*r).state == ResState::At(region) {
+                arrived[i] = Some(w.tick);
+            }
+        }
+    }
+    arrived.into_iter().map(Option::unwrap).collect()
+}
+
+#[test]
+fn the_lane_meets_main_street_at_a_give_way_junction() {
+    let Tee {
+        mut w,
+        j,
+        main,
+        side,
+        region,
+    } = tee(41);
+    w.drive_now(main, region).unwrap();
+    w.drive_now(side[0], region).unwrap();
+    let am = approach_of(&w, main, j);
+    let ab = approach_of(&w, side[0], j);
+    assert!(w.junctions.approach(am).priority);
+    assert_eq!(w.junctions.approach(am).sign, Sign::None);
+    assert_eq!(ab, lane_approach(&w, j));
+    assert_eq!(w.junctions.approach(ab).sign, Sign::GiveWay);
+    let lines = w.junction_traffic_lines(j);
+    assert!(lines.iter().any(|l| l.contains("Give Way")), "{lines:?}");
+}
+
+#[test]
+fn a_car_from_the_lane_gives_way_to_a_car_on_main_street() {
+    let Tee {
+        mut w,
+        j,
+        main,
+        side,
+        region,
+    } = tee(41);
+    let ann = side[0];
+    let s0 = w.traffic.stats(lane_approach(&w, j));
+    let alone = alone_times(&w, &[main, ann], region);
+    // Both reach the junction at the same second.
+    let set_off = converge(&mut w, j, region, &[(main, 0), (ann, 0)]);
+    let t_line = line_tick(&w, ann, j);
+    run_checked(&mut w, t_line + 1);
+    // Mark has gone on; Ann waits at the line, saying why.
+    let mv = w.traffic.mover(car_of(&w, ann)).unwrap();
+    assert!(mv.queued, "Ann waits at the Give Way line");
+    assert!(
+        mv.why.contains("giving way to traffic on") || mv.why.contains("to clear the junction"),
+        "{}",
+        mv.why
+    );
+    assert_eq!(w.traffic.mover(car_of(&w, main)).unwrap().waited, 0);
+    let got = run_home_free(&mut w, &[main, ann], region);
+    // Main Street traffic is not held up at all; Ann loses the time Mark
+    // takes to clear the junction.
+    assert_eq!(got[0], set_off[0] + alone[0], "Mark is not held up");
+    assert_eq!(
+        got[1],
+        set_off[1] + alone[1] + cross_ticks(Turn::Straight),
+        "Ann waits for Mark to clear the junction"
+    );
+    let s = w.traffic.stats(lane_approach(&w, j));
+    assert_eq!(
+        (s.through - s0.through, s.waited - s0.waited),
+        (1, cross_ticks(Turn::Straight))
+    );
+    healthy(&w);
+}
+
+#[test]
+fn a_stop_sign_means_a_full_stop_with_the_road_clear() {
+    let Tee {
+        mut w,
+        j,
+        side,
+        region,
+        ..
+    } = tee(41);
+    let ann = side[0];
+    let give_way = alone_times(&w, &[ann], region)[0];
+    let a = lane_approach(&w, j);
+    let s0 = w.traffic.stats(a);
+    w.submit(Command::SetApproachSign {
+        approach: a,
+        sign: Sign::Stop,
+    })
+    .unwrap();
+    let t0 = w.tick;
+    w.drive_now(ann, region).unwrap();
+    let t_line = line_tick(&w, ann, j);
+    run_checked(&mut w, t_line + 1);
+    let mv = w.traffic.mover(car_of(&w, ann)).unwrap();
+    assert!(mv.queued);
+    assert_eq!(mv.why, "stopped at the Stop line");
+    let got = run_home_free(&mut w, &[ann], region);
+    assert_eq!(got[0], t0 + give_way + STOP_DWELL);
+    let s = w.traffic.stats(a);
+    assert_eq!(
+        (s.through - s0.through, s.waited - s0.waited, s.longest),
+        (1, STOP_DWELL, STOP_DWELL)
+    );
+}
+
+#[test]
+fn a_queue_at_a_stop_sign_goes_one_at_a_time_in_order() {
+    let Tee {
+        mut w,
+        j,
+        side,
+        region,
+        ..
+    } = tee(41);
+    let a = lane_approach(&w, j);
+    let s0 = w.traffic.stats(a);
+    w.submit(Command::SetApproachSign {
+        approach: a,
+        sign: Sign::Stop,
+    })
+    .unwrap();
+    // Ann, Bea and Cal reach the line a second apart.
+    let who: Vec<(ResidentId, Tick)> = side.iter().zip([0, 1, 2]).map(|(r, o)| (*r, o)).collect();
+    converge(&mut w, j, region, &who);
+    let line = line_tick(&w, side[0], j);
+    run_checked(&mut w, line + 3);
+    // All three wait, one behind another, in the order they came.
+    let ids: Vec<MoverId> = side.iter().map(|r| car_of(&w, *r)).collect();
+    assert_eq!(w.traffic.at(j).unwrap().queue(a), &ids[..]);
+    let pos: Vec<PosMm> = side.iter().map(|r| w.resident_pos_at(*r, w.tick)).collect();
+    for k in 0..2 {
+        let d = (pos[k].y - pos[k + 1].y).abs();
+        assert_eq!(d, CAR_SPACE_MM, "{pos:?}");
+    }
+    assert!(w
+        .junction_traffic_lines(j)
+        .iter()
+        .any(|l| l.contains("3 waiting now")));
+    // Each stops, then goes: the next moves up and stops in turn.
+    let mut entered = vec![None; 3];
+    while entered.iter().any(Option::is_none) {
+        assert!(w.tick < line + 60);
+        let t = w.tick + 1;
+        run_checked(&mut w, t);
+        for (k, id) in ids.iter().enumerate() {
+            let m = w.traffic.mover(*id).unwrap();
+            if entered[k].is_none()
+                && m.controls[..m.next as usize]
+                    .iter()
+                    .any(|c| c.junction == j)
+            {
+                entered[k] = Some(w.tick - 1);
+            }
+        }
+    }
+    let entered: Vec<Tick> = entered.into_iter().map(Option::unwrap).collect();
+    assert_eq!(
+        entered,
+        vec![
+            line + STOP_DWELL,
+            line + 2 * STOP_DWELL,
+            line + 3 * STOP_DWELL
+        ],
+        "a stop each, one after another"
+    );
+    let s = w.traffic.stats(a);
+    assert_eq!((s.through - s0.through, s.most_queued), (3, 3));
+    assert_eq!(s.waited - s0.waited, 3 + 5 + 7);
+    assert_eq!(s.longest, 7);
+    let got = run_home_free(&mut w, &side, region);
+    assert!(got[0] < got[1] && got[1] < got[2], "{got:?}");
+    healthy(&w);
+}
+
+#[test]
+fn main_street_is_never_held_up_by_a_queue_on_the_lane() {
+    let Tee {
+        mut w,
+        j,
+        main,
+        side,
+        region,
+    } = tee(43);
+    let alone = alone_times(&w, &[main], region)[0];
+    let (am, al) = (approach_main(&w, j), lane_approach(&w, j));
+    let (m0, l0) = (w.traffic.stats(am), w.traffic.stats(al));
+    // The lane queue reaches the line just before Mark does.
+    let mut who: Vec<(ResidentId, Tick)> =
+        side.iter().zip([0, 1, 2]).map(|(r, o)| (*r, o)).collect();
+    who.push((main, 1));
+    let set_off = converge(&mut w, j, region, &who);
+    let mut all = side.clone();
+    all.push(main);
+    let got = run_home_free(&mut w, &all, region);
+    assert_eq!(got[3], set_off[3] + alone, "Mark goes straight through");
+    assert_eq!(w.traffic.stats(am).waited, m0.waited);
+    // The lane waits for him, then empties in order.
+    let s = w.traffic.stats(al);
+    assert_eq!(s.through - l0.through, 3);
+    assert!(s.waited > l0.waited);
+    assert!(got[0] < got[1] && got[1] < got[2], "{got:?}");
+    healthy(&w);
+}
+
+/// The Main Street approach from the west.
+fn approach_main(w: &World, j: JunctionId) -> ApproachId {
+    let jn = &w.junctions.junctions[j.index()];
+    *jn.approaches
+        .iter()
+        .find(|a| w.junctions.approach(**a).dir.0 < -900)
+        .unwrap()
+}
+
+#[test]
+fn a_queue_saved_and_loaded_goes_on_the_same() {
+    let Tee {
+        mut w,
+        j,
+        main,
+        side,
+        region,
+    } = tee(47);
+    let a = lane_approach(&w, j);
+    w.submit(Command::SetApproachSign {
+        approach: a,
+        sign: Sign::Stop,
+    })
+    .unwrap();
+    let mut who: Vec<(ResidentId, Tick)> =
+        side.iter().zip([0, 1, 2]).map(|(r, o)| (*r, o)).collect();
+    who.push((main, 4));
+    converge(&mut w, j, region, &who);
+    let line = line_tick(&w, side[0], j);
+    run_checked(&mut w, line + 4);
+    assert!(w.traffic.at(j).unwrap().queue(a).len() >= 2);
+    let save = w.save_string();
+    let mut back = World::load_string(&save).expect("load");
+    assert_eq!(back.state_hash(), w.state_hash());
+    let end = w.tick + 30 * MIN;
+    run_checked(&mut w, end);
+    run_checked(&mut back, end);
+    assert_eq!(back.state_hash(), w.state_hash());
+    for r in side.iter().chain([&main]) {
+        assert_eq!(w.resident(*r).state, ResState::At(region));
+    }
+}
+
+#[test]
+fn a_junction_built_ahead_of_a_car_is_on_its_way() {
+    let Tee {
+        mut w,
+        j,
+        main,
+        region,
+        ..
+    } = tee(53);
+    let alone = alone_times(&w, &[main], region)[0];
+    let t0 = w.tick;
+    w.drive_now(main, region).unwrap();
+    let before = w.traffic.mover(car_of(&w, main)).unwrap().controls.len();
+    run_checked(&mut w, t0 + 5);
+    // A new lane north off Main Street, ahead of Mark.
+    w.submit(Command::BuildRoad {
+        a: m(-60, 0),
+        b: m(-60, 60),
+        kind: EdgeKind::Street,
+        bend: None,
+        raised: false,
+    })
+    .expect("a new lane");
+    let node = w
+        .graph
+        .nodes
+        .iter()
+        .find(|n| n.pos == m(-60, 0))
+        .unwrap()
+        .id;
+    let k = w.junctions.junction_at(node).expect("a new T-junction").id;
+    let mv = w.traffic.mover(car_of(&w, main)).unwrap();
+    assert_eq!(mv.controls.len(), before + 1);
+    assert!(mv.controls.iter().any(|c| c.junction == k));
+    assert!(mv.controls.iter().any(|c| c.junction == j));
+    // On the main road it has priority: no time lost.
+    let got = run_home_free(&mut w, &[main], region);
+    assert_eq!(got[0], t0 + alone);
+    assert_eq!(w.traffic.stats(approach_main(&w, k)).through, 1);
+    healthy(&w);
+}
+
+#[test]
+fn the_county_bus_stops_at_a_stop_sign_too() {
+    let Tee { mut w, .. } = tee(59);
+    // A stop on Main Street starts the county bus.
+    w.submit(Command::PlaceBuilding {
+        def: "ec.bus_stop".into(),
+        front: m(-40, -4),
+        rot: 2,
+    })
+    .unwrap();
+    assert!(w.bus.enabled);
+    // A Stop sign where the service lane meets Main Street, facing traffic
+    // coming in from the county road.
+    let node = w
+        .graph
+        .nodes
+        .iter()
+        .find(|n| n.pos == m(102, 0))
+        .unwrap()
+        .id;
+    let k = w
+        .junctions
+        .junction_at(node)
+        .expect("the service lane junction")
+        .id;
+    let a = *w.junctions.junctions[k.index()]
+        .approaches
+        .iter()
+        .find(|a| w.junctions.approach(**a).dir.0 > 900)
+        .unwrap();
+    w.submit(Command::SetApproachSign {
+        approach: a,
+        sign: Sign::Stop,
+    })
+    .unwrap();
+    let s0 = w.traffic.stats(a);
+    let waiting_bus = |w: &World| {
+        w.traffic
+            .movers
+            .iter()
+            .find(|m| {
+                matches!(m.id, MoverId::Bus(_))
+                    && m.queued
+                    && m.control().is_some_and(|c| c.approach == a)
+            })
+            .map(|m| m.id)
+    };
+    let limit = w.tick + 4 * 60 * MIN;
+    run_until_that(&mut w, limit, |w| waiting_bus(w).is_some());
+    let bus = waiting_bus(&w).unwrap();
+    assert_eq!(
+        w.traffic.mover(bus).unwrap().why,
+        "stopped at the Stop line"
+    );
+    let MoverId::Bus(b) = bus else { unreachable!() };
+    // Where the bus is drawn is where it waits: at the stop line.
+    let route = w
+        .bus
+        .run_of_bus(b)
+        .unwrap()
+        .leg
+        .as_ref()
+        .unwrap()
+        .route
+        .clone();
+    let at = w.mover_pos_at(bus, &route, w.tick).unwrap();
+    assert_eq!(Some(at), w.bus_pos_at(b, w.tick));
+    assert_eq!((at.x - 102_000).abs(), STOP_BACK_MM, "{at:?}");
+    let t = w.tick + 10;
+    run_checked(&mut w, t);
+    let s = w.traffic.stats(a);
+    assert_eq!(s.through - s0.through, 1);
+    assert!(s.waited - s0.waited >= STOP_DWELL);
+    assert!(w.traffic.mover(bus).unwrap().waited >= STOP_DWELL);
+    healthy(&w);
+}

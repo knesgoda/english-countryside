@@ -105,6 +105,12 @@ pub enum Event {
         resident: ResidentId,
         since: Tick,
     },
+    /// A car or bus reaches its next stop line, or tries again to enter the
+    /// junction it waits at.
+    TrafficStep {
+        mover: MoverId,
+        step: u64,
+    },
 }
 
 impl Persist for Event {
@@ -201,6 +207,11 @@ impl Persist for Event {
                 e.put(resident);
                 e.u64(*since)
             }
+            Event::TrafficStep { mover, step } => {
+                e.tag("traffic");
+                e.put(mover);
+                e.u64(*step)
+            }
         }
     }
     fn load(d: &mut Dec) -> Result<Self, DecodeError> {
@@ -251,6 +262,10 @@ impl Persist for Event {
             "buswait" => Event::BusWait {
                 resident: d.get()?,
                 since: d.u64()?,
+            },
+            "traffic" => Event::TrafficStep {
+                mover: d.get()?,
+                step: d.u64()?,
             },
             t => return Err(DecodeError(format!("bad event `{t}`"))),
         })
@@ -533,6 +548,8 @@ pub struct World {
     pub transport: Transport,
     /// The county bus (SYS-10 part 2): runs once the village has a bus stop.
     pub bus: BusService,
+    /// Cars and buses under junction control (SYS-10 part 2b).
+    pub traffic: Traffic,
     /// Transient human-readable trace. Not part of saved state or the hash.
     pub trace: Vec<String>,
     pub trace_enabled: bool,
@@ -675,6 +692,7 @@ impl World {
             Event::BusLeave { day, hour } => self.on_bus_leave(day, hour),
             Event::BusStep { run, step } => self.on_bus_step(run, step),
             Event::BusWait { resident, since } => self.on_bus_wait(resident, since),
+            Event::TrafficStep { mover, step } => self.on_traffic_step(mover, step),
         }
     }
 
@@ -827,6 +845,7 @@ impl World {
             life: Default::default(),
             transport: Default::default(),
             bus: Default::default(),
+            traffic: Default::default(),
             trace: Vec::new(),
             trace_enabled: false,
             rejected_motion: 0,

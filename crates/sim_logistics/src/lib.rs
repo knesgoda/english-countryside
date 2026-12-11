@@ -2,4 +2,5 @@
 
 pub mod bus;
 pub mod delivery;
+pub mod traffic;
 pub mod transport;
