@@ -83,6 +83,23 @@ impl World {
                 .unwrap_or(*rid);
             self.walk_changed(*rid, Some(party));
         }
+        // Signal crossings already there get their lights.
+        self.sync_pelicans();
+    }
+
+    /// A save from before crossings acted on people (no `walkers` chunk):
+    /// if it already has vehicles on the roads, traffic lights or a signal
+    /// crossing, crossings matter from now on, as they would have had the
+    /// world been made with this build.
+    pub(crate) fn walkers_from_older_save(&mut self) {
+        let signals = self
+            .junctions
+            .crossings
+            .iter()
+            .any(|c| !c.removed && c.kind == CrossingKind::Signal);
+        if !self.traffic.movers.is_empty() || !self.traffic.lights.is_empty() || signals {
+            self.walk_tracking_on();
+        }
     }
 
     /// (Re)build `rid`'s record from their walk as it is now, keeping their

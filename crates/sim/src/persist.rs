@@ -292,6 +292,7 @@ impl World {
             Some(body) => Dec::new(body).get()?,
             None => Default::default(),
         };
+        let had_walkers = bodies.contains_key("walkers");
         let walkers = match bodies.get("walkers") {
             Some(body) => Dec::new(body).get()?,
             None => Default::default(),
@@ -343,6 +344,11 @@ impl World {
             w.refresh_junctions();
         }
         w.sync_turn_bans();
+        if !had_walkers {
+            // Saves from before crossings acted on people: turn them on if
+            // they already matter.
+            w.walkers_from_older_save();
+        }
         Ok(w)
     }
 

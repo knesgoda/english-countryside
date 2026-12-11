@@ -15,7 +15,7 @@ Branch `sys02/crossings`. Design, numbers and evidence: `docs/sections/sys02_cro
    pedestrian lights in the junction panel, "at the kerb ... waiting for the green man" in the person
    panel. New optional save chunk `walkers`, kept only once there are vehicles, lights or signal crossings.
 5. T-30: 56 of 56 checks, adding 24 people on foot at the busy crossroads under unmarked, zebra, pedestrian
-   lights and traffic lights. 10 new tests. T-05 15 of 15, T-07 14 of 14, frozen G0 fixture unchanged
+   lights and traffic lights. 11 new tests. T-05 15 of 15, T-07 14 of 14, frozen G0 fixture unchanged
    (9dbdd319df11ba21). Ladder hashes unchanged.
 
 Not yet: crossings away from junctions, pavements and sides of the road, people at different paces.

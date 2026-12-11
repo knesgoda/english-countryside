@@ -61,7 +61,8 @@ and the people driving.
    crossing, the pedestrian lights and per-crossing counts. None of it is kept until crossings matter:
    the first car or bus on the roads, traffic lights or a signal crossing turns it on and picks up
    everyone already walking. Until then a world saves exactly as before, so the frozen G0 fixture, T-05
-   and T-07 are unchanged byte for byte.
+   and T-07 are unchanged byte for byte. Loading a save from before this section that already has
+   vehicles on the roads, traffic lights or a signal crossing turns crossings on, with pedestrian lights.
 
 ## Evidence
 
@@ -83,14 +84,17 @@ and the people driving.
   crossed on foot counted at its crossing (16 of 16), and identical hashes three ways.
 - `evidence/sys02_crossings/t30_on_foot_*.txt` and `.ecsave` (written by `ec_headless t30`): the moment
   most people waited for the green man, and the moment most drivers were held for people at the zebras.
-- `crates/sim/tests/crossings.rs` (10 tests): which roads a walk crosses; nothing kept until crossings
+- `crates/sim/tests/crossings.rs` (11 tests): which roads a walk crosses; nothing kept until crossings
   matter, then everyone walking picked up (a parent and child as one party); an unmarked crossing waits for
   a straight-on car and arrives late by exactly the wait; a driver turning out of the lane waits for
   someone about to cross it (H2) and the walker is not held up; a zebra stops a straight-on car instead;
   pedestrian lights go amber, green man, red man and back, holding the car until traffic goes; traffic
   lights add an all-red green-man stage; a wait at the kerb survives a save with the same hash after; a
   parent and child wait and cross together; a road built elsewhere keeps someone's place at the kerb,
-  removing the signal crossing releases them, and removing the road ahead turns them back.
+  removing the signal crossing releases them, and removing the road ahead turns them back. One more from
+  the review: a save from before this section with a signal crossing (or a car on the road) turns
+  crossings on when loaded, with pedestrian lights, so people there are not left waiting for a green man
+  that never comes.
 - Screenshots (from the T-30 saves): `evidence/sys02_crossings_green_man.png` (two people waiting at the
   kerb, red men on the poles, pedestrian lights amber for traffic, the junction panel),
   `evidence/sys02_crossings_person_waiting.png` (Robin Walker 3's panel), `evidence/sys02_crossings_zebra.png`

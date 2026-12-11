@@ -625,3 +625,77 @@ fn changes_to_the_roads_keep_or_release_people_waiting() {
         w.resident(d.hal).state == ResState::At(home)
     });
 }
+
+/// The save as a build from before crossings acted on people would have
+/// written it: no `walkers` chunk.
+fn without_walkers(save: &str) -> String {
+    let mut lines = save.split_inclusive('\n');
+    let first = lines.next().unwrap();
+    let mut f = first.split_ascii_whitespace();
+    let (magic, version, n) = (
+        f.next().unwrap(),
+        f.next().unwrap(),
+        f.next().unwrap().parse::<usize>().unwrap(),
+    );
+    let manifest: Vec<(String, usize, String)> = (0..n)
+        .map(|_| {
+            let l = lines.next().unwrap();
+            let p: Vec<&str> = l.split_ascii_whitespace().collect();
+            (p[0].to_string(), p[1].parse().unwrap(), p[2].to_string())
+        })
+        .collect();
+    let mut at = first.len()
+        + manifest
+            .iter()
+            .map(|m| format!("{} {} {}\n", m.0, m.1, m.2).len())
+            .sum::<usize>();
+    let mut head = String::new();
+    let mut body = String::new();
+    let kept: Vec<&(String, usize, String)> =
+        manifest.iter().filter(|m| m.0 != "walkers").collect();
+    for m in &manifest {
+        let chunk = &save[at..at + m.1];
+        at += m.1;
+        if m.0 != "walkers" {
+            body.push_str(chunk);
+        }
+    }
+    head.push_str(&format!("{magic} {version} {}\n", kept.len()));
+    for m in kept {
+        head.push_str(&format!("{} {} {}\n", m.0, m.1, m.2));
+    }
+    head + &body
+}
+
+#[test]
+fn signal_crossings_work_in_saves_from_before_crossings_acted() {
+    // A crossroads with pedestrian lights on Main Street west and nobody
+    // driving yet, saved by an older build (no `walkers` chunk).
+    let mut c = cross(12);
+    let west = leg(&c.w, c.j, (-1, 0));
+    set_crossing(&mut c.w, west, CrossingKind::Signal);
+    let old = without_walkers(&c.w.save_string());
+    assert!(!old.contains("\nwalkers "));
+    let mut w = World::load_string(&old).expect("load");
+    // The signal crossing turns crossings on, with its lights.
+    assert!(w.walkers.tracking);
+    assert_eq!(w.walkers.pelicans.len(), 1);
+    w.walk_now(c.hal, c.north, &[]).unwrap();
+    let limit = w.tick + 2 * MIN;
+    run_until_that(&mut w, limit, |w| kerb_wait(w, c.hal).is_some());
+    let limit = w.tick + MIN;
+    run_until_that(&mut w, limit, |w| kerb_wait(w, c.hal).is_none());
+    let limit = w.tick + 10 * MIN;
+    run_until_that(&mut w, limit, |w| {
+        w.resident(c.hal).state == ResState::At(c.north)
+    });
+    // An older save with a car on the road and no signal crossings: the car
+    // turns them on, and people already walking are picked up.
+    let mut d = cross(13);
+    d.w.walk_now(d.hal, d.north, &[]).unwrap();
+    d.w.drive_now(d.lou, d.region).unwrap();
+    let old = without_walkers(&d.w.save_string());
+    let w = World::load_string(&old).expect("load");
+    assert!(w.walkers.tracking && w.walkers.walker(d.hal).is_some());
+    assert!(w.vehicle_violations().is_empty());
+}
