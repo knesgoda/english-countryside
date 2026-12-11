@@ -231,6 +231,9 @@ pub struct Field {
     pub cut_kg: i64,
     /// Why no work is going on now that is wanted (empty otherwise).
     pub waiting: String,
+    /// The seed, fertiliser and sprays for this sowing are bought (they are
+    /// paid for before anyone goes out to sow).
+    pub inputs_paid: bool,
 }
 persist_struct!(Field {
     name,
@@ -254,7 +257,8 @@ persist_struct!(Field {
     crop_m2,
     crop_kg,
     cut_kg,
-    waiting
+    waiting,
+    inputs_paid
 });
 
 /// A worker sent out to a field: there since (None: on the way).
@@ -599,6 +603,7 @@ impl Field {
             crop_kg: 0,
             cut_kg: 0,
             waiting: String::new(),
+            inputs_paid: false,
         }
     }
 
@@ -716,6 +721,58 @@ impl World {
             field: field as u32,
             text,
         });
+    }
+
+    // ------------------------------------------------------------ the land a field holds
+
+    /// A field a new road from `p` to `q` would cross, or come within 2 m
+    /// of (room for its hedge): the refusal, in words. Footpaths may cross
+    /// a field, as they may when a field is drawn over one.
+    pub(crate) fn field_in_way(&self, p: PosMm, q: PosMm) -> Option<String> {
+        self.farm.fields.iter().find_map(|f| {
+            let gap = seg_to_poly(&f.corners, flat(p), flat(q));
+            if gap == 0 {
+                Some(format!("would run through {}", f.name))
+            } else if gap < HEDGE_MM {
+                Some(format!(
+                    "would come too close to {} (leave 2 m for its hedge)",
+                    f.name
+                ))
+            } else {
+                None
+            }
+        })
+    }
+
+    /// The field a building with this footprint would stand in, if any.
+    pub(crate) fn field_under(&self, min: PosMm, max: PosMm) -> Option<String> {
+        let r = [
+            PosMm::new(min.x, min.y, 0),
+            PosMm::new(max.x, min.y, 0),
+            PosMm::new(max.x, max.y, 0),
+            PosMm::new(min.x, max.y, 0),
+        ];
+        self.farm
+            .fields
+            .iter()
+            .find(|f| polys_meet(&r, &f.corners))
+            .map(|f| f.name.clone())
+    }
+
+    /// The field a brook along `points` would run through (or too close to
+    /// for its banks), if any: the same test a field drawn by a brook meets.
+    pub(crate) fn field_by_brook(&self, points: &[PosMm], width_mm: i64) -> Option<String> {
+        let clear = width_mm / 2 + 500;
+        self.farm
+            .fields
+            .iter()
+            .find(|f| {
+                points.windows(2).any(|s| {
+                    let (p, q) = (flat(s[0]), flat(s[1]));
+                    inside(&f.corners, p) || seg_to_poly(&f.corners, p, q) < clear
+                })
+            })
+            .map(|f| f.name.clone())
     }
 
     // ------------------------------------------------------------ drawing a field
@@ -1208,6 +1265,12 @@ impl World {
                 .iter()
                 .filter(|c| c.field == i as u32)
                 .count();
+            if task == Some(Task::Sow) && !self.farm.fields[i].inputs_paid {
+                if let Err(e) = self.buy_inputs(i) {
+                    self.farm.fields[i].waiting = e;
+                    continue;
+                }
+            }
             let mut sent = 0;
             let mut why = String::new();
             if have < CREW_MAX {
@@ -1366,28 +1429,46 @@ impl World {
         }
     }
 
-    /// The first work on a field: the merchant's bill when sowing starts;
-    /// what the crop will give when the harvest does.
-    fn work_begins(&mut self, fi: usize, task: Task, at: Tick) {
+    /// Buys the seed, fertiliser and sprays for sowing field `fi` from the
+    /// merchant, all of it or none: a farm that cannot pay (its overdraft
+    /// spent) does not sow, and says why.
+    fn buy_inputs(&mut self, fi: usize) -> Result<(), String> {
         let f = &self.farm.fields[fi];
         let (name, farm) = (f.name.clone(), f.farm);
+        let bill = f.area_m2 * INPUTS_P_PER_HA / 10_000;
+        if self.finance.enabled {
+            if let Some(b) = self.business_at(farm) {
+                let from = self.business_account(b);
+                let can = self.balance(from);
+                if can < bill {
+                    return Err(format!(
+                        "the farm cannot pay for the seed and fertiliser ({} wanted, {} to spend)",
+                        crate::economy::money(bill),
+                        crate::economy::money(can.max(0))
+                    ));
+                }
+                let paid = self.move_money(
+                    from,
+                    Account::External,
+                    bill,
+                    &format!("seed, fertiliser and sprays: {name}"),
+                    None,
+                );
+                debug_assert_eq!(paid, bill);
+                self.finance.businesses[b.index()].week.stock_p += paid;
+            }
+        }
+        self.farm.fields[fi].inputs_paid = true;
+        Ok(())
+    }
+
+    /// The first work on a field: noted when sowing starts (its inputs were
+    /// bought before anyone went out); what the crop will give when the
+    /// harvest does.
+    fn work_begins(&mut self, fi: usize, task: Task, at: Tick) {
         match task {
             Task::Sow => {
-                let bill = f.area_m2 * INPUTS_P_PER_HA / 10_000;
                 self.farm_note_at(fi, at, "sowing started".into());
-                if self.finance.enabled {
-                    if let Some(b) = self.business_at(farm) {
-                        let from = self.business_account(b);
-                        let paid = self.move_money(
-                            from,
-                            Account::External,
-                            bill,
-                            &format!("seed, fertiliser and sprays: {name}"),
-                            None,
-                        );
-                        self.finance.businesses[b.index()].week.stock_p += paid;
-                    }
-                }
             }
             Task::Harvest => {
                 let f = &mut self.farm.fields[fi];
@@ -1411,6 +1492,7 @@ impl World {
         f.rain_pml = 0;
         f.dead.clear();
         f.done_m2 = 0;
+        f.inputs_paid = false;
         let hours = f.work_ticks as f64 / HOUR as f64;
         f.work_ticks = 0;
         let late = f.late_pml;
@@ -1601,3 +1683,7 @@ impl World {
         v
     }
 }
+
+#[cfg(test)]
+#[path = "farm_tests.rs"]
+mod tests;

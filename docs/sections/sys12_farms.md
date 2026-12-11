@@ -8,8 +8,8 @@ flood harm respected").
 
 Status: branch `farms/fields`, in review. Evidence: `evidence/sys12_farms/t09c_report.md` (12 of 12)
 and its saves, `evidence/sys12_farms_sowing.png`, `evidence/sys12_farms_spring_flood.png`,
-`evidence/sys12_farms_harvest.png`. Tests: `crates/sim/tests/farm.rs` (8), and one in
-`crates/game/src/field_view.rs`. Run it: `cargo run --release -p ec_headless -- t09c`.
+`evidence/sys12_farms_harvest.png`. Tests: `crates/sim/tests/farm.rs` (9), `crates/sim/src/farm_tests.rs` (1)
+and one in `crates/game/src/field_view.rs`. Run it: `cargo run --release -p ec_headless -- t09c`.
 
 ## Design
 
@@ -22,7 +22,9 @@ and its saves, `evidence/sys12_farms_sowing.png`, `evidence/sys12_farms_spring_f
    over a building, over another field, over a brook, with no road, lane or yard within 25 m for a
    gate, or with the weather off (crops grow by the weather). Its gate is where it comes nearest a
    road, lane or yard: a short track joins the two, and the field is a place of its own the farm's
-   hands can walk to.
+   hands can walk to. Once drawn, a field keeps its land: a road or lane (a footpath may cross it),
+   a building or a brook is refused where it lies ("would run through Top Field", "would stand in
+   Top Field", "Top Field lies where the brook would run").
 3. **Winter wheat.** Every field grows it. The villager year's 28 days stand for the real year's 365,
    so the crop lives about 13 of its days in each of the village's. It counts warmth, not time: it
    comes up after 150 °C days (AHDB), and flowers and ripens on warmth weighted by the length of the
@@ -44,8 +46,10 @@ and its saves, `evidence/sys12_farms_sowing.png`, `evidence/sys12_farms_spring_f
    and late sowing. With flood harm on, water standing on a 10 m square of it for four days of its
    life (two when warm, UMN Extension) kills the wheat there. Untouched, a field gives 8.5 t/ha;
    UK wheat gives 7 to 9 (DEFRA, 7.2 in 2025). A ripe crop left uncut until the next sowing is lost.
-6. **Money and grain.** Sowing pays the merchant for seed, fertiliser and sprays, £600 a hectare
-   (AHDB costings), when the work begins. Cut grain goes into the farm's store, kilo by kilo, as it
+6. **Money and grain.** Seed, fertiliser and sprays, £600 a hectare (AHDB costings), are bought
+   from the merchant in full before anyone goes out to sow a field; a farm that cannot pay (its
+   overdraft spent) does not sow, and the field says why ("the farm cannot pay for the seed and
+   fertiliser"). Cut grain goes into the farm's store, kilo by kilo, as it
    is cut (a `Grain` ledger in kilograms, `Granary` accounts), and when the field is done it is sold
    to the merchant in the towns at £205 a tonne (AHDB feed wheat, October 2026). The farm runs on an
    overdraft of up to £20,000 between harvests, keeps a float for the next sowing before paying its

@@ -468,6 +468,9 @@ impl World {
                 self.buildings[f.building.index()].name
             ));
         }
+        if let Some(f) = self.field_by_brook(&b.points, b.width_mm) {
+            return Err(format!("{f} lies where the brook would run"));
+        }
         if self.water.brooks.iter().any(|o| o.name == b.name) {
             return Err(format!("there is already a brook called {}", b.name));
         }

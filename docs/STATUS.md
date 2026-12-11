@@ -11,11 +11,12 @@ Branch `farms/fields`. Design, numbers, limits and evidence: `docs/sections/sys1
    sowing; with flood harm on, standing water kills it where it stands for four days.
 3. The hands walk out to sow and harvest only when it is light, dry overhead and the ground workable,
    and walk back when it stops; while a field waits it says why.
-4. Seed, fertiliser and sprays are paid for at sowing (£600/ha), the grain is stored kilo by kilo and
-   sold to the towns (£205/t); every kilo and penny in the ledger.
+4. Seed, fertiliser and sprays are bought before sowing (£600/ha; no money, no sowing), the grain is
+   stored kilo by kilo and sold to the towns (£205/t); every kilo and penny in the ledger. A field
+   keeps its land: roads, buildings and brooks are refused where it lies (footpaths may cross).
 5. The game shows each field coloured by its crop, the work going row by row with the hands in it,
    hedges and gates, and the squares the water killed; H draws a field. `ec_headless t09c`: 12 of 12
-   (a usual year, a wet autumn, a spring flood with flood harm on and off, split runs). 9 new tests.
+   (a usual year, a wet autumn, a spring flood with flood harm on and off, split runs). 11 new tests.
    Every earlier report and save unchanged.
 
 Not yet: pasture and sheep, other crops, farm traffic on the roads, grain to the village shops.

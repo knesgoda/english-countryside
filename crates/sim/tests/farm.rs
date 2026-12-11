@@ -222,3 +222,53 @@ fn the_sowing_bill() {
     assert_eq!(w.sowing_bill_p(fw.farm), area * INPUTS_P_PER_HA / 10_000);
     assert_eq!(w.credit_p(w.business_at(fw.farm).unwrap()), OVERDRAFT_P);
 }
+
+/// A field keeps its land: roads (not footpaths), buildings and brooks
+/// built after it are refused where it lies, as it is refused where they
+/// are.
+#[test]
+fn fields_keep_their_land() {
+    let fw = farm_world();
+    let road = |w: &mut World, a: (i64, i64), b: (i64, i64), kind| {
+        w.submit(Command::BuildRoad {
+            a: m(a.0, a.1),
+            b: m(b.0, b.1),
+            kind,
+            bend: None,
+            raised: false,
+        })
+    };
+    use ec_sim::geo::EdgeKind;
+    let mut w = fw.w.clone();
+    let e = road(&mut w, (-290, -150), (-110, -150), EdgeKind::Street).expect_err("street");
+    assert!(e.contains("Top Field"), "{e}");
+    let e = road(&mut w, (-320, -150), (-301, -150), EdgeKind::ServiceLane).expect_err("lane");
+    assert!(e.contains("too close to Top Field"), "{e}");
+    assert_eq!(w.farm.fields[0].area_m2, 200 * 168);
+    // A footpath may cross it.
+    road(&mut w, (-320, -150), (-80, -150), EdgeKind::Footpath).expect("footpath");
+    let e = w
+        .submit(Command::PlaceBuilding {
+            def: "ec.cottage".into(),
+            front: m(-200, -150),
+            rot: 0,
+        })
+        .expect_err("cottage");
+    assert!(e.contains("would stand in Top Field"), "{e}");
+    let e = w
+        .submit(Command::AddBrook {
+            name: "Ditch".into(),
+            points: vec![m(-200, 0), m(-200, -400)],
+            width_mm: 1_000,
+            bank_mm: 500,
+            meadow_mm: 5_000,
+            catchment_ha: 10,
+            fall_mm_per_km: 2_000,
+        })
+        .expect_err("brook");
+    assert!(
+        e.contains("Top Field lies where the brook would run"),
+        "{e}"
+    );
+    assert!(w.check_invariants().is_empty());
+}

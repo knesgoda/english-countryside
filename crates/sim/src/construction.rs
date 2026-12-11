@@ -405,6 +405,12 @@ impl World {
                     self.buildings[f.building.index()].name
                 ));
             }
+            // A farm's field keeps its land (SYS-12); a footpath may cross it.
+            if kind != EdgeKind::Footpath {
+                if let Some(why) = self.field_in_way(w[0], w[1]) {
+                    return Err(why);
+                }
+            }
             // A road laid along an existing one would look joined but not be.
             if w[0].z == 0 && w[1].z == 0 {
                 if let Some(e) = g.edges.iter().find(|e| {
@@ -602,6 +608,9 @@ impl World {
         }
         if let Some(b) = self.brook_under(&fp) {
             return Err(format!("would stand in {b}"));
+        }
+        if let Some(f) = self.field_under(min, max) {
+            return Err(format!("would stand in {f}"));
         }
         g.footprints.push(fp);
         let mut nodes = Vec::new();
