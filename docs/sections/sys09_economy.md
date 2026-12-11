@@ -24,9 +24,10 @@ Source: PRD v0.18 SYS-09 (economy), T-07 (G1). Builds on SYS-08 folk and the G0 
 7. Prices adapt weekly in small bounded steps: raised 3% after a losing week, trimmed 2% after a week
    with a comfortable margin and nobody turned away. Always between 115% and 180% of wholesale.
 8. Households: income (wages, pension, business drawings, state support) and spending (rent, council
-   tax, food, the pub). A week of food is protected before rent. Short of money, a household cuts back
-   (no pub, lower wellbeing with the reason) and falls into arrears rather than going hungry. A state
-   support floor tops up households below a week of essentials.
+   tax, food, the pub). A week of food, at the dearest shop's current price, is protected before rent.
+   Short of money, a household cuts back (no pub, lower wellbeing with the reason) and falls into arrears
+   rather than going hungry. A state support floor tops up any household, pensioners included, whose
+   income falls short of a week of essentials.
 9. The parish collects rent, council tax and business rates, pays the school's wages (matched by a
    county education grant) and road upkeep.
 10. Every number on screen comes from weekly books (`business_lines`, `parish_lines`, `budget_lines`),
@@ -54,9 +55,11 @@ Source: PRD v0.18 SYS-09 (economy), T-07 (G1). Builds on SYS-08 folk and the G0 
   the road is rebuilt at 12:00, and the same crate is delivered once at 12:08. Wages match minutes seen at
   work (Dev £760, Ruth £340 a week). The parish books match the ledger. 336 hourly invariant checks pass.
   A save taken while the crate waits continues to the same hash, and two runs from the seed match.
-- `crates/sim/tests/economy.rs` (8 tests): T-07; no carrier (the shop says to build a yard, then restocks
+- `crates/sim/tests/economy.rs` (11 tests): T-07; no carrier (the shop says to build a yard, then restocks
   once one exists); a goods-in with no cart way; a shop with nobody working; hardship (cutting back and
-  support, never hunger); half a year without swings or hunger; saves; the frozen fixture untouched.
+  support, never hunger); half a year without swings or hunger; saves; the frozen fixture untouched;
+  and from the PR review: a yard with no cart way never takes the orders, support buys a week of food at
+  the highest allowed price, and a pensioner bringing up grandchildren is topped up.
 - The frozen G0 acceptance fixture keeps its own economy: hash `9dbdd319df11ba21`, 23 of 23 checks.
 - Placeholder view (`--families`): the building panel shows each business's account, stock, price and
   why, who is on shift, and last week's books; households show income and spending; the village panel
@@ -67,8 +70,8 @@ Source: PRD v0.18 SYS-09 (economy), T-07 (G1). Builds on SYS-08 folk and the G0 
 ## Known limits (honest list)
 
 - One kind of goods ("groceries") and one regional wholesaler with unlimited supply.
-- Each yard has one handcart carrying one crate per trip, and an order goes to the least busy yard,
-  not the nearest.
+- Each yard has one handcart carrying one crate per trip. Each crate goes to the least busy yard that
+  can reach the county road, not the nearest one.
 - The pub sells rounds without stock. In a very small village it is not viable on its own: in T-07
   the landlord's household gets by on state support.
 - Wages are fixed by job title. Construction is free: there is no player treasury or building cost yet.

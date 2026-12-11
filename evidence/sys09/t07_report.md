@@ -2,11 +2,11 @@
 
 - Fixture: t07-village-economy v1
 - Seed: 0xEC0007EC0001
-- Build: ec_headless 0.1.0 (7cec017, release, linux x86_64)
+- Build: ec_headless 0.1.0 (ce86dcc, release, linux x86_64)
 - 14 days; the county road is closed at 05:30 on the first day from 8 with a crate due, and reopened at 12:00
-- Final state hash: 4f9e18cef58a026d
+- Final state hash: 9de31198ae89c7bc
 - Hourly invariant checks: 336
-- Wall time: 20.20ms
+- Wall time: 20.87ms
 
 | Result | Check | Detail |
 |---|---|---|
@@ -22,8 +22,8 @@
 | PASS | the shop only sells while someone who works there is in | 60 sales, 0 while unstaffed []; 0 visits found nobody behind the counter |
 | PASS | every household eats every day, including through the closure | 5 households x 13 days |
 | PASS | shop prices stay within bounds and move in small steps | price 510 within 460-720; changes [(12, (510, "trimmed, as last week left a comfortable margin"))] |
-| PASS | a save taken while the crate waits continues identically | 4f9e18cef58a026d vs 4f9e18cef58a026d |
-| PASS | two runs from the same seed end identically | 4f9e18cef58a026d vs 4f9e18cef58a026d |
+| PASS | a save taken while the crate waits continues identically | 9de31198ae89c7bc vs 9de31198ae89c7bc |
+| PASS | two runs from the same seed end identically | 9de31198ae89c7bc vs 9de31198ae89c7bc |
 
 ## Player actions
 

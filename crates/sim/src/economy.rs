@@ -504,24 +504,45 @@ impl World {
         (shelf, moving, reserved)
     }
 
-    /// The carrier to fetch a consignment: the yard with the least work on.
-    fn pick_carrier(&self) -> Option<(BusinessId, CartId)> {
-        let yards: Vec<(BusinessId, CartId)> = self
-            .finance
+    /// Every carrier's yard and its cart, in business order.
+    fn yards(&self) -> Vec<(BusinessId, CartId)> {
+        self.finance
             .businesses
             .iter()
             .filter(|b| b.kind == BusinessKind::Carrier)
             .filter_map(|b| b.cart.map(|c| (b.id, c)))
-            .collect();
-        if yards.is_empty() {
-            return None;
-        }
-        // One pass over the shipments, not one per yard.
-        let mut busy = vec![0usize; self.carts.len()];
+            .collect()
+    }
+
+    /// Work each cart has on: crates out or waiting, and crates already
+    /// ordered for it. One pass each, not one per yard.
+    fn cart_load(&self) -> Vec<usize> {
+        let mut load = vec![0usize; self.carts.len()];
         for s in self.shipments.iter().filter(|s| s.phase != Phase::Done) {
-            busy[s.cart.index()] += 1;
+            load[s.cart.index()] += 1;
         }
-        yards.into_iter().min_by_key(|(b, c)| (busy[c.index()], *b))
+        for o in self.finance.orders.iter().filter(|o| o.reserved()) {
+            if let Some(c) = o.cart {
+                load[c.index()] += 1;
+            }
+        }
+        load
+    }
+
+    fn carrier_of_cart(&self, cart: CartId) -> Option<BusinessId> {
+        self.finance
+            .businesses
+            .iter()
+            .find(|b| b.cart == Some(cart))
+            .map(|b| b.id)
+    }
+
+    /// Fallback for an order with no cart chosen: the least busy yard.
+    fn pick_carrier(&self) -> Option<(BusinessId, CartId)> {
+        let load = self.cart_load();
+        self.yards()
+            .into_iter()
+            .min_by_key(|(b, c)| (load[c.index()], *b))
     }
 
     /// Next time the wholesaler's wagon calls at the county road (06:00,
@@ -547,10 +568,11 @@ impl World {
             .filter(|b| b.retail.is_some())
             .map(|b| b.id)
             .collect();
-        // Shared by every shop tonight: which yard takes new work (it only
-        // changes when crates are handed over in the morning) and what the
-        // county road connects to.
-        let carrier = self.pick_carrier();
+        // Shared by every shop tonight: the yards, the work each cart has on
+        // (updated as crates are ordered), and what the county road
+        // connects to.
+        let yards = self.yards();
+        let mut load = self.cart_load();
         let reach = self
             .gateway_place()
             .map(|g| (g, self.graph.connected_from(self.place(g).node, Mode::Cart)));
@@ -564,7 +586,7 @@ impl World {
                 }
             }
             self.owner_tops_up(b);
-            let note = self.review_stock(b, carrier, reach.as_ref());
+            let note = self.review_stock(b, &yards, &mut load, reach.as_ref());
             self.finance.businesses[b.index()]
                 .retail
                 .as_mut()
@@ -616,7 +638,8 @@ impl World {
     fn review_stock(
         &mut self,
         b: BusinessId,
-        carrier: Option<(BusinessId, CartId)>,
+        yards: &[(BusinessId, CartId)],
+        load: &mut [usize],
         reach: Option<&(PlaceId, Vec<bool>)>,
     ) -> String {
         let s = self.business(b).shop.expect("retail business");
@@ -633,24 +656,27 @@ impl World {
             );
         }
         let want = 3 * daily + daily / 2 - position;
-        let Some((_, cart)) = carrier else {
+        if yards.is_empty() {
             return "no carrier's yard: nobody can fetch stock from the county road. Build a Carrier's yard.".into();
-        };
+        }
         let Some((_, reach)) = reach else {
             return "no road to the wider region".into();
         };
         // A route that is only closed for now still gets an order: the crate
         // waits at the county road and the shortage says why. Cart ways run
         // both ways, so one sweep from the county road answers both legs.
-        let home = self.place(self.carts[cart.index()].depot).node;
         let svc = self.access(self.shops[s.index()].service_access).node;
-        for (node, what) in [
-            (home, "the carrier's yard to the county road"),
-            (svc, "the county road to the shop's goods-in"),
-        ] {
-            if !reach[node.index()] {
-                return format!("no cart route from {what}: nothing can be delivered");
-            }
+        if !reach[svc.index()] {
+            return "no cart route from the county road to the shop's goods-in: nothing can be delivered".into();
+        }
+        // Only yards with a cart way to the county road can fetch.
+        let usable: Vec<CartId> = yards
+            .iter()
+            .map(|(_, c)| *c)
+            .filter(|c| reach[self.place(self.carts[c.index()].depot).node.index()])
+            .collect();
+        if usable.is_empty() {
+            return "no cart route from any carrier's yard to the county road: nothing can be delivered".into();
         }
         let committed: i64 = self
             .finance
@@ -670,6 +696,12 @@ impl World {
             if units < 1 {
                 break;
             }
+            // Each crate goes to the least busy yard that can reach it.
+            let cart = *usable
+                .iter()
+                .min_by_key(|c| (load[c.index()], **c))
+                .expect("usable yards");
+            load[cart.index()] += 1;
             let id = OrderId(self.finance.orders.len() as u32);
             self.finance.orders.push(Order {
                 id,
@@ -680,6 +712,7 @@ impl World {
                 shipment: None,
                 bought: 0,
                 cancelled: false,
+                cart: Some(cart),
             });
             self.schedule(due, Event::ConsignmentDue { order: id });
             free -= units * r.wholesale_p + CARRIAGE_P;
@@ -712,7 +745,11 @@ impl World {
             return;
         }
         let s = o.shop;
-        let (Some(gw), Some((carrier, cart))) = (self.gateway_place(), self.pick_carrier()) else {
+        let chosen = match o.cart {
+            Some(c) => self.carrier_of_cart(c).map(|b| (b, c)),
+            None => self.pick_carrier(),
+        };
+        let (Some(gw), Some((carrier, cart))) = (self.gateway_place(), chosen) else {
             // Nobody to receive it: the wholesaler keeps it until tomorrow.
             let next = self.next_consignment();
             self.finance.orders[oid.index()].due_at = next;
@@ -971,17 +1008,12 @@ impl World {
         }
 
         // State support tops up households whose income this week fell
-        // short of their essentials, once their savings are low.
+        // short of their essentials, once their savings are low. Pensions
+        // count as income, so a pensioner with dependants is topped up too.
+        let food_price = self.food_price_p();
         for i in 0..self.households.len() {
             let h = HouseholdId(i as u32);
-            if self.households[i]
-                .members
-                .iter()
-                .any(|m| is_retired(self.resident(*m).age))
-            {
-                continue;
-            }
-            let need = self.essentials_p(h);
+            let need = self.essentials_at(h, food_price);
             let income = self.budget(h).week.income_p();
             if income >= need || self.households[i].cash_p >= 2 * need {
                 continue;
@@ -1006,7 +1038,7 @@ impl World {
             let rent = content::rent_p(self.dwelling_capacity(home));
             let hh = Account::Household(h);
             // A week of food is kept back: rent never takes the meals.
-            let food = self.households[i].members.len() as i64 * 7 * OPENING_PRICE_P;
+            let food = self.week_of_food_at(h, food_price);
             let mut spare = (self.households[i].cash_p - food).max(0);
             let r = self.move_money(hh, Account::Parish, rent.min(spare), "rent", None);
             spare -= r;
@@ -1125,21 +1157,46 @@ impl World {
 
     /// A week of essentials for a household: rent, council tax and food.
     pub fn essentials_p(&self, h: HouseholdId) -> i64 {
+        self.essentials_at(h, self.food_price_p())
+    }
+
+    /// Essentials at a given food price (callers looping over households
+    /// look the price up once).
+    fn essentials_at(&self, h: HouseholdId, food_price: i64) -> i64 {
         let hh = &self.households[h.index()];
         let rent = if self.place(hh.home).kind == PlaceKind::Home {
             content::rent_p(self.dwelling_capacity(hh.home)) + COUNCIL_TAX_P
         } else {
             0
         };
-        rent + hh.members.len() as i64 * 7 * OPENING_PRICE_P
+        rent + self.week_of_food_at(h, food_price)
+    }
+
+    /// A week of meals for the household (one unit a person a day).
+    fn week_of_food_at(&self, h: HouseholdId, food_price: i64) -> i64 {
+        self.households[h.index()].members.len() as i64 * 7 * food_price
+    }
+
+    /// What a unit of food costs in the village now: the dearest shop's
+    /// price, so an allowance built on it always buys a week of meals.
+    /// Before any shop trades, the opening price.
+    pub fn food_price_p(&self) -> i64 {
+        self.finance
+            .businesses
+            .iter()
+            .filter_map(|b| b.shop)
+            .map(|s| self.shops[s.index()].price_p)
+            .max()
+            .unwrap_or(OPENING_PRICE_P)
     }
 
     /// Households short of a week's essentials, behind on rent, or getting
     /// by on state support, cut back.
     fn update_hardship(&mut self) {
+        let food = self.food_price_p();
         for i in 0..self.households.len() {
             let h = HouseholdId(i as u32);
-            let tight = self.households[i].cash_p < self.essentials_p(h);
+            let tight = self.households[i].cash_p < self.essentials_at(h, food);
             let b = self.budget_mut(h);
             b.cutting_back = tight || b.arrears_p > 0 || b.last_week.support_p > 0;
         }

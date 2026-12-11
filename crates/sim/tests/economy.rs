@@ -414,3 +414,141 @@ fn the_frozen_fixture_keeps_its_own_economy() {
     assert!(!w.finance.enabled);
     assert!(!w.save_string().contains("\nfinance "), "no finance chunk");
 }
+
+/// Meals a household ate on day `d` (from its larder, through the ledger).
+fn meals_on(w: &World, h: HouseholdId, d: u64) -> i64 {
+    let (a, z) = ((d - 1) * TICKS_PER_DAY, d * TICKS_PER_DAY);
+    w.ledger
+        .iter()
+        .filter(|e| e.tick >= a && e.tick < z)
+        .filter(|e| e.reason == "eaten" && e.from == Account::Pantry(h))
+        .map(|e| e.amount)
+        .sum()
+}
+
+#[test]
+fn an_unconnected_yard_does_not_take_the_orders() {
+    let (mut w, s) = shop_street(31, true);
+    // A yard with no cart way to the county road comes first in the books,
+    // then one on the main street. Both have a carter.
+    let lost = place(&mut w, "ec.yard", 60, 200, 0);
+    let yard = place(&mut w, "ec.yard", 200, -6, 2);
+    for (x, name) in [(140, "Sam"), (160, "Pat")] {
+        let home = place(&mut w, "ec.cottage", x, 6, 0);
+        invite(&mut w, home, name, vec![member(name, 40, Some("Carter"))]);
+    }
+    let cart_of = |w: &World, p: PlaceId| w.business(w.business_at(p).unwrap()).cart.unwrap();
+    let (lost_cart, cart) = (cart_of(&w, lost), cart_of(&w, yard));
+    w.run_until(at(12, 12, 0));
+    let b = w.business_of_shop(s).unwrap();
+    let note = w.business(b).retail.as_ref().unwrap().order_note.clone();
+    assert!(!note.contains("nothing can be delivered"), "{note}");
+    assert!(!w.finance.orders.is_empty(), "{note}");
+    assert!(w.finance.orders.iter().all(|o| o.cart == Some(cart)));
+    assert!(w.shipments.iter().all(|sh| sh.cart != lost_cart));
+    assert!(w.shipments.iter().any(|sh| sh.committed_at.is_some()));
+    assert!(
+        w.check_invariants().is_empty(),
+        "{:?}",
+        w.check_invariants()
+    );
+}
+
+#[test]
+fn support_buys_a_week_of_food_at_the_dearest_price() {
+    let (mut w, s) = shop_street(32, true);
+    place(&mut w, "ec.yard", 200, -6, 2);
+    let carter_home = place(&mut w, "ec.cottage", 140, 6, 0);
+    invite(
+        &mut w,
+        carter_home,
+        "Webb",
+        vec![member("Sam", 40, Some("Carter"))],
+    );
+    // Five adults with no work, living on what they came with.
+    let home = place(&mut w, "ec.cottage", 60, 6, 0);
+    invite(
+        &mut w,
+        home,
+        "Moss",
+        ["Bea", "Cal", "Dot", "Eli", "Fay"]
+            .iter()
+            .zip([30, 31, 22, 20, 19])
+            .map(|(n, a)| member(n, a, None))
+            .collect(),
+    );
+    let moss = HouseholdId(w.households.len() as u32 - 1);
+    let w_p = w
+        .business(w.business_of_shop(s).unwrap())
+        .retail
+        .as_ref()
+        .unwrap()
+        .wholesale_p;
+    let dear = w_p * PRICE_CEILING_PCT / 100;
+    // The shop charges the most it is allowed to, all the way through.
+    for d in 1..=56u64 {
+        w.shops[s.index()].price_p = dear;
+        w.run_until(at(d, 23, 0));
+    }
+    assert_eq!(w.food_price_p(), dear);
+    let support: i64 = w
+        .ledger
+        .iter()
+        .filter(|e| e.reason == "state support" && e.to == Account::Household(moss))
+        .map(|e| e.amount)
+        .sum();
+    assert!(support > 0, "{:?}", w.budget(moss));
+    // Over the last four weeks, on support, all five eat every day.
+    for d in 29..=56u64 {
+        let members = w.households[moss.index()].members.len() as i64;
+        assert_eq!(meals_on(&w, moss, d), members, "day {d}");
+    }
+    assert!(
+        w.check_invariants().is_empty(),
+        "{:?}",
+        w.check_invariants()
+    );
+}
+
+#[test]
+fn a_pensioner_with_dependants_is_topped_up() {
+    let (mut w, _) = shop_street(33, true);
+    place(&mut w, "ec.yard", 200, -6, 2);
+    let carter_home = place(&mut w, "ec.cottage", 140, 6, 0);
+    invite(
+        &mut w,
+        carter_home,
+        "Webb",
+        vec![member("Sam", 40, Some("Carter"))],
+    );
+    // A grandmother bringing up four grandchildren on her pension.
+    let home = place(&mut w, "ec.cottage", 60, 6, 0);
+    invite(
+        &mut w,
+        home,
+        "Hale",
+        vec![
+            member("Rose", 70, None),
+            member("Ada", 15, None),
+            member("Ben", 14, None),
+            member("Cy", 13, None),
+            member("Di", 12, None),
+        ],
+    );
+    let hale = HouseholdId(w.households.len() as u32 - 1);
+    w.run_until(at(85, 12, 0));
+    let support: i64 = w
+        .ledger
+        .iter()
+        .filter(|e| e.reason == "state support" && e.to == Account::Household(hale))
+        .map(|e| e.amount)
+        .sum();
+    let b = w.budget(hale);
+    assert!(support > 0, "{b:?}");
+    assert_eq!(b.arrears_p, 0, "{b:?}");
+    assert!(
+        w.check_invariants().is_empty(),
+        "{:?}",
+        w.check_invariants()
+    );
+}

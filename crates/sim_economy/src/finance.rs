@@ -145,6 +145,9 @@ pub struct Order {
     pub bought: i64,
     /// Called off at handover because the till could not pay.
     pub cancelled: bool,
+    /// The carrier's cart that will fetch it, chosen when the order is
+    /// placed: the least busy yard that can reach the county road.
+    pub cart: Option<CartId>,
 }
 persist_struct!(Order {
     id,
@@ -154,7 +157,8 @@ persist_struct!(Order {
     due_at,
     shipment,
     bought,
-    cancelled
+    cancelled,
+    cart
 });
 
 impl Order {

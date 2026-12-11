@@ -1,4 +1,4 @@
-# trace village100-rear-lane-repair v1 seed=0xEC00015EED build=ec_headless 0.1.0 (7cec017, release, linux x86_64)
+# trace village100-rear-lane-repair v1 seed=0xEC00015EED build=ec_headless 0.1.0 (ce86dcc, release, linux x86_64)
 Day 1 08:00:00 SHP-0000 Dispatched (attempt 1) with RES-0051 and CART-0000
 Day 1 08:00:20 SHP-0000 approach complete (stand-in)
 Day 1 08:00:23 SHP-0000 grip complete (stand-in)
