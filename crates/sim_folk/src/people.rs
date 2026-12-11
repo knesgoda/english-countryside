@@ -168,8 +168,11 @@ pub enum Purpose {
     Leaving,
     /// To see the doctor (SYS-11).
     Appointment,
+    /// Going back where they set off from: the water closed the way ahead
+    /// and there was no other (SYS-13). They try again from there.
+    TurnedBack,
 }
-persist_unit_enum!(Purpose { Home = 0, Work = 1, Shopping = 2, School = 3, Leisure = 4, Escort = 5, Collect = 6, Visit = 7, Leaving = 8, Appointment = 9 });
+persist_unit_enum!(Purpose { Home = 0, Work = 1, Shopping = 2, School = 3, Leisure = 4, Escort = 5, Collect = 6, Visit = 7, Leaving = 8, Appointment = 9, TurnedBack = 10 });
 
 impl Purpose {
     pub fn label(self) -> &'static str {
@@ -184,6 +187,7 @@ impl Purpose {
             Purpose::Visit => "visiting family",
             Purpose::Leaving => "leaving the village",
             Purpose::Appointment => "going to see the doctor",
+            Purpose::TurnedBack => "turning back",
         }
     }
     /// "going to work at Joiner's workshop 1"
@@ -199,6 +203,7 @@ impl Purpose {
             Purpose::Visit => format!("visiting {dest}"),
             Purpose::Leaving => "leaving the village by the regional road".to_string(),
             Purpose::Appointment => format!("going to see the doctor at {dest}"),
+            Purpose::TurnedBack => format!("turning back to {dest}"),
         }
     }
 }

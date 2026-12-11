@@ -174,6 +174,9 @@ fn chunks(w: &World) -> Vec<(&'static str, String)> {
     if crate::weather::wanted(w) {
         out.push(("weather", crate::weather::save_chunk(w)));
     }
+    if crate::water::wanted(w) {
+        out.push(("water", crate::water::save_chunk(w)));
+    }
     // Optional: only worlds split into districts (T-28).
     if w.partitions.cell_mm != 0 {
         out.push(("districts", crate::partition::save_chunk(w)));
@@ -388,6 +391,10 @@ impl World {
             Some(body) => crate::weather::load_chunk(body)?,
             None => Default::default(),
         };
+        let water = match bodies.get("water") {
+            Some(body) => crate::water::load_chunk(body)?,
+            None => Default::default(),
+        };
         let (partitions, district_checks) = match bodies.get("districts") {
             Some(body) => crate::partition::load_chunk(body)?,
             None => (Default::default(), vec![]),
@@ -434,6 +441,8 @@ impl World {
             detours,
             controls,
             weather,
+            water,
+            water_ways: Vec::new(),
             trace: Vec::new(),
             trace_enabled: false,
             rejected_motion: 0,
@@ -451,6 +460,7 @@ impl World {
             w.refresh_junctions();
         }
         w.sync_turn_bans();
+        w.water_after_load();
         if !had_walkers {
             // Saves from before crossings acted on people: turn them on if
             // they already matter.

@@ -107,7 +107,10 @@ impl World {
                                     fmt_hm(rep.end)
                                 )
                             }
-                            None => format!("{} closed", ed.label),
+                            // Flood water (SYS-13), or closed some other way.
+                            None => self
+                                .flooded_reason(&[*e], crate::geo::Mode::Cart)
+                                .unwrap_or_else(|| format!("{} closed", ed.label)),
                         }
                     })
                     .collect();
@@ -580,6 +583,9 @@ impl World {
         self.places_by_kind = Default::default();
         self.jobs_at = Default::default();
         self.bus_times = Default::default();
+        // Ways near the brooks, and which the water closes (SYS-13).
+        self.water_exposures();
+        self.water_update_closed();
         self.refresh_junctions();
         self.traffic_network_changed();
         self.walkers_network_changed();

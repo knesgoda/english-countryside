@@ -600,6 +600,9 @@ impl World {
                 return Err(format!("would sit on {}", e.label));
             }
         }
+        if let Some(b) = self.brook_under(&fp) {
+            return Err(format!("would stand in {b}"));
+        }
         g.footprints.push(fp);
         let mut nodes = Vec::new();
         let mut warnings = Vec::new();
@@ -889,7 +892,7 @@ pub struct RemovalReport {
     pub commutes_lost: Vec<ResidentId>,
 }
 
-enum WalkFix {
+pub(crate) enum WalkFix {
     Reroute(ec_sim_core::Route, PlaceId),
     TurnBack(ec_sim_core::Route, PlaceId),
 }
@@ -908,6 +911,22 @@ impl World {
     /// new route (same start, same travelled prefix) to the destination or
     /// back where they came from.
     fn walk_fix(&self, g: &mut Graph, rid: ResidentId) -> Option<Result<WalkFix, ()>> {
+        self.trip_fix(g, rid, |g, e, _| g.edge(e).removed, false)
+            .map(|(_, fix)| fix)
+    }
+
+    /// For a walker or driver whose way ahead (after the piece they are on)
+    /// uses an edge `blocked` for them (`true`: driving), the first such edge
+    /// and the new route (same start, same travelled prefix) to the
+    /// destination or back where they came from. A driver coming home from
+    /// the towns is sent back there only if `back_to_region`.
+    pub(crate) fn trip_fix(
+        &self,
+        g: &mut Graph,
+        rid: ResidentId,
+        blocked: impl Fn(&Graph, EdgeId, bool) -> bool,
+        back_to_region: bool,
+    ) -> Option<(EdgeId, Result<WalkFix, ()>)> {
         let (t, drive) = match &self.resident(rid).state {
             ResState::Walking(t) => (t, false),
             ResState::Driving(t) => (t, true),
@@ -937,9 +956,9 @@ impl World {
             i += 1;
         }
         // They finish the piece they are on; only the way ahead matters.
-        if !t.route.edges[i + 1..].iter().any(|e| g.edge(*e).removed) {
-            return None;
-        }
+        let first = *t.route.edges[i + 1..]
+            .iter()
+            .find(|e| blocked(g, **e, drive))?;
         let here = t.route.nodes[i + 1];
         let prefix_len = cum + g.edge(t.route.edges[i]).length_mm;
         let join = |p: ec_sim_core::Route| ec_sim_core::Route {
@@ -963,17 +982,92 @@ impl World {
             }
         };
         if let Ok(p) = find(g, self.place(t.to).node) {
-            return Some(Ok(WalkFix::Reroute(join(p), t.to)));
+            return Some((first, Ok(WalkFix::Reroute(join(p), t.to))));
         }
         // A driver coming home from the towns is never sent back there with
-        // no road home.
-        if drive && self.is_region(t.from) {
-            return Some(Err(()));
+        // no road home (unless they can wait there for it to open).
+        if drive && self.is_region(t.from) && !back_to_region {
+            return Some((first, Err(())));
         }
         if let Ok(p) = find(g, self.place(t.from).node) {
-            return Some(Ok(WalkFix::TurnBack(join(p), t.from)));
+            return Some((first, Ok(WalkFix::TurnBack(join(p), t.from))));
         }
-        Some(Err(()))
+        Some((first, Err(())))
+    }
+
+    /// Send `rid`, on foot or at the wheel, on `route` (same start, same
+    /// travelled prefix) to `to`, noting why. Somewhere other than where
+    /// they were going is a trip with purpose `back` (None: home, or out).
+    /// The household, if it was a care trip that now fails: it replans.
+    pub(crate) fn redirect_trip(
+        &mut self,
+        rid: ResidentId,
+        route: ec_sim_core::Route,
+        to: PlaceId,
+        note: String,
+        back: Option<Purpose>,
+    ) -> Option<HouseholdId> {
+        let mut broken = None;
+        let care = self.on_care_trip(rid);
+        let tick = self.tick;
+        let res = self.resident(rid);
+        let Some(t) = res.state.trip() else {
+            return broken;
+        };
+        let arrive = if matches!(res.state, ResState::Driving(_)) {
+            let dt = self.drive_times(t.from, to, route.length_mm);
+            t.depart + dt.before + dt.driving + dt.after
+        } else {
+            let speed = crate::folk::WALK_MM_PER_TICK;
+            t.depart + ((route.length_mm + speed - 1) / speed) as ec_sim_core::Tick
+        };
+        let res = &mut self.residents[rid.index()];
+        let home = res.home;
+        let Some(t) = res.state.trip_mut() else {
+            return broken;
+        };
+        if care && to != t.to {
+            res.today.missed += 1;
+            res.exception(tick, note.clone());
+            broken = Some(res.household);
+        }
+        let Some(t) = res.state.trip_mut() else {
+            return broken;
+        };
+        t.arrive = arrive;
+        if to != t.to {
+            t.purpose = match back {
+                Some(p) => p,
+                None if to == home => Purpose::Home,
+                None => Purpose::Leisure,
+            };
+        }
+        t.to = to;
+        t.route = route;
+        let arrive = t.arrive.max(self.tick);
+        res.trip_seq += 1;
+        res.last_note = note;
+        let seq = res.trip_seq;
+        if let ResState::Driving(t) = &res.state {
+            // The car goes on under junction control along the new way.
+            let (route, depart, from, to) = (t.route.clone(), t.depart, t.from, t.to);
+            let before = self.drive_times(from, to, route.length_mm).before;
+            if let Some(car) = self.transport.driven_by(rid) {
+                let id = MoverId::Car(car);
+                let waited = self.traffic.mover(id).map(|m| m.waited).unwrap_or(0);
+                self.set_motion(
+                    id,
+                    &route,
+                    depart + before,
+                    waited,
+                    crate::transport::CAR_MM_PER_TICK,
+                    crate::traffic::CAR_SPACE_MM,
+                );
+                return broken;
+            }
+        }
+        self.schedule(arrive, crate::world::Event::Arrive { resident: rid, seq });
+        broken
     }
 
     /// Check a road removal and report its consequences.
@@ -1208,71 +1302,9 @@ impl World {
                 ),
                 _ => continue,
             };
-            let care = self.on_care_trip(*rid);
-            let tick = self.tick;
-            let res = self.resident(*rid);
-            let Some(t) = res.state.trip() else {
-                continue;
-            };
-            let arrive = if matches!(res.state, ResState::Driving(_)) {
-                let dt = self.drive_times(t.from, to, route.length_mm);
-                t.depart + dt.before + dt.driving + dt.after
-            } else {
-                let speed = crate::folk::WALK_MM_PER_TICK;
-                t.depart + ((route.length_mm + speed - 1) / speed) as ec_sim_core::Tick
-            };
-            let res = &mut self.residents[rid.index()];
-            let home = res.home;
-            let Some(t) = res.state.trip_mut() else {
-                continue;
-            };
-            if care && to != t.to {
-                res.today.missed += 1;
-                res.exception(tick, note.clone());
-                care_broken.push(res.household);
+            if let Some(h) = self.redirect_trip(*rid, route, to, note, None) {
+                care_broken.push(h);
             }
-            let Some(t) = res.state.trip_mut() else {
-                continue;
-            };
-            t.arrive = arrive;
-            if to != t.to {
-                t.purpose = if to == home {
-                    Purpose::Home
-                } else {
-                    Purpose::Leisure
-                };
-            }
-            t.to = to;
-            t.route = route;
-            let arrive = t.arrive.max(self.tick);
-            res.trip_seq += 1;
-            res.last_note = note;
-            let seq = res.trip_seq;
-            if let ResState::Driving(t) = &res.state {
-                // The car goes on under junction control along the new way.
-                let (route, depart, from, to) = (t.route.clone(), t.depart, t.from, t.to);
-                let before = self.drive_times(from, to, route.length_mm).before;
-                if let Some(car) = self.transport.driven_by(*rid) {
-                    let id = MoverId::Car(car);
-                    let waited = self.traffic.mover(id).map(|m| m.waited).unwrap_or(0);
-                    self.set_motion(
-                        id,
-                        &route,
-                        depart + before,
-                        waited,
-                        crate::transport::CAR_MM_PER_TICK,
-                        crate::traffic::CAR_SPACE_MM,
-                    );
-                    continue;
-                }
-            }
-            self.schedule(
-                arrive,
-                crate::world::Event::Arrive {
-                    resident: *rid,
-                    seq,
-                },
-            );
         }
         // Commuters with no way out give up their posts in the towns.
         for rid in &rep.commutes_lost {

@@ -15,6 +15,7 @@
 mod builder;
 mod folk_ui;
 mod sky;
+mod water_view;
 
 use bevy::input::mouse::AccumulatedMouseScroll;
 use bevy::prelude::*;

@@ -10,6 +10,7 @@
 
 use crate::folk_ui;
 use crate::sky;
+use crate::water_view;
 use crate::{cursor_ground, to_bevy, MainCamera, SPEEDS, SPEED_NAMES};
 use bevy::input::mouse::AccumulatedMouseScroll;
 use bevy::prelude::*;
@@ -151,6 +152,15 @@ impl Village {
 struct ResidentVis(usize);
 #[derive(Component)]
 struct SceneryVis;
+/// A brook's water in the view: its channel, or its meadow when flooded.
+#[derive(Component)]
+struct BrookVis {
+    brook: usize,
+    meadow: bool,
+    /// What the mesh and colour show now (mm from the middle; shade step).
+    reach_mm: i64,
+    shade: i64,
+}
 #[derive(Component)]
 struct ClockText;
 #[derive(Component)]
@@ -206,6 +216,12 @@ pub fn run(out_dir: PathBuf, start: Start) {
         let _ = w.submit(Command::SetHarm { on: true });
         // The weather and the seasons' daylight (SYS-13).
         let _ = w.submit(Command::SetWeather { on: true });
+        // A brook along the bottom of the map, fed by the weather, that
+        // floods in a wet winter and closes the fords (SYS-13 part 2).
+        if let Err(e) = w.submit(start_brook()) {
+            eprintln!("brook: {e}");
+        }
+        let _ = w.submit(Command::SetFloodHarm { on: true });
     }
     if !loaded && recording.is_none() {
         w.run_until(w.tick.max(at(1, 7, 0)));
@@ -328,6 +344,7 @@ pub fn run(out_dir: PathBuf, start: Start) {
                 advance,
                 record,
                 spawn_new,
+                brook_view,
                 sync,
                 draw,
                 camera,
@@ -1783,6 +1800,7 @@ fn draw(v: Res<Village>, mut gizmos: Gizmos) {
         );
     }
     draw_junctions(&v, &mut gizmos);
+    water_view::draw(&v.w, &mut gizmos);
     // Carts, and crates on their way (placeholder boxes).
     let f = frame(&v.w, v.acc as f32);
     for (_, p) in &f.carts {
@@ -2091,6 +2109,129 @@ struct Sun;
 #[derive(Component)]
 struct Ground;
 
+/// The brook a new village starts with: Mill Brook, along the south of the
+/// map below the village street, meandering a little (nothing stands in
+/// it in either start, so the player decides where to cross it).
+fn start_brook() -> Command {
+    let m = |x: i64, y: i64| PosMm::new(x * 1000, y * 1000, 0);
+    Command::AddBrook {
+        name: "Mill Brook".into(),
+        points: vec![
+            m(-400, -175),
+            m(-300, -150),
+            m(-200, -140),
+            m(-100, -160),
+            m(0, -170),
+            m(100, -150),
+            m(200, -135),
+            m(300, -150),
+            m(400, -160),
+        ],
+        width_mm: 2_500,
+        bank_mm: 600,
+        meadow_mm: 20_000,
+        catchment_ha: 1_200,
+        fall_mm_per_km: 2_000,
+    }
+}
+
+/// Keeps each brook's water in the view: a ribbon for the channel, coloured
+/// by how full it is, and a wider one over the meadow when it floods.
+fn brook_view(
+    mut commands: Commands,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut mats: ResMut<Assets<StandardMaterial>>,
+    v: Res<Village>,
+    mut shown: Query<(
+        Entity,
+        &mut BrookVis,
+        &Mesh3d,
+        &MeshMaterial3d<StandardMaterial>,
+        &mut Visibility,
+    )>,
+) {
+    let brooks = &v.w.water.brooks;
+    if shown.iter().count() != brooks.len() * 2 {
+        // A new brook or a loaded world: start again.
+        for (e, ..) in &shown {
+            commands.entity(e).despawn();
+        }
+        for (i, b) in brooks.iter().enumerate() {
+            for meadow in [false, true] {
+                let reach = if meadow {
+                    water_view::reach_mm(b)
+                } else {
+                    b.width_mm / 2
+                };
+                let (y, colour) = if meadow {
+                    (water_view::MEADOW_Y, Color::srgba(0.36, 0.46, 0.52, 0.85))
+                } else {
+                    (water_view::CHANNEL_Y, water_view::water_colour(b))
+                };
+                commands.spawn((
+                    Mesh3d(meshes.add(water_view::ribbon(&b.points, reach as f32 / 1000.0, y))),
+                    MeshMaterial3d(mats.add(StandardMaterial {
+                        base_color: colour,
+                        perceptual_roughness: 0.3,
+                        alpha_mode: if meadow {
+                            AlphaMode::Blend
+                        } else {
+                            AlphaMode::Opaque
+                        },
+                        ..default()
+                    })),
+                    Transform::default(),
+                    if meadow && b.depth_mm <= b.bank_mm {
+                        Visibility::Hidden
+                    } else {
+                        Visibility::Inherited
+                    },
+                    BrookVis {
+                        brook: i,
+                        meadow,
+                        reach_mm: reach,
+                        shade: water_view::shade(b),
+                    },
+                    SceneryVis,
+                ));
+            }
+        }
+        return;
+    }
+    for (_, mut bv, mesh, mat, mut vis) in &mut shown {
+        let Some(b) = brooks.get(bv.brook) else {
+            continue;
+        };
+        if bv.meadow {
+            let over = b.depth_mm > b.bank_mm;
+            let want = if over {
+                Visibility::Inherited
+            } else {
+                Visibility::Hidden
+            };
+            if *vis != want {
+                *vis = want;
+            }
+            let reach = water_view::reach_mm(b);
+            // A new mesh only when the edge of the water moves 20 cm.
+            if over && (reach - bv.reach_mm).abs() >= 200 {
+                if let Some(mut m) = meshes.get_mut(&mesh.0) {
+                    *m = water_view::ribbon(&b.points, reach as f32 / 1000.0, water_view::MEADOW_Y);
+                }
+                bv.reach_mm = reach;
+            }
+        } else {
+            let shade = water_view::shade(b);
+            if shade != bv.shade {
+                if let Some(mut m) = mats.get_mut(&mat.0) {
+                    m.base_color = water_view::water_colour(b);
+                }
+                bv.shade = shade;
+            }
+        }
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn weather_view(
     time: Res<Time>,
@@ -2204,6 +2345,7 @@ fn village_text(w: &SimWorld) -> String {
     for l in w
         .weather_lines()
         .into_iter()
+        .chain(w.water_lines())
         .chain(w.transport_lines())
         .chain(w.bus_lines())
         .chain(w.contact_lines())

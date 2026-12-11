@@ -1,6 +1,27 @@
 # Status
 
-## Section 18: weather, seasons and the ground (SYS-13 part 1, T-09 part 1): in review
+## Section 19: brooks, water levels and floods (SYS-13 part 2, T-09 part 2): in review
+
+Branch `water/brooks`. Design, numbers, limits and evidence: `docs/sections/sys13_water.md`.
+
+1. A brook (`AddBrook`) takes the water the weather drains off its catchment every half hour, through
+   quick, slow (limestone) and spring stores; its depth follows from its flow (Manning's rule), over
+   its banks onto the meadow. Every litre is accounted for.
+2. A way across at ground level is a ford, a raised one a bridge whose ends can flood. Nothing can be
+   built in a brook.
+3. Flood harm (`SetFloodHarm`, on in a new game village): 3 cm of water closes a way to people on
+   foot, 15 cm to vehicles (gov.uk and Environment Agency figures); routes go round, drivers turn off
+   before it, trips with no way round are given up saying why, and people already on their way go
+   another way or turn back. It opens again when the water goes down. Off, the water stops nobody.
+4. The game shows the brook, the flooded meadow, water over the ways and a post where a way is
+   closed; a new village starts with Mill Brook along the south of the map.
+5. `ec_headless t09b`: 13 of 13 (20 villager years of the brook, and Brookside, 102 people either side
+   of it, through a wet winter morning, a big flood and being cut off). 11 new tests. Every earlier
+   report and save unchanged.
+
+Not yet: floods harming houses, people or crops; drainage and flood defences; ponds and rivers.
+
+## Section 18: weather, seasons and the ground (SYS-13 part 1, T-09 part 1): merged to main (PR #19)
 
 Branch `weather/seasons`. Design, numbers, limits and evidence: `docs/sections/sys13_weather.md`.
 
@@ -17,7 +38,7 @@ Branch `weather/seasons`. Design, numbers, limits and evidence: `docs/sections/s
 5. `ec_headless t09`: 16 of 16 (20 villager years of climate, the paired village's year, one evening
    under five skies). 7 new tests.
 
-Not yet: weather on the roads, heating, brooks and floods, crops and grazing.
+Not yet: weather on the roads, heating, crops and grazing (brooks and floods: Section 19).
 
 ## Section 17: red lights, zebras and people crossing as police evidence (SYS-27 COL-04, T-31 G2 part 4): merged to main (PR #18)
 

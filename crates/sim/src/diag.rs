@@ -330,6 +330,7 @@ impl World {
         v.extend(self.contact_violations());
         v.extend(self.emergency_violations());
         v.extend(self.weather_violations());
+        v.extend(self.water_violations());
         // Every resident in the village belongs to exactly one household,
         // which lists them and whose home is theirs. People who died or
         // moved away are listed by none, hold nothing, and are archived once.

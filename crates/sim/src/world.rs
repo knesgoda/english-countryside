@@ -152,6 +152,10 @@ pub enum Event {
     WeatherStep {
         step: u64,
     },
+    /// The brooks are worked out again (every half hour once there is one).
+    WaterStep {
+        step: u64,
+    },
 }
 
 impl Persist for Event {
@@ -290,6 +294,10 @@ impl Persist for Event {
                 e.tag("wx");
                 e.u64(*step)
             }
+            Event::WaterStep { step } => {
+                e.tag("water");
+                e.u64(*step)
+            }
         }
     }
     fn load(d: &mut Dec) -> Result<Self, DecodeError> {
@@ -368,6 +376,7 @@ impl Persist for Event {
                 step: d.u64()?,
             },
             "wx" => Event::WeatherStep { step: d.u64()? },
+            "water" => Event::WaterStep { step: d.u64()? },
             t => return Err(DecodeError(format!("bad event `{t}`"))),
         })
     }
@@ -497,6 +506,21 @@ pub enum Command {
     /// weather carry on).
     HoldWeather {
         sky: Option<crate::weather::Sky>,
+    },
+    /// Add a brook (SYS-13): its line upstream first, its channel, banks
+    /// and meadow, the land draining to it and how fast its bed falls.
+    AddBrook {
+        name: String,
+        points: Vec<PosMm>,
+        width_mm: u32,
+        bank_mm: u32,
+        meadow_mm: u32,
+        catchment_ha: u32,
+        fall_mm_per_km: u32,
+    },
+    /// Turn on (or off) floods closing ways (SYS-13 "only if enabled").
+    SetFloodHarm {
+        on: bool,
     },
 }
 
@@ -638,6 +662,28 @@ impl Persist for Command {
                 e.tag("wxhold");
                 e.put(sky)
             }
+            Command::AddBrook {
+                name,
+                points,
+                width_mm,
+                bank_mm,
+                meadow_mm,
+                catchment_ha,
+                fall_mm_per_km,
+            } => {
+                e.tag("brook");
+                e.put(name);
+                e.put(points);
+                e.u32(*width_mm);
+                e.u32(*bank_mm);
+                e.u32(*meadow_mm);
+                e.u32(*catchment_ha);
+                e.u32(*fall_mm_per_km)
+            }
+            Command::SetFloodHarm { on } => {
+                e.tag("floodharm");
+                e.bool(*on)
+            }
         }
     }
     fn load(d: &mut Dec) -> Result<Self, DecodeError> {
@@ -716,6 +762,16 @@ impl Persist for Command {
             "harm" => Command::SetHarm { on: d.bool()? },
             "weather" => Command::SetWeather { on: d.bool()? },
             "wxhold" => Command::HoldWeather { sky: d.get()? },
+            "brook" => Command::AddBrook {
+                name: d.get()?,
+                points: d.get()?,
+                width_mm: d.u32()?,
+                bank_mm: d.u32()?,
+                meadow_mm: d.u32()?,
+                catchment_ha: d.u32()?,
+                fall_mm_per_km: d.u32()?,
+            },
+            "floodharm" => Command::SetFloodHarm { on: d.bool()? },
             t => return Err(DecodeError(format!("bad command `{t}`"))),
         })
     }
@@ -807,6 +863,11 @@ pub struct World {
     /// The weather, the ground and the seasons' daylight (SYS-13). Off (no
     /// chunk) until a world turns it on.
     pub weather: crate::weather::Weather,
+    /// Brooks, their water and floods (SYS-13). None until a brook is
+    /// added (no `water` chunk).
+    pub water: crate::water::Water,
+    /// Ways near the brooks (derived from the map; never saved).
+    pub water_ways: Vec<crate::water::Exposure>,
     /// Transient human-readable trace. Not part of saved state or the hash.
     pub trace: Vec<String>,
     pub trace_enabled: bool,
@@ -989,6 +1050,7 @@ impl World {
             Event::CaseStep { case, step } => self.on_case_step(case, step),
             Event::ResponderStep { unit, step } => self.on_responder_step(unit, step),
             Event::WeatherStep { step } => self.on_weather_step(step),
+            Event::WaterStep { step } => self.on_water_step(step),
         }
     }
 
@@ -1085,6 +1147,27 @@ impl World {
             Command::SetHarm { on } => self.cmd_set_harm(*on),
             Command::SetWeather { on } => self.cmd_set_weather(*on),
             Command::HoldWeather { sky } => self.cmd_hold_weather(*sky),
+            Command::AddBrook {
+                name,
+                points,
+                width_mm,
+                bank_mm,
+                meadow_mm,
+                catchment_ha,
+                fall_mm_per_km,
+            } => {
+                let (name, points) = (name.clone(), points.clone());
+                self.cmd_add_brook(
+                    &name,
+                    &points,
+                    *width_mm,
+                    *bank_mm,
+                    *meadow_mm,
+                    *catchment_ha,
+                    *fall_mm_per_km,
+                )
+            }
+            Command::SetFloodHarm { on } => self.cmd_set_flood_harm(*on),
         };
         let (accepted, message) = match &result {
             Ok(m) => (true, m.clone()),
@@ -1194,6 +1277,8 @@ impl World {
             detours: Default::default(),
             controls: Default::default(),
             weather: Default::default(),
+            water: Default::default(),
+            water_ways: Vec::new(),
             trace: Vec::new(),
             trace_enabled: false,
             rejected_motion: 0,
@@ -1344,5 +1429,8 @@ pub fn command_label(c: &Command) -> String {
         Command::SetWeather { on: false } => "weather off".into(),
         Command::HoldWeather { sky: Some(s) } => format!("hold the sky: {}", s.label()),
         Command::HoldWeather { sky: None } => "let the weather carry on".into(),
+        Command::AddBrook { name, .. } => format!("add {name}"),
+        Command::SetFloodHarm { on: true } => "flood harm on".into(),
+        Command::SetFloodHarm { on: false } => "flood harm off".into(),
     }
 }

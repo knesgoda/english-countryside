@@ -378,7 +378,11 @@ impl World {
         };
         let (route, round) = match self.drive_plan(here, act.dest) {
             Ok(r) => r,
-            Err(RouteFail::Closed { .. }) => return Err("the road is closed".into()),
+            Err(RouteFail::Closed { closed_edges }) => {
+                return Err(self
+                    .flooded_reason(&closed_edges, crate::geo::Mode::Car)
+                    .unwrap_or_else(|| "the road is closed".into()))
+            }
             Err(RouteFail::NoConnection) => return Err("there is no road for the car".into()),
         };
         // Counted as going round only now it is setting off.

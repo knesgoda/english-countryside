@@ -208,6 +208,15 @@ impl Persist for u32 {
         d.u32()
     }
 }
+impl Persist for u8 {
+    fn save(&self, e: &mut Enc) {
+        e.u32(u32::from(*self))
+    }
+    fn load(d: &mut Dec) -> Result<Self, DecodeError> {
+        let v = d.u32()?;
+        u8::try_from(v).map_err(|_| DecodeError(format!("{v} is not a byte")))
+    }
+}
 impl Persist for i64 {
     fn save(&self, e: &mut Enc) {
         e.i64(*self)

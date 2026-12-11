@@ -14,7 +14,7 @@ service access, and the same pending shipment is replanned and delivered.
 | `crates/sim_core` | Ticks, typed stable IDs, seeded RNG, text codec, state hashing | none (std only) |
 | `crates/sim` | Authoritative world: graph and routing, folk, shop, deliveries, repairs, commands, journal, save/load, diagnostics, invariants, frozen fixture, acceptance run | none (std only) |
 | `crates/placeholder_view` | PLACEHOLDER view adapter (read-only) and the art seam map | none |
-| `crates/headless` | `ec_headless acceptance`, `t04`, `t05`, `t07`, `t11`, `t22`, `t28`, `gp`, `t30`, `t31`, `t31g2`, `t31g2b`, `t31g2c`, `t31g2d`, `t09`, `life`, `bench` and `ladder` | none |
+| `crates/headless` | `ec_headless acceptance`, `t04`, `t05`, `t07`, `t11`, `t22`, `t28`, `gp`, `t30`, `t31`, `t31g2`, `t31g2b`, `t31g2c`, `t31g2d`, `t09`, `t09b`, `life`, `bench` and `ladder` | none |
 | `crates/game` | Bevy app: placeholder 3D view, inspector, temporary-access tool, frame benchmark | Bevy 0.20.1 |
 
 The simulation never reads the wall clock, scene nodes or animation names. Bevy reads
@@ -41,6 +41,7 @@ cargo run --release -p ec_headless -- t31g2b       # T-31 G2 who was at fault, a
 cargo run --release -p ec_headless -- t31g2c       # T-31 G2 going round a collision, help from the next county (out/t31g2c_report.md, saves)
 cargo run --release -p ec_headless -- t31g2d       # T-31 G2 red lights, zebras and people crossing as police evidence (out/t31g2d_report.md, saves)
 cargo run --release -p ec_headless -- t09          # T-09 weather, seasons and the ground: 20 years of climate and a village year (out/t09_report.md, saves)
+cargo run --release -p ec_headless -- t09b         # T-09 brooks and floods: 20 years of a brook, and a village either side of it in a flood (out/t09b_report.md, saves)
 cargo run --release -p ec_headless -- life         # ten villager years in a 150-home village (out/life_report.md, out/life_town.ecsave)
 cargo run --release -p ec_game -- --blank          # build a village from a blank map
 cargo run --release -p ec_game -- --families       # start in a small village where four families live
@@ -100,6 +101,7 @@ placement, recovery time and rejected attempts.
 - Going round a collision and help from the next county (Section 16, SYS-27 COL-03): `evidence/sys27_diversions/t31g2c_report.md` (T-31 G2 part 3, 10 checks) and its saves, `crates/sim/tests/diversions.rs`, `docs/sections/sys27_diversions.md`, `evidence/sys27_diversions_going_round.png`, `sys27_diversions_next_county.png`.
 - Red lights, zebras and people crossing as police evidence (Section 17, SYS-27 COL-04): `evidence/sys27_controls/t31g2d_report.md` (T-31 G2 part 4, 8 checks) and its saves, `crates/sim/tests/controls.rs`, `docs/sections/sys27_controls.md`, `evidence/sys27_controls_red_light.png`, `sys27_controls_zebra.png`.
 - Weather, seasons and the ground (Section 18, SYS-13 part 1): `evidence/sys13_weather/t09_report.md` (T-09 part 1, 16 checks) and its saves, `crates/sim/tests/weather.rs`, `docs/sections/sys13_weather.md`, `evidence/sys13_weather_heavy_rain_dusk.png`, `sys13_weather_morning_mist.png`, `sys13_weather_held_snow.png`.
+- Brooks, water levels and floods (Section 19, SYS-13 part 2): `evidence/sys13_water/t09b_report.md` (T-09 part 2, 13 checks) and its saves, `crates/sim/tests/water.rs`, `docs/sections/sys13_water.md`, `evidence/sys13_water_ford_in_spate.png`, `sys13_water_big_flood.png`, `sys13_water_new_village_brook.png`.
 - First-session playtest (T-11 G1): `evidence/t11/` (rehearsal report, 23 checks; the session records both presets would write; `playtest_start.png`, `playtest_delivery_held.png`, `playtest_follow_cart.png`), `crates/sim/tests/playtest.rs`.
 
 See `docs/STATUS.md` for what is done, what is not and the open questions.
