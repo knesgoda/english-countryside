@@ -63,7 +63,7 @@ Everything in "In this slice" is implemented and tested. Evidence:
 
 - The planner does not foresee an evening childcare gap. The hold rule catches it at the door: the
   parent waits up to 90 minutes, then stays home with the reason shown.
-- Shops do not need staff yet, and a player-built shop is not restocked (no supply chain until SYS-09/10).
+- Shops do not need staff yet, and a player-built shop is not restocked (both addressed in SYS-09).
 - Player-built shops open 07:00 to 19:00 so an after-work shop is possible; the frozen acceptance
   fixture keeps its 07:30 to 18:00.
 - `InviteHousehold` has no button yet. In the builder, `N` still brings random families.

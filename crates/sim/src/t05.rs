@@ -17,7 +17,7 @@ use ec_sim_core::{PosMm, Tick};
 
 pub const T05_SEED: u64 = 0xEC00_05DA_11E5;
 pub const T05_NAME: &str = "t05-daily-routine";
-pub const T05_VERSION: u32 = 1;
+pub const T05_VERSION: u32 = 2;
 
 /// Day 1 is a Monday. Day 2 is the disrupted day.
 pub const ORDINARY_DAY: u64 = 1;
@@ -43,6 +43,7 @@ pub struct T05Refs {
     pub workshop: PlaceId,
     pub pub_: PlaceId,
     pub shop: PlaceId,
+    pub yard: PlaceId,
 }
 
 fn m(x: i64, y: i64) -> PosMm {
@@ -50,6 +51,8 @@ fn m(x: i64, y: i64) -> PosMm {
 }
 
 const MILL_LANE: ((i64, i64), (i64, i64)) = ((-150, 0), (-150, 180));
+/// The first 20 m of Main Street, where it meets the county road.
+pub const COUNTY_JUNCTION: ((i64, i64), (i64, i64)) = ((300, 0), (280, 0));
 
 fn road(w: &mut World, a: (i64, i64), b: (i64, i64)) {
     w.submit(Command::BuildRoad {
@@ -106,6 +109,15 @@ fn invite(
     (first..first + n).map(ResidentId).collect()
 }
 
+/// The live road object between two points, if it is built.
+pub fn road_between(w: &World, a: (i64, i64), b: (i64, i64)) -> Option<RoadId> {
+    let (a, b) = (m(a.0, a.1), m(b.0, b.1));
+    w.roads
+        .iter()
+        .find(|r| !r.removed && ((r.a == a && r.b == b) || (r.a == b && r.b == a)))
+        .map(|r| r.id)
+}
+
 /// The live road object for Mill Lane, if it is built.
 pub fn mill_lane(w: &World) -> Option<RoadId> {
     let (a, b) = (
@@ -121,8 +133,11 @@ pub fn mill_lane(w: &World) -> Option<RoadId> {
 /// Build the village from a blank map and invite the households, at Monday 00:00.
 pub fn build(seed: u64) -> (World, T05Refs) {
     let mut w = World::blank(seed);
-    // Main Street from the regional road, and Mill Lane off it to a back lane.
-    road(&mut w, (300, 0), (20, 0));
+    // Main Street from the regional road (a short first section, the county
+    // road junction, then on into the village), and Mill Lane off it to a
+    // back lane.
+    road(&mut w, COUNTY_JUNCTION.0, COUNTY_JUNCTION.1);
+    road(&mut w, COUNTY_JUNCTION.1, (20, 0));
     road(&mut w, (20, 0), (-150, 0));
     road(&mut w, (-150, 0), (-340, 0));
     road(&mut w, MILL_LANE.0, MILL_LANE.1);
@@ -133,7 +148,27 @@ pub fn build(seed: u64) -> (World, T05Refs) {
     let school = place(&mut w, "ec.school", 0, -6, 2)[0];
     let pub_ = place(&mut w, "ec.pub", 160, -6, 2)[0];
     let shop_places = place(&mut w, "ec.shop_with_flat", 90, 6, 0);
+    // A service lane round the back so the carter can reach the goods-in.
+    w.submit(Command::BuildRoad {
+        a: m(102, 0),
+        b: m(102, 24),
+        kind: EdgeKind::ServiceLane,
+        bend: None,
+        raised: false,
+    })
+    .expect("T-05 service lane");
+    w.submit(Command::BuildRoad {
+        a: m(102, 24),
+        b: m(84, 24),
+        kind: EdgeKind::ServiceLane,
+        bend: None,
+        raised: false,
+    })
+    .expect("T-05 service lane behind the shop");
     let workshop = place(&mut w, "ec.workshop", 250, 6, 0)[0];
+    // The carrier's yard fetches the shop's stock from the county road.
+    let yard = place(&mut w, "ec.yard", 230, -6, 2)[0];
+    let carter_home = place(&mut w, "ec.cottage", -90, 6, 0)[0];
     let shop = *shop_places
         .iter()
         .find(|p| w.place(**p).kind == PlaceKind::Shop)
@@ -189,6 +224,17 @@ pub fn build(seed: u64) -> (World, T05Refs) {
         vec![member("Frank", 58, Some("Landlord"), Some(7))],
         None,
     );
+    // The carrier, and his daughter apprenticed at the workshop.
+    invite(
+        &mut w,
+        carter_home,
+        "Webb",
+        vec![
+            member("Sam", 45, Some("Carter"), Some(4)),
+            member("Ruth", 19, Some("Apprentice joiner"), Some(6)),
+        ],
+        None,
+    );
     let refs = T05Refs {
         parent: fam[0],
         child: fam[1],
@@ -200,6 +246,7 @@ pub fn build(seed: u64) -> (World, T05Refs) {
         workshop,
         pub_,
         shop,
+        yard,
     };
     (w, refs)
 }

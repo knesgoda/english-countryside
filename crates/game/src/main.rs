@@ -130,6 +130,15 @@ struct MainCamera {
     yaw: f32,
 }
 
+/// Placeholder UI font. Bevy's built-in font is an ASCII subset with no
+/// pound sign, and the village's money is in pounds and pence.
+const UI_FONT: &[u8] = include_bytes!("../fonts/JetBrainsMono-Regular.ttf");
+
+/// Replaces the default font for all text, in both views.
+pub fn use_ui_font(mut fonts: ResMut<Assets<Font>>) {
+    let _ = fonts.insert(AssetId::default(), Font::from_bytes(UI_FONT.to_vec()));
+}
+
 fn main() {
     let bench = std::env::args().any(|a| a == "--bench-frames");
     let out_dir = PathBuf::from(std::env::var("EC_OUT").unwrap_or_else(|_| "out".into()));
@@ -192,7 +201,7 @@ fn main() {
             },
             autoplay: std::env::var("EC_AUTOPLAY").is_ok(),
         })
-        .add_systems(Startup, setup)
+        .add_systems(Startup, (use_ui_font, setup))
         .add_systems(
             Update,
             (

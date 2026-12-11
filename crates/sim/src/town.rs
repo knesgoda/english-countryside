@@ -19,9 +19,10 @@ const PLOT_GAP: i64 = 3;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mix {
-    /// Cottages and terraced pairs, a shop, a pub and a school.
+    /// Cottages and terraced pairs, a shop, a pub, a school and a carrier's
+    /// yard.
     Village,
-    /// Blocks of flats and corner shops with flats above.
+    /// Blocks of flats, corner shops with flats above, and carriers' yards.
     Dense,
 }
 
@@ -54,6 +55,7 @@ fn long_road(out: &mut Vec<Command>, a: (i64, i64), b: (i64, i64), kind: EdgeKin
 fn pick(mix: Mix, plot: usize) -> &'static str {
     match mix {
         Mix::Village => match plot {
+            p if p % 40 == 21 => "ec.yard",
             p if p % 60 == 7 => "ec.pub",
             p if p % 120 == 30 => "ec.school",
             p if p % 20 == 3 => "ec.shop_with_flat",
@@ -61,6 +63,7 @@ fn pick(mix: Mix, plot: usize) -> &'static str {
             _ => "ec.terrace_pair",
         },
         Mix::Dense => match plot {
+            p if p % 24 == 21 => "ec.yard",
             p if p % 60 == 7 => "ec.pub",
             p if p % 120 == 30 => "ec.school",
             p if p % 8 == 3 => "ec.shop_with_flats",

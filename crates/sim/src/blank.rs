@@ -41,6 +41,7 @@ impl World {
             settlement: Default::default(),
             roads: vec![],
             junctions: Default::default(),
+            finance: Default::default(),
             trace: vec![],
             trace_enabled: false,
             rejected_motion: 0,
@@ -48,6 +49,7 @@ impl World {
             walk_routes: Default::default(),
             places_by_kind: Default::default(),
             school_roll: None,
+            jobs_at: Default::default(),
         }
     }
 
@@ -98,6 +100,7 @@ impl World {
         w.schedule(0, Event::PlanDay { day: 1 });
         w.settlement.ticking = true;
         w.schedule(0, Event::SettlementTick);
+        w.start_economy();
         w
     }
 }

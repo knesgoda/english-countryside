@@ -10,6 +10,8 @@ use crate::model::*;
 use crate::world::World;
 use ec_sim_core::ids::*;
 use ec_sim_core::PosMm;
+use ec_sim_economy::finance::BusinessKind;
+use std::collections::BTreeMap;
 
 /// Road ends snap to an existing junction or road within this distance.
 pub const SNAP_MM: i64 = 3_000;
@@ -286,8 +288,48 @@ impl World {
             raised,
             removed: false,
         });
+        let mut msg = msg;
+        for label in self.connect_stranded_service_accesses() {
+            msg.push_str(&format!("; {label} can now take deliveries"));
+        }
         self.network_changed();
         Ok(msg)
+    }
+
+    /// Goods-in doors and yard gates placed before any cart way reached them
+    /// join the nearest one now in reach. Returns the doors joined.
+    fn connect_stranded_service_accesses(&mut self) -> Vec<String> {
+        let mut joined = Vec::new();
+        for i in 0..self.accesses.len() {
+            let a = &self.accesses[i];
+            if a.kind != AccessKind::Service {
+                continue;
+            }
+            let n = a.node;
+            let stranded = !self.graph.adjacency[n.index()].iter().any(|e| {
+                let ed = self.graph.edge(*e);
+                !ed.removed && ed.kind.allows(crate::geo::Mode::Cart)
+            });
+            if !stranded {
+                continue;
+            }
+            let p = self.graph.node(n).pos;
+            let fps = self.graph.footprints.clone();
+            let filter: fn(EdgeKind) -> bool =
+                |k| matches!(k, EdgeKind::Street | EdgeKind::ServiceLane | EdgeKind::Yard);
+            if let Some((e, q)) = nearest_on_edges(&self.graph, p, DOOR_REACH_MM, filter, &fps) {
+                let mut g = self.graph.clone();
+                if let Ok(s) = join_at(&mut g, e, q, "doorstep") {
+                    let building = self.buildings[self.accesses[i].building.index()]
+                        .name
+                        .clone();
+                    g.add_edge(n, s, EdgeKind::Yard, &format!("{building} yard"));
+                    self.graph = g;
+                    joined.push(self.accesses[i].label.clone());
+                }
+            }
+        }
+        joined
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -710,11 +752,28 @@ impl World {
                         service_access: accesses[si],
                         shelf_units: 0,
                         till_p: 0,
-                        price_p: 240,
-                        // A village shop open seven till seven (the frozen
-                        // acceptance fixture keeps its own 07:30-18:00).
-                        opens: 7 * ec_sim_core::TICKS_PER_HOUR,
-                        closes: 19 * ec_sim_core::TICKS_PER_HOUR,
+                        price_p: if self.finance.enabled {
+                            crate::economy::OPENING_PRICE_P
+                        } else {
+                            240
+                        },
+                        // Open while the staff are due: a village shop runs
+                        // seven till seven (the frozen acceptance fixture
+                        // keeps its own 07:30-18:00).
+                        opens: def
+                            .jobs
+                            .iter()
+                            .filter(|j| j.unit == ui)
+                            .map(|j| j.start)
+                            .min()
+                            .unwrap_or(7 * ec_sim_core::TICKS_PER_HOUR),
+                        closes: def
+                            .jobs
+                            .iter()
+                            .filter(|j| j.unit == ui)
+                            .map(|j| j.end)
+                            .max()
+                            .unwrap_or(19 * ec_sim_core::TICKS_PER_HOUR),
                         sales_units: 0,
                         unmet_visits: 0,
                         last_unmet: None,
@@ -733,9 +792,11 @@ impl World {
                 }
             }
         }
+        let mut first_job: BTreeMap<usize, JobId> = BTreeMap::new();
         for j in &def.jobs {
             if let Some(place) = unit_places[j.unit] {
                 let id = JobId(self.jobs.len() as u32);
+                first_job.entry(j.unit).or_insert(id);
                 self.jobs.push(Job {
                     id,
                     place,
@@ -745,6 +806,24 @@ impl World {
                     end_tod: j.end,
                     days: j.days,
                 });
+            }
+        }
+        // Each trading unit is run by a business; the first job listed for it
+        // is the proprietor's. Schools are public and run by the parish.
+        if self.finance.enabled {
+            for (ui, u) in def.units.iter().enumerate() {
+                let Some(place) = unit_places[ui] else {
+                    continue;
+                };
+                let kind = match u.place {
+                    PlaceKind::Shop => BusinessKind::Shop,
+                    PlaceKind::Pub => BusinessKind::Pub,
+                    PlaceKind::Workshop => BusinessKind::Workshop,
+                    PlaceKind::Depot => BusinessKind::Carrier,
+                    _ => continue,
+                };
+                let shop = self.shops.iter().find(|s| s.place == place).map(|s| s.id);
+                self.open_business(place, kind, shop, first_job.get(&ui).copied());
             }
         }
         self.network_changed();
@@ -763,7 +842,7 @@ impl World {
         let def = self
             .building_defs
             .get(b.id.index())
-            .and_then(|d| content::find(d));
+            .and_then(|d| content::find_ref(d));
         match def {
             Some(def) => b
                 .units

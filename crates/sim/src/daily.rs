@@ -253,10 +253,12 @@ impl World {
         if let (Some(tod), PlaceKind::Shop) = (tod, kind) {
             // Shops keep their own hours; look them up directly, not via
             // every place in the world.
+            let at = open_at.unwrap_or(0);
             return self
                 .shops
                 .iter()
                 .filter(|s| tod >= s.opens && tod + 15 * MIN <= s.closes)
+                .filter(|s| self.staffed_at(s.place, at))
                 .map(|s| self.place(s.place))
                 .filter(|p| p.kind == kind && reach[p.node.index()])
                 .min_by_key(|p| key(p))
@@ -394,6 +396,7 @@ impl World {
                 .jobs
                 .iter()
                 .filter(|j| j.holder.is_none() && reach[self.place(j.place).node.index()])
+                .filter(|j| self.hiring(j.id))
                 .min_by_key(|j| {
                     (
                         self.graph.node(self.place(j.place).node).pos.dist_mm(hp),
@@ -526,7 +529,18 @@ impl World {
                 0
             },
         );
-        if is_adult(r.age) && cash < 5_000 {
+        let hid = r.household;
+        if self.finance.enabled && is_adult(r.age) {
+            let b = self.budget(hid);
+            let mut m = 0;
+            if b.cutting_back {
+                m -= 40 + r.traits.thrifty as i64 * 8;
+            }
+            if b.arrears_p > 0 {
+                m -= 80;
+            }
+            add(FactorKind::Money, m);
+        } else if is_adult(r.age) && cash < 5_000 {
             add(FactorKind::Money, -(40 + r.traits.thrifty as i64 * 8));
         }
         add(FactorKind::Missed, -40 * lg.missed.min(3) as i64);
@@ -1082,6 +1096,22 @@ impl World {
                 for c in &before {
                     collect_leg(&mut tl, c, &mut shopped);
                 }
+                // Before a late shift, the shopping is done in the morning
+                // (not in the frozen G0 fixture, which keeps its routines).
+                if shop
+                    && self.finance.enabled
+                    && !shopped
+                    && fetch.is_none()
+                    && ws >= tod(11 * HOUR)
+                    && tl.t < tod(10 * HOUR)
+                {
+                    let t = tod(9 * HOUR + 30 * MIN) + rng.below(30) * MIN;
+                    tl.stay(t);
+                    do_shop(&mut tl, with(&[]), &mut shopped);
+                    if shopped && tl.t + HOUR < ws {
+                        tl.go(self, r.home, Purpose::Home, tl.t, with(&[]));
+                    }
+                }
                 if tl.t < we {
                     let dropped = my.iter().any(|d| matches!(d, Duty::Drop { .. }));
                     if dropped && tl.t + HOUR >= ws {
@@ -1101,7 +1131,11 @@ impl World {
                 for c in &after {
                     collect_leg(&mut tl, c, &mut shopped);
                 }
-                if collects.is_empty() && regular && babies.is_empty() {
+                if collects.is_empty()
+                    && regular
+                    && babies.is_empty()
+                    && !self.cutting_back(r.household)
+                {
                     if let Some(p) =
                         self.nearest_of(PlaceKind::Pub, tl.at, reach, Some(tl.t + 10 * MIN), m)
                     {
@@ -1174,6 +1208,7 @@ impl World {
             let fancy = 10 + 6 * r.traits.sociable as u64;
             if babies.is_empty()
                 && !regular
+                && !self.cutting_back(r.household)
                 && (!young_at_home || another_adult)
                 && rng.chance(fancy)
                 && tl.t < tod(19 * HOUR)

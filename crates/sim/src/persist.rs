@@ -94,6 +94,14 @@ fn chunks(w: &World) -> Vec<(&'static str, String)> {
     e.nl();
     e.put(&w.junctions);
     out.push(("network", e.finish()));
+    // Optional: worlds without the SYS-09 economy (the frozen G0 fixture and
+    // older saves) carry no finance chunk, so their saves are unchanged.
+    if w.finance != Default::default() {
+        let mut e = Enc::new();
+        e.put(&w.finance);
+        e.nl();
+        out.push(("finance", e.finish()));
+    }
     out
 }
 
@@ -229,6 +237,10 @@ impl World {
             }
             None => (vec![], Default::default(), true),
         };
+        let finance = match bodies.get("finance") {
+            Some(body) => Dec::new(body).get()?,
+            None => Default::default(),
+        };
         let mut w = World {
             seed,
             tick,
@@ -255,6 +267,7 @@ impl World {
             settlement,
             roads,
             junctions,
+            finance,
             trace: Vec::new(),
             trace_enabled: false,
             rejected_motion: 0,
@@ -262,6 +275,7 @@ impl World {
             walk_routes: Default::default(),
             places_by_kind: Default::default(),
             school_roll: None,
+            jobs_at: Default::default(),
         };
         if refresh {
             // Saves from before junction records: derive them from the graph.

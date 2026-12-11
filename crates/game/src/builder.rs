@@ -14,7 +14,7 @@ use ec_placeholder_view::{frame, scenery, EdgeLook, ResidentLook, PLACEHOLDER_BA
 use ec_sim::construction::{footprint_of, road_points};
 use ec_sim::content;
 use ec_sim::geo::{closest_on_segment, CrossingKind, EdgeKind, Sign, Turn};
-use ec_sim::model::{AccessKind, PlaceKind, ResState};
+use ec_sim::model::{AccessKind, PlaceKind, ResState, Support};
 use ec_sim::{Command, World as SimWorld};
 use ec_sim_core::ids::{BuildingId, JunctionId, ResidentId, RoadId};
 use ec_sim_core::time::{at, fmt_hm, fmt_tick};
@@ -125,12 +125,23 @@ pub fn run(out_dir: PathBuf, families: bool) {
     w.trace_enabled = false;
     w.run_until(at(1, 7, 0));
     if let Ok(t) = std::env::var("EC_START_HM") {
-        // QA: jump to a time of day on day 1, e.g. 15:20.
+        // QA: jump to a time of day, e.g. 15:20, on day 1 or EC_START_DAY.
+        let day = std::env::var("EC_START_DAY")
+            .ok()
+            .and_then(|d| d.parse().ok())
+            .unwrap_or(1);
         if let Some((h, m)) = t.split_once(':') {
             if let (Ok(h), Ok(m)) = (h.parse(), m.parse()) {
-                w.run_until(at(1, h, m));
+                w.run_until(at(day, h, m));
             }
         }
+    }
+    if let Some(b) = std::env::var("EC_INSPECT_BUILDING")
+        .ok()
+        .and_then(|b| b.parse().ok())
+    {
+        // QA: open the building panel for building `b`.
+        inspect = Inspect::Building(b);
     }
     if std::env::var("EC_AUTOPLAY").is_ok() && !families {
         if let Some(j) = qa_village(&mut w) {
@@ -173,7 +184,7 @@ pub fn run(out_dir: PathBuf, families: bool) {
             reload: false,
             defs: content::catalogue(),
         })
-        .add_systems(Startup, setup)
+        .add_systems(Startup, (crate::use_ui_font, setup))
         .add_systems(
             Update,
             (input, advance, spawn_new, sync, draw, camera, ui).chain(),
@@ -288,10 +299,11 @@ fn setup(
                 yaw: 0.0,
             }
         } else {
-            // The families village: Main Street with Mill Lane to the north.
+            // The families village: Main Street with Mill Lane to the north,
+            // the carrier's yard and the county road to the east.
             MainCamera {
-                focus: Vec3::new(-60.0, 0.0, -60.0),
-                dist: 330.0,
+                focus: Vec3::new(40.0, 0.0, -50.0),
+                dist: 380.0,
                 yaw: 0.0,
             }
         },
@@ -1082,6 +1094,26 @@ fn draw(v: Res<Village>, mut gizmos: Gizmos) {
         );
     }
     draw_junctions(&v, &mut gizmos);
+    // Carts, and crates on their way (placeholder boxes).
+    let f = frame(&v.w, v.acc as f32);
+    for (_, p) in &f.carts {
+        let c = to_bevy(*p) + Vec3::new(1.5, 0.7, 0.0);
+        gizmos.cube(
+            Transform::from_translation(c).with_scale(Vec3::new(2.4, 1.0, 1.4)),
+            Color::srgb(0.45, 0.28, 0.12),
+        );
+    }
+    for pl in f.payloads.iter().filter(|pl| !pl.committed) {
+        let off = match pl.owner {
+            Support::Cart(_) => Vec3::new(1.5, 1.6, 0.0),
+            Support::Hands(_) => Vec3::new(0.6, 1.0, 0.0),
+            _ => Vec3::new(0.0, 0.5, 0.0),
+        };
+        gizmos.cube(
+            Transform::from_translation(to_bevy(pl.pos) + off).with_scale(Vec3::splat(0.9)),
+            Color::srgb(1.0, 0.6, 0.1),
+        );
+    }
     let ok = matches!(v.preview, Some(Ok(_)));
     let warn = matches!(&v.preview, Some(Ok(m)) if m.contains("WARNING"));
     let colour = if warn {
@@ -1267,6 +1299,10 @@ fn village_text(w: &SimWorld) -> String {
             sh.name, sh.shelf_units, sh.sales_units, sh.unmet_visits
         ));
     }
+    for l in w.parish_lines() {
+        s.push_str(&l);
+        s.push('\n');
+    }
     for l in folk_ui::village_folk_lines(w) {
         s.push_str(&l);
         s.push('\n');
@@ -1324,6 +1360,13 @@ fn building_text(w: &SimWorld, b: u32) -> String {
     for l in folk_ui::household_lines(w, b.id) {
         s.push_str(&l);
         s.push('\n');
+    }
+    for p in w.places.iter().filter(|p| p.building == b.id) {
+        if let Some(biz) = w.business_at(p.id) {
+            for l in w.business_lines(biz) {
+                s.push_str(&format!(" {l}\n"));
+            }
+        }
     }
     let n = folk_ui::people_here(w, b.id).len();
     if n > 0 {

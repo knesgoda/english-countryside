@@ -4,6 +4,7 @@
 //!   ec-headless bench [--days N] [--out DIR]
 //!   ec-headless ladder [--sizes 100,1000,10000] [--out DIR]
 //!   ec-headless t05 [--out DIR]
+//!   ec-headless t07 [--out DIR]
 
 use ec_sim::acceptance;
 use ec_sim::fixture::{build, ACCEPTANCE_SEED, FIXTURE_NAME, FIXTURE_VERSION};
@@ -55,6 +56,7 @@ fn main() -> ExitCode {
     match args.get(1).map(String::as_str) {
         Some("acceptance") => acceptance_cmd(&out),
         Some("t05") => t05_cmd(&out),
+        Some("t07") => t07_cmd(&out),
         Some("bench") => {
             let days: u64 = arg(&args, "--days")
                 .and_then(|d| d.parse().ok())
@@ -70,7 +72,7 @@ fn main() -> ExitCode {
             ladder_cmd(&out, &sizes)
         }
         _ => {
-            eprintln!("usage: ec-headless acceptance | t05 | bench [--days N] | ladder [--sizes A,B] [--out DIR]");
+            eprintln!("usage: ec-headless acceptance | t05 | t07 | bench [--days N] | ladder [--sizes A,B] [--out DIR]");
             ExitCode::from(2)
         }
     }
@@ -163,6 +165,73 @@ fn t05_cmd(out: &Path) -> ExitCode {
     fs::write(out.join("t05_report.md"), &md).unwrap();
     print!("{md}");
     println!("\nWrote {}/t05_report.md", out.display());
+    if rep.all_pass() {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
+}
+
+fn t07_cmd(out: &Path) -> ExitCode {
+    use ec_sim::t07;
+    let t0 = Instant::now();
+    let rep = t07::run();
+    let wall = t0.elapsed();
+    let money = |p: i64| format!("£{}.{:02}", p / 100, (p % 100).abs());
+    let mut md = String::new();
+    md.push_str("# T-07 village economy\n\n");
+    md.push_str(&format!(
+        "- Fixture: {} v{}\n- Seed: 0x{:X}\n- Build: {}\n- {} days; the county road is closed at {:02}:{:02} on the first day from {} with a crate due, and reopened at {:02}:{:02}\n- Final state hash: {:016x}\n- Hourly invariant checks: {}\n- Wall time: {:.2?}\n\n",
+        t07::T07_NAME,
+        t07::T07_VERSION,
+        rep.seed,
+        build_id(),
+        t07::T07_DAYS,
+        t07::CLOSED_AT.0,
+        t07::CLOSED_AT.1,
+        t07::CLOSURE_DAY,
+        t07::REOPENED_AT.0,
+        t07::REOPENED_AT.1,
+        rep.final_hash,
+        rep.hourly_checks,
+        wall
+    ));
+    md.push_str("| Result | Check | Detail |\n|---|---|---|\n");
+    for c in &rep.checks {
+        md.push_str(&format!(
+            "| {} | {} | {} |\n",
+            if c.pass { "PASS" } else { "FAIL" },
+            c.name,
+            c.detail.replace('|', "/")
+        ));
+    }
+    md.push_str("\n## Player actions\n\n");
+    for p in &rep.player_actions {
+        md.push_str(&format!("- {p}\n"));
+    }
+    md.push_str("\n## The held crate\n\n```\n");
+    for l in &rep.held_crate {
+        md.push_str(l);
+        md.push('\n');
+    }
+    md.push_str("```\n\n## Wages for time worked\n\n");
+    md.push_str("| Payday | Employee | Minutes at work in shift | Paid | Expected |\n|---|---|---|---|---|\n");
+    for (day, who, mins, paid, want) in &rep.wage_rows {
+        md.push_str(&format!(
+            "| day {day} | {who} | {mins} | {} | {} |\n",
+            money(*paid),
+            money(*want)
+        ));
+    }
+    md.push_str("\n## Books at the end\n\n```\n");
+    for l in &rep.books {
+        md.push_str(l);
+        md.push('\n');
+    }
+    md.push_str("```\n");
+    fs::write(out.join("t07_report.md"), &md).unwrap();
+    print!("{md}");
+    println!("\nWrote {}/t07_report.md", out.display());
     if rep.all_pass() {
         ExitCode::SUCCESS
     } else {

@@ -67,6 +67,18 @@ pub enum Event {
     },
     /// Periodic check for households arriving from the region.
     SettlementTick,
+    /// Nightly economy round (20:00): shops review stock and order.
+    EconomyDay {
+        day: u64,
+    },
+    /// Weekly payday (Friday 18:00): wages, pensions, rent, tax, rates.
+    Payday {
+        day: u64,
+    },
+    /// The wholesaler's wagon leaves an ordered crate at the county road.
+    ConsignmentDue {
+        order: OrderId,
+    },
 }
 
 impl Persist for Event {
@@ -128,6 +140,18 @@ impl Persist for Event {
                 e.put(repair)
             }
             Event::SettlementTick => e.tag("settle"),
+            Event::EconomyDay { day } => {
+                e.tag("econday");
+                e.u64(*day)
+            }
+            Event::Payday { day } => {
+                e.tag("payday");
+                e.u64(*day)
+            }
+            Event::ConsignmentDue { order } => {
+                e.tag("consign");
+                e.put(order)
+            }
         }
     }
     fn load(d: &mut Dec) -> Result<Self, DecodeError> {
@@ -162,6 +186,9 @@ impl Persist for Event {
             "repstart" => Event::RepairStart { repair: d.get()? },
             "repend" => Event::RepairEnd { repair: d.get()? },
             "settle" => Event::SettlementTick,
+            "econday" => Event::EconomyDay { day: d.u64()? },
+            "payday" => Event::Payday { day: d.u64()? },
+            "consign" => Event::ConsignmentDue { order: d.get()? },
             t => return Err(DecodeError(format!("bad event `{t}`"))),
         })
     }
@@ -435,6 +462,8 @@ pub struct World {
     pub roads: Vec<Road>,
     /// Junction, approach, movement and crossing records.
     pub junctions: Junctions,
+    /// Businesses, orders, the parish and household budgets (SYS-09).
+    pub finance: ec_sim_economy::finance::Finance,
     /// Transient human-readable trace. Not part of saved state or the hash.
     pub trace: Vec<String>,
     pub trace_enabled: bool,
@@ -452,6 +481,9 @@ pub struct World {
     /// Transient: pupils on each school's roll, kept in step with
     /// `Resident::school`; rebuilt from residents when absent.
     pub(crate) school_roll: Option<BTreeMap<PlaceId, u32>>,
+    /// Transient index: job ids by workplace. Cleared on every network change
+    /// (jobs only appear when buildings are placed).
+    pub(crate) jobs_at: std::sync::OnceLock<std::sync::Arc<BTreeMap<PlaceId, Vec<JobId>>>>,
 }
 
 /// Which graph nodes can be reached on foot from one place. Index it by
@@ -563,6 +595,9 @@ impl World {
             Event::RepairStart { repair } => self.on_repair_start(repair),
             Event::RepairEnd { repair } => self.on_repair_end(repair),
             Event::SettlementTick => self.on_settlement_tick(),
+            Event::EconomyDay { day } => self.on_economy_day(day),
+            Event::Payday { day } => self.on_payday(day),
+            Event::ConsignmentDue { order } => self.on_consignment_due(order),
         }
     }
 
@@ -711,6 +746,7 @@ impl World {
             settlement: Settlement::default(),
             roads: vec![],
             junctions: Junctions::default(),
+            finance: Default::default(),
             trace: Vec::new(),
             trace_enabled: false,
             rejected_motion: 0,
@@ -718,6 +754,7 @@ impl World {
             walk_routes: Default::default(),
             places_by_kind: Default::default(),
             school_roll: None,
+            jobs_at: Default::default(),
         };
         w.refresh_junctions();
         Ok(w)

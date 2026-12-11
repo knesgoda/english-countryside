@@ -50,3 +50,5 @@ id_type!(JunctionId, "JCT");
 id_type!(ApproachId, "APR");
 id_type!(MovementId, "MOV");
 id_type!(CrossingId, "XNG");
+id_type!(BusinessId, "BIZ");
+id_type!(OrderId, "ORD");

@@ -45,7 +45,7 @@ pub fn behaviour_for(phase: Phase) -> Option<Behaviour> {
         Phase::Grip => Behaviour::Grip,
         Phase::SourceLeavesSupport => Behaviour::SourceLeavesSupport,
         Phase::ReceivesOntoCart => Behaviour::ReceivesOntoCart,
-        Phase::Travel | Phase::Returning => Behaviour::Travel,
+        Phase::Travel | Phase::Returning | Phase::Fetching => Behaviour::Travel,
         Phase::Stop => Behaviour::Stop,
         Phase::CrateRisesFromCart => Behaviour::CrateRisesFromCart,
         Phase::SupportedAtDestination => Behaviour::CrateSupportedAtDestination,
