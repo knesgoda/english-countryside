@@ -107,7 +107,10 @@ impl World {
                                     fmt_hm(rep.end)
                                 )
                             }
-                            None => format!("{} closed", ed.label),
+                            // Flood water (SYS-13), or closed some other way.
+                            None => self
+                                .flooded_reason(&[*e], crate::geo::Mode::Cart)
+                                .unwrap_or_else(|| format!("{} closed", ed.label)),
                         }
                     })
                     .collect();

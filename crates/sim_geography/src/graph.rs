@@ -552,7 +552,8 @@ impl Graph {
     }
 
     /// Every node reachable from `from` for a mode over open edges (diagnostics
-    /// and settlement; not a path request).
+    /// and settlement; not a path request). Like routes, it keeps off ways
+    /// closed for works or under too much water for `mode`.
     pub fn reachable_from(&self, from: NodeId, mode: Mode) -> Vec<bool> {
         let mut seen = vec![false; self.nodes.len()];
         let mut stack = vec![from];
@@ -560,7 +561,7 @@ impl Graph {
         while let Some(u) = stack.pop() {
             for &eid in &self.adjacency[u.index()] {
                 let e = &self.edges[eid.index()];
-                if e.usable(mode) {
+                if e.usable(mode) && !self.flooded_for(eid, mode) {
                     let v = e.other(u);
                     if !seen[v.index()] {
                         seen[v.index()] = true;
@@ -588,7 +589,7 @@ impl Graph {
             while let Some(u) = stack.pop() {
                 for &eid in &self.adjacency[u] {
                     let e = &self.edges[eid.index()];
-                    if e.usable(mode) {
+                    if e.usable(mode) && !self.flooded_for(eid, mode) {
                         let v = e.other(NodeId(u as u32)).index();
                         if comp[v] == u32::MAX {
                             comp[v] = next;

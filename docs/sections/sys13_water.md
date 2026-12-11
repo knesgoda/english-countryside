@@ -9,7 +9,7 @@ and field conditions").
 
 Status: branch `water/brooks`, in review. Evidence: `evidence/sys13_water/t09b_report.md` (13 of
 13) and its saves, `evidence/sys13_water_ford_in_spate.png`, `evidence/sys13_water_big_flood.png`,
-`evidence/sys13_water_new_village_brook.png`. Tests: `crates/sim/tests/water.rs` (8), unit tests in
+`evidence/sys13_water_new_village_brook.png`. Tests: `crates/sim/tests/water.rs` (11), unit tests in
 `crates/sim/src/water.rs`. Run it: `cargo run --release -p ec_headless -- t09b`.
 
 ## Design
@@ -40,7 +40,13 @@ Status: branch `water/brooks`, in review. Evidence: `evidence/sys13_water/t09b_r
    graph's `under_water`, beside repairs' `closed_by`); a driver already on the road turns off before
    a flooded way ("turned off before Road 3: too deep to drive through") and goes round; a trip with
    no way round is given up, saying why ("could not go to the towns: Road 3 is under 52 cm of
-   water"). With it off, the water rises and falls just the same and stops nobody.
+   water"). Someone already on their way when the water closes a way ahead of them (after the
+   piece of road they are on) takes another way, or else turns back to where they set off and tries
+   again from there a quarter of an hour later: while the water is up that fails, saying why, and a
+   driver turned back to the towns waits there for the road home. With neither (caught between two
+   closed ways) they go on through, and it is noted on their day. Who can reach where (plans,
+   newcomers finding a home) keeps off the closed ways too. With it off, the water rises and falls
+   just the same and stops nobody.
 6. **Saved** as an optional `water` chunk: worlds made before this section, the frozen fixtures and
    every earlier report and save are byte for byte the same. Which ways the water is over is worked
    out again on load.
@@ -79,6 +85,8 @@ village street, a footbridge and Bridge Lane's bridge to the south, 6 drivers to
 - A wet winter morning (6 h of heavy rain): the ford closed to walkers at 04:30 and to vehicles at
   06:00 (29 cm over it at its deepest). Drivers went round by Bridge Lane 8 times (about 1,239 m
   instead of 391 m), never through the ford; walkers took the footbridge 77 times, never the ford.
+  Checked a minute at a time: nobody set off over, or went on to, a way the water had closed to
+  them.
 - A big flood (18 h of heavy rain): 0.83 m, 23 cm over the banks; the footbridge's ends under water
   from 15:00 to 18:30, so walkers went round by Bridge Lane; the bridge stood clear.
 - Cut off (Bridge Lane shut for repairs too): 6 drivers' trips given up, each saying why; nobody
@@ -97,5 +105,7 @@ village street, a footbridge and Bridge Lane's bridge to the south, 6 drivers to
 - Floods close ways only: no harm yet to houses, their occupants, gardens or crops, and no drainage
   or flood defences to build (PRD: "manage or mitigate"). Nobody is caught out by rising water.
 - Drivers do not slow on wet roads yet; walkers do not choose a dry way when they could.
+- Someone already on the very piece of road the water closes goes on through it (a piece of road is
+  not split at the brook, so there is nowhere on it to turn round).
 - No water quality, fish or wildlife.
 - The game view is a placeholder: flat ribbons and lines, no flow shader, ripples or reflections.

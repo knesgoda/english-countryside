@@ -764,7 +764,77 @@ impl World {
     /// changed.
     pub(crate) fn water_closures(&mut self) {
         if self.water_update_closed() {
+            self.water_trips();
             self.network_changed();
+        }
+    }
+
+    /// People already on their way when the water closes a way ahead of
+    /// them (after the piece of road they are on): another way if there is
+    /// one, else back where they set off from, to try again from there. With
+    /// neither (between two closed ways, or newcomers on their way to their
+    /// new home) they go on through it, and that is noted on their day.
+    fn water_trips(&mut self) {
+        use crate::construction::WalkFix;
+        use crate::geo::{Graph, Mode};
+        use crate::model::{Purpose, ResState};
+        if self.graph.under_water.is_empty() {
+            return;
+        }
+        let movers: Vec<ResidentId> = self
+            .residents
+            .iter()
+            .filter(|r| matches!(r.state, ResState::Walking(_) | ResState::Driving(_)))
+            .map(|r| r.id)
+            .collect();
+        if movers.is_empty() {
+            return;
+        }
+        let mode = |drive: bool| if drive { Mode::Car } else { Mode::Walk };
+        let mut g = self.graph.clone();
+        let mut care_broken: Vec<HouseholdId> = Vec::new();
+        for rid in movers {
+            let blocked = |g: &Graph, e: EdgeId, drive: bool| g.flooded_for(e, mode(drive));
+            let Some((e, fix)) = self.trip_fix(&mut g, rid, blocked, true) else {
+                continue;
+            };
+            let drive = matches!(self.resident(rid).state, ResState::Driving(_));
+            let why = self
+                .flooded_reason(&[e], mode(drive))
+                .unwrap_or_else(|| "the way ahead is under water".into());
+            let new_in = self.resident(rid).plan_day == 0;
+            let tick = self.tick;
+            let (route, to, note, back) = match fix {
+                Ok(WalkFix::Reroute(route, to)) => {
+                    (route, to, format!("took another way: {why}"), None)
+                }
+                Ok(WalkFix::TurnBack(route, to)) if !new_in => (
+                    route,
+                    to,
+                    format!("turned back: {why} and there is no other way"),
+                    Some(Purpose::TurnedBack),
+                ),
+                _ => {
+                    let note = format!("went on through: {why}, with no other way on or back");
+                    self.log(format!("{rid} {note}"));
+                    let r = &mut self.residents[rid.index()];
+                    r.exception(tick, note.clone());
+                    r.last_note = note;
+                    continue;
+                }
+            };
+            self.log(format!("{rid} {note}"));
+            match self.redirect_trip(rid, route, to, note.clone(), back) {
+                Some(h) => care_broken.push(h),
+                None if back.is_some() => self.residents[rid.index()].exception(tick, note),
+                None => {}
+            }
+        }
+        care_broken.sort();
+        care_broken.dedup();
+        for h in care_broken {
+            let t = self.tick;
+            self.schedule(t, Event::Replan { household: h });
         }
     }
 

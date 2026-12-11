@@ -269,3 +269,228 @@ fn bad_brooks_are_refused() {
     assert_ne!(w.save_string(), base);
     let _ = at(1, 0, 0);
 }
+
+/// Who can reach where agrees with the routes: a way the water has closed
+/// to cars cuts the street for them, while on foot the footbridge is still
+/// open (Codex review on PR #20).
+#[test]
+fn flood_closures_cut_connectivity_too() {
+    use ec_sim_core::ids::NodeId;
+    let s = include_str!("fixtures/v7_s19_water.ecsave");
+    let w = World::load_string(s).unwrap();
+    let node = |x: i64| {
+        NodeId(
+            w.graph
+                .nodes
+                .iter()
+                .position(|n| n.pos.x == x * 1000 && n.pos.y == 0)
+                .unwrap() as u32,
+        )
+    };
+    let (east, west) = (node(300), node(0));
+    let mut g = w.graph.clone();
+    assert!(g.route(east, west, Mode::Car).is_err());
+    assert!(!w.graph.reachable_from(east, Mode::Car)[west.index()]);
+    let comp = w.graph.components(Mode::Car);
+    assert_ne!(comp[east.index()], comp[west.index()]);
+    assert!(g.route(east, west, Mode::Walk).is_ok());
+    assert!(w.graph.reachable_from(east, Mode::Walk)[west.index()]);
+    let comp = w.graph.components(Mode::Walk);
+    assert_eq!(comp[east.index()], comp[west.index()]);
+}
+
+/// How far along their route someone on foot or at the wheel is now, mm.
+fn along(w: &World, r: &ec_sim::model::Resident) -> Option<(i64, Mode, ec_sim_core::Route)> {
+    use ec_sim::model::ResState;
+    match &r.state {
+        ResState::Walking(t) => Some((
+            w.walk_mm_at(r.id, w.tick)
+                .unwrap_or((w.tick - t.depart) as i64 * ec_sim::folk::WALK_MM_PER_TICK),
+            Mode::Walk,
+            t.route.clone(),
+        )),
+        ResState::Driving(t) => {
+            let car = w.transport.driven_by(r.id)?;
+            let m = w
+                .traffic
+                .mover(ec_sim_logistics::traffic::MoverId::Car(car))?;
+            Some((m.mm_at(w.tick), Mode::Car, t.route.clone()))
+        }
+        _ => None,
+    }
+}
+
+/// The ways after the piece of road someone is on now.
+fn ahead(w: &World, done: i64, route: &ec_sim_core::Route) -> Vec<ec_sim_core::ids::EdgeId> {
+    let mut cum = 0;
+    let mut i = 0;
+    while i + 1 < route.edges.len() && cum + w.graph.edge(route.edges[i]).length_mm <= done {
+        cum += w.graph.edge(route.edges[i]).length_mm;
+        i += 1;
+    }
+    route.edges[i + 1..].to_vec()
+}
+
+/// Brookside on the first day of winter after six hours of heavy rain from
+/// midnight, with flood harm off (people still use the ford), and Bridge
+/// Lane's bridge shut for works from `works_at` for a day, if given.
+fn wet_brookside(works_at: Option<(u64, u64)>) -> (ec_sim::brookside::Brookside, World) {
+    use ec_sim::weather::Sky;
+    let b = ec_sim::brookside::village();
+    let mut w = b.w.clone();
+    w.run_until(at(b.day, 0, 0));
+    w.submit(Command::SetWeather { on: true }).unwrap();
+    let day = ec_sim::t09b::WINTER_DAY;
+    w.run_until(at(day, 0, 0));
+    w.submit(Command::SetFloodHarm { on: false }).unwrap();
+    w.submit(Command::HoldWeather {
+        sky: Some(Sky::HeavyRain),
+    })
+    .unwrap();
+    w.run_until(at(day, 6, 0));
+    w.submit(Command::HoldWeather { sky: None }).unwrap();
+    if let Some((h, m)) = works_at {
+        w.run_until(at(day, h, m));
+        w.submit(Command::ScheduleWorks {
+            edge: b.bridge,
+            minutes: 24 * 60,
+            label: "Bridge repairs".into(),
+        })
+        .unwrap();
+    }
+    (b, w)
+}
+
+/// Step a minute at a time until someone (on foot, or driving if `drive`)
+/// has the ford ahead of the piece of road they are on.
+fn until_on_way_to_ford(
+    w: &mut World,
+    ford: ec_sim_core::ids::EdgeId,
+    drive: bool,
+) -> Vec<ec_sim_core::ids::ResidentId> {
+    let end = w.tick + 12 * TICKS_PER_HOUR;
+    while w.tick < end {
+        w.run_until(w.tick + 60);
+        let caught: Vec<_> = w
+            .residents
+            .iter()
+            .filter(|r| {
+                along(w, r).is_some_and(|(done, mode, route)| {
+                    (mode == Mode::Car) == drive && ahead(w, done, &route).contains(&ford)
+                })
+            })
+            .map(|r| r.id)
+            .collect();
+        if !caught.is_empty() {
+            return caught;
+        }
+    }
+    panic!("nobody was on their way to the ford");
+}
+
+/// Nobody has a way closed to them ahead of the piece of road they are on.
+fn nobody_heads_into_the_water(w: &World) {
+    for r in &w.residents {
+        if let Some((done, mode, route)) = along(w, r) {
+            for e in ahead(w, done, &route) {
+                assert!(
+                    !w.graph.flooded_for(e, mode),
+                    "{} would go on over {} ({:?})",
+                    r.name,
+                    w.graph.edge(e).label,
+                    mode
+                );
+            }
+        }
+    }
+}
+
+/// The water closing a way ahead of someone already on their way: they take
+/// another way (Codex review on PR #20).
+#[test]
+fn people_on_their_way_go_round() {
+    let (b, mut w) = wet_brookside(None);
+    let caught = until_on_way_to_ford(&mut w, b.ford, false);
+    w.submit(Command::SetFloodHarm { on: true }).unwrap();
+    assert!(w.water.closed.iter().any(|c| c.0 == b.ford));
+    nobody_heads_into_the_water(&w);
+    for rid in &caught {
+        let r = w.resident(*rid);
+        assert!(
+            r.last_note.starts_with("took another way: Road 3 is under"),
+            "{}: {}",
+            r.name,
+            r.last_note
+        );
+    }
+    w.run_until(w.tick + 3 * TICKS_PER_HOUR);
+    assert!(
+        w.check_invariants().is_empty(),
+        "{:?}",
+        w.check_invariants()
+    );
+}
+
+/// With no other way, a driver on the way out turns back home, then tries
+/// again and is told why; one coming home turns back to the towns and waits
+/// there for the road home. Nobody goes on over the water.
+#[test]
+fn drivers_with_no_other_way_turn_back() {
+    use ec_sim::model::{Purpose, ResState};
+    // Setting off for the towns in the morning.
+    let (b, mut w) = wet_brookside(Some((6, 0)));
+    let caught = until_on_way_to_ford(&mut w, b.ford, true);
+    w.submit(Command::SetFloodHarm { on: true }).unwrap();
+    nobody_heads_into_the_water(&w);
+    let rid = caught[0];
+    let home = w.resident(rid).home;
+    match &w.resident(rid).state {
+        ResState::Driving(t) => {
+            assert_eq!(t.purpose, Purpose::TurnedBack);
+            assert_eq!(t.to, home);
+        }
+        s => panic!("{s:?}"),
+    }
+    assert!(w
+        .resident(rid)
+        .last_note
+        .starts_with("turned back: Road 3 is under"));
+    w.run_until(w.tick + TICKS_PER_HOUR);
+    assert_eq!(w.resident(rid).state, ResState::At(home));
+    assert!(w
+        .resident(rid)
+        .exceptions
+        .iter()
+        .any(|(_, n)| n.starts_with("could not go to the towns: Road 3 is under")));
+    assert!(
+        w.check_invariants().is_empty(),
+        "{:?}",
+        w.check_invariants()
+    );
+
+    // Coming home from the towns in the afternoon.
+    let (b, mut w) = wet_brookside(Some((14, 0)));
+    let caught = until_on_way_to_ford(&mut w, b.ford, true);
+    w.submit(Command::SetFloodHarm { on: true }).unwrap();
+    nobody_heads_into_the_water(&w);
+    let rid = caught[0];
+    let towns = w.transport.region.unwrap();
+    match &w.resident(rid).state {
+        ResState::Driving(t) => {
+            assert_eq!(t.purpose, Purpose::TurnedBack);
+            assert_eq!(t.to, towns);
+        }
+        s => panic!("{s:?}"),
+    }
+    w.run_until(w.tick + TICKS_PER_HOUR);
+    assert_eq!(w.resident(rid).state, ResState::At(towns));
+    assert!(w
+        .resident(rid)
+        .last_note
+        .starts_with("waiting in the towns: Road 3 is under"));
+    assert!(
+        w.check_invariants().is_empty(),
+        "{:?}",
+        w.check_invariants()
+    );
+}

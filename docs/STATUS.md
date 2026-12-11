@@ -11,12 +11,12 @@ Branch `water/brooks`. Design, numbers, limits and evidence: `docs/sections/sys1
    built in a brook.
 3. Flood harm (`SetFloodHarm`, on in a new game village): 3 cm of water closes a way to people on
    foot, 15 cm to vehicles (gov.uk and Environment Agency figures); routes go round, drivers turn off
-   before it, trips with no way round are given up saying why. It opens again when the water goes
-   down. Off, the water stops nobody.
+   before it, trips with no way round are given up saying why, and people already on their way go
+   another way or turn back. It opens again when the water goes down. Off, the water stops nobody.
 4. The game shows the brook, the flooded meadow, water over the ways and a post where a way is
    closed; a new village starts with Mill Brook along the south of the map.
 5. `ec_headless t09b`: 13 of 13 (20 villager years of the brook, and Brookside, 102 people either side
-   of it, through a wet winter morning, a big flood and being cut off). 8 new tests. Every earlier
+   of it, through a wet winter morning, a big flood and being cut off). 11 new tests. Every earlier
    report and save unchanged.
 
 Not yet: floods harming houses, people or crops; drainage and flood defences; ponds and rivers.

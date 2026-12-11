@@ -396,10 +396,12 @@ impl World {
         {
             let r = &mut self.residents[rid.index()];
             r.state = ResState::At(to);
-            // The step this trip fulfils: planned to set off by now.
+            // The step this trip fulfils: planned to set off by now (not
+            // when they only came back to where they set off).
             if let Some(s) = r
                 .itinerary
                 .iter_mut()
+                .filter(|_| purpose != Purpose::TurnedBack)
                 .find(|s| s.done.is_none() && s.dest == to && s.at <= depart)
             {
                 s.done = Some(tick);
@@ -411,6 +413,24 @@ impl World {
         // road can send a leaver home with a different purpose).
         if purpose == Purpose::Leaving || self.life.is_leaving(rid) {
             self.finish_leaving(rid, to);
+            return;
+        }
+        // Turned back by flood water (SYS-13): back where they set off, they
+        // try the same leg again in a quarter of an hour. While the water is
+        // up it fails, saying why (or, in the towns, they wait there for the
+        // road home); once another way opens or the water goes down, they go.
+        if purpose == Purpose::TurnedBack {
+            let r = &self.residents[rid.index()];
+            let (stamp, idx) = (r.plan_gen, r.plan_idx);
+            let t = tick + 15 * MIN;
+            self.schedule(
+                t,
+                Event::Depart {
+                    resident: rid,
+                    stamp,
+                    idx,
+                },
+            );
             return;
         }
         let place = self.place(to).clone();

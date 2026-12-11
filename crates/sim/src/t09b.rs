@@ -159,31 +159,127 @@ fn closed_at(w: &World, e: EdgeId, bit: u8, t: Tick) -> bool {
         .any(|c| c.edge == e && c.bit == bit && c.from < t && c.to.is_none_or(|to| t < to))
 }
 
+/// The water's closure bit for someone on `e` (driving or on foot).
+fn bit_for(w: &World, e: EdgeId, drive: bool) -> u8 {
+    let kind = w.graph.edge(e).kind;
+    if drive && matches!(kind, EdgeKind::Street | EdgeKind::ServiceLane) {
+        WATER_WHEELS
+    } else {
+        WATER_WALK
+    }
+}
+
+/// Which piece of `route` someone `done` mm along it is on.
+fn piece_of(w: &World, route: &ec_sim_core::Route, done: i64) -> usize {
+    let mut cum = 0;
+    let mut i = 0;
+    while i + 1 < route.edges.len() && cum + w.graph.edge(route.edges[i]).length_mm <= done {
+        cum += w.graph.edge(route.edges[i]).length_mm;
+        i += 1;
+    }
+    i
+}
+
+/// People already on their way when the water closed a way ahead of them.
+fn on_way_text(v: &[String]) -> String {
+    match v.first() {
+        None => String::new(),
+        Some(f) => format!(
+            " {} {} already on their way when the water closed a way ahead of them went another way or turned back (for example {f}).",
+            v.len(),
+            if v.len() == 1 { "person" } else { "people" }
+        ),
+    }
+}
+
+/// What a watch saw.
+struct Watched {
+    /// Trips over or round the brook.
+    cross: Vec<Crossing>,
+    /// Anyone who set off over, or went on to, a way the water had closed
+    /// to them.
+    wrong: Vec<String>,
+    /// Trips started.
+    trips: usize,
+    /// Trips given up because of the water, saying why.
+    gave_up: Vec<String>,
+    /// People already on their way when the water closed a way ahead of
+    /// them: what they did.
+    on_way: Vec<String>,
+}
+
 /// Everyone's trips started between now and `end`, a minute at a time:
-/// those over or round the brook, and any set off over a way the water had
-/// closed to them.
-#[allow(clippy::type_complexity)]
-fn watch(
-    w: &mut World,
-    end: Tick,
-    b: &Brookside,
-) -> (Vec<Crossing>, Vec<String>, usize, Vec<String>) {
+/// those over or round the brook, any set off over a way the water had
+/// closed to them, and anyone who went on to such a way on the way.
+fn watch(w: &mut World, end: Tick, b: &Brookside) -> Watched {
     let mut seen: BTreeSet<(ResidentId, Tick)> = BTreeSet::new();
     let mut gave_up: BTreeSet<(Tick, ResidentId, String)> = BTreeSet::new();
+    let mut on_way: BTreeSet<(Tick, ResidentId, String)> = BTreeSet::new();
+    let mut pieces: std::collections::BTreeMap<ResidentId, (Tick, usize)> = Default::default();
     let from = w.tick;
     let mut out = Vec::new();
     let mut wrong = Vec::new();
     let mut trips = 0;
     let lane: Vec<EdgeId> = bridge_lane(w);
     while w.tick < end {
+        let prev = w.tick;
         let to = (w.tick + MIN).min(end);
         w.run_until(to);
         for r in &w.residents {
             for (t, n) in &r.exceptions {
-                if *t >= from && n.contains("under") {
+                if *t >= from
+                    && n.contains("under")
+                    && (n.starts_with("could not go") || n.starts_with("waiting in"))
+                {
                     gave_up.insert((*t, r.id, format!("{} {}: {n}", fmt_hm(*t), r.name)));
                 }
             }
+            let n = &r.last_note;
+            if n.starts_with("took another way:")
+                || n.starts_with("turned back:")
+                || n.starts_with("went on through:")
+            {
+                if let Some(t) = r.state.trip().map(|t| t.depart) {
+                    on_way.insert((t, r.id, format!("{}: {n}", r.name)));
+                }
+            }
+        }
+        // On the way: every piece of road gone on to since the last look
+        // was open to them then.
+        for r in &w.residents {
+            let (drive, trip) = match &r.state {
+                ResState::Walking(tr) => (false, tr),
+                ResState::Driving(tr) => (true, tr),
+                _ => {
+                    pieces.remove(&r.id);
+                    continue;
+                }
+            };
+            let done = if drive {
+                w.transport
+                    .driven_by(r.id)
+                    .and_then(|c| w.traffic.mover(ec_sim_logistics::traffic::MoverId::Car(c)))
+                    .map(|m| m.mm_at(w.tick))
+            } else {
+                w.walk_mm_at(r.id, w.tick)
+            }
+            .unwrap_or((w.tick - trip.depart) as i64 * crate::folk::WALK_MM_PER_TICK);
+            let i = piece_of(w, &trip.route, done);
+            if let Some(&(d, was)) = pieces.get(&r.id) {
+                if d == trip.depart {
+                    for e in trip.route.edges.iter().take(i + 1).skip(was + 1) {
+                        if closed_at(w, *e, bit_for(w, *e, drive), prev) {
+                            wrong.push(format!(
+                                "{} went on to {} on the way, at about {} (closed to them)",
+                                r.name,
+                                w.graph.edge(*e).label,
+                                fmt_hm(w.tick)
+                            ));
+                        }
+                    }
+                }
+            }
+            pieces.insert(r.id, (trip.depart, i));
         }
         for r in &w.residents {
             let (by, trip) = match &r.state {
@@ -196,14 +292,7 @@ fn watch(
             }
             trips += 1;
             for e in &trip.route.edges {
-                let kind = w.graph.edge(*e).kind;
-                let bit =
-                    if by == "by car" && matches!(kind, EdgeKind::Street | EdgeKind::ServiceLane) {
-                        WATER_WHEELS
-                    } else {
-                        WATER_WALK
-                    };
-                if closed_at(w, *e, bit, trip.depart) {
+                if closed_at(w, *e, bit_for(w, *e, by == "by car"), trip.depart) {
                     wrong.push(format!(
                         "{} set off {by} at {} over {} (closed to them)",
                         r.name,
@@ -233,12 +322,13 @@ fn watch(
             });
         }
     }
-    (
-        out,
+    Watched {
+        cross: out,
         wrong,
         trips,
-        gave_up.into_iter().map(|x| x.2).collect(),
-    )
+        gave_up: gave_up.into_iter().map(|x| x.2).collect(),
+        on_way: on_way.into_iter().map(|x| x.2).collect(),
+    }
 }
 
 /// Bridge Lane's sections (south of the village, y = -80 m).
@@ -564,7 +654,13 @@ pub fn run() -> T09bReport {
     let mut wm = base.clone();
     rain(&mut wm, 6);
     let peak_from = wm.tick;
-    let (cross, wrong, trips, _) = watch(&mut wm, at(WINTER_DAY, 23, 0), &p);
+    let Watched {
+        cross,
+        wrong,
+        trips,
+        on_way,
+        ..
+    } = watch(&mut wm, at(WINTER_DAY, 23, 0), &p);
     let cars_round = cross
         .iter()
         .filter(|c| c.by == "by car" && c.way == "round by Bridge Lane")
@@ -635,7 +731,7 @@ pub fn run() -> T09bReport {
             && wrong.is_empty()
             && wm.check_invariants().is_empty(),
         format!(
-            "Six hours of heavy rain from midnight (24 mm) on the first day of winter. From {} the water over the ford was too deep for people on foot (3 cm or more), and from {} too deep to drive through (15 cm); at its deepest it had {} over it, the brook {} deep (its banks are {}). From {} to 23:00, {trips} trips were made: drivers to and from the towns went round by Bridge Lane {cars_round} times (about {} m each way instead of about {} m through the ford) and through the ford {cars_ford} times; people on foot crossed by the footbridge {feet_bridge} times and through the ford {feet_ford}. Nobody set off over a way the water had closed to them{}.",
+            "Six hours of heavy rain from midnight (24 mm) on the first day of winter. From {} the water over the ford was too deep for people on foot (3 cm or more), and from {} too deep to drive through (15 cm); at its deepest it had {} over it, the brook {} deep (its banks are {}). From {} to 23:00, {trips} trips were made: drivers to and from the towns went round by Bridge Lane {cars_round} times (about {} m each way instead of about {} m through the ford) and through the ford {cars_ford} times; people on foot crossed by the footbridge {feet_bridge} times and through the ford {feet_ford}. Nobody set off over a way the water had closed to them, or went on to one on the way{}.{}",
             wm.water.closures.iter().find(|c| c.edge == p.ford && c.bit == WATER_WALK).map(|c| fmt_clock(c.from)).unwrap_or_default(),
             shut_at.map(fmt_clock).unwrap_or_default(),
             fmt_mm(wm.water.closures.iter().filter(|c| c.edge == p.ford && c.bit == WATER_WALK).map(|c| c.deepest_mm).max().unwrap_or(0)),
@@ -644,14 +740,20 @@ pub fn run() -> T09bReport {
             fmt_clock(peak_from),
             extra,
             avg(&usual),
-            if wrong.is_empty() { String::new() } else { format!(": {}", wrong.join("; ")) }
+            if wrong.is_empty() { String::new() } else { format!(": {}", wrong.join("; ")) },
+            on_way_text(&on_way)
         ),
     ));
 
     // 8. The big flood: eighteen hours of heavy rain.
     let mut bf = base.clone();
     rain(&mut bf, 18);
-    let (cross2, wrong2, _, _) = watch(&mut bf, at(WINTER_DAY, 23, 0), &p);
+    let Watched {
+        cross: cross2,
+        wrong: wrong2,
+        on_way: on_way2,
+        ..
+    } = watch(&mut bf, at(WINTER_DAY, 23, 0), &p);
     let fb_shut = bf
         .water
         .closures
@@ -742,12 +844,13 @@ pub fn run() -> T09bReport {
         "A big flood: the footbridge is cut and people on foot go round too",
         bf_peak > b0.bank_mm && fb_shut.is_some() && walk_fb == 0 && wrong2.is_empty() && bf.check_invariants().is_empty(),
         format!(
-            "Eighteen hours of heavy rain from midnight (72 mm, far more than the brook saw in twenty years of weather). The brook rose to {} ({} over its banks); from {} to {} the water was over the footbridge's ends on the meadow, so people on foot went round by Bridge Lane ({walk_round} trips), and nobody crossed by the footbridge meanwhile. Bridge Lane's bridge stood clear. Nobody set off over a way the water had closed to them{}. See the hours below.",
+            "Eighteen hours of heavy rain from midnight (72 mm, far more than the brook saw in twenty years of weather). The brook rose to {} ({} over its banks); from {} to {} the water was over the footbridge's ends on the meadow, so people on foot went round by Bridge Lane ({walk_round} trips), and nobody crossed by the footbridge meanwhile. Bridge Lane's bridge stood clear. Nobody set off over a way the water had closed to them, or went on to one on the way{}.{} See the hours below.",
             m1(bf_peak),
             m1(bf_peak - b0.bank_mm),
             fb_shut.map(fmt_clock).unwrap_or_default(),
             reopened.map(fmt_clock).unwrap_or_else(|| "the end of the day".into()),
-            if wrong2.is_empty() { String::new() } else { format!(": {}", wrong2.join("; ")) }
+            if wrong2.is_empty() { String::new() } else { format!(": {}", wrong2.join("; ")) },
+            on_way_text(&on_way2)
         ),
     ));
 
@@ -760,7 +863,13 @@ pub fn run() -> T09bReport {
         label: "Bridge repairs".into(),
     })
     .expect("works");
-    let (cross3, wrong3, _, fails) = watch(&mut co, at(WINTER_DAY + 1, 18, 0), &p);
+    let Watched {
+        cross: cross3,
+        wrong: wrong3,
+        gave_up: fails,
+        on_way: on_way3,
+        ..
+    } = watch(&mut co, at(WINTER_DAY + 1, 18, 0), &p);
     // While the works are on and the water is over the ford and the
     // footbridge, nobody gets across at all.
     let works = (at(WINTER_DAY, 18, 0), at(WINTER_DAY + 1, 18, 0));
@@ -790,11 +899,12 @@ pub fn run() -> T09bReport {
         "Cut off: trips across fail, saying why, and nobody crosses",
         !fails.is_empty() && crossed_while_cut == 0 && wrong3.is_empty() && co.check_invariants().is_empty(),
         format!(
-            "The same flood with Bridge Lane's bridge shut for repairs from 18:00 for a day: for vehicles the village is cut in two until the works end, the ford staying too deep to drive through. {} trips across were given up, {drivers_failed} of them drivers bound for the towns, each saying why (for example \"{}\"); people on foot had the footbridge again once the water was off its ends (from {}). Nobody crossed a way the water had closed to them{}, and nobody appeared on the other side without going there.",
+            "The same flood with Bridge Lane's bridge shut for repairs from 18:00 for a day: for vehicles the village is cut in two until the works end, the ford staying too deep to drive through. {} trips across were given up, {drivers_failed} of them drivers bound for the towns, each saying why (for example \"{}\"); people on foot had the footbridge again once the water was off its ends (from {}). Nobody crossed a way the water had closed to them, setting off or on the way{}, and nobody appeared on the other side without going there.{}",
             fails.len(),
             fails.first().map(|f| f.split(": ").skip(1).collect::<Vec<_>>().join(": ")).unwrap_or_default(),
             fb_open.map(fmt_clock).unwrap_or_default(),
-            if wrong3.is_empty() { String::new() } else { format!(" ({})", wrong3.join("; ")) }
+            if wrong3.is_empty() { String::new() } else { format!(" ({})", wrong3.join("; ")) },
+            on_way_text(&on_way3)
         ),
     ));
 
@@ -973,6 +1083,6 @@ pub fn markdown(rep: &T09bReport, build: &str, wall: &str) -> String {
     for n in &rep.notes {
         md.push_str(&format!("- {n}\n"));
     }
-    md.push_str("- Not yet (later sections): water in houses and people moving out, crops and fields under water, drains, culverts and flood defences, brooks joining, the flood plain holding back water, someone already on their way through water that has just reached the limit (they go on), thunderstorms.\n");
+    md.push_str("- Not yet (later sections): water in houses and people moving out, crops and fields under water, drains, culverts and flood defences, brooks joining, the flood plain holding back water, someone already on the very piece of road the water closes turning round before it (they go on through), thunderstorms.\n");
     md
 }
