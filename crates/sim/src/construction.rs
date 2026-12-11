@@ -1020,37 +1020,49 @@ impl World {
         }
         // The county bus: a bus in the village must not be on the road, must
         // still have a road back to the towns, and must still reach the stop
-        // of everyone on board.
+        // of everyone on board. A bus still coming from the towns (off the
+        // map) must still reach the stop of everyone on board from the
+        // county boundary.
         if self.bus.enabled {
             let boundary = self.bus_times().boundary;
             for r in &self.bus.runs {
-                if !matches!(
+                let on_map = matches!(
                     r.phase,
                     RunPhase::Driving | RunPhase::AtStop | RunPhase::Held
-                ) {
+                );
+                let coming = matches!(r.phase, RunPhase::HeldInTowns | RunPhase::ToBoundary);
+                if !on_map && !coming {
                     continue;
                 }
-                if let Some(leg) = &r.leg {
-                    if leg.route.edges.iter().any(|e| edges.contains(e)) {
+                let from = if on_map {
+                    if let Some(leg) = &r.leg {
+                        if leg.route.edges.iter().any(|e| edges.contains(e)) {
+                            return Err(format!(
+                                "the county bus ({}) is on {}; wait a minute for it to pass",
+                                r.bus, road.name
+                            ));
+                        }
+                    }
+                    let from = r
+                        .leg
+                        .as_ref()
+                        .map(|l| *l.route.nodes.last().unwrap())
+                        .unwrap_or(r.at);
+                    let back = boundary
+                        .is_some_and(|b| g.route_through_closures(from, b, Mode::Car).is_some());
+                    if !back {
                         return Err(format!(
-                            "the county bus ({}) is on {}; wait a minute for it to pass",
-                            r.bus, road.name
+                            "the county bus ({}) would have no road back to the towns; wait until it has gone",
+                            r.bus
                         ));
                     }
-                }
-                let from = r
-                    .leg
-                    .as_ref()
-                    .map(|l| *l.route.nodes.last().unwrap())
-                    .unwrap_or(r.at);
-                let back = boundary
-                    .is_some_and(|b| g.route_through_closures(from, b, Mode::Car).is_some());
-                if !back {
-                    return Err(format!(
-                        "the county bus ({}) would have no road back to the towns; wait until it has gone",
-                        r.bus
-                    ));
-                }
+                    from
+                } else {
+                    match boundary {
+                        Some(b) => b,
+                        None => continue,
+                    }
+                };
                 let lost = r
                     .riders
                     .iter()
@@ -1064,9 +1076,15 @@ impl World {
                     })
                     .count();
                 if lost > 0 {
-                    return Err(format!(
-                        "{lost} people on the county bus would not get to their stop; wait until it has gone"
-                    ));
+                    return Err(if on_map {
+                        format!(
+                            "{lost} people on the county bus would not get to their stop; wait until it has gone"
+                        )
+                    } else {
+                        format!(
+                            "{lost} people on the county bus coming from the towns would not get to their stop; wait until they are home"
+                        )
+                    });
                 }
             }
         }

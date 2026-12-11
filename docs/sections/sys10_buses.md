@@ -48,8 +48,8 @@ replanning) before rail.
    parent who takes the bus is still planned to collect the children from school on time, or the care is
    handed to someone else when the bus cannot get them back.
 8. **Road edits.** Removing a road is refused while the bus is on it, while a bus out on its run would have
-   no road back to the towns, while riders would not get to their stop, or while someone at work in the
-   towns by bus would have no bus home. Commuters whose stop is no longer served give up their posts with a
+   no road back to the towns, while riders would not get to their stop (including riders on a bus still on
+   its way from the towns), or while someone at work in the towns by bus would have no bus home. Commuters whose stop is no longer served give up their posts with a
    reason.
 9. **Builder.** The bus is drawn as a green box facing along the road, moving or standing at the stop;
    riders are not drawn as people while on board; people waiting are drawn spread along the kerb. Stop panel: the next buses at this stop,
@@ -67,11 +67,12 @@ replanning) before rail.
 
 ## Evidence
 
-- `crates/sim/tests/bus.rs` (10 tests): with no car she takes the bus to work and home again (fare, wages,
+- `crates/sim/tests/bus.rs` (11 tests): with no car she takes the bus to work and home again (fare, wages,
   ledger, timings); with no stop and no car she keeps looking; a full bus leaves people waiting and the
   company adds a bus; with the road closed the bus cannot come and she goes home (missed work, replanned);
   a stop the bus cannot reach is skipped and the people there are told; a save on the bus continues
-  identically; a road with the bus on it cannot be removed until it has passed; people at work in the towns
+  identically; a road with the bus on it cannot be removed until it has passed; people on the bus home keep their stop
+  while the bus is still beyond the map (a review finding); people at work in the towns
   keep their bus home; a parent who takes the bus still collects the children; a month of bus commuting
   keeps every check.
 - `evidence/sys08/life_report.md`: the ten-year run now builds one bus stop beside the spine street. All 38

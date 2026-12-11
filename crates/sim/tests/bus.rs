@@ -484,6 +484,38 @@ fn people_at_work_in_the_towns_keep_their_bus_home() {
 }
 
 #[test]
+fn people_on_the_bus_home_keep_their_stop_while_it_is_beyond_the_map() {
+    let (mut w, _) = bus_village(50);
+    let (ann, home) = newcomer(&mut w, -30, "Ward", "Ann", 10_000);
+    run_checked(&mut w, at(2, 12, 0));
+    // On the afternoon bus home, still on the way from the towns to the
+    // county boundary.
+    run_until_that(&mut w, at(2, 23, 0), |w| {
+        riding(w, ann)
+            .and_then(|b| w.bus.run_of_bus(b))
+            .is_some_and(|r| r.phase == RunPhase::ToBoundary)
+    });
+    let stop = match w.resident(ann).state {
+        ResState::Riding { to, .. } => to,
+        _ => unreachable!(),
+    };
+    assert!(!w.is_region(stop));
+    // The stretch of Main Street from the county junction carries the bus to
+    // her stop: it cannot go while she is on her way home.
+    let road = t05::road_between(&w, t05::COUNTY_JUNCTION.1, (20, 0)).unwrap();
+    let e = w.preview_remove_road(road).unwrap_err();
+    assert!(e.contains("coming from the towns"), "{e}");
+    // Once she is home it can, and she gives up the post.
+    run_until_that(&mut w, at(2, 23, 0), |w| {
+        w.resident(ann).state == ResState::At(home)
+    });
+    let rep = w.preview_remove_road(road).unwrap();
+    assert_eq!(rep.commutes_lost, vec![ann]);
+    w.submit(Command::RemoveRoad { road }).unwrap();
+    run_checked(&mut w, at(3, 20, 0));
+}
+
+#[test]
 fn a_parent_who_takes_the_bus_still_collects_the_children() {
     let (mut w, _) = bus_village(49);
     let home = cottage(&mut w, -30);

@@ -12,11 +12,11 @@ Branch `sys10/buses`. Design, numbers and evidence: `docs/sections/sys10_buses.m
    after 75 minutes people give up, walk home, miss work and the family replans.
 3. Job seekers with no car can take posts in the towns by bus. The planner and the care scheduler use the
    bus timetable, so a parent on the bus still collects the children.
-4. Road removal is refused while the bus, its riders or someone at work in the towns by bus would be cut
-   off. Buses and riders are checked every tick with the other invariants. New optional save chunk `bus`.
+4. Road removal is refused while the bus, its riders (also on a bus still on its way from the towns) or
+   someone at work in the towns by bus would be cut off. Buses and riders are checked every tick with the other invariants. New optional save chunk `bus`.
 5. Builder: the bus drawn on the road and at the stop, people waiting at the stop, a stop panel, "on the
    county bus ..." in the person panel, bus lines in the village and house panels.
-6. 10 new tests. T-05 15 of 15, T-07 14 of 14, frozen G0 fixture unchanged (9dbdd319df11ba21). The ten-year
+6. 11 new tests. T-05 15 of 15, T-07 14 of 14, frozen G0 fixture unchanged (9dbdd319df11ba21). The ten-year
    run now fills all 38 posts in the towns in year 1 (17 by year 10 with cars only), with nobody left
    behind and every invariant passing. Ladder: `ladder_sys10_buses.md` (unchanged; no stops in ladder towns).
 
