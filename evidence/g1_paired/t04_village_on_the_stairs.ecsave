@@ -3,7 +3,7 @@ meta 31 8102df963abbd8e9
 geography 11417 6f8c786f56a8ed42
 built 8563 d088750d83422c44
 economy 13532 6a5da0aafb8b02a3
-folk 37319 7fd2f5aa77e32666
+folk 37469 e86b5a29f32e72f8
 logistics 2732 0e972d9a8ff14057
 journal 4099 0907007c1df7aba3
 events 2517 05362e43ecf52412
@@ -1470,7 +1470,7 @@ DayLog 0 0 0 0 0 0
 1
 Resident2 73 "Daisy%20Quarrie 34 35 40 - at 40 2 Activity2 124740 39 2 0
 Activity2 125706 40 0 0
-2 0 1 "did%20not%20go%20to%20Village%20shop%202:%20stayed%20with%20Alice%20Quarrie 2 Traits 8 9 7
+2 0 1 "looking%20for%20work,%20but%20nobody%20else%20could%20look%20after%20Alice%20Quarrie%20in%20the%20day%20(no%20school%20place) 2 Traits 8 9 7
 2 Kin 74 1
 Kin 75 1
 1 - 114960 2 Step 124740 39 2 - - "
@@ -1506,7 +1506,7 @@ DayLog 1 0 0 0 0 0
 1
 Resident2 76 "Jack%20Lacey 32 36 41 - at 41 2 Activity2 124620 39 2 0
 Activity2 125590 41 0 0
-2 0 1 "did%20not%20go%20to%20Village%20shop%202:%20stayed%20with%20Hazel%20Lacey 2 Traits 9 7 5
+2 0 1 "looking%20for%20work,%20but%20nobody%20else%20could%20look%20after%20Hazel%20Lacey%20in%20the%20day%20(no%20school%20place) 2 Traits 9 7 5
 2 Kin 77 1
 Kin 78 1
 1 - 114000 2 Step 124620 39 2 - - "
@@ -1590,7 +1590,7 @@ DayLog 0 0 0 0 0 0
 1
 Resident2 83 "Joan%20Lacey 30 38 43 - at 43 2 Activity2 123900 39 2 0
 Activity2 124880 43 0 0
-2 0 1 "did%20not%20go%20to%20Village%20shop%202:%20stayed%20with%20Amos%20Lacey 2 Traits 5 1 1
+2 0 1 "looking%20for%20work,%20but%20nobody%20else%20could%20look%20after%20Amos%20Lacey%20in%20the%20day%20(no%20school%20place) 2 Traits 5 1 1
 1 Kin 84 1
 1 - 112080 2 Step 123900 39 2 - - "
 Step 124880 43 0 - - "

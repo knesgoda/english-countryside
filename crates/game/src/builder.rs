@@ -193,6 +193,11 @@ pub fn run(out_dir: PathBuf, start: Start) {
         }
     }
     w.trace_enabled = false;
+    if !loaded && matches!(start, Start::Blank | Start::Families) {
+        // People see a GP in a new village (SYS-11); the T-11 playtest kit
+        // keeps the world its players were given.
+        let _ = w.submit(Command::SetHealthcare { on: true });
+    }
     if !loaded && recording.is_none() {
         w.run_until(w.tick.max(at(1, 7, 0)));
     }
@@ -2064,6 +2069,9 @@ fn building_text(w: &SimWorld, b: u32) -> String {
                 (PlaceKind::Home, Some(h)) => format!("{} ({} people)", h.name, h.members.len()),
                 (PlaceKind::Home, None) => "empty".into(),
                 (PlaceKind::BusStop, _) => format!("\n  {}", w.stop_lines(p.id).join("\n  ")),
+                (PlaceKind::Surgery, _) => {
+                    format!("\n  {}", w.surgery_lines(p.id).join("\n  "))
+                }
                 _ => {
                     let jobs: Vec<String> = w
                         .jobs

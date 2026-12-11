@@ -103,12 +103,14 @@ pub enum PlaceKind {
     Region,
     /// Where the county bus calls.
     BusStop,
+    /// A doctors' surgery (SYS-11): GP appointments.
+    Surgery,
 }
-persist_unit_enum!(PlaceKind { Home = 0, Shop = 1, Depot = 2, Pub = 3, PostOffice = 4, School = 5, Farm = 6, Church = 7, Gateway = 8, Workshop = 9, Region = 10, BusStop = 11 });
+persist_unit_enum!(PlaceKind { Home = 0, Shop = 1, Depot = 2, Pub = 3, PostOffice = 4, School = 5, Farm = 6, Church = 7, Gateway = 8, Workshop = 9, Region = 10, BusStop = 11, Surgery = 12 });
 
 impl PlaceKind {
     /// How many kinds there are (for tables indexed by kind).
-    pub const COUNT: usize = PlaceKind::BusStop as usize + 1;
+    pub const COUNT: usize = PlaceKind::Surgery as usize + 1;
 }
 
 /// A destination residents can travel to: one unit entered through one access.

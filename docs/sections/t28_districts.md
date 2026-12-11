@@ -5,7 +5,7 @@ cross-partition handoff, crash-safe checkpoints and the first budgets. G1 asks f
 travel and exact resident state in the paired worlds". G2 asks for reconciled transfers and ledger,
 consistent time and access, and recovery after interruption.
 
-Status: branch `g1/t28-districts`, in review. Evidence: `evidence/t28/t28_report.md`. Tests:
+Status: merged to main (PR #13). Evidence: `evidence/t28/t28_report.md`. Tests:
 `crates/sim/tests/districts.rs`.
 
 ## Why this slice next

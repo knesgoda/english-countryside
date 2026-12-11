@@ -151,6 +151,10 @@ fn chunks(w: &World) -> Vec<(&'static str, String)> {
         e.nl();
         out.push(("dogs", e.finish()));
     }
+    // Optional: only worlds where people see a GP (SYS-11).
+    if crate::health::wanted(w) {
+        out.push(("health", crate::health::save_chunk(w)));
+    }
     // Optional: only worlds split into districts (T-28).
     if w.partitions.cell_mm != 0 {
         out.push(("districts", crate::partition::save_chunk(w)));
@@ -337,6 +341,10 @@ impl World {
             Some(body) => Dec::new(body).vec()?,
             None => Vec::new(),
         };
+        let health = match bodies.get("health") {
+            Some(body) => crate::health::load_chunk(body)?,
+            None => Default::default(),
+        };
         let (partitions, district_checks) = match bodies.get("districts") {
             Some(body) => crate::partition::load_chunk(body)?,
             None => (Default::default(), vec![]),
@@ -376,6 +384,7 @@ impl World {
             contact,
             dogs,
             partitions,
+            health,
             trace: Vec::new(),
             trace_enabled: false,
             rejected_motion: 0,
