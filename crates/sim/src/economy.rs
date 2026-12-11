@@ -1260,8 +1260,18 @@ impl World {
                 money(shop.price_p),
                 money(biz.retail.as_ref().map_or(WHOLESALE_P, |r| r.wholesale_p))
             ));
+            let held = self
+                .shipments
+                .iter()
+                .find(|sh| sh.shop == s && sh.committed_at.is_none() && sh.blocked.is_some());
             if shelf == 0 {
                 out.push(format!("Shelf empty: {}", self.shortage_reason(s)));
+            } else if let Some(sh) = held {
+                // Cause before metric: a held crate shows before the shelf runs out.
+                out.push(format!(
+                    "Delivery held: {}",
+                    sh.blocked.as_deref().unwrap_or_default()
+                ));
             } else if let Some(r) = &biz.retail {
                 if !r.order_note.is_empty() {
                     out.push(format!("Last night: {}", r.order_note));

@@ -7,6 +7,8 @@
 //! Run:   cargo run --release -p ec_game
 //! Bench: cargo run --release -p ec_game -- --bench-frames
 //! Village from scratch: cargo run --release -p ec_game -- --blank
+//! First-session playtest (T-11): cargo run --release -p ec_game -- --playtest management
+//!   (or creative); the session record is written to out/playtest_*.md
 
 #![allow(clippy::type_complexity)] // Bevy query filters are idiomatic here.
 
@@ -143,12 +145,25 @@ fn main() {
     let bench = std::env::args().any(|a| a == "--bench-frames");
     let out_dir = PathBuf::from(std::env::var("EC_OUT").unwrap_or_else(|_| "out".into()));
     let _ = std::fs::create_dir_all(&out_dir);
-    if std::env::args().any(|a| a == "--blank") {
-        builder::run(out_dir, false);
+    let args: Vec<String> = std::env::args().collect();
+    if args.iter().any(|a| a == "--blank") {
+        builder::run(out_dir, builder::Start::Blank);
         return;
     }
-    if std::env::args().any(|a| a == "--families") {
-        builder::run(out_dir, true);
+    if args.iter().any(|a| a == "--families") {
+        builder::run(out_dir, builder::Start::Families);
+        return;
+    }
+    if let Some(i) = args.iter().position(|a| a == "--playtest") {
+        // T-11 first-session playtest: --playtest creative | management
+        let preset = args
+            .get(i + 1)
+            .and_then(|p| ec_sim::playtest::Preset::parse(p))
+            .unwrap_or_else(|| {
+                eprintln!("usage: --playtest creative | management");
+                std::process::exit(2);
+            });
+        builder::run(out_dir, builder::Start::Playtest(preset));
         return;
     }
     let (mut w, refs) = build(ACCEPTANCE_SEED);
@@ -993,14 +1008,14 @@ fn update_ui(
     }
 }
 
-fn stamp() -> u64 {
+pub fn stamp() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or(0)
 }
 
-fn build_id() -> String {
+pub fn build_id() -> String {
     let profile = if cfg!(debug_assertions) {
         "debug"
     } else {

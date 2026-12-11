@@ -15,6 +15,8 @@ pub const CART_MM_PER_TICK: i64 = 1_100;
 pub const TEMP_ACCESS_MAX_MM: i64 = 40_000;
 pub const TEMP_ACCESS_MIN_MM: i64 = 2_000;
 pub const TEMP_ACCESS_LIMIT: usize = 2;
+/// Road works last from ten minutes to a day.
+pub const WORKS_MINUTES: std::ops::RangeInclusive<u32> = 10..=24 * 60;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TempAccessPreview {
@@ -472,11 +474,11 @@ impl World {
         if !matches!(phase, Phase::Returning | Phase::Fetching) {
             self.shipments[sid.index()].phase = Phase::WaitingForAccess;
         }
-        let here = self.graph.node(self.carts[cid.index()].node).label.clone();
+        let here = self.where_cart_is(self.carts[cid.index()].node);
         if self.shipments[sid.index()].blocked.as_deref() != Some(why.as_str()) {
             self.note(
                 sid,
-                format!("Cart stopped at {here}; crate stays on the cart. {why}"),
+                format!("Cart stopped {here}; crate stays on the cart. {why}"),
             );
         }
         self.shipments[sid.index()].blocked = Some(why);
@@ -740,6 +742,81 @@ impl World {
         self.log(msg.clone());
         self.network_changed();
         Ok(msg)
+    }
+
+    /// Close a road section for works from now. A scenario event (the G0
+    /// fixture's rear lane resurfacing is the same thing, scheduled in
+    /// advance); journaled like any command so a replay closes it again.
+    /// Where a cart standing at `n` is, in words: "at" a named place, or
+    /// by the cart ways that meet there when the builder only marked it as
+    /// a junction, doorstep, bend or bridge.
+    pub fn where_cart_is(&self, n: NodeId) -> String {
+        const GENERIC: [&str; 4] = ["junction", "doorstep", "bend", "bridge"];
+        let label = &self.graph.node(n).label;
+        if !GENERIC.contains(&label.as_str()) {
+            return format!("at {label}");
+        }
+        let mut ways: Vec<&str> = vec![];
+        for e in &self.graph.adjacency[n.index()] {
+            let ed = self.graph.edge(*e);
+            if !ed.removed && ed.kind.allows(Mode::Cart) && !ways.contains(&ed.label.as_str()) {
+                ways.push(&ed.label);
+            }
+        }
+        match ways.as_slice() {
+            [] => format!("at a {label}"),
+            [a] => format!("on {a}"),
+            [a, b] => format!("where {a} meets {b}"),
+            [rest @ .., last] => format!("where {} and {last} meet", rest.join(", ")),
+        }
+    }
+
+    pub(crate) fn cmd_schedule_works(
+        &mut self,
+        edge: EdgeId,
+        minutes: u32,
+        label: &str,
+    ) -> Result<String, String> {
+        let Some(ed) = self.graph.edges.get(edge.index()) else {
+            return Err("no such road section".into());
+        };
+        if ed.removed {
+            return Err(format!("{} is no longer there", ed.label));
+        }
+        if ed.closed_by.is_some() {
+            return Err(format!("{} is already closed for works", ed.label));
+        }
+        if !matches!(
+            ed.kind,
+            EdgeKind::Street | EdgeKind::ServiceLane | EdgeKind::Footpath
+        ) {
+            return Err(format!("{} is not a street, lane or footpath", ed.label));
+        }
+        let gateway = self.gateway_place().map(|g| self.place(g).node);
+        if gateway.is_some_and(|g| ed.a == g || ed.b == g) {
+            return Err("the regional road is not the village's to close".into());
+        }
+        if !WORKS_MINUTES.contains(&minutes) {
+            return Err("works last from ten minutes to a day".into());
+        }
+        let label = label.trim();
+        if label.is_empty() || label.chars().count() > 60 {
+            return Err("the works need a short name (up to 60 letters)".into());
+        }
+        let rid = RepairId(self.repairs.len() as u32);
+        let end = self.tick + minutes as Tick * TICKS_PER_MINUTE;
+        let what = ed.label.clone();
+        self.repairs.push(Repair {
+            id: rid,
+            label: label.into(),
+            edge,
+            start: self.tick,
+            end,
+            state: RepairState::Scheduled,
+        });
+        self.schedule(end, Event::RepairEnd { repair: rid });
+        self.on_repair_start(rid);
+        Ok(format!("{label}: {what} closed until {}", fmt_hm(end)))
     }
 
     pub(crate) fn cmd_remove_temp_access(&mut self, e: EdgeId) -> Result<String, String> {

@@ -405,6 +405,15 @@ pub enum Command {
         enabled: bool,
         max_households: u32,
     },
+    /// Close one road section for works from now, for `minutes` (a
+    /// scenario or playtest event, such as the water board digging up a
+    /// street). Everything routes round it; carts on their way wait or
+    /// replan with the reason.
+    ScheduleWorks {
+        edge: EdgeId,
+        minutes: u32,
+        label: String,
+    },
 }
 
 impl Persist for Command {
@@ -515,6 +524,16 @@ impl Persist for Command {
                 e.put(members);
                 e.put(kin)
             }
+            Command::ScheduleWorks {
+                edge,
+                minutes,
+                label,
+            } => {
+                e.tag("works");
+                e.put(edge);
+                e.u32(*minutes);
+                e.str(label)
+            }
         }
     }
     fn load(d: &mut Dec) -> Result<Self, DecodeError> {
@@ -582,6 +601,11 @@ impl Persist for Command {
                 surname: d.get()?,
                 members: d.get()?,
                 kin: d.get()?,
+            },
+            "works" => Command::ScheduleWorks {
+                edge: d.get()?,
+                minutes: d.u32()?,
+                label: d.str()?,
             },
             t => return Err(DecodeError(format!("bad command `{t}`"))),
         })
@@ -897,6 +921,14 @@ impl World {
                 let (surname, members, kin) = (surname.clone(), members.clone(), *kin);
                 self.cmd_invite_household(*home, &surname, &members, kin)
             }
+            Command::ScheduleWorks {
+                edge,
+                minutes,
+                label,
+            } => {
+                let label = label.clone();
+                self.cmd_schedule_works(*edge, *minutes, &label)
+            }
         };
         let (accepted, message) = match &result {
             Ok(m) => (true, m.clone()),
@@ -1133,5 +1165,10 @@ pub fn command_label(c: &Command) -> String {
                 "stop newcomers".into()
             }
         }
+        Command::ScheduleWorks {
+            edge,
+            minutes,
+            label,
+        } => format!("{label}: close {edge} for {minutes} minutes"),
     }
 }

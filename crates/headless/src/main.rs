@@ -7,6 +7,7 @@
 //!   ec-headless t05 [--out DIR]
 //!   ec-headless t07 [--out DIR]
 //!   ec-headless t22 [--out DIR]
+//!   ec-headless t11 [--out DIR]     T-11 G1 first-session playtest rehearsal
 //!   ec-headless life [--years N] [--out DIR]
 
 use ec_sim::acceptance;
@@ -63,6 +64,7 @@ fn main() -> ExitCode {
         Some("t30") => t30_cmd(&out),
         Some("t31") => t31_cmd(&out),
         Some("t22") => t22_cmd(&out),
+        Some("t11") => t11_cmd(&out),
         Some("t04") => t04_cmd(&out),
         Some("life") => {
             let years: u64 = arg(&args, "--years")
@@ -85,7 +87,7 @@ fn main() -> ExitCode {
             ladder_cmd(&out, &sizes)
         }
         _ => {
-            eprintln!("usage: ec-headless acceptance | t04 | t05 | t07 | t22 | t30 | t31 | life [--years N] | bench [--days N] | ladder [--sizes A,B] [--out DIR]");
+            eprintln!("usage: ec-headless acceptance | t04 | t05 | t07 | t11 | t22 | t30 | t31 | life [--years N] | bench [--days N] | ladder [--sizes A,B] [--out DIR]");
             ExitCode::from(2)
         }
     }
@@ -223,6 +225,42 @@ fn t22_cmd(out: &Path) -> ExitCode {
     let path = out.join("t22_report.md");
     fs::write(&path, &md).expect("write T-22 report");
     println!("Wrote {}", path.display());
+    for c in &rep.checks {
+        println!("{} {}", if c.pass { "PASS" } else { "FAIL" }, c.name);
+    }
+    if rep.checks.iter().all(|c| c.pass) {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
+}
+
+fn t11_cmd(out: &Path) -> ExitCode {
+    use ec_sim::t11;
+    let t0 = Instant::now();
+    let rep = t11::run();
+    let wall = format!("{:.2?}", t0.elapsed());
+    let md = t11::markdown(&rep, &build_id(), &wall);
+    let path = out.join("t11_report.md");
+    fs::write(&path, &md).expect("write T-11 report");
+    println!("Wrote {}", path.display());
+    // The Management session at the moment the delivery is held, and both
+    // sessions as they ended, for screenshots and the facilitator.
+    for r in &rep.runs {
+        let slug = r.preset.label().to_lowercase();
+        let _ =
+            r.w.save_to_path(&out.join(format!("t11_{slug}_end.ecsave")));
+        if let Some(save) = &r.mid_save {
+            let what = if r.preset == ec_sim::playtest::Preset::Management {
+                "held"
+            } else {
+                "cart_out"
+            };
+            let _ = fs::write(out.join(format!("t11_{slug}_{what}.ecsave")), save);
+        }
+        let rec = ec_sim::playtest::record_markdown(&r.session, &r.w, &build_id(), r.wall);
+        let _ = fs::write(out.join(format!("t11_{slug}_record.md")), rec);
+    }
     for c in &rep.checks {
         println!("{} {}", if c.pass { "PASS" } else { "FAIL" }, c.name);
     }
