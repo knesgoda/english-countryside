@@ -384,10 +384,15 @@ impl World {
     /// Lay out a walk along `route`: which side of each street, where they
     /// cross, and where their body is along the way.
     pub fn walk_plan(&self, route: &Route) -> WalkPlan {
-        self.lay_out_walk(route, true)
+        self.lay_out_walk(route, true, None)
     }
 
-    fn lay_out_walk(&self, route: &Route, with_knots: bool) -> WalkPlan {
+    /// Lay out a walk. `start`: given (after giving up crossing between
+    /// junctions, G1 decision 8), the side of the first street they start
+    /// on; they then cross between junctions only where nothing else will
+    /// do, and may cross the road they turn back on at a junction.
+    fn lay_out_walk(&self, route: &Route, with_knots: bool, start: Option<usize>) -> WalkPlan {
+        let mid_first = start.is_some();
         let nodes = &route.nodes;
         let edges = &route.edges;
         let k = edges.len();
@@ -411,7 +416,14 @@ impl World {
             let j = self.junctions.junction_at(nodes[i]).map(|j| j.id);
             jn.push(j);
             if ein == eout {
-                at.push(None);
+                // Turning back: at a junction, after giving up crossing
+                // between junctions, they may cross the road there.
+                let cross_back = mid_first && j.is_some() && self.is_street_edge(ein);
+                at.push(if cross_back {
+                    self.push_walk_spokes(nodes[i], true, ein, eout, &mut flat)
+                } else {
+                    None
+                });
                 continue;
             }
             at.push(self.push_walk_spokes(nodes[i], j.is_some(), ein, eout, &mut flat));
@@ -420,7 +432,9 @@ impl World {
         // best[i][s]: cheapest way to be on edge i on side s, with the side
         // on edge i-1 and the way taken at node i.
         let mut best: Vec<[Option<(Cost, usize, usize)>; 3]> = vec![[INF; 3]; k];
-        if self.is_street_edge(edges[0]) {
+        if let Some(s0) = start.filter(|s| *s != OFF && self.is_street_edge(edges[0])) {
+            best[0][s0] = Some(((0, 0, 0), s0, 0));
+        } else if self.is_street_edge(edges[0]) {
             best[0][LEFT] = Some(((0, 0, 0), LEFT, 0));
             best[0][RIGHT] = Some(((0, 0, 0), RIGHT, 0));
         } else {
@@ -446,10 +460,23 @@ impl World {
                     } else {
                         s
                     };
-                    relax(&mut best[i][s2], (c, s, 0));
+                    relax(&mut best[i][s2], (c, s, 0), mid_first);
                     continue;
                 };
                 let sp = &flat[ns.start..ns.start + ns.k];
+                if ein == eout {
+                    // Turning back at a junction: keep to the same pavement
+                    // (their left becomes their right), or cross the road.
+                    if s == OFF {
+                        relax(&mut best[i][LEFT], (c, s, 0), mid_first);
+                        continue;
+                    }
+                    relax(&mut best[i][1 - s], (c, s, 0), mid_first);
+                    let leg = &sp[ns.ia];
+                    let cost = add(c, (1, 0, leg.main as u32));
+                    relax(&mut best[i][s], (cost, s, 1), mid_first);
+                    continue;
+                }
                 if !ns.dirs {
                     // Only the ways in and out meet here: keep to the left
                     // (way 0) or the right (way 1) of the way out, crossing
@@ -459,7 +486,7 @@ impl World {
                         let changes = (s == RIGHT) != (to == RIGHT);
                         let s2 = if out_street { to } else { OFF };
                         let cost = if changes { add(c, cross) } else { c };
-                        relax(&mut best[i][s2], (cost, s, wi));
+                        relax(&mut best[i][s2], (cost, s, wi), mid_first);
                     }
                     continue;
                 }
@@ -482,7 +509,7 @@ impl World {
                     } else {
                         RIGHT
                     };
-                    relax(&mut best[i][s2], (add(c, cost), s, wi));
+                    relax(&mut best[i][s2], (add(c, cost), s, wi), mid_first);
                 }
             }
         }
@@ -490,7 +517,7 @@ impl World {
         let mut s = [LEFT, RIGHT, OFF]
             .into_iter()
             .filter(|s| best[k - 1][*s].is_some())
-            .min_by_key(|s| best[k - 1][*s].unwrap().0)
+            .min_by_key(|s| order(best[k - 1][*s].unwrap().0, mid_first))
             .unwrap_or(OFF);
         let mut side = vec![OFF; k];
         let mut way = vec![0usize; k];
@@ -539,6 +566,42 @@ impl World {
                 }
                 continue;
             };
+            if edges[i - 1] == edges[i] {
+                // Turning back at a junction (see above).
+                let sp = &flat[ns.start..ns.start + ns.k];
+                let in_left = side[i - 1] != RIGHT;
+                let ia = ns.ia;
+                let c0 = if in_left { (ia + ns.k - 1) % ns.k } else { ia };
+                let at = cum.max(floor);
+                if way[i] == 0 {
+                    if with_knots {
+                        plan.knots.push((at, self.corner_at(n, sp, c0)));
+                    }
+                    floor = at;
+                    continue;
+                }
+                let c1 = if in_left { ia } else { (ia + ns.k - 1) % ns.k };
+                let pts = vec![self.corner_at(n, sp, c0), self.corner_at(n, sp, c1)];
+                let ground = pts[0].dist_mm(pts[1]);
+                let half = KERB_BACK_MM.max(ground / 2);
+                let kerb_mm = (cum - half).max(floor).min(len);
+                let off_mm = (cum + half).min(len).max(kerb_mm);
+                if with_knots {
+                    plan.knots.push((kerb_mm, pts[0]));
+                    plan.knots.push((off_mm, pts[1]));
+                }
+                floor = off_mm;
+                plan.kerbs.push(Kerb {
+                    junction: jn[i],
+                    node: n,
+                    legs: sp[ia].approach.into_iter().collect(),
+                    street: None,
+                    kerb_mm,
+                    off_mm,
+                    path: pts,
+                });
+                continue;
+            }
             let w = ways(ns.k, ns.ia, ns.ib, side[i - 1] != RIGHT)[way[i]];
             if (w.count > 0 || with_knots) && !ns.dirs {
                 self.fill_dirs(n, &mut flat[ns.start..ns.start + ns.k]);
@@ -619,7 +682,62 @@ impl World {
     }
 
     pub fn walk_kerbs(&self, route: &Route) -> Vec<Kerb> {
-        self.lay_out_walk(route, false).kerbs
+        self.lay_out_walk(route, false, None).kerbs
+    }
+
+    /// The layout of a re-planned walk (G1 decision 8) from `rp`'s node on:
+    /// the rest of the route laid out again, starting on the side of the
+    /// road they were on, crossing between junctions only where nothing else
+    /// will do. Knots start where they stood. None if the route no longer
+    /// has that node where it was.
+    pub(crate) fn replan_layout(
+        &self,
+        route: &Route,
+        rp: &Replan,
+        with_knots: bool,
+    ) -> Option<WalkPlan> {
+        let mut cum = 0;
+        let mut i = 0;
+        while i < route.edges.len() && cum < rp.at_mm {
+            cum += self.graph.edge(route.edges[i]).length_mm;
+            i += 1;
+        }
+        if cum != rp.at_mm || i >= route.edges.len() {
+            return None;
+        }
+        let rest = Route {
+            nodes: route.nodes[i..].to_vec(),
+            edges: route.edges[i..].to_vec(),
+            length_mm: route.length_mm - cum,
+        };
+        let start = if rp.left { LEFT } else { RIGHT };
+        let p = self.lay_out_walk(&rest, with_knots, Some(start));
+        let kerbs = p
+            .kerbs
+            .into_iter()
+            .map(|mut k| {
+                k.kerb_mm += cum;
+                k.off_mm += cum;
+                k
+            })
+            .collect();
+        let mut knots = Vec::new();
+        if with_knots {
+            knots.push((rp.from_mm, rp.from_pos));
+            knots.extend(p.knots.into_iter().map(|(d, pos)| (d + cum, pos)));
+        }
+        Some(WalkPlan { kerbs, knots })
+    }
+
+    /// Where `rid`'s walk goes on the ground: their re-planned layout if
+    /// they gave up crossing between junctions, else the usual one.
+    pub fn walker_plan(&self, rid: ResidentId, route: &Route) -> WalkPlan {
+        if let Some(rp) = self.walkers.walker(rid).and_then(|w| w.replan.as_ref()) {
+            if let Some(p) = self.replan_layout(route, rp, true) {
+                return p;
+            }
+        }
+        self.walk_plan(route)
     }
 
     /// Where on the ground someone walking is at `t` (None if not walking).
@@ -642,7 +760,7 @@ impl World {
                 }
             }
         }
-        let plan = self.walk_plan(&trip.route);
+        let plan = self.walker_plan(rid, &trip.route);
         Some(knot_at(&plan.knots, d))
     }
 
@@ -757,9 +875,19 @@ impl World {
     }
 }
 
-fn relax(slot: &mut Option<(Cost, usize, usize)>, v: (Cost, usize, usize)) {
-    if slot.is_none_or(|s| v.0 < s.0) {
+fn relax(slot: &mut Option<(Cost, usize, usize)>, v: (Cost, usize, usize), mid_first: bool) {
+    if slot.is_none_or(|s| order(v.0, mid_first) < order(s.0, mid_first)) {
         *slot = Some(v);
+    }
+}
+
+/// How costs compare: roads crossed first, then those between junctions;
+/// or, once someone has given up crossing between junctions, those first.
+fn order(c: Cost, mid_first: bool) -> Cost {
+    if mid_first {
+        (c.1, c.0, c.2)
+    } else {
+        c
     }
 }
 

@@ -70,7 +70,11 @@ pub fn person_text(w: &SimWorld, rid: ResidentId) -> String {
                 .dog_with(rid)
                 .map(|d| format!(", with {} the dog", w.dogs[d.index()].name))
                 .unwrap_or_default();
-            match w.walker_wait_line(rid).or_else(|| w.on_stairs_line(rid)) {
+            match w
+                .walker_wait_line(rid)
+                .or_else(|| w.on_stairs_line(rid))
+                .or_else(|| w.walker_replan_line(rid))
+            {
                 Some(l) => format!("{}{dog}\n  {l}", t.purpose.towards(&w.place(t.to).name)),
                 None => format!(
                     "{}{dog} (arrives {})",
