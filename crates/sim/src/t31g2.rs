@@ -263,8 +263,10 @@ pub struct Run {
     pub bodies: Vec<(Tick, Actor, Option<PosMm>)>,
     /// The first broken invariant, if any.
     pub violations: Vec<String>,
-    /// A save when the first crew get to work at the scene.
+    /// A save when the first crew get to work at the scene (an ambulance
+    /// crew, when one comes).
     pub snap: Option<(Tick, String)>,
+    snap_amb: Option<(Tick, String)>,
     pub hash: u64,
 }
 
@@ -287,6 +289,7 @@ pub fn play(g: &G2, p: &Plan, split: &Split) -> Run {
         bodies: vec![],
         violations: vec![],
         snap: None,
+        snap_amb: None,
         hash: 0,
     };
     let (mut i, mut j) = (0, 0);
@@ -331,6 +334,9 @@ pub fn play(g: &G2, p: &Plan, split: &Split) -> Run {
         }
     }
     run.hash = w.state_hash();
+    if let Some(a) = run.snap_amb.take() {
+        run.snap = Some(a);
+    }
     if run.violations.is_empty() {
         run.violations = w.check_invariants();
     }
@@ -349,12 +355,19 @@ fn sample(run: &mut Run, w: &World, fine: bool) {
                 .collect();
         }
     }
-    if run.snap.is_none()
-        && w.emergency
-            .cases
-            .iter()
-            .any(|c| c.needs.iter().any(|n| n.state == NeedState::Working))
-    {
+    // The picture: an ambulance crew at work if one comes, else the first
+    // crew at work.
+    let working = |s: Option<Service>| {
+        w.emergency.cases.iter().any(|c| {
+            c.needs
+                .iter()
+                .any(|n| n.state == NeedState::Working && s.is_none_or(|s| n.service == s))
+        })
+    };
+    if run.snap_amb.is_none() && working(Some(Service::Ambulance)) {
+        run.snap_amb = Some((t, w.save_string()));
+    }
+    if run.snap.is_none() && working(None) {
         run.snap = Some((t, w.save_string()));
     }
     if !fine {

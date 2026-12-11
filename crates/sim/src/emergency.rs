@@ -981,6 +981,16 @@ impl World {
         })
     }
 
+    /// The outcome of incident `i`, if harm was on when it happened.
+    pub fn hurt_in(&self, i: IncidentId) -> Option<Hurt> {
+        self.emergency
+            .cases
+            .iter()
+            .flat_map(|c| c.casualties.iter())
+            .find(|x| x.incident == Some(i))
+            .map(|x| x.hurt)
+    }
+
     /// Is `a` hurt and lying in the road at an open scene?
     pub fn is_down(&self, a: Actor) -> bool {
         self.emergency.cases.iter().any(|c| {

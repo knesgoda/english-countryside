@@ -1053,6 +1053,11 @@ pub fn incident_line(w: &World, i: &Incident) -> String {
     let mph10 = i.rel_mm_s * 10 * 3600 / 1_609_344;
     let what = if i.harmless {
         "harmless contact, unhurt".to_string()
+    } else if let Some(h) = w.hurt_in(i.id) {
+        // With harm on (G2): what it did.
+        format!("impact: {}", h.label())
+    } else if w.emergency.harm {
+        "impact".to_string()
     } else {
         "impact; injury outcome is decided at G2".to_string()
     };

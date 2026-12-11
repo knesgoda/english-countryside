@@ -93,6 +93,12 @@ fn saves_at_every_stage_give_the_same_world() {
     let saved = t31g2::play(&g, &plan, &Split::Saves(at));
     assert_eq!(straight.hash, saved.hash);
     assert!(straight.violations.is_empty(), "{:?}", straight.violations);
+    // The incident list says what the impact did.
+    let lines = straight.w.incident_lines();
+    assert!(
+        lines.iter().any(|l| l.contains("impact: serious injury")),
+        "{lines:?}"
+    );
 }
 
 /// Older saves (before Section 14) load with harm off and nothing else.
