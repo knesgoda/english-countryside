@@ -17,7 +17,7 @@ use ec_sim::geo::{closest_on_segment, CrossingKind, EdgeKind, Sign, Turn};
 use ec_sim::model::{AccessKind, PlaceKind, ResState, Support};
 use ec_sim::{Command, World as SimWorld};
 use ec_sim_core::ids::{BuildingId, JunctionId, ResidentId, RoadId};
-use ec_sim_core::time::{at, fmt_hm, fmt_tick};
+use ec_sim_core::time::{at, day_of, fmt_hm, fmt_tick};
 use ec_sim_core::{PosMm, Tick};
 use std::collections::VecDeque;
 use std::path::PathBuf;
@@ -142,6 +142,13 @@ pub fn run(out_dir: PathBuf, families: bool) {
     {
         // QA: open the building panel for building `b`.
         inspect = Inspect::Building(b);
+    }
+    if let Some(r) = std::env::var("EC_INSPECT_RESIDENT")
+        .ok()
+        .and_then(|r| r.parse().ok())
+    {
+        // QA: open the person panel for resident `r`.
+        inspect = Inspect::Resident(r);
     }
     if std::env::var("EC_AUTOPLAY").is_ok() && !families {
         if let Some(j) = qa_village(&mut w) {
@@ -376,6 +383,14 @@ fn setup(
     commands.spawn((text(13.0, 8.0, None, Some(8.0), 340.0), HelpText));
     if v.w.residents.is_empty() {
         v.msg("A blank map. The regional road comes in from the east. Build a street off it, then homes.");
+    } else if day_of(v.w.tick) > 1 {
+        // QA start later on: the opening story no longer fits.
+        let m = format!(
+            "The families' village, {} days on ({}).",
+            day_of(v.w.tick) - 1,
+            ec_sim::life::season_label(day_of(v.w.tick))
+        );
+        v.msg(m);
     } else {
         v.msg("Four households live here. Tom takes Lily to school, works, and his parents on Mill Lane fetch her at 15:15. Try removing Mill Lane in the afternoon.");
     }
@@ -621,7 +636,7 @@ fn pick(v: &mut Village, c: PosMm) {
     let hit = w
         .residents
         .iter()
-        .filter(|r| !matches!(r.state, ResState::At(_)))
+        .filter(|r| !matches!(r.state, ResState::At(_) | ResState::Gone))
         .map(|r| (r.id.0, w.resident_pos(r.id).dist_mm(c)))
         .filter(|(_, d)| *d < 2_500)
         .min_by_key(|(_, d)| *d);
@@ -857,15 +872,61 @@ fn advance(time: Res<Time>, mut v: ResMut<Village>) {
     let n = v.acc.floor() as u64;
     v.acc -= n as f64;
     let (h0, block0) = (v.w.households.len(), v.w.settlement.last_block.clone());
+    let (born0, gone0, couples0) = (
+        v.w.life.born.len(),
+        v.w.life.archive.len(),
+        v.w.life.years.iter().map(|y| y.couples).sum::<u32>(),
+    );
     let target = v.w.tick + n;
     v.w.run_until(target);
-    if v.w.households.len() > h0 {
-        let hh = v.w.households.last().unwrap().clone();
+    for i in h0..v.w.households.len() {
+        let hh = v.w.households[i].clone();
         let home = v.w.place(hh.home).name.clone();
+        let from_region = hh.members.iter().any(|m| {
+            matches!(&v.w.resident(*m).state, ResState::Walking(t)
+                if v.w.place(t.from).kind == PlaceKind::Gateway)
+        });
+        let m = if from_region {
+            format!(
+                "{} ({} people) arrived from the region and are walking to {home}",
+                hh.name,
+                hh.members.len()
+            )
+        } else {
+            let names: Vec<String> = hh
+                .members
+                .iter()
+                .map(|m| v.w.resident(*m).name.clone())
+                .collect();
+            format!("{} set up home at {home}", names.join(" and "))
+        };
+        v.msg(m);
+    }
+    // Family news from the night round.
+    let news: Vec<String> = v.w.life.born[born0..]
+        .iter()
+        .map(|(b, _)| {
+            let r = v.w.resident(*b);
+            format!("{} was born at {}", r.name, v.w.place(r.home).name)
+        })
+        .chain(v.w.life.archive[gone0..].iter().map(|a| match a.how {
+            ec_sim::life::Departure::Died => {
+                format!("{} died aged {} ({})", a.name, a.age, a.reason)
+            }
+            ec_sim::life::Departure::MovedAway => {
+                format!("{} moved away: {}", a.name, a.reason)
+            }
+        }))
+        .collect();
+    for m in news {
+        v.msg(m);
+    }
+    let couples = v.w.life.years.iter().map(|y| y.couples).sum::<u32>();
+    if couples > couples0 {
         v.msg(format!(
-            "{} ({} people) arrived from the region and are walking to {home}",
-            hh.name,
-            hh.members.len()
+            "{} new couple{} this week (inspect people for their story)",
+            couples - couples0,
+            if couples - couples0 == 1 { "" } else { "s" }
         ));
     }
     let block = v.w.settlement.last_block.clone();
@@ -955,7 +1016,8 @@ fn sync(v: Res<Village>, mut people: Query<(&ResidentVis, &mut Transform, &mut V
             continue;
         };
         t.translation = to_bevy(r.pos) + Vec3::Y * 1.5;
-        *vis = if r.look == ResidentLook::Indoors {
+        // Indoors, or died or moved away: not drawn.
+        *vis = if matches!(r.look, ResidentLook::Indoors | ResidentLook::Gone) {
             Visibility::Hidden
         } else {
             Visibility::Visible
@@ -1273,8 +1335,8 @@ fn village_text(w: &SimWorld) -> String {
     let filled = w.jobs.iter().filter(|j| j.holder.is_some()).count();
     let mut s = format!(
         "VILLAGE\nHouseholds {}   residents {}\nHomes {homes} ({vacant} empty)   jobs {filled}/{jobs} filled\nBuildings {}   roads {}   junctions {}\n",
-        w.households.len(),
-        w.residents.len(),
+        w.live_households(),
+        w.population(),
         w.buildings.len().saturating_sub(1),
         w.roads.iter().filter(|r| !r.removed).count(),
         w.junctions.junctions.iter().filter(|j| !j.removed).count(),
@@ -1307,6 +1369,13 @@ fn village_text(w: &SimWorld) -> String {
         s.push_str(&l);
         s.push('\n');
     }
+    if w.life.enabled {
+        // (The calendar is on the clock and the head count above.)
+        for l in w.life_lines().iter().skip(2) {
+            s.push_str(l);
+            s.push('\n');
+        }
+    }
     let inv = w.check_invariants();
     s.push_str(&format!(
         "Integrity: {}\n",
@@ -1330,7 +1399,10 @@ fn building_text(w: &SimWorld, b: u32) -> String {
         .unwrap_or_default();
     let mut s = format!("BUILDING {}  {}\nDefinition {def}\n", b.id, b.name);
     for p in w.places.iter().filter(|p| p.building == b.id) {
-        let hh = w.households.iter().find(|h| h.home == p.id);
+        let hh = w
+            .households
+            .iter()
+            .find(|h| h.home == p.id && !h.members.is_empty());
         s.push_str(&format!(
             " {}: {}\n",
             p.name,
@@ -1480,8 +1552,16 @@ fn ui(
             Some(Err(e)) => format!("\nCannot build: {e}"),
             None => String::new(),
         };
+        let season = if w.life.enabled {
+            format!(
+                "   {}",
+                ec_sim::life::season_label(w.tick / ec_sim_core::TICKS_PER_DAY + 1)
+            )
+        } else {
+            String::new()
+        };
         t.0 = format!(
-            "{}   speed {speed}\n{PLACEHOLDER_BANNER}\n{tool}{pv}",
+            "{}{season}   speed {speed}\n{PLACEHOLDER_BANNER}\n{tool}{pv}",
             fmt_tick(w.tick)
         );
     }

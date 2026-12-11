@@ -12,6 +12,9 @@ use ec_sim_core::{persist_struct, SimRng, Tick, TICKS_PER_MINUTE};
 
 /// Cash a new household brings with it, in pence.
 pub const ARRIVAL_CASH_P: i64 = 50_000;
+/// Two adults arriving together this many years apart are parent and
+/// grown-up child rather than a couple.
+pub const GENERATION_GAP: u32 = 18;
 /// How often the region sends a household when there is room.
 pub const SETTLE_INTERVAL: Tick = 20 * TICKS_PER_MINUTE;
 
@@ -46,11 +49,14 @@ impl World {
             .map(|p| p.id)
     }
 
-    /// Dwellings nobody lives in, in ID order.
+    /// Dwellings nobody lives in, in ID order. A household whose people
+    /// have all died or moved on no longer holds its home.
     pub fn vacant_homes(&self) -> Vec<PlaceId> {
         let mut taken = vec![false; self.places.len()];
         for h in &self.households {
-            taken[h.home.index()] = true;
+            if !h.members.is_empty() {
+                taken[h.home.index()] = true;
+            }
         }
         self.places
             .iter()
@@ -87,7 +93,8 @@ impl World {
         if !self.settlement.enabled {
             return;
         }
-        if self.households.len() as u32 >= self.settlement.max_households {
+        let households = self.live_households();
+        if households as u32 >= self.settlement.max_households {
             self.settlement.last_block = Some("the village has reached its household limit".into());
             return;
         }
@@ -115,7 +122,7 @@ impl World {
         }
         self.settlement.last_block = None;
         // More empty homes draw more people: 1 + 1 per 20 reachable vacancies.
-        let room = (self.settlement.max_households as usize).saturating_sub(self.households.len());
+        let room = (self.settlement.max_households as usize).saturating_sub(households);
         let batch = (1 + open.len() / 20).min(room);
         for home in open.into_iter().take(batch) {
             match self.walk_route(gnode, self.place(home).node) {
@@ -294,21 +301,31 @@ impl World {
             members.push(rid);
         }
         // Family links inside the household: the first two adults are
-        // partners; adults are parents of the children; children are siblings.
+        // partners (or parent and grown-up child, when a generation apart);
+        // the parents are parents of the children; children are siblings.
         let adults: Vec<ResidentId> = members
             .iter()
             .copied()
             .filter(|m| is_adult(self.resident(*m).age))
             .collect();
-        let kids: Vec<ResidentId> = members
+        let mut kids: Vec<ResidentId> = members
             .iter()
             .copied()
             .filter(|m| !is_adult(self.resident(*m).age))
             .collect();
-        if adults.len() >= 2 {
-            self.add_kin(adults[0], adults[1], Rel::Partner);
+        let mut parents: Vec<ResidentId> = adults.iter().copied().take(2).collect();
+        if let [a, b] = parents[..] {
+            let (ra, rb) = (self.resident(a).age, self.resident(b).age);
+            if ra.abs_diff(rb) >= GENERATION_GAP {
+                let (old, young) = if ra > rb { (a, b) } else { (b, a) };
+                self.add_kin(old, young, Rel::Parent);
+                parents = vec![old];
+                kids.insert(0, young);
+            } else {
+                self.add_kin(a, b, Rel::Partner);
+            }
         }
-        for a in adults.iter().take(2) {
+        for a in &parents {
             for k in &kids {
                 self.add_kin(*a, *k, Rel::Parent);
             }
@@ -492,7 +509,7 @@ impl World {
 }
 
 /// "The Ashby household" -> "Ashby".
-fn family_surname(name: &str) -> String {
+pub(crate) fn family_surname(name: &str) -> String {
     name.trim_start_matches("The ")
         .trim_end_matches(" household")
         .to_string()

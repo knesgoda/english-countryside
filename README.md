@@ -14,7 +14,7 @@ service access, and the same pending shipment is replanned and delivered.
 | `crates/sim_core` | Ticks, typed stable IDs, seeded RNG, text codec, state hashing | none (std only) |
 | `crates/sim` | Authoritative world: graph and routing, folk, shop, deliveries, repairs, commands, journal, save/load, diagnostics, invariants, frozen fixture, acceptance run | none (std only) |
 | `crates/placeholder_view` | PLACEHOLDER view adapter (read-only) and the art seam map | none |
-| `crates/headless` | `ec_headless acceptance`, `t05`, `t07`, `bench` and `ladder` | none |
+| `crates/headless` | `ec_headless acceptance`, `t05`, `t07`, `life`, `bench` and `ladder` | none |
 | `crates/game` | Bevy app: placeholder 3D view, inspector, temporary-access tool, frame benchmark | Bevy 0.20.1 |
 
 The simulation never reads the wall clock, scene nodes or animation names. Bevy reads
@@ -32,6 +32,7 @@ cargo run --release -p ec_headless -- bench        # headless tick + path-reques
 cargo run --release -p ec_game                     # play the placeholder village
 cargo run --release -p ec_headless -- t05          # T-05 daily routine report (out/t05_report.md)
 cargo run --release -p ec_headless -- t07          # T-07 village economy report (out/t07_report.md)
+cargo run --release -p ec_headless -- life         # ten villager years in a 150-home village (out/life_report.md)
 cargo run --release -p ec_game -- --blank          # build a village from a blank map
 cargo run --release -p ec_game -- --families       # start in a small village where four families live
 cargo run --release -p ec_game -- --bench-frames   # fixed camera route, 1920x1080, no vsync
@@ -62,6 +63,7 @@ placement, recovery time and rejected attempts.
 - `evidence/placeholder_blocked_delivery.png`: placeholder view with the delivery blocked.
 - `evidence/sys08/t05_report.md`: T-05 daily routine (15 checks), and `evidence/sys08_families_inspector.png`.
 - `evidence/sys09/t07_report.md`: T-07 village economy (14 checks), and `evidence/sys09_economy_*.png`.
+- `evidence/sys08/life_report.md`: ten villager years (births, deaths, couples, moving away), and `evidence/sys08_lifecycle_*.png`.
 
 See `docs/STATUS.md` for what is done, what is not and the open questions.
 
@@ -80,6 +82,7 @@ Starts on open country with one road to the wider region (white ball, east).
 - Click with no tool to inspect the village, a building, a person or a junction. F5/F9 save and load `out/village.ecsave`.
 - Money: click a shop, pub, workshop or carrier's yard to see its account, stock, price and why, who is on shift, and last week's books. Homes show each household's income and spending. The village panel shows the parish. A shop restocks only through a carrier's yard: the carter fetches crates from the regional road at 06:00.
 - People: the inspector shows who they are, their family, today's plan (planned and actual times), their wellbeing and why, and anything that went wrong. `P` steps through the people in a building, or through a person's household.
+- Life: a villager year passes every 28 game days (the clock shows the season). People have birthdays, leave school at 17 and retire at 67. Couples meet and set up home, babies are born, young adults leave home or move away to find work, and the old die. The person panel shows birthdays and family history; the village panel shows the year so far and who has gone. Nobody vanishes: those who leave walk out by the regional road.
 
 ## A village with families (`--families`)
 

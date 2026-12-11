@@ -699,7 +699,7 @@ fn sync_visuals(
     for (v, mut t, mut vis) in &mut people {
         let r = &f.residents[v.0];
         t.translation = to_bevy(r.pos) + Vec3::Y * 1.5;
-        *vis = if r.look == ResidentLook::Indoors {
+        *vis = if matches!(r.look, ResidentLook::Indoors | ResidentLook::Gone) {
             Visibility::Hidden
         } else {
             Visibility::Visible

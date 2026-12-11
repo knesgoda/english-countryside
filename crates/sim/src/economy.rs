@@ -952,9 +952,20 @@ impl World {
             }
         }
 
+        // Wages that reached a household whose people have all gone pass on
+        // with the rest of the estate.
+        if self.life.enabled {
+            for i in 0..self.households.len() {
+                let hh = &self.households[i];
+                if hh.members.is_empty() && (hh.cash_p != 0 || hh.pantry_units != 0) {
+                    self.settle_estate(HouseholdId(i as u32));
+                }
+            }
+        }
+
         // State pensions.
         for i in 0..self.residents.len() {
-            if is_retired(self.residents[i].age) {
+            if is_retired(self.residents[i].age) && self.residents[i].state != ResState::Gone {
                 let h = self.residents[i].household;
                 let paid = self.move_money(
                     Account::External,
@@ -1013,6 +1024,9 @@ impl World {
         let food_price = self.food_price_p();
         for i in 0..self.households.len() {
             let h = HouseholdId(i as u32);
+            if self.households[i].members.is_empty() {
+                continue;
+            }
             let need = self.essentials_at(h, food_price);
             let income = self.budget(h).week.income_p();
             if income >= need || self.households[i].cash_p >= 2 * need {
@@ -1032,7 +1046,7 @@ impl World {
         for i in 0..self.households.len() {
             let h = HouseholdId(i as u32);
             let home = self.households[i].home;
-            if self.place(home).kind != PlaceKind::Home {
+            if self.place(home).kind != PlaceKind::Home || self.households[i].members.is_empty() {
                 continue;
             }
             let rent = content::rent_p(self.dwelling_capacity(home));
@@ -1196,6 +1210,9 @@ impl World {
         let food = self.food_price_p();
         for i in 0..self.households.len() {
             let h = HouseholdId(i as u32);
+            if self.households[i].members.is_empty() {
+                continue;
+            }
             let tight = self.households[i].cash_p < self.essentials_at(h, food);
             let b = self.budget_mut(h);
             b.cutting_back = tight || b.arrears_p > 0 || b.last_week.support_p > 0;

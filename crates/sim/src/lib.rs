@@ -11,6 +11,7 @@ pub mod economy;
 pub mod fixture;
 pub mod folk;
 pub mod geo;
+pub mod life;
 pub mod logistics;
 pub mod model;
 pub mod persist;

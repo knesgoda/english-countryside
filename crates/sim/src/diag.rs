@@ -207,6 +207,8 @@ impl World {
                     .pos_along(&t.route.nodes, d.min(t.route.length_mm))
             }
             ResState::WithCart { cart, .. } => self.cart_pos_at(*cart, tick),
+            // Not in the village; kept at their last home for reference.
+            ResState::Gone => self.graph.node(self.place(self.resident(r).home).node).pos,
         }
     }
 
@@ -277,19 +279,46 @@ impl World {
     /// Returns every violated invariant (empty = healthy).
     pub fn check_invariants(&self) -> Vec<String> {
         let mut v = Vec::new();
-        // Every resident belongs to exactly one household, which lists them.
+        // Every resident in the village belongs to exactly one household,
+        // which lists them and whose home is theirs. People who died or
+        // moved away are listed by none, hold nothing, and are archived once.
+        let mut live = 0;
         for r in &self.residents {
             let hh = &self.households[r.household.index()];
-            if hh.members.iter().filter(|m| **m == r.id).count() != 1 {
+            let n = hh.members.iter().filter(|m| **m == r.id).count();
+            if r.state == ResState::Gone {
+                if n != 0 {
+                    v.push(format!("{} is gone but still listed by {}", r.id, hh.id));
+                }
+                if r.job.is_some() || r.school.is_some() {
+                    v.push(format!("{} is gone but holds a job or school place", r.id));
+                }
+                let archived = self.life.archive.iter().filter(|a| a.who == r.id).count();
+                if archived != 1 {
+                    v.push(format!("{} is gone with {archived} archive records", r.id));
+                }
+                continue;
+            }
+            live += 1;
+            if n != 1 {
                 v.push(format!("{} is not listed exactly once by {}", r.id, hh.id));
+            }
+            if r.home != hh.home {
+                v.push(format!("{} lives somewhere other than {}", r.id, hh.id));
             }
         }
         let listed: usize = self.households.iter().map(|h| h.members.len()).sum();
-        if listed != self.residents.len() {
+        if listed != live {
             v.push(format!(
-                "households list {listed} members but {} residents exist",
-                self.residents.len()
+                "households list {listed} members but {live} residents live in the village"
             ));
+        }
+        for j in &self.jobs {
+            if let Some(r) = j.holder {
+                if self.resident(r).job != Some(j.id) {
+                    v.push(format!("{} holder {r} does not hold it", j.id));
+                }
+            }
         }
         // Ledger replays to the stored balances (double entry, nothing appears from nowhere).
         let mut stock_in = 0i64;
@@ -352,6 +381,15 @@ impl World {
         if holders.len() != n {
             v.push("a resident holds more than one job".into());
         }
+        // Ledger entries about each shipment, counted by reason in one pass.
+        let mut refs: std::collections::BTreeMap<(ShipmentId, &str), usize> = Default::default();
+        for e in &self.ledger {
+            if let Some(sid) = e.reference {
+                *refs.entry((sid, e.reason.as_str())).or_default() += 1;
+            }
+        }
+        let count_of =
+            |sid: ShipmentId, reason: &str| refs.get(&(sid, reason)).copied().unwrap_or(0);
         // Each order that arrived is one crate: bought, carried and paid once.
         for o in &self.finance.orders {
             let Some(sid) = o.shipment else { continue };
@@ -359,13 +397,9 @@ impl World {
             if sh.shop != o.shop || self.payloads[sh.payload.index()].units != o.bought {
                 v.push(format!("{} does not match {sid}", o.id));
             }
-            let count = |reason: &str| {
-                self.ledger
-                    .iter()
-                    .filter(|e| e.reference == Some(sid) && e.reason == reason)
-                    .count()
-            };
-            if count("wholesale purchase") != 1 || count("regional wholesale delivery") != 1 {
+            if count_of(sid, "wholesale purchase") != 1
+                || count_of(sid, "regional wholesale delivery") != 1
+            {
                 v.push(format!("{sid} was not bought exactly once"));
             }
         }
@@ -380,11 +414,7 @@ impl World {
         v.extend(self.care_violations());
         // Exactly one commit per committed shipment; none otherwise.
         for s in &self.shipments {
-            let n = self
-                .ledger
-                .iter()
-                .filter(|e| e.reference == Some(s.id) && e.reason == "delivery")
-                .count();
+            let n = count_of(s.id, "delivery");
             let want = usize::from(s.committed_at.is_some());
             if n != want {
                 v.push(format!(
@@ -437,8 +467,26 @@ impl World {
             if !needs_escort(c.age) {
                 continue;
             }
+            // A child whose last adult died, while the relative taking them
+            // in sets off or walks over to them.
+            let fetching = |p: PlaceId| {
+                self.life.bereaved.iter().any(|(k, g)| {
+                    let g = self.resident(*g);
+                    *k == c.id
+                        && match &g.state {
+                            ResState::Walking(t) => t.to == p,
+                            ResState::At(_) => {
+                                g.plan.get(g.plan_idx as usize).is_some_and(|a| a.dest == p)
+                            }
+                            _ => false,
+                        }
+                })
+            };
             let ok = match &c.state {
-                ResState::At(p) => self.school_cares(*p) || self.carers_present(c.id, *p, None),
+                ResState::Gone => true,
+                ResState::At(p) => {
+                    self.school_cares(*p) || self.carers_present(c.id, *p, None) || fetching(*p)
+                }
                 ResState::Walking(t) => {
                     let hh = &self.households[c.household.index()];
                     hh.members
