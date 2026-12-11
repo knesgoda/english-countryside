@@ -3,6 +3,7 @@
 //!   ec-headless acceptance [--out DIR]
 //!   ec-headless bench [--days N] [--out DIR]
 //!   ec-headless ladder [--sizes 100,1000,10000] [--out DIR]
+//!   ec-headless t05 [--out DIR]
 
 use ec_sim::acceptance;
 use ec_sim::fixture::{build, ACCEPTANCE_SEED, FIXTURE_NAME, FIXTURE_VERSION};
@@ -53,6 +54,7 @@ fn main() -> ExitCode {
     fs::create_dir_all(&out).expect("create output dir");
     match args.get(1).map(String::as_str) {
         Some("acceptance") => acceptance_cmd(&out),
+        Some("t05") => t05_cmd(&out),
         Some("bench") => {
             let days: u64 = arg(&args, "--days")
                 .and_then(|d| d.parse().ok())
@@ -68,7 +70,7 @@ fn main() -> ExitCode {
             ladder_cmd(&out, &sizes)
         }
         _ => {
-            eprintln!("usage: ec-headless acceptance [--out DIR] | bench [--days N] [--out DIR]");
+            eprintln!("usage: ec-headless acceptance | t05 | bench [--days N] | ladder [--sizes A,B] [--out DIR]");
             ExitCode::from(2)
         }
     }
@@ -113,6 +115,54 @@ fn acceptance_cmd(out: &Path) -> ExitCode {
         out.display(),
         rep.saves.len()
     );
+    if rep.all_pass() {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
+}
+
+fn t05_cmd(out: &Path) -> ExitCode {
+    use ec_sim::daily::weekday_name;
+    use ec_sim::t05;
+    let t0 = Instant::now();
+    let rep = t05::run();
+    let wall = t0.elapsed();
+    let mut md = String::new();
+    md.push_str("# T-05 daily routine\n\n");
+    md.push_str(&format!(
+        "- Fixture: {} v{}\n- Seed: 0x{:X}\n- Build: {}\n- Village built from a blank map with player commands; households invited, not scripted\n- Final state hash: {:016x}\n- Wall time: {:.2?}\n\n",
+        t05::T05_NAME,
+        t05::T05_VERSION,
+        rep.seed,
+        build_id(),
+        rep.final_hash,
+        wall
+    ));
+    md.push_str("| Result | Check | Detail |\n|---|---|---|\n");
+    for c in &rep.checks {
+        md.push_str(&format!(
+            "| {} | {} | {} |\n",
+            if c.pass { "PASS" } else { "FAIL" },
+            c.name,
+            c.detail.replace('|', "/")
+        ));
+    }
+    md.push_str("\n## Player actions\n\n");
+    for p in &rep.player_actions {
+        md.push_str(&format!("- {p}\n"));
+    }
+    for (day, lines) in &rep.days {
+        md.push_str(&format!("\n## Day {day}, {}\n\n```\n", weekday_name(*day)));
+        for l in lines {
+            md.push_str(l);
+            md.push('\n');
+        }
+        md.push_str("```\n");
+    }
+    fs::write(out.join("t05_report.md"), &md).unwrap();
+    print!("{md}");
+    println!("\nWrote {}/t05_report.md", out.display());
     if rep.all_pass() {
         ExitCode::SUCCESS
     } else {

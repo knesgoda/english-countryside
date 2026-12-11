@@ -336,6 +336,36 @@ impl Graph {
         seen
     }
 
+    /// Connected-component label of every node for `mode` (nodes that can
+    /// reach each other share a label). Same answer as `reachable_from`, for
+    /// all nodes at once.
+    pub fn components(&self, mode: Mode) -> Vec<u32> {
+        let mut comp = vec![u32::MAX; self.nodes.len()];
+        let mut next = 0;
+        let mut stack = Vec::new();
+        for start in 0..self.nodes.len() {
+            if comp[start] != u32::MAX {
+                continue;
+            }
+            comp[start] = next;
+            stack.push(start);
+            while let Some(u) = stack.pop() {
+                for &eid in &self.adjacency[u] {
+                    let e = &self.edges[eid.index()];
+                    if e.usable(mode) {
+                        let v = e.other(NodeId(u as u32)).index();
+                        if comp[v] == u32::MAX {
+                            comp[v] = next;
+                            stack.push(v);
+                        }
+                    }
+                }
+            }
+            next += 1;
+        }
+        comp
+    }
+
     /// Reachability probe that does not count as a path request (diagnostics only).
     pub fn reachable(&self, from: NodeId, to: NodeId, mode: Mode) -> bool {
         self.dijkstra(from, to, mode, false).is_some()

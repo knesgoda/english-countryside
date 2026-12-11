@@ -5,7 +5,7 @@
 //! building extends into +y (away from the street). x runs left to right when
 //! facing the front. Offsets are millimetres.
 
-use crate::model::{AccessKind, PlaceKind, UnitUse};
+use crate::model::{AccessKind, PlaceKind, UnitUse, ALL_WEEK, MON_SAT, WEEKDAYS};
 use ec_sim_core::{Tick, TICKS_PER_HOUR, TICKS_PER_MINUTE};
 
 #[derive(Clone, Debug)]
@@ -38,6 +38,8 @@ pub struct JobDef {
     pub title: &'static str,
     pub start: Tick,
     pub end: Tick,
+    /// Working days, Monday = bit 0.
+    pub days: u32,
 }
 
 #[derive(Clone, Debug)]
@@ -160,12 +162,14 @@ pub fn catalogue() -> Vec<BuildingDef> {
                     title: "Shopkeeper",
                     start: hm(7, 15),
                     end: hm(18, 0),
+                    days: MON_SAT,
                 },
                 JobDef {
                     unit: 0,
                     title: "Shop assistant",
                     start: hm(9, 0),
                     end: hm(17, 30),
+                    days: MON_SAT,
                 },
             ],
             opening_stock: 20,
@@ -206,12 +210,52 @@ pub fn catalogue() -> Vec<BuildingDef> {
                     title: "Landlord",
                     start: hm(11, 0),
                     end: hm(23, 0),
+                    days: ALL_WEEK,
                 },
                 JobDef {
                     unit: 0,
                     title: "Bar staff",
                     start: hm(17, 0),
                     end: hm(23, 0),
+                    days: ALL_WEEK,
+                },
+            ],
+            opening_stock: 0,
+        },
+        BuildingDef {
+            id: "ec.workshop",
+            name: "Joiner's workshop",
+            width_mm: 14_000,
+            depth_mm: 10_000,
+            units: vec![UnitDef {
+                floor: 0,
+                usage: UnitUse::Workplace,
+                label: "Workshop",
+                place: PlaceKind::Workshop,
+                capacity: 0,
+            }],
+            accesses: vec![AccessDef {
+                kind: AccessKind::Public,
+                unit: 0,
+                x: 0,
+                y: 0,
+                floor: 0,
+                label: "workshop door",
+            }],
+            jobs: vec![
+                JobDef {
+                    unit: 0,
+                    title: "Joiner",
+                    start: hm(8, 30),
+                    end: hm(17, 0),
+                    days: WEEKDAYS,
+                },
+                JobDef {
+                    unit: 0,
+                    title: "Apprentice joiner",
+                    start: hm(8, 0),
+                    end: hm(16, 30),
+                    days: WEEKDAYS,
                 },
             ],
             opening_stock: 0,
@@ -242,12 +286,14 @@ pub fn catalogue() -> Vec<BuildingDef> {
                     title: "Teacher",
                     start: hm(8, 0),
                     end: hm(16, 0),
+                    days: WEEKDAYS,
                 },
                 JobDef {
                     unit: 0,
                     title: "Teacher",
                     start: hm(8, 0),
                     end: hm(16, 0),
+                    days: WEEKDAYS,
                 },
             ],
             opening_stock: 0,
@@ -348,6 +394,7 @@ pub fn catalogue() -> Vec<BuildingDef> {
                 title: "Shopkeeper",
                 start: hm(7, 15),
                 end: hm(18, 0),
+                days: MON_SAT,
             }],
             opening_stock: 20,
         },

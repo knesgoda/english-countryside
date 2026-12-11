@@ -1,174 +1,99 @@
-//! Residents: daily plans, real walking trips over the graph, and purchases.
-//! No resident ever jumps to a destination: every arrival is the end of a
-//! routed trip that started where they were.
+//! Residents on the move: real walking trips over the graph, children walking
+//! with their carer, arrivals checked against opening hours and capacity, and
+//! purchases. No resident ever jumps to a destination: every arrival is the end
+//! of a routed trip that started where they were. Day planning is in `daily`.
 
-use crate::geo::{Mode, RouteFail};
+use crate::daily::{place_rules, LATE_CARE_END};
+use crate::geo::RouteFail;
 use crate::model::*;
 use crate::world::{Event, World};
 use ec_sim_core::ids::*;
-use ec_sim_core::time::{time_of_day, TICKS_PER_DAY, TICKS_PER_HOUR, TICKS_PER_MINUTE};
-use ec_sim_core::{PosMm, SimRng, Tick};
+use ec_sim_core::time::{fmt_clock, time_of_day, TICKS_PER_DAY, TICKS_PER_MINUTE};
+use ec_sim_core::{SimRng, Tick};
 
 /// Walking speed: 1.3 m/s.
 pub const WALK_MM_PER_TICK: i64 = 1_300;
 
-/// Where residents can go, by kind, with positions for "nearest" choices.
-pub struct Amenities {
-    pub shops: Vec<(PlaceId, PosMm)>,
-    pub pubs: Vec<(PlaceId, PosMm)>,
-    pub schools: Vec<(PlaceId, PosMm)>,
-    pub churches: Vec<(PlaceId, PosMm)>,
-}
-
-/// Nearest place in a straight line; ties go to the lower ID.
-fn nearest(list: &[(PlaceId, PosMm)], from: PosMm) -> Option<PlaceId> {
-    list.iter()
-        .min_by_key(|(id, p)| (p.dist_mm(from), *id))
-        .map(|(id, _)| *id)
-}
+const MIN: Tick = TICKS_PER_MINUTE;
 
 impl World {
-    pub(crate) fn plan_day(&mut self, day: u64) {
-        let day_start = (day - 1) * TICKS_PER_DAY;
-        self.schedule(day_start + TICKS_PER_DAY, Event::PlanDay { day: day + 1 });
-        let am = self.amenities();
-        for i in 0..self.residents.len() {
-            self.plan_resident(i, day, 0, &am);
+    /// The young child who would be left with no responsible adult if `rid`
+    /// walked away from `here` taking only `carry`.
+    pub fn left_alone_if_leaves(
+        &self,
+        rid: ResidentId,
+        here: PlaceId,
+        carry: &[ResidentId],
+    ) -> Option<ResidentId> {
+        let r = self.resident(rid);
+        if !is_adult(r.age) {
+            return None;
         }
+        let hh = &self.households[r.household.index()];
+        let mut cands: Vec<ResidentId> = hh.members.clone();
+        cands.extend(r.kin.iter().map(|k| k.who));
+        cands.sort();
+        cands.dedup();
+        for d in cands {
+            let dr = self.resident(d);
+            if d == rid || !needs_escort(dr.age) || carry.contains(&d) {
+                continue;
+            }
+            if dr.state != ResState::At(here) {
+                continue;
+            }
+            if self.school_cares(here) {
+                continue;
+            }
+            if !self.carers_present(d, here, Some(rid)) {
+                return Some(d);
+            }
+        }
+        None
     }
 
-    pub(crate) fn amenities(&self) -> Amenities {
-        let of = |k: PlaceKind| -> Vec<(PlaceId, PosMm)> {
-            self.places
-                .iter()
-                .filter(|p| p.kind == k)
-                .map(|p| (p.id, self.graph.node(p.node).pos))
-                .collect()
-        };
-        Amenities {
-            shops: self
-                .shops
-                .iter()
-                .map(|s| (s.place, self.graph.node(self.place(s.place).node).pos))
-                .collect(),
-            pubs: of(PlaceKind::Pub),
-            schools: of(PlaceKind::School),
-            churches: of(PlaceKind::Church),
-        }
+    /// Is the school at `p` looking after children right now?
+    pub fn school_cares(&self, p: PlaceId) -> bool {
+        let tod = time_of_day(self.tick);
+        self.place(p).kind == PlaceKind::School
+            && crate::daily::weekday(self.tick / TICKS_PER_DAY + 1) < 5
+            && (crate::daily::CLUB_OPEN..LATE_CARE_END).contains(&tod)
     }
 
-    /// Plan one resident's day. Activities due before `not_before` are dropped
-    /// (used for people who arrive part way through a day).
-    pub(crate) fn plan_resident(&mut self, i: usize, day: u64, not_before: Tick, am: &Amenities) {
-        let day_start = (day - 1) * TICKS_PER_DAY;
-        let home_pos = self.graph.node(self.place(self.residents[i].home).node).pos;
-        let shop_place = nearest(&am.shops, home_pos);
-        let pub_place = nearest(&am.pubs, home_pos);
-        let school = nearest(&am.schools, home_pos);
-        let church = nearest(&am.churches, home_pos);
+    /// Is a responsible adult for `child` (other than `except`) at `p`?
+    pub fn carers_present(
+        &self,
+        child: ResidentId,
+        p: PlaceId,
+        except: Option<ResidentId>,
+    ) -> bool {
+        let c = self.resident(child);
+        let hh = &self.households[c.household.index()];
+        hh.members
+            .iter()
+            .chain(c.kin.iter().map(|k| &k.who))
+            .any(|a| {
+                Some(*a) != except
+                    && *a != child
+                    && is_adult(self.resident(*a).age)
+                    && self.resident(*a).state == ResState::At(p)
+            })
+    }
+
+    fn step_note(&mut self, rid: ResidentId, dest: PlaceId, note: &str) {
+        let r = &mut self.residents[rid.index()];
+        if let Some(s) = r
+            .itinerary
+            .iter_mut()
+            .find(|s| s.done.is_none() && s.dest == dest && s.note.is_empty())
         {
-            let r = &self.residents[i];
-            let mut rng = SimRng::stream(self.seed, "plan", ((r.id.0 as u64) << 20) | day);
-            let home = r.home;
-            let mut plan: Vec<Activity> = Vec::new();
-            let mut go = |t: Tick, dest: PlaceId, purpose: Purpose| {
-                plan.push(Activity {
-                    depart_at: day_start + t,
-                    dest,
-                    purpose,
-                })
-            };
-            let min = |h: u64, m: u64| h * TICKS_PER_HOUR + m * TICKS_PER_MINUTE;
-            if let Some(j) = r.job {
-                let job = &self.jobs[j.index()];
-                let jitter = rng.below(10) * TICKS_PER_MINUTE;
-                go(
-                    job.start_tod.saturating_sub(15 * TICKS_PER_MINUTE) + jitter,
-                    job.place,
-                    Purpose::Work,
-                );
-                let after = job.end_tod;
-                if after < min(17, 45) && rng.chance(45) {
-                    if let Some(sp) = shop_place {
-                        go(after, sp, Purpose::Shopping);
-                    }
-                }
-                go(after, home, Purpose::Home);
-                if after < min(19, 0) && rng.chance(20) {
-                    if let Some(p) = pub_place {
-                        go(
-                            min(19, 0) + rng.below(40) * TICKS_PER_MINUTE,
-                            p,
-                            Purpose::Leisure,
-                        );
-                        go(
-                            min(21, 30) + rng.below(50) * TICKS_PER_MINUTE,
-                            home,
-                            Purpose::Home,
-                        );
-                    }
-                }
-            } else if (5..=16).contains(&r.age) {
-                if let Some(s) = school {
-                    go(
-                        min(8, 20) + rng.below(15) * TICKS_PER_MINUTE,
-                        s,
-                        Purpose::School,
-                    );
-                    go(
-                        min(15, 15) + rng.below(15) * TICKS_PER_MINUTE,
-                        home,
-                        Purpose::Home,
-                    );
-                }
-            } else if r.age > 16 {
-                if rng.chance(70) {
-                    let t = min(8, 0) + rng.below(9 * 60) * TICKS_PER_MINUTE;
-                    if let Some(sp) = shop_place {
-                        go(t, sp, Purpose::Shopping);
-                        go(t + 25 * TICKS_PER_MINUTE, home, Purpose::Home);
-                    }
-                }
-                if rng.chance(20) {
-                    if let Some(c) = church {
-                        go(
-                            min(18, 0) + rng.below(30) * TICKS_PER_MINUTE,
-                            c,
-                            Purpose::Leisure,
-                        );
-                        go(min(19, 0), home, Purpose::Home);
-                    }
-                } else if rng.chance(20) {
-                    if let Some(p) = pub_place {
-                        go(min(19, 30), p, Purpose::Leisure);
-                        go(min(21, 45), home, Purpose::Home);
-                    }
-                }
-            }
-            plan.retain(|a| a.depart_at >= not_before);
-            // Drop consecutive duplicates (e.g. home -> home).
-            plan.dedup_by(|b, a| a.dest == b.dest);
-            let r = &mut self.residents[i];
-            r.plan = plan;
-            r.plan_day = day;
-            r.plan_idx = 0;
-            if let Some(a) = r.plan.first() {
-                let (rid, t) = (r.id, a.depart_at);
-                self.schedule(
-                    t,
-                    Event::Depart {
-                        resident: rid,
-                        day,
-                        idx: 0,
-                    },
-                );
-            }
+            s.note = note.to_string();
         }
     }
 
-    pub(crate) fn on_depart(&mut self, rid: ResidentId, day: u64, idx: u32) {
+    pub(crate) fn on_depart(&mut self, rid: ResidentId, stamp: u64, idx: u32) {
         let r = &self.residents[rid.index()];
-        if r.plan_day != day || r.plan_idx != idx || idx as usize >= r.plan.len() {
+        if r.plan_gen != stamp || r.plan_idx != idx || idx as usize >= r.plan.len() {
             return; // superseded
         }
         let here = match &r.state {
@@ -176,12 +101,12 @@ impl World {
             ResState::Walking(_) => return, // arrival will schedule the next leg
             ResState::WithCart { .. } => {
                 // Busy with a delivery; try again shortly.
-                let t = self.tick + 5 * TICKS_PER_MINUTE;
+                let t = self.tick + 5 * MIN;
                 self.schedule(
                     t,
                     Event::Depart {
                         resident: rid,
-                        day,
+                        stamp,
                         idx,
                     },
                 );
@@ -194,9 +119,39 @@ impl World {
             self.schedule_next(rid);
             return;
         }
+        // Never walk away from a young child with nobody to look after them.
+        if let Some(kid) = self.left_alone_if_leaves(rid, here, &act.carry) {
+            let kid_name = self.resident(kid).name.clone();
+            let dest_name = self.place(act.dest).name.clone();
+            if self.tick < act.depart_at + 90 * MIN {
+                self.residents[rid.index()].last_note =
+                    format!("waiting with {kid_name} until someone can look after them");
+                let t = self.tick + 10 * MIN;
+                self.schedule(
+                    t,
+                    Event::Depart {
+                        resident: rid,
+                        stamp,
+                        idx,
+                    },
+                );
+            } else {
+                let note = format!("did not go to {dest_name}: stayed with {kid_name}");
+                self.step_note(rid, act.dest, &note);
+                let tick = self.tick;
+                let r = &mut self.residents[rid.index()];
+                r.exception(tick, note.clone());
+                r.last_note = note;
+                r.today.missed += 1;
+                r.today.care_trouble += 1;
+                r.plan_idx += 1;
+                self.skip_to_after(rid, act.dest);
+            }
+            return;
+        }
         let from = self.places[here.index()].node;
         let to = self.places[act.dest.index()].node;
-        match self.graph.route(from, to, Mode::Walk) {
+        match self.walk_route(from, to) {
             Ok(route) => {
                 let dur = (route.length_mm + WALK_MM_PER_TICK - 1) / WALK_MM_PER_TICK;
                 let trip = Trip {
@@ -208,15 +163,32 @@ impl World {
                     purpose: act.purpose,
                 };
                 let arrive = trip.arrive;
+                let dest_name = self.places[act.dest.index()].name.clone();
+                let mut names = Vec::new();
+                for c in &act.carry {
+                    if self.resident(*c).state != ResState::At(here) {
+                        continue;
+                    }
+                    names.push(self.resident(*c).name.clone());
+                    let leader = self.resident(rid).name.clone();
+                    let cr = &mut self.residents[c.index()];
+                    cr.trip_seq += 1;
+                    let seq = cr.trip_seq;
+                    let mut t = trip.clone();
+                    t.purpose = Purpose::Home;
+                    cr.state = ResState::Walking(t);
+                    cr.last_note = format!("walking to {dest_name} with {leader}");
+                    self.schedule(arrive, Event::Arrive { resident: *c, seq });
+                }
                 let r = &mut self.residents[rid.index()];
                 r.trip_seq += 1;
                 let seq = r.trip_seq;
                 r.state = ResState::Walking(trip);
-                r.last_note = format!(
-                    "{} to {}",
-                    act.purpose.label(),
-                    self.places[act.dest.index()].name
-                );
+                r.last_note = if names.is_empty() {
+                    act.purpose.towards(&dest_name)
+                } else {
+                    format!("walking to {dest_name} with {}", names.join(" and "))
+                };
                 self.schedule(arrive, Event::Arrive { resident: rid, seq });
             }
             Err(f) => {
@@ -229,27 +201,40 @@ impl World {
                     self.places[act.dest.index()].name
                 );
                 self.log(format!("{rid} {note}"));
+                self.step_note(rid, act.dest, &note);
+                let tick = self.tick;
                 let r = &mut self.residents[rid.index()];
+                r.exception(tick, note.clone());
                 r.last_note = note;
+                r.today.missed += 1;
                 r.plan_idx += 1;
+                let care = matches!(act.purpose, Purpose::Escort | Purpose::Collect)
+                    || !act.carry.is_empty();
+                let hh = r.household;
+                if care {
+                    // Someone else must step in: replan with the relatives.
+                    self.schedule(tick, Event::Replan { household: hh });
+                }
                 self.schedule_next(rid);
             }
         }
     }
 
+    /// After giving up a leg, drop the stay there too: continue with the next
+    /// leg that does not start from it.
+    fn skip_to_after(&mut self, rid: ResidentId, _skipped: PlaceId) {
+        self.schedule_next(rid);
+    }
+
     fn schedule_next(&mut self, rid: ResidentId) {
         let r = &self.residents[rid.index()];
         if let Some(a) = r.plan.get(r.plan_idx as usize) {
-            let (t, day, idx) = (
-                a.depart_at.max(self.tick + 10 * TICKS_PER_MINUTE),
-                r.plan_day,
-                r.plan_idx,
-            );
+            let (t, stamp, idx) = (a.depart_at.max(self.tick + 5 * MIN), r.plan_gen, r.plan_idx);
             self.schedule(
                 t,
                 Event::Depart {
                     resident: rid,
-                    day,
+                    stamp,
                     idx,
                 },
             );
@@ -266,16 +251,71 @@ impl World {
             *trip.route.nodes.last().unwrap(),
             self.places[trip.to.index()].node
         );
-        self.residents[rid.index()].state = ResState::At(trip.to);
+        let tick = self.tick;
+        {
+            let r = &mut self.residents[rid.index()];
+            r.state = ResState::At(trip.to);
+            // The step this trip fulfils: planned to set off by now.
+            if let Some(s) = r
+                .itinerary
+                .iter_mut()
+                .find(|s| s.done.is_none() && s.dest == trip.to && s.at <= trip.depart)
+            {
+                s.done = Some(tick);
+            }
+        }
+        let place = self.place(trip.to).clone();
+        let tod = time_of_day(tick);
+        match trip.purpose {
+            Purpose::Work => {
+                let r = &self.residents[rid.index()];
+                let start = r.job.map(|j| self.jobs[j.index()].start_tod);
+                let r = &mut self.residents[rid.index()];
+                r.today.commute_ticks += tick - trip.depart;
+                if let Some(s) = start {
+                    if tod > s + 5 * MIN {
+                        r.today.late = true;
+                        r.exception(tick, format!("late for work (arrived {})", fmt_clock(tick)));
+                    }
+                }
+            }
+            Purpose::Leisure | Purpose::Visit => {
+                self.residents[rid.index()].today.social = true;
+            }
+            _ => {}
+        }
+        // Opening hours and room inside.
+        if matches!(trip.purpose, Purpose::Leisure | Purpose::Shopping) {
+            let (opens, closes, cap) = place_rules(place.kind);
+            let open = place.kind == PlaceKind::Shop || (tod >= opens && tod < closes);
+            let inside = cap.map(|_| {
+                self.residents
+                    .iter()
+                    .filter(|o| o.state == ResState::At(place.id))
+                    .count() as u32
+            });
+            let full = matches!((cap, inside), (Some(c), Some(n)) if n > c);
+            if !open || full {
+                let why = if !open { "was closed" } else { "was full" };
+                let note = format!("turned away: {} {why}", place.name);
+                let r = &mut self.residents[rid.index()];
+                r.today.missed += 1;
+                r.today.social = false;
+                r.exception(tick, note.clone());
+                r.last_note = note;
+                r.plan_idx += 1;
+                self.schedule_next(rid);
+                return;
+            }
+        }
         if trip.purpose == Purpose::Shopping {
             self.purchase(rid, trip.to, seq);
         }
         if self.residents[rid.index()].plan_day == 0 {
-            // Just moved in: plan the rest of today.
-            let day = self.tick / TICKS_PER_DAY + 1;
-            let now = self.tick;
-            let am = self.amenities();
-            self.plan_resident(rid.index(), day, now + 10 * TICKS_PER_MINUTE, &am);
+            // Just moved in: the household plans the rest of today.
+            let day = tick / TICKS_PER_DAY + 1;
+            let h = self.residents[rid.index()].household;
+            self.plan_household_now(h, day);
             return;
         }
         self.residents[rid.index()].plan_idx += 1;
@@ -288,8 +328,13 @@ impl World {
         };
         let sid = self.shops[si].id;
         let hid = self.residents[rid.index()].household;
-        let mut rng = SimRng::stream(self.seed, "buy", ((rid.0 as u64) << 32) | seq);
-        let want = 1 + rng.below(3) as i64;
+        let list = self.households[hid.index()].shop_list;
+        let want = if list > 0 {
+            list
+        } else {
+            let mut rng = SimRng::stream(self.seed, "buy", ((rid.0 as u64) << 32) | seq);
+            1 + rng.below(2) as i64
+        };
         let tod = time_of_day(self.tick);
         let shop = &self.shops[si];
         let fail = if tod < shop.opens || tod >= shop.closes {
@@ -305,22 +350,34 @@ impl World {
             s.last_unmet = Some((self.tick, reason.clone()));
             let note = format!("left {} empty-handed: {reason}", s.name);
             self.log(format!("{rid} {note}"));
-            self.residents[rid.index()].last_note = note;
+            let tick = self.tick;
+            let r = &mut self.residents[rid.index()];
+            r.exception(tick, note.clone());
+            r.last_note = note;
+            r.today.missed += 1;
             return;
         }
-        let qty = want.min(shop.shelf_units);
-        let price = qty * shop.price_p;
-        if self.households[hid.index()].cash_p < price {
+        let cash = self.households[hid.index()].cash_p;
+        let price_p = shop.price_p.max(1);
+        let qty = want.min(shop.shelf_units).min(cash / price_p);
+        if qty <= 0 {
             let s = &mut self.shops[si];
             s.unmet_visits += 1;
             s.last_unmet = Some((self.tick, "could not afford".into()));
+            let tick = self.tick;
+            let r = &mut self.residents[rid.index()];
+            r.exception(tick, "could not afford the shopping");
+            r.last_note = "could not afford the shopping".into();
             return;
         }
+        let price = qty * price_p;
         self.shops[si].shelf_units -= qty;
         self.shops[si].till_p += price;
         self.shops[si].sales_units += qty as u64;
-        self.households[hid.index()].cash_p -= price;
-        self.households[hid.index()].pantry_units += qty;
+        let hh = &mut self.households[hid.index()];
+        hh.cash_p -= price;
+        hh.pantry_units += qty;
+        hh.shop_list = (hh.shop_list - qty).max(0);
         self.transfer(
             Ledger::Stock,
             Account::Shelf(sid),

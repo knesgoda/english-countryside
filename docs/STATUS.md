@@ -1,8 +1,24 @@
 # Status
 
-## Section 2: geography and road networks (SYS-01/02): in progress
+## Section 3: SYS-08 folk, households and daily life: in review
 
-Branch `sys02/networks`. G0 merged to main as PR #1.
+Branch `sys08/folk`. Design and evidence: `docs/sections/sys08_folk.md`.
+
+1. Life stages, family links across households, plausible arriving families, personality traits.
+2. Each household plans its day at its own dawn slot (04:00 to 05:00) together with relatives' households.
+   This removed the midnight planning spike (10k max tick 43.7 ms to about 1 to 13 ms in the container).
+3. Care: school runs by a parent, a free adult or a grandparent, breakfast and after-school clubs, joint
+   walks (children walk with their carer on the same route), and the rule that nobody leaves a young
+   child without a responsible adult. Failed care trips replan the family from where everyone is.
+4. Meals from the larder through the ledger, shopping lists, opening hours and capacity, the working week.
+5. Wellbeing 0-100 with reasons, itineraries with planned and actual times, an exception history.
+6. `InviteHousehold` command and the T-05 fixture (`ec_headless t05`, 15 of 15 checks).
+7. Builder: person inspector, village wellbeing summary, `P` to step through people, `--families` start.
+
+Not yet: births, ageing and deaths (needs a decision on calendar pace), staffing and restocking (SYS-09),
+rail in T-05 (SYS-10).
+
+## Section 2: geography and road networks (SYS-01/02): merged to main (PR #2)
 
 1. Roads are objects (`ROAD` ids, names, kind, ends, bend, raised). Graph edges point back to their
    road, so a road keeps its identity when other roads split it. Graph save tag `graph2`; old saves load.
@@ -20,7 +36,7 @@ Branch `sys02/networks`. G0 merged to main as PR #1.
    inspector. Screenshot: `evidence/sys02_builder_tools.png`.
 
 Not yet: vehicles do not use the junction controls (that is SYS-10 transport). The midnight
-planning hotspot is still open (cloud ladder max tick 54 ms at 10k).
+planning hotspot was fixed in Section 3.
 
 ## G0 foundation (village from scratch): merged to main (PR #1)
 

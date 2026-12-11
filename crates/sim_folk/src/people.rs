@@ -1,8 +1,44 @@
-//! Residents, households, jobs and trips.
+//! Residents, households, jobs and trips (SYS-08).
+//!
+//! Records saved before SYS-08 used the tags `Household`, `Job`, `Activity`
+//! and `Resident`; they still load, with the new fields at their defaults.
+//! New saves use `Household2`, `Job2`, `Activity2` and `Resident2`.
 
 use ec_sim_core::ids::*;
 use ec_sim_core::Route;
 use ec_sim_core::{persist_struct, persist_unit_enum, Dec, DecodeError, Enc, Persist, Tick};
+
+// ---------------------------------------------------------------- life stages
+
+/// Infants need a carer with them all day.
+pub fn needs_constant_care(age: u32) -> bool {
+    age <= 2
+}
+/// Children up to 10 are taken to and from school and never left alone.
+pub fn needs_escort(age: u32) -> bool {
+    age <= 10
+}
+/// Nursery class (3-4) and school (5-16) at the village school.
+pub fn school_age(age: u32) -> bool {
+    (3..=16).contains(&age)
+}
+pub fn is_adult(age: u32) -> bool {
+    age >= 17
+}
+pub fn is_retired(age: u32) -> bool {
+    age >= 67
+}
+
+pub fn stage_label(age: u32) -> &'static str {
+    match age {
+        0..=2 => "baby",
+        3..=4 => "nursery child",
+        5..=10 => "child",
+        11..=16 => "teenager",
+        17..=66 => "adult",
+        _ => "retired",
+    }
+}
 
 // ---------------------------------------------------------------- folk
 
@@ -14,15 +50,58 @@ pub struct Household {
     pub members: Vec<ResidentId>,
     pub cash_p: i64,
     pub pantry_units: i64,
+    /// Last day this household's plans were made (0 = never).
+    pub planned_day: u64,
+    /// Units still to buy today.
+    pub shop_list: i64,
+    /// Care replans made today (bounded).
+    pub replans: u32,
 }
-persist_struct!(Household {
-    id,
-    name,
-    home,
-    members,
-    cash_p,
-    pantry_units
-});
+
+impl Persist for Household {
+    fn save(&self, e: &mut Enc) {
+        e.tag("Household2");
+        e.put(&self.id);
+        e.put(&self.name);
+        e.put(&self.home);
+        e.put(&self.members);
+        e.i64(self.cash_p);
+        e.i64(self.pantry_units);
+        e.u64(self.planned_day);
+        e.i64(self.shop_list);
+        e.u32(self.replans);
+        e.nl();
+    }
+    fn load(d: &mut Dec) -> Result<Self, DecodeError> {
+        let v2 = match d.tag()? {
+            "Household" => false,
+            "Household2" => true,
+            t => return Err(DecodeError(format!("expected Household, got `{t}`"))),
+        };
+        let mut h = Household {
+            id: d.get()?,
+            name: d.get()?,
+            home: d.get()?,
+            members: d.get()?,
+            cash_p: d.i64()?,
+            pantry_units: d.i64()?,
+            planned_day: 0,
+            shop_list: 0,
+            replans: 0,
+        };
+        if v2 {
+            h.planned_day = d.u64()?;
+            h.shop_list = d.i64()?;
+            h.replans = d.u32()?;
+        }
+        Ok(h)
+    }
+}
+
+/// Days of the week as bits, Monday = bit 0.
+pub const WEEKDAYS: u32 = 0b001_1111;
+pub const MON_SAT: u32 = 0b011_1111;
+pub const ALL_WEEK: u32 = 0b111_1111;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Job {
@@ -32,15 +111,45 @@ pub struct Job {
     pub holder: Option<ResidentId>,
     pub start_tod: Tick,
     pub end_tod: Tick,
+    /// Working days, Monday = bit 0.
+    pub days: u32,
 }
-persist_struct!(Job {
-    id,
-    place,
-    title,
-    holder,
-    start_tod,
-    end_tod
-});
+
+impl Job {
+    pub fn works_on(&self, weekday: u32) -> bool {
+        self.days & (1 << weekday) != 0
+    }
+}
+
+impl Persist for Job {
+    fn save(&self, e: &mut Enc) {
+        e.tag("Job2");
+        e.put(&self.id);
+        e.put(&self.place);
+        e.put(&self.title);
+        e.put(&self.holder);
+        e.u64(self.start_tod);
+        e.u64(self.end_tod);
+        e.u32(self.days);
+        e.nl();
+    }
+    fn load(d: &mut Dec) -> Result<Self, DecodeError> {
+        let v2 = match d.tag()? {
+            "Job" => false,
+            "Job2" => true,
+            t => return Err(DecodeError(format!("expected Job, got `{t}`"))),
+        };
+        Ok(Job {
+            id: d.get()?,
+            place: d.get()?,
+            title: d.get()?,
+            holder: d.get()?,
+            start_tod: d.u64()?,
+            end_tod: d.u64()?,
+            days: if v2 { d.u32()? } else { ALL_WEEK },
+        })
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Purpose {
@@ -49,8 +158,14 @@ pub enum Purpose {
     Shopping,
     School,
     Leisure,
+    /// Taking children to school or to a carer.
+    Escort,
+    /// Collecting children.
+    Collect,
+    /// Visiting family.
+    Visit,
 }
-persist_unit_enum!(Purpose { Home = 0, Work = 1, Shopping = 2, School = 3, Leisure = 4 });
+persist_unit_enum!(Purpose { Home = 0, Work = 1, Shopping = 2, School = 3, Leisure = 4, Escort = 5, Collect = 6, Visit = 7 });
 
 impl Purpose {
     pub fn label(self) -> &'static str {
@@ -60,6 +175,22 @@ impl Purpose {
             Purpose::Shopping => "going shopping",
             Purpose::School => "going to school",
             Purpose::Leisure => "going out",
+            Purpose::Escort => "taking the children",
+            Purpose::Collect => "collecting the children",
+            Purpose::Visit => "visiting family",
+        }
+    }
+    /// "going to work at Joiner's workshop 1"
+    pub fn towards(self, dest: &str) -> String {
+        match self {
+            Purpose::Home => format!("going home to {dest}"),
+            Purpose::Work => format!("going to work at {dest}"),
+            Purpose::Shopping => format!("going shopping at {dest}"),
+            Purpose::School => format!("going to school at {dest}"),
+            Purpose::Leisure => format!("going out to {dest}"),
+            Purpose::Escort => format!("taking the children to {dest}"),
+            Purpose::Collect => format!("collecting the children from {dest}"),
+            Purpose::Visit => format!("visiting {dest}"),
         }
     }
 }
@@ -70,12 +201,33 @@ pub struct Activity {
     pub depart_at: Tick,
     pub dest: PlaceId,
     pub purpose: Purpose,
+    /// Dependants who walk with this person on this leg.
+    pub carry: Vec<ResidentId>,
 }
-persist_struct!(Activity {
-    depart_at,
-    dest,
-    purpose
-});
+
+impl Persist for Activity {
+    fn save(&self, e: &mut Enc) {
+        e.tag("Activity2");
+        e.u64(self.depart_at);
+        e.put(&self.dest);
+        e.put(&self.purpose);
+        e.put(&self.carry);
+        e.nl();
+    }
+    fn load(d: &mut Dec) -> Result<Self, DecodeError> {
+        let v2 = match d.tag()? {
+            "Activity" => false,
+            "Activity2" => true,
+            t => return Err(DecodeError(format!("expected Activity, got `{t}`"))),
+        };
+        Ok(Activity {
+            depart_at: d.u64()?,
+            dest: d.get()?,
+            purpose: d.get()?,
+            carry: if v2 { d.get()? } else { vec![] },
+        })
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Trip {
@@ -137,6 +289,125 @@ impl Persist for ResState {
     }
 }
 
+/// Family relationship of the resident holding the link to `who`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Rel {
+    Partner,
+    /// I am `who`'s parent.
+    Parent,
+    /// I am `who`'s child.
+    Child,
+    Grandparent,
+    Grandchild,
+    Sibling,
+}
+persist_unit_enum!(Rel { Partner = 0, Parent = 1, Child = 2, Grandparent = 3, Grandchild = 4, Sibling = 5 });
+
+impl Rel {
+    pub fn inverse(self) -> Rel {
+        match self {
+            Rel::Partner => Rel::Partner,
+            Rel::Parent => Rel::Child,
+            Rel::Child => Rel::Parent,
+            Rel::Grandparent => Rel::Grandchild,
+            Rel::Grandchild => Rel::Grandparent,
+            Rel::Sibling => Rel::Sibling,
+        }
+    }
+    pub fn label(self) -> &'static str {
+        match self {
+            Rel::Partner => "partner",
+            Rel::Parent => "parent",
+            Rel::Child => "child",
+            Rel::Grandparent => "grandparent",
+            Rel::Grandchild => "grandchild",
+            Rel::Sibling => "sibling",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Kin {
+    pub who: ResidentId,
+    pub rel: Rel,
+}
+persist_struct!(Kin { who, rel });
+
+/// Personality, 0-9 each. Shapes choices; never overrides needs or access.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Traits {
+    pub sociable: u32,
+    pub thrifty: u32,
+    pub homebody: u32,
+}
+persist_struct!(Traits {
+    sociable,
+    thrifty,
+    homebody
+});
+
+/// One line of today's itinerary: planned departure and, once verified, the
+/// actual arrival. `with` is the carer (for a child) or empty.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Step {
+    pub at: Tick,
+    pub dest: PlaceId,
+    pub purpose: Purpose,
+    pub with: Option<ResidentId>,
+    pub done: Option<Tick>,
+    pub note: String,
+}
+persist_struct!(Step {
+    at,
+    dest,
+    purpose,
+    with,
+    done,
+    note
+});
+
+/// What went into today's wellbeing, for the inspector.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum FactorKind {
+    Home,
+    Food,
+    Work,
+    Commute,
+    Care,
+    Services,
+    Social,
+    Money,
+    Missed,
+}
+persist_unit_enum!(FactorKind { Home = 0, Food = 1, Work = 2, Commute = 3, Care = 4, Services = 5, Social = 6, Money = 7, Missed = 8 });
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Factor {
+    pub kind: FactorKind,
+    /// Contribution in thousandths of the 0-100 scale (10 = 1 point).
+    pub score: i64,
+}
+persist_struct!(Factor { kind, score });
+
+/// Running tallies for today, folded into wellbeing at the next plan.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DayLog {
+    pub went_hungry: bool,
+    pub missed: u32,
+    pub care_trouble: u32,
+    pub commute_ticks: u64,
+    pub social: bool,
+    pub late: bool,
+}
+persist_struct!(DayLog {
+    went_hungry,
+    missed,
+    care_trouble,
+    commute_ticks,
+    social,
+    late
+});
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Resident {
     pub id: ResidentId,
@@ -152,18 +423,134 @@ pub struct Resident {
     /// Incremented on every departure so stale arrival events are ignored.
     pub trip_seq: u64,
     pub last_note: String,
+    // ---- SYS-08
+    /// Incremented on every new plan so stale departure events are ignored.
+    pub plan_gen: u64,
+    pub traits: Traits,
+    pub kin: Vec<Kin>,
+    /// Adult who wants a job and takes a vacancy when one is in reach.
+    pub seeking_work: bool,
+    pub school: Option<PlaceId>,
+    pub wake_at: Tick,
+    pub itinerary: Vec<Step>,
+    /// Recent things that went wrong, newest last (at most 6).
+    pub exceptions: Vec<(Tick, String)>,
+    /// 0..=1000 (shown as 0-100), time-smoothed.
+    pub wellbeing: i64,
+    pub factors: Vec<Factor>,
+    pub today: DayLog,
+    pub days_since_social: u32,
 }
-persist_struct!(Resident {
-    id,
-    name,
-    age,
-    household,
-    home,
-    job,
-    state,
-    plan,
-    plan_day,
-    plan_idx,
-    trip_seq,
-    last_note
-});
+
+impl Resident {
+    pub fn new(
+        id: ResidentId,
+        name: String,
+        age: u32,
+        household: HouseholdId,
+        home: PlaceId,
+        state: ResState,
+    ) -> Resident {
+        Resident {
+            id,
+            name,
+            age,
+            household,
+            home,
+            job: None,
+            state,
+            plan: vec![],
+            plan_day: 0,
+            plan_idx: 0,
+            trip_seq: 0,
+            last_note: String::new(),
+            plan_gen: 0,
+            traits: Traits::default(),
+            kin: vec![],
+            seeking_work: false,
+            school: None,
+            wake_at: 0,
+            itinerary: vec![],
+            exceptions: vec![],
+            wellbeing: 600,
+            factors: vec![],
+            today: DayLog::default(),
+            days_since_social: 0,
+        }
+    }
+
+    pub fn exception(&mut self, tick: Tick, note: impl Into<String>) {
+        self.exceptions.push((tick, note.into()));
+        if self.exceptions.len() > 6 {
+            self.exceptions.remove(0);
+        }
+    }
+
+    pub fn kin_of(&self, who: ResidentId) -> Option<Rel> {
+        self.kin.iter().find(|k| k.who == who).map(|k| k.rel)
+    }
+}
+
+impl Persist for Resident {
+    fn save(&self, e: &mut Enc) {
+        e.tag("Resident2");
+        e.put(&self.id);
+        e.put(&self.name);
+        e.u32(self.age);
+        e.put(&self.household);
+        e.put(&self.home);
+        e.put(&self.job);
+        e.put(&self.state);
+        e.put(&self.plan);
+        e.u64(self.plan_day);
+        e.u32(self.plan_idx);
+        e.u64(self.trip_seq);
+        e.put(&self.last_note);
+        e.u64(self.plan_gen);
+        e.put(&self.traits);
+        e.put(&self.kin);
+        e.bool(self.seeking_work);
+        e.put(&self.school);
+        e.u64(self.wake_at);
+        e.put(&self.itinerary);
+        e.put(&self.exceptions);
+        e.i64(self.wellbeing);
+        e.put(&self.factors);
+        e.put(&self.today);
+        e.u32(self.days_since_social);
+        e.nl();
+    }
+    fn load(d: &mut Dec) -> Result<Self, DecodeError> {
+        let v2 = match d.tag()? {
+            "Resident" => false,
+            "Resident2" => true,
+            t => return Err(DecodeError(format!("expected Resident, got `{t}`"))),
+        };
+        let (id, name, age, household, home) = (d.get()?, d.get()?, d.u32()?, d.get()?, d.get()?);
+        let (job, state) = (d.get()?, d.get()?);
+        let mut r = Resident::new(id, name, age, household, home, state);
+        r.job = job;
+        r.plan = d.get()?;
+        r.plan_day = d.u64()?;
+        r.plan_idx = d.u32()?;
+        r.trip_seq = d.u64()?;
+        r.last_note = d.get()?;
+        // Older saves stamped departures with the plan day.
+        r.plan_gen = r.plan_day;
+        if v2 {
+            r.plan_gen = d.u64()?;
+            r.traits = d.get()?;
+            r.kin = d.get()?;
+            r.seeking_work = d.bool()?;
+            r.school = d.get()?;
+            r.wake_at = d.u64()?;
+            r.itinerary = d.get()?;
+            r.exceptions = d.get()?;
+            r.wellbeing = d.i64()?;
+            r.factors = d.get()?;
+            r.today = d.get()?;
+            r.days_since_social = d.u32()?;
+        }
+        Ok(r)
+    }
+}

@@ -14,7 +14,7 @@ service access, and the same pending shipment is replanned and delivered.
 | `crates/sim_core` | Ticks, typed stable IDs, seeded RNG, text codec, state hashing | none (std only) |
 | `crates/sim` | Authoritative world: graph and routing, folk, shop, deliveries, repairs, commands, journal, save/load, diagnostics, invariants, frozen fixture, acceptance run | none (std only) |
 | `crates/placeholder_view` | PLACEHOLDER view adapter (read-only) and the art seam map | none |
-| `crates/headless` | `ec_headless acceptance` and `ec_headless bench` | none |
+| `crates/headless` | `ec_headless acceptance`, `t05`, `bench` and `ladder` | none |
 | `crates/game` | Bevy app: placeholder 3D view, inspector, temporary-access tool, frame benchmark | Bevy 0.20.1 |
 
 The simulation never reads the wall clock, scene nodes or animation names. Bevy reads
@@ -30,7 +30,9 @@ cargo test                                         # unit + acceptance tests (no
 cargo run --release -p ec_headless -- acceptance   # writes out/acceptance_report.md, trace, 3 saves
 cargo run --release -p ec_headless -- bench        # headless tick + path-request p50/p95/p99, RSS, hash
 cargo run --release -p ec_game                     # play the placeholder village
+cargo run --release -p ec_headless -- t05          # T-05 daily routine report (out/t05_report.md)
 cargo run --release -p ec_game -- --blank          # build a village from a blank map
+cargo run --release -p ec_game -- --families       # start in a small village where four families live
 cargo run --release -p ec_game -- --bench-frames   # fixed camera route, 1920x1080, no vsync
 ```
 
@@ -57,6 +59,7 @@ placement, recovery time and rejected attempts.
 - `evidence/acceptance/`: report (23 checks), one saved trace, saves taken mid-route, mid-repair and immediately after delivery.
 - `evidence/bench_cloud_container/`: headless numbers from the Linux build container. They are not Mac numbers.
 - `evidence/placeholder_blocked_delivery.png`: placeholder view with the delivery blocked.
+- `evidence/sys08/t05_report.md`: T-05 daily routine (15 checks), and `evidence/sys08_families_inspector.png`.
 
 See `docs/STATUS.md` for what is done, what is not and the open questions.
 
@@ -73,3 +76,12 @@ Starts on open country with one road to the wider region (white ball, east).
 - `N` welcomes newcomers. Every 20 game minutes one household arrives at the regional road and walks to an empty home it can reach.
 - Front doors need a street within 25 m. A shop's goods-in (orange) needs a cart way (street, service lane) that does not run through the building.
 - Click with no tool to inspect the village, a building, a person or a junction. F5/F9 save and load `out/village.ecsave`.
+- People: the inspector shows who they are, their family, today's plan (planned and actual times), their wellbeing and why, and anything that went wrong. `P` steps through the people in a building, or through a person's household.
+
+## A village with families (`--families`)
+
+The same builder, starting in the T-05 village: Tom (a joiner) and his daughter Lily on Main Street, his
+parents Joan and Arthur up Mill Lane, the Shahs above the shop and Frank the landlord. Tom walks Lily to
+breakfast club, works, has a pint, fetches Lily from her grandparents, and they shop on the way home.
+Try removing Mill Lane (Backspace, click it) in the early afternoon: the grandparents can no longer
+reach the school and the family replans, with the reasons in the inspector.

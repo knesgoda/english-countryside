@@ -1,0 +1,1335 @@
+//! Household day planning (SYS-08): who takes the children, who works, who
+//! shops, who goes out. Each household plans at dawn together with its
+//! relatives' households, so a grandparent can collect a child. Plans are made
+//! from where everyone actually is, so the same code replans mid-day when a
+//! care trip fails.
+
+use crate::folk::WALK_MM_PER_TICK;
+use crate::geo::{Mode, RouteFail};
+use crate::model::*;
+use crate::world::{Event, Reach, World};
+use ec_sim_core::ids::*;
+use ec_sim_core::time::{fmt_clock, TICKS_PER_DAY, TICKS_PER_HOUR, TICKS_PER_MINUTE};
+use ec_sim_core::{SimRng, Tick};
+use std::collections::BTreeMap;
+
+const MIN: Tick = TICKS_PER_MINUTE;
+const HOUR: Tick = TICKS_PER_HOUR;
+
+/// School day, as times of day.
+pub const CLUB_OPEN: Tick = 7 * HOUR + 30 * MIN;
+pub const CLUB_DROP: Tick = 7 * HOUR + 45 * MIN;
+pub const GATE_DROP: Tick = 8 * HOUR + 30 * MIN;
+pub const SCHOOL_START: Tick = 8 * HOUR + 45 * MIN;
+pub const SCHOOL_END: Tick = 15 * HOUR + 15 * MIN;
+pub const CLUB_END: Tick = 17 * HOUR + 30 * MIN;
+/// Staff wait with a child collected late, but not beyond this.
+pub const LATE_CARE_END: Tick = 18 * HOUR + 30 * MIN;
+/// Households plan between 04:00 and 05:00.
+const PLAN_BASE: Tick = 4 * HOUR;
+/// Walking routes kept before the cache starts again (memory bound).
+const ROUTE_CACHE_MAX: usize = 200_000;
+
+/// At most this many care replans per household per day.
+const MAX_REPLANS: u32 = 4;
+
+/// Monday = 0. Day 1 is a Monday.
+pub fn weekday(day: u64) -> u32 {
+    ((day.max(1) - 1) % 7) as u32
+}
+
+pub fn weekday_name(day: u64) -> &'static str {
+    [
+        "Monday",
+        "Tuesday",
+        "Wednesday",
+        "Thursday",
+        "Friday",
+        "Saturday",
+        "Sunday",
+    ][weekday(day) as usize]
+}
+
+/// When a household's dawn planning runs on `day`.
+pub fn plan_slot(h: HouseholdId, day: u64) -> Tick {
+    (day - 1) * TICKS_PER_DAY + PLAN_BASE + (h.0 as u64 * 7_919) % HOUR
+}
+
+/// Opening hours and how many people can be inside at once.
+pub fn place_rules(kind: PlaceKind) -> (Tick, Tick, Option<u32>) {
+    match kind {
+        PlaceKind::Pub => (11 * HOUR, 23 * HOUR, Some(40)),
+        PlaceKind::Church => (8 * HOUR, 20 * HOUR, Some(80)),
+        PlaceKind::PostOffice => (9 * HOUR, 17 * HOUR + 30 * MIN, Some(10)),
+        PlaceKind::School => (CLUB_OPEN, LATE_CARE_END, None),
+        PlaceKind::Shop => (7 * HOUR, 19 * HOUR, Some(12)),
+        _ => (0, TICKS_PER_DAY, None),
+    }
+}
+
+/// Pupils a school can take.
+pub const SCHOOL_ROLL: u32 = 120;
+
+/// One person's day as it is being built: where they will be and when.
+struct Tl {
+    at: PlaceId,
+    t: Tick,
+    legs: Vec<Activity>,
+}
+
+impl Tl {
+    fn go(
+        &mut self,
+        w: &World,
+        dest: PlaceId,
+        purpose: Purpose,
+        not_before: Tick,
+        carry: Vec<ResidentId>,
+    ) {
+        if dest == self.at {
+            self.t = self.t.max(not_before);
+            return;
+        }
+        let dep = self.t.max(not_before);
+        let arr = dep + w.walk_est(self.at, dest);
+        self.legs.push(Activity {
+            depart_at: dep,
+            dest,
+            purpose,
+            carry,
+        });
+        self.at = dest;
+        self.t = arr;
+    }
+    fn arrive_by(
+        &mut self,
+        w: &World,
+        dest: PlaceId,
+        purpose: Purpose,
+        by: Tick,
+        carry: Vec<ResidentId>,
+    ) {
+        let est = w.walk_est(self.at, dest);
+        self.go(w, dest, purpose, by.saturating_sub(est), carry);
+    }
+    fn stay(&mut self, until: Tick) {
+        self.t = self.t.max(until);
+    }
+}
+
+/// A care task given to one adult.
+#[derive(Clone, Debug)]
+enum Duty {
+    /// Walk the children from their home to school, arriving at `arr`.
+    Drop {
+        kids: Vec<ResidentId>,
+        from: PlaceId,
+        school: PlaceId,
+        arr: Tick,
+    },
+    /// Collect the children at school at `at`, then take them to `to`.
+    Collect {
+        kids: Vec<ResidentId>,
+        school: PlaceId,
+        at: Tick,
+        to: PlaceId,
+    },
+    /// Collect the children from a relative's home after the day's other plans.
+    CollectFrom {
+        kids: Vec<ResidentId>,
+        from: PlaceId,
+    },
+    /// Do the household's shopping.
+    Shop,
+    /// Keep these babies with you all day.
+    Carer(Vec<ResidentId>),
+    /// No work today.
+    DayOff,
+    /// Leave work at this time.
+    LeaveAt(Tick),
+}
+
+impl World {
+    // ------------------------------------------------------------ helpers
+
+    /// Planning estimate of a walk: straight line plus a quarter, plus a minute.
+    /// Everywhere reachable on foot from `node` (cached until the network changes).
+    pub fn walk_reach(&self, node: NodeId) -> Reach {
+        let comp = self
+            .walk_comp
+            .get_or_init(|| std::sync::Arc::new(self.graph.components(Mode::Walk)))
+            .clone();
+        Reach::new(comp, node)
+    }
+
+    /// A walking route, from the cache when the same trip was found since the
+    /// network last changed. Counts as a path request either way.
+    pub(crate) fn walk_route(
+        &mut self,
+        from: NodeId,
+        to: NodeId,
+    ) -> Result<ec_sim_core::Route, RouteFail> {
+        if let Some(r) = self.walk_routes.get(&(from, to)) {
+            self.graph.path_requests += 1;
+            if let Some(log) = self.graph.route_log.as_mut() {
+                log.push((from, to, Mode::Walk));
+            }
+            return Ok(r.clone());
+        }
+        let r = self.graph.route(from, to, Mode::Walk)?;
+        if self.walk_routes.len() >= ROUTE_CACHE_MAX {
+            self.walk_routes.clear();
+        }
+        self.walk_routes.insert((from, to), r.clone());
+        Ok(r)
+    }
+
+    /// Place ids of every kind (cached until the network changes); index it
+    /// with `kind as usize`.
+    pub(crate) fn kind_index(&self) -> std::sync::Arc<Vec<Vec<PlaceId>>> {
+        self.places_by_kind
+            .get_or_init(|| {
+                let mut v: Vec<Vec<PlaceId>> = vec![Vec::new(); PlaceKind::Workshop as usize + 1];
+                for p in &self.places {
+                    v[p.kind as usize].push(p.id);
+                }
+                std::sync::Arc::new(v)
+            })
+            .clone()
+    }
+
+    pub(crate) fn walk_est(&self, a: PlaceId, b: PlaceId) -> Tick {
+        let pa = self.graph.node(self.place(a).node).pos;
+        let pb = self.graph.node(self.place(b).node).pos;
+        let d = pa.dist_mm(pb) * 5 / 4;
+        (d / WALK_MM_PER_TICK) as Tick + MIN
+    }
+
+    /// Is `adult` someone who may look after `child`?
+    pub fn responsible_for(&self, adult: ResidentId, child: ResidentId) -> bool {
+        let (a, c) = (self.resident(adult), self.resident(child));
+        is_adult(a.age) && (a.household == c.household || a.kin_of(child).is_some())
+    }
+
+    /// Where someone is, or will be when their current walk ends, and when.
+    fn whereabouts(&self, r: &Resident) -> (PlaceId, Tick) {
+        match &r.state {
+            ResState::At(p) => (*p, self.tick),
+            ResState::Walking(t) => (t.to, t.arrive.max(self.tick)),
+            ResState::WithCart { from, .. } => (*from, self.tick + 30 * MIN),
+        }
+    }
+
+    /// Households planned together with `h`: itself and its relatives' homes.
+    fn care_group(&self, h: HouseholdId) -> Vec<HouseholdId> {
+        let mut g = vec![h];
+        for m in &self.households[h.index()].members {
+            for k in &self.resident(*m).kin {
+                g.push(self.resident(k.who).household);
+            }
+        }
+        g.sort();
+        g.dedup();
+        g
+    }
+
+    fn nearest_of(
+        &self,
+        kind: PlaceKind,
+        from: PlaceId,
+        reach: &Reach,
+        open_at: Option<Tick>,
+        rid: ResidentId,
+    ) -> Option<PlaceId> {
+        let fp = self.graph.node(self.place(from).node).pos;
+        let key = |p: &Place| {
+            let d = self.graph.node(p.node).pos.dist_mm(fp);
+            // Seeded tie-break between equally near places.
+            let k = SimRng::stream(self.seed, "pick", ((rid.0 as u64) << 24) ^ p.id.0 as u64)
+                .next_u64();
+            (d, k)
+        };
+        let tod = open_at.map(|t| t % TICKS_PER_DAY);
+        if let (Some(tod), PlaceKind::Shop) = (tod, kind) {
+            // Shops keep their own hours; look them up directly, not via
+            // every place in the world.
+            return self
+                .shops
+                .iter()
+                .filter(|s| tod >= s.opens && tod + 15 * MIN <= s.closes)
+                .map(|s| self.place(s.place))
+                .filter(|p| p.kind == kind && reach[p.node.index()])
+                .min_by_key(|p| key(p))
+                .map(|p| p.id);
+        }
+        let (opens, closes, _) = place_rules(kind);
+        let idx = self.kind_index();
+        idx[kind as usize]
+            .iter()
+            .map(|p| self.place(*p))
+            .filter(|p| reach[p.node.index()])
+            .filter(|_| tod.is_none_or(|t| t >= opens && t < closes))
+            .min_by_key(|p| key(p))
+            .map(|p| p.id)
+    }
+
+    // ------------------------------------------------------------ events
+
+    /// Day boundary (also the hand-over from older saves): every household
+    /// gets its own dawn planning event; those then repeat daily.
+    pub(crate) fn plan_day(&mut self, day: u64) {
+        for h in 0..self.households.len() {
+            let hid = HouseholdId(h as u32);
+            if self.households[h].planned_day < day {
+                let t = plan_slot(hid, day);
+                self.schedule(
+                    t,
+                    Event::PlanHousehold {
+                        household: hid,
+                        day,
+                    },
+                );
+            }
+        }
+    }
+
+    pub(crate) fn on_plan_household(&mut self, h: HouseholdId, day: u64) {
+        let next = plan_slot(h, day + 1);
+        self.schedule(
+            next,
+            Event::PlanHousehold {
+                household: h,
+                day: day + 1,
+            },
+        );
+        self.plan_household_now(h, day);
+    }
+
+    /// Plan `h` (and relatives not yet planned) for `day` from now on.
+    pub(crate) fn plan_household_now(&mut self, h: HouseholdId, day: u64) {
+        if self.households[h.index()].planned_day >= day {
+            return;
+        }
+        let group: Vec<HouseholdId> = self
+            .care_group(h)
+            .into_iter()
+            .filter(|g| self.households[g.index()].planned_day < day)
+            .collect();
+        for g in &group {
+            self.upkeep(*g, day);
+        }
+        self.plan_group(&group, day, true);
+    }
+
+    /// Replan after a care trip failed: the household and all its relatives,
+    /// from where everyone is now.
+    pub(crate) fn on_replan(&mut self, h: HouseholdId) {
+        let hh = &self.households[h.index()];
+        let day = self.tick / TICKS_PER_DAY + 1;
+        if hh.replans >= MAX_REPLANS || hh.planned_day < day {
+            return;
+        }
+        self.households[h.index()].replans += 1;
+        let group = self.care_group(h);
+        self.plan_group(&group, day, false);
+    }
+
+    // ------------------------------------------------------------ upkeep
+
+    /// Once a day per household: fold yesterday into wellbeing, eat, decide
+    /// the shopping, look for work and school places.
+    fn upkeep(&mut self, h: HouseholdId, day: u64) {
+        let home = self.households[h.index()].home;
+        let reach = self.walk_reach(self.place(home).node);
+        let idx = self.kind_index();
+        let has = |kind: PlaceKind| {
+            idx[kind as usize]
+                .iter()
+                .any(|p| reach[self.place(*p).node.index()])
+        };
+        let (has_shop, has_school) = (has(PlaceKind::Shop), has(PlaceKind::School));
+        let members = self.households[h.index()].members.clone();
+        let had_plans = self.households[h.index()].planned_day > 0;
+        let cash = self.households[h.index()].cash_p;
+        let kids = members.iter().any(|m| school_age(self.resident(*m).age));
+        if had_plans {
+            for m in &members {
+                self.fold_wellbeing(*m, has_shop, has_school || !kids, cash);
+            }
+        }
+        // Meals: one unit per person per day from the pantry.
+        let need = members.len() as i64;
+        let pantry = self.households[h.index()].pantry_units;
+        let eat = need.min(pantry);
+        if eat > 0 {
+            self.households[h.index()].pantry_units -= eat;
+            self.transfer(
+                Ledger::Stock,
+                Account::Pantry(h),
+                Account::External,
+                eat,
+                "eaten",
+                None,
+            );
+        }
+        if eat < need {
+            for m in &members {
+                let r = &mut self.residents[m.index()];
+                r.today.went_hungry = true;
+            }
+            self.log(format!("{h} had only {eat} of {need} meals"));
+        }
+        let pantry = self.households[h.index()].pantry_units;
+        let hh = &mut self.households[h.index()];
+        hh.shop_list = (3 * need - pantry).max(0);
+        hh.replans = 0;
+        // Work: adults who want a job take the nearest vacancy in reach.
+        for m in &members {
+            let r = self.resident(*m);
+            if !(r.seeking_work && r.job.is_none() && is_adult(r.age) && !is_retired(r.age)) {
+                continue;
+            }
+            let hp = self.graph.node(self.place(home).node).pos;
+            let job = self
+                .jobs
+                .iter()
+                .filter(|j| j.holder.is_none() && reach[self.place(j.place).node.index()])
+                .min_by_key(|j| {
+                    (
+                        self.graph.node(self.place(j.place).node).pos.dist_mm(hp),
+                        j.id,
+                    )
+                })
+                .map(|j| j.id);
+            if let Some(j) = job {
+                self.jobs[j.index()].holder = Some(*m);
+                let title = self.jobs[j.index()].title.clone();
+                let at = self.place(self.jobs[j.index()].place).name.clone();
+                let r = &mut self.residents[m.index()];
+                r.job = Some(j);
+                r.seeking_work = false;
+                r.last_note = format!("started work as {title} at {at}");
+            }
+        }
+        // School places for children, nearest school in reach with room.
+        for m in &members {
+            let r = self.resident(*m);
+            if !school_age(r.age) {
+                continue;
+            }
+            let old = r.school;
+            if let Some(s) = old {
+                if reach[self.place(s).node.index()] {
+                    continue;
+                }
+            }
+            if self.school_roll.is_none() {
+                let mut roll: BTreeMap<PlaceId, u32> = BTreeMap::new();
+                for o in &self.residents {
+                    if let Some(s) = o.school {
+                        *roll.entry(s).or_default() += 1;
+                    }
+                }
+                self.school_roll = Some(roll);
+            }
+            let roll = self.school_roll.as_ref().expect("roll");
+            let hp = self.graph.node(self.place(home).node).pos;
+            let school = idx[PlaceKind::School as usize]
+                .iter()
+                .map(|p| self.place(*p))
+                .filter(|p| {
+                    reach[p.node.index()] && roll.get(&p.id).copied().unwrap_or(0) < SCHOOL_ROLL
+                })
+                .min_by_key(|p| (self.graph.node(p.node).pos.dist_mm(hp), p.id))
+                .map(|p| p.id);
+            let roll = self.school_roll.as_mut().expect("roll");
+            if let Some(o) = old {
+                if let Some(n) = roll.get_mut(&o) {
+                    *n = n.saturating_sub(1);
+                }
+            }
+            if let Some(s) = school {
+                *roll.entry(s).or_default() += 1;
+            }
+            let tick = self.tick;
+            let r = &mut self.residents[m.index()];
+            match school {
+                Some(s) => r.school = Some(s),
+                None => {
+                    if r.school.take().is_some()
+                        || !r.exceptions.iter().any(|e| e.1.contains("school place"))
+                    {
+                        r.exception(tick, "no school place within reach");
+                    }
+                }
+            }
+        }
+        let _ = day;
+    }
+
+    fn fold_wellbeing(&mut self, rid: ResidentId, has_shop: bool, has_school: bool, cash: i64) {
+        let r = &self.residents[rid.index()];
+        let lg = r.today;
+        let mut f: Vec<Factor> = Vec::new();
+        let mut add = |kind: FactorKind, score: i64| {
+            if score != 0 {
+                f.push(Factor { kind, score });
+            }
+        };
+        add(FactorKind::Home, 100);
+        add(FactorKind::Food, if lg.went_hungry { -200 } else { 60 });
+        if is_adult(r.age) && !is_retired(r.age) {
+            add(
+                FactorKind::Work,
+                if r.job.is_some() {
+                    60
+                } else if r.seeking_work {
+                    -120
+                } else {
+                    0
+                },
+            );
+        } else if is_retired(r.age) {
+            add(FactorKind::Work, 40);
+        } else if school_age(r.age) {
+            add(FactorKind::Work, if r.school.is_some() { 40 } else { -100 });
+        }
+        let c = lg.commute_ticks;
+        add(
+            FactorKind::Commute,
+            if c > 25 * MIN {
+                -60
+            } else if c > 15 * MIN {
+                -20
+            } else {
+                0
+            },
+        );
+        add(FactorKind::Care, -50 * lg.care_trouble.min(3) as i64);
+        add(
+            FactorKind::Services,
+            (if has_shop { 30 } else { -60 }) + (if has_school { 0 } else { -100 }),
+        );
+        let s = r.traits.sociable as i64;
+        let since = if lg.social {
+            0
+        } else {
+            r.days_since_social + 1
+        };
+        add(
+            FactorKind::Social,
+            if since <= 2 {
+                10 + s * 8
+            } else if since >= 5 {
+                -s * 10
+            } else {
+                0
+            },
+        );
+        if is_adult(r.age) && cash < 5_000 {
+            add(FactorKind::Money, -(40 + r.traits.thrifty as i64 * 8));
+        }
+        add(FactorKind::Missed, -40 * lg.missed.min(3) as i64);
+        let target = (500 + f.iter().map(|x| x.score).sum::<i64>()).clamp(0, 1000);
+        f.sort_by_key(|x| (-x.score.abs(), x.kind));
+        let r = &mut self.residents[rid.index()];
+        r.wellbeing = (r.wellbeing * 5 + target * 2) / 7;
+        r.factors = f;
+        r.days_since_social = since;
+        r.today = DayLog::default();
+    }
+
+    // ------------------------------------------------------------ planning
+
+    /// Build today's plans for every member of `group`, from now on.
+    fn plan_group(&mut self, group: &[HouseholdId], day: u64, dawn: bool) {
+        let now = self.tick;
+        let ds = (day - 1) * TICKS_PER_DAY;
+        let wd = weekday(day);
+        let school_day = wd < 5;
+        let tod = |t: Tick| ds + t;
+        let mut duties: BTreeMap<ResidentId, Vec<Duty>> = BTreeMap::new();
+        // Relatives already given a care task today.
+        let mut busy: Vec<ResidentId> = Vec::new();
+        let mut kid_notes: Vec<(ResidentId, String)> = Vec::new();
+        let mut trouble: Vec<ResidentId> = Vec::new();
+
+        let members: Vec<ResidentId> = group
+            .iter()
+            .flat_map(|h| self.households[h.index()].members.clone())
+            .collect();
+        let pos: BTreeMap<ResidentId, (PlaceId, Tick)> = members
+            .iter()
+            .map(|m| (*m, self.whereabouts(self.resident(*m))))
+            .collect();
+        // Work today: (place, start, end) as absolute ticks.
+        let work: BTreeMap<ResidentId, (PlaceId, Tick, Tick)> = members
+            .iter()
+            .filter_map(|m| {
+                let r = self.resident(*m);
+                let j = &self.jobs[r.job?.index()];
+                (j.holder == Some(*m) && j.works_on(wd))
+                    .then(|| (*m, (j.place, tod(j.start_tod), tod(j.end_tod))))
+            })
+            .collect();
+        let reach_of: BTreeMap<HouseholdId, Reach> = group
+            .iter()
+            .map(|h| {
+                let home = self.households[h.index()].home;
+                (*h, self.walk_reach(self.place(home).node))
+            })
+            .collect();
+
+        for &h in group {
+            let home = self.households[h.index()].home;
+            let mem = self.households[h.index()].members.clone();
+            let adults: Vec<ResidentId> = mem
+                .iter()
+                .copied()
+                .filter(|m| is_adult(self.resident(*m).age))
+                .collect();
+            let free = |m: &ResidentId, duties: &BTreeMap<ResidentId, Vec<Duty>>| {
+                !work.contains_key(m)
+                    || duties
+                        .get(m)
+                        .is_some_and(|d| d.iter().any(|x| matches!(x, Duty::DayOff)))
+            };
+            // Relatives who could help: free adults in other households of
+            // the group, at home, linked to this household's children.
+            // They must be able to walk to every place in `to`.
+            let helpers =
+                |kids: &[ResidentId], busy: &[ResidentId], to: &[PlaceId]| -> Vec<ResidentId> {
+                    let mut v: Vec<ResidentId> = members
+                        .iter()
+                        .copied()
+                        .filter(|m| {
+                            let r = self.resident(*m);
+                            r.household != h
+                                && is_adult(r.age)
+                                && !work.contains_key(m)
+                                && !busy.contains(m)
+                                && pos[m].0 == r.home
+                                && kids.iter().any(|k| r.kin_of(*k).is_some())
+                                && to
+                                    .iter()
+                                    .all(|p| reach_of[&r.household][self.place(*p).node.index()])
+                        })
+                        .collect();
+                    v.sort();
+                    v
+                };
+
+            // ---- babies: someone stays with them all day
+            let infants: Vec<ResidentId> = mem
+                .iter()
+                .copied()
+                .filter(|m| needs_constant_care(self.resident(*m).age))
+                .collect();
+            if !infants.is_empty() {
+                let carer = adults
+                    .iter()
+                    .copied()
+                    .find(|a| free(a, &duties) && pos[a].0 == home)
+                    .or_else(|| {
+                        // Last resort: the adult who starts latest stays home.
+                        let a = adults
+                            .iter()
+                            .copied()
+                            .filter(|a| pos[a].0 == home)
+                            .max_by_key(|a| {
+                                (work.get(a).map(|w| w.1).unwrap_or(0), std::cmp::Reverse(*a))
+                            })?;
+                        duties.entry(a).or_default().push(Duty::DayOff);
+                        Some(a)
+                    });
+                if let Some(c) = carer {
+                    duties
+                        .entry(c)
+                        .or_default()
+                        .push(Duty::Carer(infants.clone()));
+                }
+            }
+
+            // ---- children who need taking to school
+            let pupils: Vec<ResidentId> = if school_day {
+                mem.iter()
+                    .copied()
+                    .filter(|m| {
+                        let r = self.resident(*m);
+                        needs_escort(r.age) && school_age(r.age) && r.school.is_some()
+                    })
+                    .collect()
+            } else {
+                vec![]
+            };
+            // Group by school (siblings normally share one).
+            let mut by_school: BTreeMap<PlaceId, Vec<ResidentId>> = BTreeMap::new();
+            for p in &pupils {
+                by_school
+                    .entry(self.resident(*p).school.unwrap())
+                    .or_default()
+                    .push(*p);
+            }
+            for (school, kids) in by_school {
+                let at_home: Vec<ResidentId> = kids
+                    .iter()
+                    .copied()
+                    .filter(|k| pos[k].0 == home && now < tod(GATE_DROP))
+                    .collect();
+                let at_school: Vec<ResidentId> = kids
+                    .iter()
+                    .copied()
+                    .filter(|k| pos[k].0 == school)
+                    .collect();
+                // Drop-off.
+                let mut going: Vec<ResidentId> = at_school.clone();
+                if !at_home.is_empty() {
+                    let est_sw = |a: &ResidentId| {
+                        work.get(a).map(|w| self.walk_est(school, w.0)).unwrap_or(0)
+                    };
+                    let home_adults: Vec<ResidentId> = adults
+                        .iter()
+                        .copied()
+                        .filter(|a| pos[a].0 == home)
+                        .collect();
+                    // A working adult can drop off if work starts late enough.
+                    let feasible = |a: &ResidentId, arr: Tick| {
+                        work.get(a)
+                            .is_some_and(|w| arr + est_sw(a) + 5 * MIN <= w.1)
+                    };
+                    let mut choice: Option<(ResidentId, Tick, bool)> = home_adults
+                        .iter()
+                        .copied()
+                        .find(|a| free(a, &duties))
+                        .map(|a| (a, tod(GATE_DROP), false));
+                    if choice.is_none() {
+                        for arr in [tod(GATE_DROP), tod(CLUB_DROP)] {
+                            if let Some(a) = home_adults
+                                .iter()
+                                .copied()
+                                .filter(|a| feasible(a, arr))
+                                .max_by_key(|a| (work[a].1, std::cmp::Reverse(*a)))
+                            {
+                                choice = Some((a, arr, false));
+                                break;
+                            }
+                        }
+                    }
+                    if choice.is_none() {
+                        if let Some(rel) =
+                            helpers(&at_home, &busy, &[home, school]).first().copied()
+                        {
+                            busy.push(rel);
+                            choice = Some((rel, tod(GATE_DROP), false));
+                        }
+                    }
+                    if choice.is_none() {
+                        choice = home_adults
+                            .iter()
+                            .copied()
+                            .max_by_key(|a| {
+                                (work.get(a).map(|w| w.1).unwrap_or(0), std::cmp::Reverse(*a))
+                            })
+                            .map(|a| (a, tod(CLUB_DROP), true));
+                    }
+                    match choice {
+                        Some((a, arr, late)) => {
+                            let arr = arr.max(now + self.walk_est(home, school));
+                            duties.entry(a).or_default().push(Duty::Drop {
+                                kids: at_home.clone(),
+                                from: home,
+                                school,
+                                arr,
+                            });
+                            if late {
+                                trouble.push(a);
+                                kid_notes.push((
+                                    a,
+                                    "will be late for work: taking the children to school".into(),
+                                ));
+                            }
+                            going.extend(at_home);
+                        }
+                        None => {
+                            for k in &at_home {
+                                kid_notes
+                                    .push((*k, "missed school: no one could take them".into()));
+                            }
+                        }
+                    }
+                }
+                if going.is_empty() {
+                    continue;
+                }
+                going.sort();
+                // Collection.
+                let end = tod(SCHOOL_END).max(now);
+                // Free to be at the school gate at `t`: no work today, work
+                // over in time to walk there, or work that starts only after
+                // the children are home again.
+                let free_by =
+                    |a: &ResidentId, t: Tick, duties: &BTreeMap<ResidentId, Vec<Duty>>| {
+                        free(a, duties)
+                            || work.get(a).is_some_and(|w| {
+                                w.2 + self.walk_est(w.0, school) <= t
+                                    || t + 10 * MIN
+                                        + self.walk_est(school, home)
+                                        + self.walk_est(home, w.0)
+                                        <= w.1
+                            })
+                    };
+                let mut done = false;
+                if let Some(a) = adults
+                    .iter()
+                    .copied()
+                    .filter(|a| free_by(a, end, &duties))
+                    .min_by_key(|a| (!free(a, &duties), *a))
+                {
+                    duties.entry(a).or_default().push(Duty::Collect {
+                        kids: going.clone(),
+                        school,
+                        at: end,
+                        to: home,
+                    });
+                    done = true;
+                }
+                if !done {
+                    if let Some(rel) = helpers(&going, &busy, &[school]).first().copied() {
+                        busy.push(rel);
+                        let rel_home = self.resident(rel).home;
+                        duties.entry(rel).or_default().push(Duty::Collect {
+                            kids: going.clone(),
+                            school,
+                            at: end,
+                            to: rel_home,
+                        });
+                        // A household adult fetches them in the evening.
+                        if let Some(a) = adults.iter().copied().max_by_key(|a| {
+                            (work.get(a).map(|w| w.2).unwrap_or(0), std::cmp::Reverse(*a))
+                        }) {
+                            duties.entry(a).or_default().push(Duty::CollectFrom {
+                                kids: going.clone(),
+                                from: rel_home,
+                            });
+                        }
+                        done = true;
+                    }
+                }
+                if !done {
+                    // After-school club: the first parent finished in time.
+                    let club = tod(CLUB_END);
+                    if let Some(a) = adults
+                        .iter()
+                        .copied()
+                        .filter(|a| free_by(a, club, &duties))
+                        .min_by_key(|a| (work.get(a).map(|w| w.2).unwrap_or(0), *a))
+                    {
+                        let at = work
+                            .get(&a)
+                            .map(|w| w.2 + self.walk_est(w.0, school))
+                            .unwrap_or(end)
+                            .max(end);
+                        duties.entry(a).or_default().push(Duty::Collect {
+                            kids: going.clone(),
+                            school,
+                            at,
+                            to: home,
+                        });
+                        done = true;
+                    }
+                }
+                if !done {
+                    // Last resort: the earliest finisher leaves early.
+                    if let Some(a) = adults
+                        .iter()
+                        .copied()
+                        .min_by_key(|a| (work.get(a).map(|w| w.2).unwrap_or(0), *a))
+                    {
+                        let club = tod(CLUB_END);
+                        let leave = work
+                            .get(&a)
+                            .map(|w| club.saturating_sub(self.walk_est(w.0, school)))
+                            .unwrap_or(club);
+                        let d = duties.entry(a).or_default();
+                        d.push(Duty::LeaveAt(leave));
+                        d.push(Duty::Collect {
+                            kids: going.clone(),
+                            school,
+                            at: club,
+                            to: home,
+                        });
+                        trouble.push(a);
+                        kid_notes.push((a, "will leave work early to collect the children".into()));
+                    } else {
+                        for k in &going {
+                            kid_notes.push((*k, "no one could collect them from school".into()));
+                        }
+                    }
+                }
+            }
+            // Children already at a relative's (e.g. after a replan): fetch them.
+            for k in mem
+                .iter()
+                .copied()
+                .filter(|m| needs_escort(self.resident(*m).age))
+            {
+                let (p, _) = pos[&k];
+                if p != home && self.place(p).kind == PlaceKind::Home {
+                    let fetched = duties.values().flatten().any(|d| match d {
+                        Duty::CollectFrom { kids, .. } => kids.contains(&k),
+                        _ => false,
+                    });
+                    if !fetched {
+                        if let Some(a) = adults.first() {
+                            duties.entry(*a).or_default().push(Duty::CollectFrom {
+                                kids: vec![k],
+                                from: p,
+                            });
+                        }
+                    }
+                }
+            }
+
+            // ---- shopping
+            if self.households[h.index()].shop_list > 0 && !adults.is_empty() {
+                let pick = adults
+                    .iter()
+                    .copied()
+                    .find(|a| {
+                        duties.get(a).is_some_and(|d| {
+                            d.iter().any(|x| matches!(x, Duty::CollectFrom { .. }))
+                        })
+                    })
+                    .or_else(|| adults.iter().copied().find(|a| free(a, &duties)))
+                    .or_else(|| adults.first().copied());
+                if let Some(a) = pick {
+                    duties.entry(a).or_default().push(Duty::Shop);
+                }
+            }
+        }
+
+        // A replan that hands someone a new school run says so.
+        if !dawn {
+            for (a, list) in &duties {
+                for d in list {
+                    if let Duty::Collect {
+                        kids, school, at, ..
+                    } = d
+                    {
+                        let had = self
+                            .resident(*a)
+                            .plan
+                            .iter()
+                            .any(|x| x.dest == *school && x.purpose == Purpose::Collect);
+                        if !had {
+                            let names: Vec<String> = kids
+                                .iter()
+                                .map(|k| self.resident(*k).name.clone())
+                                .collect();
+                            kid_notes.push((
+                                *a,
+                                format!(
+                                    "plans changed: collecting {} from {} at {}",
+                                    names.join(" and "),
+                                    self.place(*school).name,
+                                    fmt_clock(*at)
+                                ),
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+
+        // ---- build each person's day
+        let mut plans: BTreeMap<ResidentId, Vec<Activity>> = BTreeMap::new();
+        for &m in &members {
+            let r = self.resident(m).clone();
+            let (at, t0) = pos[&m];
+            let reach = &reach_of[&r.household];
+            let mut tl = Tl {
+                at,
+                t: t0.max(now),
+                legs: vec![],
+            };
+            let mut rng = SimRng::stream(self.seed, "day", ((m.0 as u64) << 20) | day);
+            let my = duties.get(&m).cloned().unwrap_or_default();
+            let babies: Vec<ResidentId> = my
+                .iter()
+                .flat_map(|d| match d {
+                    Duty::Carer(v) => v.clone(),
+                    _ => vec![],
+                })
+                .collect();
+            let with = |v: &[ResidentId]| -> Vec<ResidentId> {
+                let mut c: Vec<ResidentId> = v.iter().chain(babies.iter()).copied().collect();
+                c.sort();
+                c.dedup();
+                c
+            };
+            if needs_escort(r.age) {
+                // Carried by an adult; no legs of their own.
+                plans.insert(m, vec![]);
+                continue;
+            }
+            if !is_adult(r.age) {
+                // Teenagers go to school on their own.
+                if school_day {
+                    if let Some(s) = r.school {
+                        if tl.t < tod(SCHOOL_START) {
+                            tl.arrive_by(
+                                self,
+                                s,
+                                Purpose::School,
+                                tod(8 * HOUR + 40 * MIN),
+                                vec![],
+                            );
+                        }
+                        if tl.at == s || tl.t < tod(SCHOOL_END) {
+                            tl.stay(tod(SCHOOL_END));
+                            if r.traits.sociable >= 6 && rng.chance(30) {
+                                if let Some(sh) =
+                                    self.nearest_of(PlaceKind::Shop, s, reach, Some(tl.t), m)
+                                {
+                                    tl.go(self, sh, Purpose::Shopping, tod(SCHOOL_END), vec![]);
+                                    tl.stay(tl.t + 10 * MIN);
+                                }
+                            }
+                        }
+                    }
+                }
+                tl.go(self, r.home, Purpose::Home, tl.t, vec![]);
+                plans.insert(m, tl.legs);
+                continue;
+            }
+            let job = work.get(&m).copied();
+            let day_off = my.iter().any(|d| matches!(d, Duty::DayOff));
+            let leave_at = my.iter().find_map(|d| match d {
+                Duty::LeaveAt(t) => Some(*t),
+                _ => None,
+            });
+            let shop = my.iter().any(|d| matches!(d, Duty::Shop));
+            let mut shopped = false;
+            let do_shop = |tl: &mut Tl, carry: Vec<ResidentId>, shopped: &mut bool| {
+                if *shopped {
+                    return;
+                }
+                if let Some(sh) =
+                    self.nearest_of(PlaceKind::Shop, tl.at, reach, Some(tl.t + 10 * MIN), m)
+                {
+                    tl.go(self, sh, Purpose::Shopping, tl.t, carry);
+                    tl.stay(tl.t + 15 * MIN);
+                    *shopped = true;
+                }
+            };
+            // Morning drop-off.
+            for d in &my {
+                if let Duty::Drop {
+                    kids,
+                    from,
+                    school,
+                    arr,
+                } = d
+                {
+                    if *from != tl.at {
+                        let est = self.walk_est(*from, *school);
+                        tl.arrive_by(
+                            self,
+                            *from,
+                            Purpose::Visit,
+                            arr.saturating_sub(est + 5 * MIN),
+                            with(&[]),
+                        );
+                    }
+                    tl.arrive_by(self, *school, Purpose::Escort, *arr, with(kids));
+                    let late_start = job.is_some_and(|w| w.1 > tl.t + 2 * HOUR);
+                    if job.is_none() || day_off || late_start {
+                        tl.go(self, r.home, Purpose::Home, tl.t, with(&[]));
+                    }
+                }
+            }
+            let collects: Vec<(Vec<ResidentId>, PlaceId, Tick, PlaceId)> = my
+                .iter()
+                .filter_map(|d| match d {
+                    Duty::Collect {
+                        kids,
+                        school,
+                        at,
+                        to,
+                    } => Some((kids.clone(), *school, *at, *to)),
+                    _ => None,
+                })
+                .collect();
+            let fetch: Option<(Vec<ResidentId>, PlaceId)> = my.iter().find_map(|d| match d {
+                Duty::CollectFrom { kids, from } => Some((kids.clone(), *from)),
+                _ => None,
+            });
+            let regular = r.traits.sociable >= 8 && wd < 5;
+            let collect_leg =
+                |tl: &mut Tl, c: &(Vec<ResidentId>, PlaceId, Tick, PlaceId), shopped: &mut bool| {
+                    let (kids, school, at, to) = c;
+                    tl.arrive_by(self, *school, Purpose::Collect, *at, with(&[]));
+                    tl.stay(at + 5 * MIN);
+                    if shop && fetch.is_none() {
+                        do_shop(tl, with(kids), shopped);
+                    }
+                    tl.go(self, *to, Purpose::Home, tl.t, with(kids));
+                };
+            if let (Some((wp, ws, we)), false) = (job, day_off) {
+                // A collection before a late shift comes first.
+                let (before, after): (Vec<_>, Vec<_>) =
+                    collects.iter().cloned().partition(|c| c.2 < ws);
+                for c in &before {
+                    collect_leg(&mut tl, c, &mut shopped);
+                }
+                if tl.t < we {
+                    let dropped = my.iter().any(|d| matches!(d, Duty::Drop { .. }));
+                    if dropped && tl.t + HOUR >= ws {
+                        // Straight on from the school gate rather than loiter.
+                        tl.go(self, wp, Purpose::Work, tl.t, with(&[]));
+                    } else {
+                        tl.arrive_by(
+                            self,
+                            wp,
+                            Purpose::Work,
+                            ws.saturating_sub(5 * MIN),
+                            with(&[]),
+                        );
+                    }
+                    tl.stay(leave_at.unwrap_or(we).min(we));
+                }
+                for c in &after {
+                    collect_leg(&mut tl, c, &mut shopped);
+                }
+                if collects.is_empty() && regular && babies.is_empty() {
+                    if let Some(p) =
+                        self.nearest_of(PlaceKind::Pub, tl.at, reach, Some(tl.t + 10 * MIN), m)
+                    {
+                        tl.go(self, p, Purpose::Leisure, tl.t, vec![]);
+                        tl.stay(tl.t + 45 * MIN);
+                    }
+                }
+            } else {
+                // A day without work: errands in the morning, family in the afternoon.
+                if shop && fetch.is_none() {
+                    let t = tod(9 * HOUR + 30 * MIN) + rng.below(90) * MIN;
+                    tl.stay(t);
+                    do_shop(&mut tl, with(&[]), &mut shopped);
+                    tl.go(self, r.home, Purpose::Home, tl.t, with(&[]));
+                }
+                let collecting = !collects.is_empty();
+                if !collecting
+                    && is_retired(r.age)
+                    && babies.is_empty()
+                    && rng.chance(25 + 5 * r.traits.sociable as u64)
+                {
+                    // Visit family in another household.
+                    if let Some(k) = r
+                        .kin
+                        .iter()
+                        .map(|k| self.resident(k.who).home)
+                        .find(|p| *p != r.home && reach[self.place(*p).node.index()])
+                    {
+                        tl.go(
+                            self,
+                            k,
+                            Purpose::Visit,
+                            tod(14 * HOUR) + rng.below(30) * MIN,
+                            vec![],
+                        );
+                        tl.stay(tl.t + 60 * MIN);
+                        tl.go(self, r.home, Purpose::Home, tl.t, vec![]);
+                    }
+                }
+                for c in &collects {
+                    collect_leg(&mut tl, c, &mut shopped);
+                }
+                if wd == 6 && r.traits.homebody < 6 && rng.chance(40) {
+                    if let Some(c) = self.nearest_of(PlaceKind::Church, tl.at, reach, None, m) {
+                        tl.go(self, c, Purpose::Leisure, tod(10 * HOUR), with(&[]));
+                        tl.stay(tod(11 * HOUR + 15 * MIN));
+                        tl.go(self, r.home, Purpose::Home, tl.t, with(&[]));
+                    }
+                }
+            }
+            if let Some((kids, from)) = &fetch {
+                tl.go(self, *from, Purpose::Collect, tl.t, with(&[]));
+                let c = with(kids);
+                if shop {
+                    do_shop(&mut tl, c.clone(), &mut shopped);
+                }
+                tl.go(self, r.home, Purpose::Home, tl.t, c);
+            } else if shop && !shopped {
+                do_shop(&mut tl, with(&[]), &mut shopped);
+            }
+            // Evening out, if someone else is home with any young children.
+            let young_at_home = self.households[r.household.index()]
+                .members
+                .iter()
+                .any(|k| needs_escort(self.resident(*k).age));
+            let another_adult = self.households[r.household.index()]
+                .members
+                .iter()
+                .any(|o| *o != m && is_adult(self.resident(*o).age));
+            let fancy = 10 + 6 * r.traits.sociable as u64;
+            if babies.is_empty()
+                && !regular
+                && (!young_at_home || another_adult)
+                && rng.chance(fancy)
+                && tl.t < tod(19 * HOUR)
+            {
+                if let Some(p) = self.nearest_of(
+                    PlaceKind::Pub,
+                    r.home,
+                    reach,
+                    Some(tod(19 * HOUR + 40 * MIN)),
+                    m,
+                ) {
+                    tl.go(self, r.home, Purpose::Home, tl.t, vec![]);
+                    tl.go(
+                        self,
+                        p,
+                        Purpose::Leisure,
+                        tod(19 * HOUR + 30 * MIN) + rng.below(30) * MIN,
+                        vec![],
+                    );
+                    tl.stay(tod(21 * HOUR + 30 * MIN) + rng.below(45) * MIN);
+                }
+            }
+            tl.go(self, r.home, Purpose::Home, tl.t, with(&[]));
+            plans.insert(m, tl.legs);
+        }
+
+        // ---- commit plans, itineraries, wake times; schedule departures
+        let leaders: Vec<(ResidentId, Activity)> = plans
+            .iter()
+            .flat_map(|(m, legs)| legs.iter().map(|a| (*m, a.clone())))
+            .filter(|(_, a)| !a.carry.is_empty())
+            .collect();
+        for &m in &members {
+            let legs = plans.remove(&m).unwrap_or_default();
+            let mut steps: Vec<Step> = legs
+                .iter()
+                .map(|a| Step {
+                    at: a.depart_at,
+                    dest: a.dest,
+                    purpose: a.purpose,
+                    with: None,
+                    done: None,
+                    note: String::new(),
+                })
+                .collect();
+            for (l, a) in &leaders {
+                if a.carry.contains(&m) {
+                    steps.push(Step {
+                        at: a.depart_at,
+                        dest: a.dest,
+                        purpose: if self.place(a.dest).kind == PlaceKind::School {
+                            Purpose::School
+                        } else if a.dest == self.resident(m).home {
+                            Purpose::Home
+                        } else if self.place(a.dest).kind == PlaceKind::Shop {
+                            Purpose::Shopping
+                        } else {
+                            Purpose::Visit
+                        },
+                        with: Some(*l),
+                        done: None,
+                        note: String::new(),
+                    });
+                }
+            }
+            steps.sort_by_key(|s| s.at);
+            let walking = matches!(self.resident(m).state, ResState::Walking(_));
+            let tick = self.tick;
+            let r = &mut self.residents[m.index()];
+            let mut plan = legs;
+            if walking {
+                // The walk in progress is leg 0; its arrival moves on to leg 1.
+                if let ResState::Walking(t) = &r.state {
+                    plan.insert(
+                        0,
+                        Activity {
+                            depart_at: t.depart,
+                            dest: t.to,
+                            purpose: t.purpose,
+                            carry: vec![],
+                        },
+                    );
+                }
+            }
+            if dawn {
+                // The first leg of today, not the walk already under way.
+                let first = plan.get(usize::from(walking)).map(|a| a.depart_at);
+                let prep = (40 + 3 * r.traits.homebody as u64) * MIN;
+                // Up early enough for the first leg, but nobody lies in until
+                // the evening just because their first outing is late.
+                let natural = ds + 7 * HOUR + r.traits.homebody as u64 * 8 * MIN;
+                r.wake_at = match first {
+                    Some(t) => t.saturating_sub(prep).clamp(ds + 5 * HOUR, natural),
+                    _ => natural,
+                };
+                r.itinerary = steps;
+            } else {
+                r.itinerary
+                    .retain(|s| s.done.is_some() || !s.note.is_empty() || s.at < tick);
+                r.itinerary
+                    .extend(steps.into_iter().filter(|s| s.at >= tick));
+                r.itinerary.sort_by_key(|s| s.at);
+            }
+            r.plan = plan;
+            r.plan_day = day;
+            r.plan_idx = 0;
+            r.plan_gen += 1;
+            let stamp = r.plan_gen;
+            if !walking {
+                if let Some(a) = r.plan.first() {
+                    let t = a.depart_at;
+                    self.schedule(
+                        t,
+                        Event::Depart {
+                            resident: m,
+                            stamp,
+                            idx: 0,
+                        },
+                    );
+                }
+            }
+        }
+        // Children wake with the first adult up.
+        if dawn {
+            for &h in group {
+                let mem = self.households[h.index()].members.clone();
+                let wake = mem
+                    .iter()
+                    .filter(|m| is_adult(self.resident(**m).age))
+                    .map(|m| self.resident(*m).wake_at)
+                    .min();
+                let kids: Vec<ResidentId> = mem
+                    .iter()
+                    .copied()
+                    .filter(|m| needs_escort(self.resident(*m).age))
+                    .collect();
+                for k in kids {
+                    if let Some(w) = wake {
+                        self.residents[k.index()].wake_at = w;
+                    }
+                }
+            }
+        }
+        for (who, note) in kid_notes {
+            let tick = self.tick;
+            let r = &mut self.residents[who.index()];
+            if note.starts_with("missed") || note.starts_with("no one") {
+                r.today.missed += 1;
+            }
+            r.exception(tick, note);
+        }
+        for t in trouble {
+            self.residents[t.index()].today.care_trouble += 1;
+        }
+        for h in group {
+            self.households[h.index()].planned_day = day;
+        }
+    }
+}

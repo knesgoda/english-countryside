@@ -711,8 +711,10 @@ impl World {
                         shelf_units: 0,
                         till_p: 0,
                         price_p: 240,
-                        opens: 7 * ec_sim_core::TICKS_PER_HOUR + 30 * ec_sim_core::TICKS_PER_MINUTE,
-                        closes: 18 * ec_sim_core::TICKS_PER_HOUR,
+                        // A village shop open seven till seven (the frozen
+                        // acceptance fixture keeps its own 07:30-18:00).
+                        opens: 7 * ec_sim_core::TICKS_PER_HOUR,
+                        closes: 19 * ec_sim_core::TICKS_PER_HOUR,
                         sales_units: 0,
                         unmet_visits: 0,
                         last_unmet: None,
@@ -741,6 +743,7 @@ impl World {
                     holder: None,
                     start_tod: j.start,
                     end_tod: j.end,
+                    days: j.days,
                 });
             }
         }
