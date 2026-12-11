@@ -240,7 +240,7 @@ fn watch(w: &mut World, lane: &[PlaceId], buildings: &[BuildingId], end: Tick) -
             }
         }
         // The half hour's water step runs on the half hour: look just after.
-        if t % (30 * MIN) == 0 {
+        if t.is_multiple_of(30 * MIN) {
             w.run_until(t + 1);
             let over: Vec<i64> = lane.iter().map(|p| w.water_over_floor(*p)).collect();
             let ground: Vec<i64> = buildings.iter().map(|b| water_at_building(w, *b)).collect();
@@ -264,7 +264,7 @@ fn watch(w: &mut World, lane: &[PlaceId], buildings: &[BuildingId], end: Tick) -
                 }
             }
         }
-        if t % TICKS_PER_DAY == 0 {
+        if t.is_multiple_of(TICKS_PER_DAY) {
             if let Some(si) = shop {
                 wa.sales
                     .push((t / TICKS_PER_DAY + 1, w.shops[si].sales_units));
@@ -374,7 +374,7 @@ pub fn run() -> T09eReport {
     // Storm table, every three hours while the brook is up.
     let bank = w.water.brooks[0].bank_mm;
     for (t, depth, over, ground) in &wa.halves {
-        if (t % (3 * HOUR)) != 0 || *t > at(STORM_DAY + 2, 12, 0) {
+        if !t.is_multiple_of(3 * HOUR) || *t > at(STORM_DAY + 2, 12, 0) {
             continue;
         }
         let wet: Vec<String> = lane

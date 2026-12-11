@@ -498,7 +498,10 @@ impl World {
             r.exception(tick, note.clone());
             r.last_note = note;
             r.plan_idx += 1;
+            let hh = r.household;
             self.schedule_next(rid);
+            // The rest of the day re-planned from the door (home first).
+            self.schedule(tick, Event::Replan { household: hh });
             return;
         }
         let place = self.place(to).clone();

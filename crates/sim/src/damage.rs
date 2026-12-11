@@ -563,7 +563,7 @@ mod tests {
     fn repairs_take_three_months_to_a_year() {
         let day = TICKS_PER_DAY as i64;
         let real = |mm| repair_ticks(mm) as i64 * crate::farm::CROP_DAYS / day;
-        assert_eq!(real(0), 90); // 91 real days, the village's clock rounding down
+        assert_eq!(real(0), 91);
         assert!((180..=184).contains(&real(400)), "{}", real(400));
         assert!(real(5_000) <= 365);
     }
