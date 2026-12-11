@@ -1303,13 +1303,12 @@ impl World {
         }
         let n = lambs.len() as i64;
         let text = format!(
-            "{} {} lamb{} {why} (average {:.1} kg live) for {}",
+            "{}{n} lamb{} {why} (average {:.1} kg live) for {}",
             if why == "sold as stores" {
-                "the last"
+                "the last "
             } else {
-                "sold:"
+                ""
             },
-            n,
             if n == 1 { "" } else { "s" },
             kg as f64 / n as f64 / 1000.0,
             crate::economy::money(total)
@@ -1494,10 +1493,17 @@ impl World {
         self.sheep_note(
             farm,
             format!(
-                "scanned: {} ewes carrying {lambs} lambs ({pct}%); {} barren sold for {}",
+                "scanned: {} ewes carrying {lambs} lambs ({pct}%); {}",
                 tupped.len(),
-                barren.len(),
-                crate::economy::money(got)
+                if barren.is_empty() {
+                    "none barren".to_string()
+                } else {
+                    format!(
+                        "{} barren sold for {}",
+                        barren.len(),
+                        crate::economy::money(got)
+                    )
+                }
             ),
         );
     }
