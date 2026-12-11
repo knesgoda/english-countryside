@@ -217,6 +217,7 @@ impl World {
             ResState::At(p) => (*p, self.tick),
             ResState::Walking(t) => (t.to, t.arrive.max(self.tick)),
             ResState::WithCart { from, .. } => (*from, self.tick + 30 * MIN),
+            ResState::Gone => (r.home, self.tick),
         }
     }
 
@@ -225,7 +226,10 @@ impl World {
         let mut g = vec![h];
         for m in &self.households[h.index()].members {
             for k in &self.resident(*m).kin {
-                g.push(self.resident(k.who).household);
+                let o = self.resident(k.who);
+                if o.state != ResState::Gone {
+                    g.push(o.household);
+                }
             }
         }
         g.sort();
@@ -282,7 +286,7 @@ impl World {
     pub(crate) fn plan_day(&mut self, day: u64) {
         for h in 0..self.households.len() {
             let hid = HouseholdId(h as u32);
-            if self.households[h].planned_day < day {
+            if self.households[h].planned_day < day && !self.households[h].members.is_empty() {
                 let t = plan_slot(hid, day);
                 self.schedule(
                     t,
@@ -296,6 +300,10 @@ impl World {
     }
 
     pub(crate) fn on_plan_household(&mut self, h: HouseholdId, day: u64) {
+        if self.households[h.index()].members.is_empty() {
+            // Everyone has died or moved on: the household plans no more.
+            return;
+        }
         let next = plan_slot(h, day + 1);
         self.schedule(
             next,
@@ -570,7 +578,7 @@ impl World {
 
         let members: Vec<ResidentId> = group
             .iter()
-            .flat_map(|h| self.households[h.index()].members.clone())
+            .flat_map(|h| self.present_members(*h))
             .collect();
         let pos: BTreeMap<ResidentId, (PlaceId, Tick)> = members
             .iter()
@@ -596,7 +604,7 @@ impl World {
 
         for &h in group {
             let home = self.households[h.index()].home;
-            let mem = self.households[h.index()].members.clone();
+            let mem = self.present_members(h);
             let adults: Vec<ResidentId> = mem
                 .iter()
                 .copied()
@@ -1334,7 +1342,7 @@ impl World {
         // Children wake with the first adult up.
         if dawn {
             for &h in group {
-                let mem = self.households[h.index()].members.clone();
+                let mem = self.present_members(h);
                 let wake = mem
                     .iter()
                     .filter(|m| is_adult(self.resident(**m).age))

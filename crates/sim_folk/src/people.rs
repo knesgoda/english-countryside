@@ -164,8 +164,10 @@ pub enum Purpose {
     Collect,
     /// Visiting family.
     Visit,
+    /// Walking out of the village for good, to the regional road.
+    Leaving,
 }
-persist_unit_enum!(Purpose { Home = 0, Work = 1, Shopping = 2, School = 3, Leisure = 4, Escort = 5, Collect = 6, Visit = 7 });
+persist_unit_enum!(Purpose { Home = 0, Work = 1, Shopping = 2, School = 3, Leisure = 4, Escort = 5, Collect = 6, Visit = 7, Leaving = 8 });
 
 impl Purpose {
     pub fn label(self) -> &'static str {
@@ -178,6 +180,7 @@ impl Purpose {
             Purpose::Escort => "taking the children",
             Purpose::Collect => "collecting the children",
             Purpose::Visit => "visiting family",
+            Purpose::Leaving => "leaving the village",
         }
     }
     /// "going to work at Joiner's workshop 1"
@@ -191,6 +194,7 @@ impl Purpose {
             Purpose::Escort => format!("taking the children to {dest}"),
             Purpose::Collect => format!("collecting the children from {dest}"),
             Purpose::Visit => format!("visiting {dest}"),
+            Purpose::Leaving => format!("leaving the village by {dest}"),
         }
     }
 }
@@ -256,6 +260,9 @@ pub enum ResState {
         cart: CartId,
         from: PlaceId,
     },
+    /// Died or moved away. The record stays (IDs are never reused); the
+    /// lifecycle archive says when and why. Only lifecycle worlds use it.
+    Gone,
 }
 
 impl Persist for ResState {
@@ -274,6 +281,7 @@ impl Persist for ResState {
                 e.put(cart);
                 e.put(from)
             }
+            ResState::Gone => e.tag("gone"),
         }
     }
     fn load(d: &mut Dec) -> Result<Self, DecodeError> {
@@ -284,6 +292,7 @@ impl Persist for ResState {
                 cart: d.get()?,
                 from: d.get()?,
             },
+            "gone" => ResState::Gone,
             t => return Err(DecodeError(format!("bad resident state `{t}`"))),
         })
     }
@@ -300,8 +309,12 @@ pub enum Rel {
     Grandparent,
     Grandchild,
     Sibling,
+    /// I look after `who` (a relative who took in an orphaned child).
+    Guardian,
+    /// `who` looks after me.
+    Ward,
 }
-persist_unit_enum!(Rel { Partner = 0, Parent = 1, Child = 2, Grandparent = 3, Grandchild = 4, Sibling = 5 });
+persist_unit_enum!(Rel { Partner = 0, Parent = 1, Child = 2, Grandparent = 3, Grandchild = 4, Sibling = 5, Guardian = 6, Ward = 7 });
 
 impl Rel {
     pub fn inverse(self) -> Rel {
@@ -312,6 +325,8 @@ impl Rel {
             Rel::Grandparent => Rel::Grandchild,
             Rel::Grandchild => Rel::Grandparent,
             Rel::Sibling => Rel::Sibling,
+            Rel::Guardian => Rel::Ward,
+            Rel::Ward => Rel::Guardian,
         }
     }
     pub fn label(self) -> &'static str {
@@ -322,6 +337,8 @@ impl Rel {
             Rel::Grandparent => "grandparent",
             Rel::Grandchild => "grandchild",
             Rel::Sibling => "sibling",
+            Rel::Guardian => "guardian",
+            Rel::Ward => "ward",
         }
     }
 }

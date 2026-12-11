@@ -359,7 +359,18 @@ fn half_a_year_settles_without_swings() {
     let (mut w, _) = t05::build(31);
     let s = ShopId(0);
     let mut prices = vec![w.shops[s.index()].price_p];
+    // Household sizes each morning (families change as villagers age).
+    let mut sizes: Vec<Vec<i64>> = vec![vec![]];
     for week in 1..=26u64 {
+        for d in (week - 1) * 7 + 1..=week * 7 {
+            w.run_until(at(d, 6, 0));
+            sizes.push(
+                w.households
+                    .iter()
+                    .map(|h| h.members.len() as i64)
+                    .collect(),
+            );
+        }
         w.run_until(at(week * 7 + 1, 0, 0));
         assert!(
             w.check_invariants().is_empty(),
@@ -379,17 +390,13 @@ fn half_a_year_settles_without_swings() {
         .collect();
     let reversals = steps.windows(2).filter(|d| d[0] != d[1]).count();
     assert!(reversals <= 2, "{prices:?}");
-    // Everyone ate every day after the first.
+    // Everyone ate every day after the first (days 2 to 182: the run ends
+    // before day 183's breakfast).
     for h in &w.households {
-        let eaten: i64 = w
-            .ledger
-            .iter()
-            .filter(|e| e.tick >= TICKS_PER_DAY)
-            .filter(|e| e.reason == "eaten" && e.from == Account::Pantry(h.id))
-            .map(|e| e.amount)
-            .sum();
-        // Days 2 to 182: the run ends before day 183's breakfast.
-        assert_eq!(eaten, h.members.len() as i64 * (26 * 7 - 1), "{}", h.name);
+        for d in 2..=26 * 7u64 {
+            let size = sizes[d as usize].get(h.id.index()).copied().unwrap_or(0);
+            assert_eq!(meals_on(&w, h.id, d), size, "{} day {d}", h.name);
+        }
     }
     assert_eq!(w.finance.paydays, 26);
     assert!(w.finance.parish.cash_p > 0);

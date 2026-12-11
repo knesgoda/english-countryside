@@ -68,6 +68,8 @@ pub enum ResidentLook {
     Indoors,
     Walking,
     Working,
+    /// Died or moved away: not drawn.
+    Gone,
 }
 
 #[derive(Clone, Debug)]
@@ -189,6 +191,7 @@ pub fn frame(w: &World, alpha: f32) -> VisualFrame {
                 ResState::At(_) => ResidentLook::Indoors,
                 ResState::Walking(_) => ResidentLook::Walking,
                 ResState::WithCart { .. } => ResidentLook::Working,
+                ResState::Gone => ResidentLook::Gone,
             };
             ResidentVisual {
                 id: r.id,

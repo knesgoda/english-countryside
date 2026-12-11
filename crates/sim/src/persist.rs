@@ -102,6 +102,13 @@ fn chunks(w: &World) -> Vec<(&'static str, String)> {
         e.nl();
         out.push(("finance", e.finish()));
     }
+    // Optional, like finance: only worlds with the villagers' lifecycle.
+    if w.life != Default::default() {
+        let mut e = Enc::new();
+        e.put(&w.life);
+        e.nl();
+        out.push(("life", e.finish()));
+    }
     out
 }
 
@@ -241,6 +248,10 @@ impl World {
             Some(body) => Dec::new(body).get()?,
             None => Default::default(),
         };
+        let life = match bodies.get("life") {
+            Some(body) => Dec::new(body).get()?,
+            None => Default::default(),
+        };
         let mut w = World {
             seed,
             tick,
@@ -268,6 +279,7 @@ impl World {
             roads,
             junctions,
             finance,
+            life,
             trace: Vec::new(),
             trace_enabled: false,
             rejected_motion: 0,

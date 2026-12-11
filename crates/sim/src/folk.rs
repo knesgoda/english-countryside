@@ -112,7 +112,7 @@ impl World {
         }
         let here = match &r.state {
             ResState::At(p) => *p,
-            ResState::Walking(_) => return, // arrival will schedule the next leg
+            ResState::Walking(_) | ResState::Gone => return, // arrival will schedule the next leg
             ResState::WithCart { .. } => {
                 // Busy with a delivery; try again shortly.
                 let t = self.tick + 5 * MIN;
@@ -286,6 +286,10 @@ impl World {
             {
                 s.done = Some(tick);
             }
+        }
+        if trip.purpose == Purpose::Leaving {
+            self.finish_leaving(rid, trip.to);
+            return;
         }
         let place = self.place(trip.to).clone();
         let tod = time_of_day(tick);
