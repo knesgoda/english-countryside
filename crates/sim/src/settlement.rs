@@ -300,6 +300,10 @@ impl World {
             );
             members.push(rid);
         }
+        // They walk in together.
+        for m in &members {
+            self.walk_changed(*m, Some(members[0]));
+        }
         // Family links inside the household: the first two adults are
         // partners (or parent and grown-up child, when a generation apart);
         // the parents are parents of the children; children are siblings.

@@ -1,0 +1,315 @@
+//! People on foot at junction crossings (SYS-10 with SYS-02, T-30 G2).
+//! Plain records; the rules live in the `sim` facade (`sim::crossings`).
+//!
+//! A person walking through a junction crosses some of its legs (which ones
+//! is worked out from the way they come and go). Each such junction on their
+//! way is a `Kerb`: where on their route they step off the kerb and where
+//! they are clear on the far side. At each kerb they either walk straight
+//! on or wait, and the time spent waiting is added to `waited`, so a walk
+//! with no waiting takes exactly as long as before crossings had any effect.
+//!
+//! Records exist only once crossings matter (the first vehicle on the roads,
+//! traffic lights or a signal crossing): until then nothing here is kept, so
+//! a world with no traffic saves exactly as before.
+
+use ec_sim_core::ids::*;
+use ec_sim_core::{persist_struct, persist_unit_enum, Dec, DecodeError, Enc, Persist, Tick};
+
+/// A junction on someone's walk where they cross one or more legs.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Kerb {
+    pub junction: JunctionId,
+    /// The legs (approaches) they cross, by their crossings.
+    pub legs: Vec<ApproachId>,
+    /// Distance along the route where they step off the kerb, and where they
+    /// are clear on the far side (mm).
+    pub kerb_mm: i64,
+    pub off_mm: i64,
+}
+persist_struct!(Kerb {
+    junction,
+    legs,
+    kerb_mm,
+    off_mm
+});
+
+/// Someone on foot whose walk takes them over a junction crossing.
+///
+/// Their distance along the route at `t` is `(t - start - waited) * speed`,
+/// held at the kerb while they wait.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Walker {
+    pub who: ResidentId,
+    /// Walking together: a parent and the children with them share one
+    /// party and wait and cross together.
+    pub party: ResidentId,
+    /// Millimetres per tick while walking.
+    pub speed: i64,
+    /// When they set off (the trip's departure).
+    pub start: Tick,
+    pub route_mm: i64,
+    pub kerbs: Vec<Kerb>,
+    /// The kerb they are heading for or waiting at; `kerbs.len()` once past
+    /// them all.
+    pub next: u32,
+    /// Waiting at the kerb of `kerbs[next]` since `held_at`.
+    pub held: bool,
+    pub held_at: Tick,
+    /// Time spent waiting so far, not counting the current wait.
+    pub waited: Tick,
+    /// Stamp of the pending step event; older events are ignored.
+    pub step: u64,
+    /// Why they are waiting, for the inspector.
+    pub why: String,
+}
+persist_struct!(Walker {
+    who,
+    party,
+    speed,
+    start,
+    route_mm,
+    kerbs,
+    next,
+    held,
+    held_at,
+    waited,
+    step,
+    why
+});
+
+impl Walker {
+    /// The next kerb (or the end of the walk).
+    pub fn cap_mm(&self) -> i64 {
+        self.kerbs
+            .get(self.next as usize)
+            .map(|k| k.kerb_mm)
+            .unwrap_or(self.route_mm)
+    }
+    /// Distance along the route at `t` (at the kerb while waiting).
+    pub fn mm_at(&self, t: Tick) -> i64 {
+        if self.held {
+            return self.cap_mm();
+        }
+        let moving = t.saturating_sub(self.start + self.waited) as i64;
+        (moving * self.speed).min(self.cap_mm())
+    }
+    /// When they reach `mm` along the route, walking from now on.
+    pub fn time_to(&self, mm: i64) -> Tick {
+        self.start + self.waited + ((mm + self.speed - 1) / self.speed).max(0) as Tick
+    }
+    pub fn kerb(&self) -> Option<&Kerb> {
+        self.kerbs.get(self.next as usize)
+    }
+    /// Are they on the crossing of kerb `k` at `t`?
+    pub fn on_crossing(&self, k: usize, t: Tick) -> bool {
+        self.next as usize == k + 1 && !self.held && self.mm_at(t) < self.kerbs[k].off_mm
+    }
+}
+
+/// A pedestrian crossing with its own lights at a junction without traffic
+/// lights (a pelican): traffic goes until someone presses the button.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WalkLight {
+    /// Traffic may go; the red man shows.
+    Traffic,
+    /// Amber for traffic: stop.
+    Amber,
+    /// Red for traffic; the green man shows.
+    Walk,
+    /// Red for traffic while those already crossing finish; red man.
+    Clear,
+}
+persist_unit_enum!(WalkLight {
+    Traffic = 0,
+    Amber = 1,
+    Walk = 2,
+    Clear = 3
+});
+
+impl WalkLight {
+    pub fn label(self) -> &'static str {
+        match self {
+            WalkLight::Traffic => "traffic going (red man)",
+            WalkLight::Amber => "amber for traffic",
+            WalkLight::Walk => "green man",
+            WalkLight::Clear => "clearing the crossing",
+        }
+    }
+}
+
+/// The signal crossings at one junction without traffic lights, run
+/// together by one controller.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Pelican {
+    pub junction: JunctionId,
+    pub state: WalkLight,
+    pub since: Tick,
+    /// Stamp of the pending change; older ones are ignored.
+    pub step: u64,
+    pub pending: bool,
+}
+persist_struct!(Pelican {
+    junction,
+    state,
+    since,
+    step,
+    pending
+});
+
+/// What one crossing has seen (cumulative).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct CrossingStats {
+    /// People who crossed.
+    pub across: u64,
+    /// Total and longest wait at the kerb (ticks).
+    pub waited: Tick,
+    pub longest: Tick,
+    /// Times a vehicle gave way to people crossing or about to.
+    pub gave_way: u64,
+    /// Green-man stages shown (signal crossings).
+    pub walk_stages: u64,
+}
+persist_struct!(CrossingStats {
+    across,
+    waited,
+    longest,
+    gave_way,
+    walk_stages
+});
+
+/// Everyone on foot whose walk crosses a junction leg, and the pedestrian
+/// lights at junctions without traffic lights.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Walkers {
+    /// Crossings matter (vehicles, lights or signal crossings exist). Once
+    /// on, stays on.
+    pub tracking: bool,
+    /// Sorted by who.
+    pub walkers: Vec<Walker>,
+    /// Sorted by junction.
+    pub pelicans: Vec<Pelican>,
+    /// Indexed by crossing id (grown as needed).
+    pub stats: Vec<CrossingStats>,
+    /// Derived: walkers with a kerb at each junction (indexed by junction;
+    /// not saved, rebuilt on load).
+    pub by_junction: Vec<Vec<ResidentId>>,
+}
+
+impl Persist for Walkers {
+    fn save(&self, e: &mut Enc) {
+        e.tag("Walkers");
+        self.tracking.save(e);
+        self.walkers.save(e);
+        self.pelicans.save(e);
+        self.stats.save(e);
+        e.nl();
+    }
+    fn load(d: &mut Dec) -> Result<Self, DecodeError> {
+        d.expect("Walkers")?;
+        let mut w = Walkers {
+            tracking: Persist::load(d)?,
+            walkers: Persist::load(d)?,
+            pelicans: Persist::load(d)?,
+            stats: Persist::load(d)?,
+            by_junction: Vec::new(),
+        };
+        w.reindex();
+        Ok(w)
+    }
+}
+
+impl Walkers {
+    pub fn walker(&self, r: ResidentId) -> Option<&Walker> {
+        self.walkers
+            .binary_search_by_key(&r, |w| w.who)
+            .ok()
+            .map(|i| &self.walkers[i])
+    }
+    pub fn walker_mut(&mut self, r: ResidentId) -> Option<&mut Walker> {
+        self.walkers
+            .binary_search_by_key(&r, |w| w.who)
+            .ok()
+            .map(|i| &mut self.walkers[i])
+    }
+    /// Add or replace.
+    pub fn put(&mut self, w: Walker) {
+        self.unindex(w.who);
+        let who = w.who;
+        let js: Vec<JunctionId> = w.kerbs.iter().map(|k| k.junction).collect();
+        match self.walkers.binary_search_by_key(&w.who, |x| x.who) {
+            Ok(i) => self.walkers[i] = w,
+            Err(i) => self.walkers.insert(i, w),
+        }
+        self.index(who, &js);
+    }
+    pub fn remove(&mut self, r: ResidentId) -> Option<Walker> {
+        let i = self.walkers.binary_search_by_key(&r, |w| w.who).ok()?;
+        self.unindex(r);
+        Some(self.walkers.remove(i))
+    }
+    /// Walkers with a kerb at `j`, in id order.
+    pub fn at(&self, j: JunctionId) -> &[ResidentId] {
+        self.by_junction
+            .get(j.index())
+            .map(|v| v.as_slice())
+            .unwrap_or(&[])
+    }
+    fn index(&mut self, who: ResidentId, js: &[JunctionId]) {
+        for j in js {
+            if self.by_junction.len() <= j.index() {
+                self.by_junction.resize_with(j.index() + 1, Vec::new);
+            }
+            let v = &mut self.by_junction[j.index()];
+            if let Err(i) = v.binary_search(&who) {
+                v.insert(i, who);
+            }
+        }
+    }
+    fn unindex(&mut self, who: ResidentId) {
+        let Ok(i) = self.walkers.binary_search_by_key(&who, |w| w.who) else {
+            return;
+        };
+        let js: Vec<JunctionId> = self.walkers[i].kerbs.iter().map(|k| k.junction).collect();
+        for j in js {
+            if let Some(v) = self.by_junction.get_mut(j.index()) {
+                if let Ok(i) = v.binary_search(&who) {
+                    v.remove(i);
+                }
+            }
+        }
+    }
+    /// Rebuild the derived index (after loading).
+    pub fn reindex(&mut self) {
+        self.by_junction.clear();
+        let all: Vec<(ResidentId, Vec<JunctionId>)> = self
+            .walkers
+            .iter()
+            .map(|w| (w.who, w.kerbs.iter().map(|k| k.junction).collect()))
+            .collect();
+        for (who, js) in all {
+            self.index(who, &js);
+        }
+    }
+    pub fn pelican(&self, j: JunctionId) -> Option<&Pelican> {
+        self.pelicans
+            .binary_search_by_key(&j, |p| p.junction)
+            .ok()
+            .map(|i| &self.pelicans[i])
+    }
+    pub fn pelican_mut(&mut self, j: JunctionId) -> Option<&mut Pelican> {
+        self.pelicans
+            .binary_search_by_key(&j, |p| p.junction)
+            .ok()
+            .map(|i| &mut self.pelicans[i])
+    }
+    pub fn stats(&self, c: CrossingId) -> CrossingStats {
+        self.stats.get(c.index()).cloned().unwrap_or_default()
+    }
+    pub fn stats_mut(&mut self, c: CrossingId) -> &mut CrossingStats {
+        if self.stats.len() <= c.index() {
+            self.stats
+                .resize_with(c.index() + 1, CrossingStats::default);
+        }
+        &mut self.stats[c.index()]
+    }
+}

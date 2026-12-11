@@ -916,7 +916,8 @@ impl World {
                     (since.saturating_sub(dt.before) as i64) * crate::transport::CAR_MM_PER_TICK,
                 )
         } else {
-            (since as i64) * crate::folk::WALK_MM_PER_TICK
+            self.walk_mm_at(rid, self.tick)
+                .unwrap_or((since as i64) * crate::folk::WALK_MM_PER_TICK)
         };
         let mut cum = 0;
         let mut i = 0;

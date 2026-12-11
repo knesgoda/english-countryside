@@ -1,0 +1,917 @@
+//! People on foot at junction crossings (SYS-10 with SYS-02, T-30 G2).
+//!
+//! Someone walking through a junction crosses some of its legs (worked out
+//! by `Junctions::walk_legs`: keep left, cross as few roads as possible,
+//! prefer the side road). They step off the kerb 3 m before the junction
+//! and are clear 3 m after it. At the kerb, by the crossing on each leg:
+//!
+//! - **Zebra**: they walk straight on, unless a vehicle is already over the
+//!   crossing. Vehicles give way to anyone on it or about to step on.
+//! - **Signal**: they press the button and wait for the green man. At a
+//!   junction with traffic lights the lights add a stage with every approach
+//!   on red; without traffic lights the crossing has its own lights (one
+//!   controller per junction), stopping vehicles that use those legs.
+//! - **Unmarked** (the default, and what is left when a marked crossing is
+//!   taken away): they wait for a gap. Following the Highway Code (rule H2),
+//!   vehicles turning into or out of the road give way to people crossing or
+//!   waiting to cross it, so only vehicles going straight on make them wait
+//!   (at traffic lights, any vehicle with green). After 30 s they accept a
+//!   shorter gap.
+//!
+//! No vehicle ever enters a junction while someone is on the crossing of a
+//! leg it uses, and nobody steps on while a vehicle is over it. A walk with
+//! no waiting takes exactly as long as before.
+//!
+//! People walking together (a parent and children) wait and cross together.
+//!
+//! None of this is kept until crossings matter: the first car or bus on the
+//! roads, traffic lights or a signal crossing turn it on, and everyone
+//! walking then is picked up. Until then a world saves exactly as before.
+
+use crate::folk::WALK_MM_PER_TICK;
+use crate::geo::{CrossingKind, Turn};
+use crate::model::*;
+use crate::world::{Event, World};
+use ec_sim_core::ids::*;
+use ec_sim_core::{Route, Tick};
+
+/// The kerb is this far before the junction node; clear this far after.
+pub const KERB_BACK_MM: i64 = 3_000;
+/// At an unmarked crossing, wait for vehicles this close to the junction.
+pub const WALK_GAP: Tick = 5;
+/// After waiting this long, accept a shorter gap.
+pub const PATIENCE: Tick = 30;
+pub const SHORT_GAP: Tick = 2;
+/// Vehicles give way to people this close to stepping on.
+pub const STEP_SEE: Tick = 2;
+/// Pedestrian lights without traffic lights: traffic goes at least this
+/// long between green men, then amber, the green man, and time to clear.
+pub const PEL_TRAFFIC: Tick = 20;
+pub const PEL_AMBER: Tick = 3;
+pub const PEL_WALK: Tick = 7;
+pub const PEL_CLEAR: Tick = 5;
+/// Nobody should wait at a kerb this long (invariant).
+pub const WALK_STRANDED: Tick = 20 * 60;
+
+/// Prefix of a vehicle's wait reason when people on foot hold it.
+pub const FOR_PEOPLE: &str = "giving way to people";
+
+impl World {
+    // ------------------------------------------------------- records
+
+    /// Crossings start to matter (vehicles, lights or a signal crossing):
+    /// everyone already walking is picked up, walking together as they set
+    /// off together.
+    pub(crate) fn walk_tracking_on(&mut self) {
+        if self.walkers.tracking {
+            return;
+        }
+        self.walkers.tracking = true;
+        let walking: Vec<(ResidentId, (PlaceId, PlaceId, Tick, i64))> = self
+            .residents
+            .iter()
+            .filter_map(|r| match &r.state {
+                ResState::Walking(t) => Some((r.id, (t.from, t.to, t.depart, t.route.length_mm))),
+                _ => None,
+            })
+            .collect();
+        for (rid, key) in &walking {
+            let party = walking
+                .iter()
+                .find(|(_, k)| k == key)
+                .map(|(r, _)| *r)
+                .unwrap_or(*rid);
+            self.walk_changed(*rid, Some(party));
+        }
+    }
+
+    /// (Re)build `rid`'s record from their walk as it is now, keeping their
+    /// progress, the time they have waited, and their wait if they are
+    /// still at the same kerb. `party`: who they walk with (None: as before,
+    /// or alone).
+    pub(crate) fn walk_changed(&mut self, rid: ResidentId, party: Option<ResidentId>) {
+        if !self.walkers.tracking {
+            return;
+        }
+        let now = self.tick;
+        let old = self.walkers.remove(rid);
+        let ResState::Walking(t) = &self.resident(rid).state else {
+            return;
+        };
+        let (route, start) = (t.route.clone(), t.depart);
+        let old = old.filter(|o| o.start == start);
+        let speed = WALK_MM_PER_TICK;
+        let here = match &old {
+            Some(o) => o.mm_at(now),
+            None => (now.saturating_sub(start) as i64 * speed).min(route.length_mm),
+        };
+        let kerbs = self.walk_kerbs(&route);
+        let next = kerbs
+            .iter()
+            .position(|k| k.kerb_mm >= here)
+            .unwrap_or(kerbs.len());
+        let mut w = Walker {
+            who: rid,
+            party: party.or(old.as_ref().map(|o| o.party)).unwrap_or(rid),
+            speed,
+            start,
+            route_mm: route.length_mm,
+            kerbs,
+            next: next as u32,
+            held: false,
+            held_at: 0,
+            waited: old.as_ref().map(|o| o.waited).unwrap_or(0),
+            step: old.as_ref().map(|o| o.step + 1).unwrap_or(0),
+            why: String::new(),
+        };
+        let keep = old.as_ref().is_some_and(|o| {
+            o.held
+                && w.kerb()
+                    .zip(o.kerb())
+                    .is_some_and(|(a, b)| a.junction == b.junction && a.kerb_mm == here)
+        });
+        let was_held = old.as_ref().is_some_and(|o| o.held);
+        if keep {
+            let o = old.as_ref().unwrap();
+            w.held = true;
+            w.held_at = o.held_at;
+            w.why = o.why.clone();
+        } else if let Some(o) = old.as_ref().filter(|o| o.held) {
+            // Released from a wait they no longer need.
+            w.waited += now - o.held_at;
+        }
+        if w.kerbs.is_empty() && w.waited == 0 && !w.held {
+            return; // nothing to cross and no time lost: nothing to keep
+        }
+        let (held, delayed) = (w.held, w.waited > 0 || was_held);
+        self.walkers.put(w);
+        if held {
+            // Look again now: things may have changed.
+            self.walk_step_at(rid, now);
+        } else {
+            self.walk_go_on(rid);
+        }
+        if delayed {
+            self.walk_arrival(rid);
+        }
+    }
+
+    /// Tooling and test hook: `rid`, at a place, walks to `dest` now,
+    /// leading `with` (those of them at the same place), outside their day
+    /// plan.
+    #[doc(hidden)]
+    pub fn walk_now(
+        &mut self,
+        rid: ResidentId,
+        dest: PlaceId,
+        with: &[ResidentId],
+    ) -> Result<(), String> {
+        let r = self.resident(rid);
+        let ResState::At(here) = r.state else {
+            return Err("not at a place".into());
+        };
+        let purpose = if dest == r.home {
+            Purpose::Home
+        } else {
+            Purpose::Visit
+        };
+        self.start_walk(rid, here, dest, purpose, with)
+            .map_err(|e| format!("{e:?}"))
+    }
+
+    /// The junctions on `route` where its walker crosses a leg.
+    pub fn walk_kerbs(&self, route: &Route) -> Vec<Kerb> {
+        let mut out = Vec::new();
+        let mut cum = 0;
+        let mut floor = 0;
+        let n = route.nodes.len();
+        for k in 1..n.saturating_sub(1) {
+            cum += self.graph.edge(route.edges[k - 1]).length_mm;
+            let Some(j) = self.junctions.junction_at(route.nodes[k]).map(|j| j.id) else {
+                continue;
+            };
+            let legs = self
+                .junctions
+                .walk_legs(&self.graph, j, route.edges[k - 1], route.edges[k]);
+            if legs.is_empty() {
+                continue;
+            }
+            let kerb_mm = (cum - KERB_BACK_MM).max(floor);
+            let off_mm = (cum + KERB_BACK_MM).min(route.length_mm).max(kerb_mm);
+            out.push(Kerb {
+                junction: j,
+                legs,
+                kerb_mm,
+                off_mm,
+            });
+            floor = off_mm;
+        }
+        out
+    }
+
+    /// Distance along their route of someone walking, at `t`.
+    pub fn walk_mm_at(&self, rid: ResidentId, t: Tick) -> Option<i64> {
+        let ResState::Walking(trip) = &self.resident(rid).state else {
+            return None;
+        };
+        Some(match self.walkers.walker(rid) {
+            Some(w) => w.mm_at(t),
+            None => {
+                (t.saturating_sub(trip.depart) as i64 * WALK_MM_PER_TICK).min(trip.route.length_mm)
+            }
+        })
+    }
+
+    /// They have arrived (or stopped walking): forget them.
+    pub(crate) fn walk_ended(&mut self, rid: ResidentId) {
+        self.walkers.remove(rid);
+    }
+
+    fn walk_step_at(&mut self, rid: ResidentId, t: Tick) {
+        let Some(w) = self.walkers.walker_mut(rid) else {
+            return;
+        };
+        w.step += 1;
+        let step = w.step;
+        self.schedule(
+            t,
+            Event::WalkStep {
+                resident: rid,
+                step,
+            },
+        );
+    }
+
+    /// Walking on: their next kerb, if any (the end of the walk is the
+    /// trip's own arrival).
+    fn walk_go_on(&mut self, rid: ResidentId) {
+        let w = self.walkers.walker(rid).unwrap();
+        if let Some(k) = w.kerb() {
+            let at = w.time_to(k.kerb_mm).max(self.tick);
+            self.walk_step_at(rid, at);
+        }
+    }
+
+    /// Their arrival moved: call off the old one and set the new one.
+    fn walk_arrival(&mut self, rid: ResidentId) {
+        let w = self.walkers.walker(rid).unwrap();
+        let (held, arrive) = (w.held, w.time_to(w.route_mm));
+        let r = &mut self.residents[rid.index()];
+        let ResState::Walking(t) = &mut r.state else {
+            return;
+        };
+        r.trip_seq += 1;
+        if held {
+            return; // set again when they cross
+        }
+        t.arrive = arrive.max(self.tick);
+        let (seq, at) = (r.trip_seq, t.arrive);
+        self.schedule(at, Event::Arrive { resident: rid, seq });
+    }
+
+    // ------------------------------------------------------- at the kerb
+
+    pub(crate) fn on_walk_step(&mut self, rid: ResidentId, step: u64) {
+        let now = self.tick;
+        let Some(w) = self.walkers.walker(rid) else {
+            return;
+        };
+        if w.step != step {
+            return;
+        }
+        let Some(k) = w.kerb().cloned() else {
+            return;
+        };
+        // Everyone walking with them who is at this kerb now.
+        let party = w.party;
+        let members: Vec<ResidentId> = self
+            .walkers
+            .at(k.junction)
+            .iter()
+            .copied()
+            .filter(|o| {
+                self.walkers.walker(*o).is_some_and(|x| {
+                    x.party == party && x.kerb() == Some(&k) && x.mm_at(now) >= k.kerb_mm
+                })
+            })
+            .collect();
+        match self.may_cross(rid, &k) {
+            Ok(()) => {
+                for m in members {
+                    self.step_on(m);
+                }
+            }
+            Err((retry, why)) => {
+                for m in &members {
+                    self.hold_walker(*m, &why);
+                }
+                match retry {
+                    Some(t) => self.walk_step_at(rid, t.max(now + 1)),
+                    // The button is pressed: woken by the green man.
+                    None => self.walk_request(k.junction),
+                }
+            }
+        }
+    }
+
+    fn hold_walker(&mut self, m: ResidentId, why: &str) {
+        let now = self.tick;
+        let w = self.walkers.walker_mut(m).unwrap();
+        w.step += 1;
+        w.why = why.to_string();
+        if w.held {
+            return;
+        }
+        w.held = true;
+        w.held_at = now;
+        // Their arrival is set again when they cross.
+        self.residents[m.index()].trip_seq += 1;
+    }
+
+    fn step_on(&mut self, m: ResidentId) {
+        let now = self.tick;
+        let w = self.walkers.walker_mut(m).unwrap();
+        let k = w.kerbs[w.next as usize].clone();
+        let was_held = w.held;
+        let wait = if was_held { now - w.held_at } else { 0 };
+        w.held = false;
+        w.waited += wait;
+        w.why.clear();
+        w.next += 1;
+        for leg in &k.legs {
+            if let Some(c) = self.junctions.crossing_on(*leg).map(|c| c.id) {
+                let s = self.walkers.stats_mut(c);
+                s.across += 1;
+                s.waited += wait;
+                s.longest = s.longest.max(wait);
+            }
+        }
+        if was_held {
+            self.walk_arrival(m);
+        }
+        self.walk_go_on(m);
+    }
+
+    /// Does movement `m` take vehicles over the crossing of leg `a`?
+    fn uses_leg(&self, m: MovementId, a: ApproachId) -> bool {
+        let mv = &self.junctions.movements[m.index()];
+        mv.from == a || mv.to == a
+    }
+
+    fn crossing_kind(&self, a: ApproachId) -> CrossingKind {
+        self.junctions
+            .crossing_on(a)
+            .map(|c| c.kind)
+            .unwrap_or(CrossingKind::Unmarked)
+    }
+
+    /// Is the green man showing at `j`'s signal crossings?
+    pub fn green_man(&self, j: JunctionId) -> bool {
+        match self.traffic.lights(j) {
+            Some(l) => l.state == LightState::Walk,
+            None => self
+                .walkers
+                .pelican(j)
+                .is_some_and(|p| p.state == WalkLight::Walk),
+        }
+    }
+
+    /// May `rid` step off kerb `k` now? Err with when to look again (None:
+    /// when the green man shows) and why they wait.
+    fn may_cross(&self, rid: ResidentId, k: &Kerb) -> Result<(), (Option<Tick>, String)> {
+        let now = self.tick;
+        let j = k.junction;
+        let w = self.walkers.walker(rid).unwrap();
+        let waited_here = if w.held { now - w.held_at } else { 0 };
+        let lit = self.traffic.lights(j).is_some();
+        let jt = self.traffic.at(j);
+        for leg in &k.legs {
+            let kind = self.crossing_kind(*leg);
+            let road = self.approach_label(*leg);
+            if kind == CrossingKind::Signal && !self.green_man(j) {
+                return Err((None, format!("waiting for the green man to cross {road}")));
+            }
+            // A vehicle already over the crossing.
+            if let Some(t) = jt.and_then(|t| {
+                t.inside
+                    .iter()
+                    .filter(|i| i.until > now && self.uses_leg(i.movement, *leg))
+                    .map(|i| i.until)
+                    .max()
+            }) {
+                return Err((Some(t), format!("waiting for a vehicle to clear {road}")));
+            }
+            if kind == CrossingKind::Unmarked {
+                let gap = if waited_here >= PATIENCE {
+                    SHORT_GAP
+                } else {
+                    WALK_GAP
+                };
+                // At traffic lights, vehicles with green; elsewhere vehicles
+                // going straight on (turning ones give way, rule H2).
+                let coming = jt.is_some_and(|t| {
+                    t.coming.iter().any(|c| {
+                        c.at <= now + gap
+                            && self.uses_leg(c.movement, *leg)
+                            && if lit {
+                                self.aspect(j, c.approach) == Some(Aspect::Green)
+                            } else {
+                                self.junctions.movements[c.movement.index()].turn == Turn::Straight
+                            }
+                    })
+                });
+                if coming {
+                    return Err((
+                        Some(now + 1),
+                        format!("waiting for a gap in the traffic on {road}"),
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Must vehicle `id`, at the head of its approach, wait for people on
+    /// foot? The retry time, the reason and the crossing concerned.
+    pub(crate) fn walkers_block(&self, c: &Control) -> Option<crate::traffic::Blocked> {
+        if !self.walkers.tracking {
+            return None;
+        }
+        let now = self.tick;
+        let j = c.junction;
+        let mv = &self.junctions.movements[c.movement.index()];
+        let lit = self.traffic.lights(j).is_some();
+        let turning = mv.turn != Turn::Straight;
+        if let Some(p) = self.walkers.pelican(j) {
+            if p.state != WalkLight::Traffic
+                && [mv.from, mv.to]
+                    .iter()
+                    .any(|a| self.crossing_kind(*a) == CrossingKind::Signal)
+            {
+                return Some((
+                    None,
+                    format!(
+                        "stopped at the pedestrian crossing lights ({})",
+                        p.state.label()
+                    ),
+                    None,
+                ));
+            }
+        }
+        for leg in [mv.from, mv.to] {
+            let Some(x) = self.junctions.crossing_on(leg) else {
+                continue;
+            };
+            let (cid, kind) = (x.id, x.kind);
+            let road = self.approach_label(leg);
+            for who in self.walkers.at(j) {
+                let w = self.walkers.walker(*who).unwrap();
+                for (ki, k) in w.kerbs.iter().enumerate() {
+                    if k.junction != j || !k.legs.contains(&leg) {
+                        continue;
+                    }
+                    if w.on_crossing(ki, now) {
+                        return Some((
+                            Some(w.time_to(k.off_mm).max(now + 1)),
+                            format!("{FOR_PEOPLE} crossing {road}"),
+                            Some(cid),
+                        ));
+                    }
+                    if w.next as usize != ki {
+                        continue;
+                    }
+                    let yields = match kind {
+                        CrossingKind::Zebra => true,
+                        CrossingKind::Unmarked => !lit && turning,
+                        CrossingKind::Signal => false,
+                    };
+                    if !yields {
+                        continue;
+                    }
+                    let what = if kind == CrossingKind::Zebra {
+                        format!("{FOR_PEOPLE} at the zebra on {road}")
+                    } else {
+                        format!("{FOR_PEOPLE} waiting to cross {road} (turning)")
+                    };
+                    if w.held {
+                        return Some((Some(now + 1), what, Some(cid)));
+                    }
+                    let at = w.time_to(k.kerb_mm);
+                    if at <= now + STEP_SEE {
+                        return Some((Some(at.max(now + 1)), what, Some(cid)));
+                    }
+                }
+            }
+        }
+        None
+    }
+
+    // ------------------------------------------------------- signals
+
+    /// Someone is waiting for the green man at `j`.
+    pub(crate) fn ped_demand(&self, j: JunctionId) -> bool {
+        self.walkers.at(j).iter().any(|r| {
+            self.walkers.walker(*r).is_some_and(|w| {
+                w.held
+                    && w.kerb().is_some_and(|k| {
+                        k.junction == j
+                            && k.legs
+                                .iter()
+                                .any(|a| self.crossing_kind(*a) == CrossingKind::Signal)
+                    })
+            })
+        })
+    }
+
+    /// Wake everyone waiting at a kerb at `j` to look again now.
+    pub(crate) fn wake_walkers(&mut self, j: JunctionId) {
+        let held: Vec<ResidentId> = self
+            .walkers
+            .at(j)
+            .iter()
+            .copied()
+            .filter(|r| {
+                self.walkers
+                    .walker(*r)
+                    .is_some_and(|w| w.held && w.kerb().is_some_and(|k| k.junction == j))
+            })
+            .collect();
+        let now = self.tick;
+        for r in held {
+            self.walk_step_at(r, now);
+        }
+    }
+
+    /// The green man shows at `j`: count it and let people go.
+    pub(crate) fn walk_stage_started(&mut self, j: JunctionId) {
+        let xs: Vec<CrossingId> = self
+            .junctions
+            .crossings
+            .iter()
+            .filter(|c| c.junction == j && !c.removed && c.kind == CrossingKind::Signal)
+            .map(|c| c.id)
+            .collect();
+        for c in xs {
+            self.walkers.stats_mut(c).walk_stages += 1;
+        }
+        self.wake_walkers(j);
+    }
+
+    /// The button is pressed at `j`.
+    fn walk_request(&mut self, j: JunctionId) {
+        if self.traffic.lights(j).is_some() {
+            self.lights_demand(j);
+        } else {
+            self.pelican_request(j);
+        }
+    }
+
+    /// Pedestrian lights at junctions without traffic lights: one
+    /// controller for each junction with a signal crossing. Run after any
+    /// change to crossings, lights or roads.
+    pub(crate) fn sync_pelicans(&mut self) {
+        let want: Vec<JunctionId> = self
+            .junctions
+            .junctions
+            .iter()
+            .filter(|j| !j.removed && self.traffic.lights(j.id).is_none())
+            .filter(|j| {
+                self.junctions
+                    .crossings
+                    .iter()
+                    .any(|c| c.junction == j.id && !c.removed && c.kind == CrossingKind::Signal)
+            })
+            .map(|j| j.id)
+            .collect();
+        let gone: Vec<JunctionId> = self
+            .walkers
+            .pelicans
+            .iter()
+            .map(|p| p.junction)
+            .filter(|j| !want.contains(j))
+            .collect();
+        for j in gone {
+            let i = self
+                .walkers
+                .pelicans
+                .binary_search_by_key(&j, |p| p.junction)
+                .unwrap();
+            self.walkers.pelicans.remove(i);
+            self.wake_heads(j);
+            self.wake_walkers(j);
+        }
+        if want.is_empty() {
+            return;
+        }
+        self.walk_tracking_on();
+        let now = self.tick;
+        for j in want {
+            if let Err(i) = self
+                .walkers
+                .pelicans
+                .binary_search_by_key(&j, |p| p.junction)
+            {
+                self.walkers.pelicans.insert(
+                    i,
+                    Pelican {
+                        junction: j,
+                        state: WalkLight::Traffic,
+                        since: now,
+                        step: 0,
+                        pending: false,
+                    },
+                );
+                // Anyone already waiting there looks again under the lights.
+                self.wake_walkers(j);
+            }
+        }
+    }
+
+    fn pelican_step_at(&mut self, j: JunctionId, t: Tick) {
+        let Some(p) = self.walkers.pelican_mut(j) else {
+            return;
+        };
+        p.step += 1;
+        p.pending = true;
+        let step = p.step;
+        self.schedule(t, Event::PelicanStep { junction: j, step });
+    }
+
+    fn pelican_request(&mut self, j: JunctionId) {
+        let now = self.tick;
+        if let Some(p) = self.walkers.pelican(j) {
+            if p.state == WalkLight::Traffic && !p.pending {
+                let t = now.max(p.since + PEL_TRAFFIC);
+                self.pelican_step_at(j, t);
+            }
+        }
+    }
+
+    pub(crate) fn on_pelican_step(&mut self, j: JunctionId, step: u64) {
+        let now = self.tick;
+        let Some(p) = self.walkers.pelican(j).cloned() else {
+            return;
+        };
+        if p.step != step {
+            return;
+        }
+        self.walkers.pelican_mut(j).unwrap().pending = false;
+        let set = |w: &mut World, s: WalkLight| {
+            let p = w.walkers.pelican_mut(j).unwrap();
+            p.state = s;
+            p.since = now;
+        };
+        match p.state {
+            WalkLight::Traffic => {
+                if !self.ped_demand(j) {
+                    return;
+                }
+                if now < p.since + PEL_TRAFFIC {
+                    self.pelican_step_at(j, p.since + PEL_TRAFFIC);
+                } else {
+                    set(self, WalkLight::Amber);
+                    self.pelican_step_at(j, now + PEL_AMBER);
+                }
+            }
+            WalkLight::Amber => {
+                set(self, WalkLight::Walk);
+                self.pelican_step_at(j, now + PEL_WALK);
+                self.walk_stage_started(j);
+            }
+            WalkLight::Walk => {
+                set(self, WalkLight::Clear);
+                self.pelican_step_at(j, now + PEL_CLEAR);
+            }
+            WalkLight::Clear => {
+                set(self, WalkLight::Traffic);
+                self.wake_heads(j);
+                if self.ped_demand(j) {
+                    self.pelican_step_at(j, now + PEL_TRAFFIC);
+                }
+            }
+        }
+    }
+
+    // ------------------------------------------------------- edits
+
+    /// Crossings, lights or controls at `j` changed: pedestrian lights to
+    /// match, and whoever waits there looks again.
+    pub(crate) fn crossings_changed(&mut self, j: JunctionId) {
+        if self
+            .junctions
+            .crossings
+            .iter()
+            .any(|c| c.junction == j && !c.removed && c.kind == CrossingKind::Signal)
+            || self.traffic.lights(j).is_some()
+        {
+            self.walk_tracking_on();
+        }
+        self.sync_pelicans();
+        self.wake_walkers(j);
+    }
+
+    /// The network changed: walks follow split roads, kerbs are worked out
+    /// again from where everyone is.
+    pub(crate) fn walkers_network_changed(&mut self) {
+        if !self.walkers.tracking {
+            return;
+        }
+        let walking: Vec<ResidentId> = self
+            .residents
+            .iter()
+            .filter(|r| matches!(r.state, ResState::Walking(_)))
+            .map(|r| r.id)
+            .collect();
+        for rid in walking {
+            let split = match &self.resident(rid).state {
+                ResState::Walking(t) => self.resplit_route(&t.route),
+                _ => None,
+            };
+            if let Some(r) = split {
+                if let ResState::Walking(t) = &mut self.residents[rid.index()].state {
+                    t.route = r;
+                }
+            }
+            self.walk_changed(rid, None);
+        }
+        // Records of people no longer walking go.
+        let stale: Vec<ResidentId> = self
+            .walkers
+            .walkers
+            .iter()
+            .map(|w| w.who)
+            .filter(|r| !matches!(self.resident(*r).state, ResState::Walking(_)))
+            .collect();
+        for r in stale {
+            self.walkers.remove(r);
+        }
+        self.sync_pelicans();
+    }
+
+    // ------------------------------------------------------- inspection
+
+    /// "waiting to cross ..." for the person panel.
+    pub fn walker_wait_line(&self, rid: ResidentId) -> Option<String> {
+        let w = self.walkers.walker(rid)?;
+        if !w.held {
+            return None;
+        }
+        let k = w.kerb()?;
+        Some(format!(
+            "at the kerb at {}: {} ({}s)",
+            k.junction,
+            w.why,
+            self.tick.saturating_sub(w.held_at)
+        ))
+    }
+
+    /// Panel lines for the crossings at `j`.
+    pub fn crossing_lines(&self, j: JunctionId) -> Vec<String> {
+        let mut v = Vec::new();
+        let Some(jn) = self
+            .junctions
+            .junctions
+            .get(j.index())
+            .filter(|x| !x.removed)
+        else {
+            return v;
+        };
+        if let Some(p) = self.walkers.pelican(j) {
+            v.push(format!(
+                "  Pedestrian lights: {} ({}s)",
+                p.state.label(),
+                self.tick.saturating_sub(p.since)
+            ));
+        }
+        for a in &jn.approaches {
+            let Some(c) = self.junctions.crossing_on(*a) else {
+                continue;
+            };
+            let s = self.walkers.stats(c.id);
+            let waiting = self
+                .walkers
+                .at(j)
+                .iter()
+                .filter(|r| {
+                    self.walkers.walker(**r).is_some_and(|w| {
+                        w.held
+                            && w.kerb()
+                                .is_some_and(|k| k.junction == j && k.legs.contains(a))
+                    })
+                })
+                .count();
+            if s.across == 0 && waiting == 0 && s.walk_stages == 0 {
+                continue;
+            }
+            let mean10 = (s.waited * 10).checked_div(s.across).unwrap_or(0);
+            let mut line = format!(
+                "  Crossing {} ({}): {} across, wait avg {}.{}s, longest {}s; {} waiting now",
+                self.approach_label(*a),
+                crossing_word(c.kind),
+                s.across,
+                mean10 / 10,
+                mean10 % 10,
+                s.longest,
+                waiting
+            );
+            if s.gave_way > 0 {
+                line.push_str(&format!("; vehicles gave way {} times", s.gave_way));
+            }
+            if s.walk_stages > 0 {
+                line.push_str(&format!("; {} green men", s.walk_stages));
+            }
+            v.push(line);
+        }
+        v
+    }
+
+    /// Checks: records match walks, nobody on a crossing with a vehicle over
+    /// it, nobody waiting for ever, pedestrian lights consistent.
+    pub fn walker_violations(&self) -> Vec<String> {
+        let mut v = Vec::new();
+        let ws = &self.walkers;
+        if !ws.tracking {
+            if !ws.walkers.is_empty() || !ws.pelicans.is_empty() {
+                v.push("walker records kept while crossings are not tracked".into());
+            }
+            return v;
+        }
+        let now = self.tick;
+        for w in &ws.walkers {
+            let name = &self.resident(w.who).name;
+            match &self.resident(w.who).state {
+                ResState::Walking(t) if t.depart == w.start => {}
+                _ => v.push(format!(
+                    "{name} has a crossing record but is not on that walk"
+                )),
+            }
+            if w.next as usize > w.kerbs.len() || (w.held && w.next as usize >= w.kerbs.len()) {
+                v.push(format!("{name}'s crossing record is past its end"));
+            }
+            if w.held && now.saturating_sub(w.held_at) > WALK_STRANDED {
+                v.push(format!(
+                    "{name} has waited at a kerb since {}",
+                    ec_sim_core::time::fmt_tick(w.held_at)
+                ));
+            }
+            for (ki, k) in w.kerbs.iter().enumerate() {
+                if !w.on_crossing(ki, now) {
+                    continue;
+                }
+                let over = self.traffic.at(k.junction).is_some_and(|t| {
+                    t.inside.iter().any(|i| {
+                        i.until > now && k.legs.iter().any(|a| self.uses_leg(i.movement, *a))
+                    })
+                });
+                if over {
+                    v.push(format!(
+                        "{name} is on a crossing at {} with a vehicle over it",
+                        k.junction
+                    ));
+                }
+            }
+        }
+        // Anyone waiting for the green man has a stage coming.
+        let mut green_wait: Vec<JunctionId> = ws
+            .walkers
+            .iter()
+            .filter(|w| w.held)
+            .filter_map(|w| w.kerb().map(|k| k.junction))
+            .filter(|j| self.ped_demand(*j))
+            .collect();
+        green_wait.sort();
+        green_wait.dedup();
+        for j in green_wait {
+            let coming = match (self.traffic.lights(j), ws.pelican(j)) {
+                (Some(l), _) => l.pending,
+                (None, Some(p)) => p.pending,
+                (None, None) => false,
+            };
+            if !coming {
+                v.push(format!(
+                    "people wait for the green man at {j} and it will not come"
+                ));
+            }
+        }
+        for p in &ws.pelicans {
+            if self.traffic.lights(p.junction).is_some() {
+                v.push(format!(
+                    "{} has pedestrian lights and traffic lights",
+                    p.junction
+                ));
+            }
+            if p.state != WalkLight::Traffic && !p.pending {
+                v.push(format!("pedestrian lights at {} are stuck", p.junction));
+            }
+        }
+        v
+    }
+}
+
+pub fn crossing_word(k: CrossingKind) -> &'static str {
+    match k {
+        CrossingKind::Unmarked => "unmarked",
+        CrossingKind::Zebra => "zebra",
+        CrossingKind::Signal => "signal",
+    }
+}

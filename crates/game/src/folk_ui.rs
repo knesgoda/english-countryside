@@ -65,11 +65,14 @@ pub fn person_text(w: &SimWorld, rid: ResidentId) -> String {
             Some(_) => r.last_note.clone(),
             None => format!("at {}", w.place(*p).name),
         },
-        ResState::Walking(t) => format!(
-            "{} (arrives {})",
-            t.purpose.towards(&w.place(t.to).name),
-            fmt_clock(t.arrive)
-        ),
+        ResState::Walking(t) => match w.walker_wait_line(rid) {
+            Some(l) => format!("{}\n  {l}", t.purpose.towards(&w.place(t.to).name)),
+            None => format!(
+                "{} (arrives {})",
+                t.purpose.towards(&w.place(t.to).name),
+                fmt_clock(t.arrive)
+            ),
+        },
         ResState::Driving(t) => format!(
             "driving to {} (arrives {}){}",
             w.place(t.to).name,

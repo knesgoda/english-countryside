@@ -1188,6 +1188,15 @@ fn arm_point(node: PosMm, dir: (i64, i64), along: f32, left: f32) -> Vec3 {
 fn draw_junctions(v: &Village, gizmos: &mut Gizmos) {
     let js = &v.w.junctions;
     let flat = Quat::from_rotation_x(std::f32::consts::FRAC_PI_2);
+    // People waiting at the kerb to cross: an amber ring at their feet.
+    for x in v.w.walkers.walkers.iter().filter(|x| x.held) {
+        let p = v.w.resident_pos(x.who);
+        gizmos.circle(
+            Isometry3d::new(mm3(p, 0.3), flat),
+            1.4,
+            Color::srgb(1.0, 0.65, 0.1),
+        );
+    }
     for jn in js.junctions.iter().filter(|j| !j.removed) {
         let node = v.w.graph.node(jn.node).pos;
         let selected = v.inspect == Inspect::Junction(jn.id.0);
@@ -1299,12 +1308,14 @@ fn draw_junctions(v: &Village, gizmos: &mut Gizmos) {
                             let q = arm_point(node, ap.dir, along, 3.5);
                             gizmos.line(p + Vec3::Y * 0.2, q + Vec3::Y * 0.2, Color::WHITE);
                         }
+                        // The man on the pole: green while people may cross.
                         let pole = arm_point(node, ap.dir, 5.2, 4.5) + Vec3::Y * 2.2;
-                        gizmos.sphere(
-                            Isometry3d::from_translation(pole),
-                            0.6,
-                            Color::srgb(1.0, 0.7, 0.1),
-                        );
+                        let man = if v.w.green_man(jn.id) {
+                            Color::srgb(0.1, 0.95, 0.3)
+                        } else {
+                            Color::srgb(0.95, 0.15, 0.1)
+                        };
+                        gizmos.sphere(Isometry3d::from_translation(pole), 0.6, man);
                     }
                 }
             }
@@ -1787,6 +1798,14 @@ fn junction_text(w: &SimWorld, j: u32, arm: usize, turn: usize) -> String {
     if !traffic.is_empty() {
         s.push_str("Traffic (since the junction was made):\n");
         for l in traffic {
+            s.push_str(&l);
+            s.push('\n');
+        }
+    }
+    let foot = w.crossing_lines(jn.id);
+    if !foot.is_empty() {
+        s.push_str("People on foot:\n");
+        for l in foot {
             s.push_str(&l);
             s.push('\n');
         }

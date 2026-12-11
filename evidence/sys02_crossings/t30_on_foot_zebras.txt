@@ -1,0 +1,4 @@
+junction 0 at Day 1 04:08:24
+132 stopped at JCT-0000 on Road 1 from the east: queueing behind 1 vehicle (1s)
+161 stopped at JCT-0000 on Road 4 from the north: giving way to people crossing Road 4 from the north (1s)
+188 stopped at JCT-0000 on Road 1 from the east: giving way to people crossing Road 4 from the north (10s)

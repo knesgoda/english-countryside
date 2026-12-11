@@ -130,6 +130,13 @@ fn chunks(w: &World) -> Vec<(&'static str, String)> {
         e.nl();
         out.push(("traffic", e.finish()));
     }
+    // Optional: only once crossings matter (vehicles, lights or signals).
+    if w.walkers != Default::default() {
+        let mut e = Enc::new();
+        e.put(&w.walkers);
+        e.nl();
+        out.push(("walkers", e.finish()));
+    }
     out
 }
 
@@ -285,6 +292,10 @@ impl World {
             Some(body) => Dec::new(body).get()?,
             None => Default::default(),
         };
+        let walkers = match bodies.get("walkers") {
+            Some(body) => Dec::new(body).get()?,
+            None => Default::default(),
+        };
         let mut w = World {
             seed,
             tick,
@@ -316,6 +327,7 @@ impl World {
             transport,
             bus,
             traffic,
+            walkers,
             trace: Vec::new(),
             trace_enabled: false,
             rejected_motion: 0,

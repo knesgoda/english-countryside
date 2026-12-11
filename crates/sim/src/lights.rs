@@ -34,6 +34,10 @@ pub const PLAN_MAX: Tick = 120;
 pub const AMBER: Tick = 3;
 /// Red and amber for the approach about to get green.
 pub const RED_AMBER: Tick = 2;
+/// The green man at a junction's signal crossings (every approach red),
+/// then time for those already crossing to finish.
+pub const WALK_GREEN: Tick = 7;
+pub const WALK_CLEAR: Tick = 5;
 
 impl World {
     pub(crate) fn cmd_set_lights(&mut self, j: JunctionId, on: bool) -> Result<String, String> {
@@ -118,7 +122,7 @@ impl World {
     }
 
     /// The head of every queue at `j` tries again next second.
-    fn wake_heads(&mut self, j: JunctionId) {
+    pub(crate) fn wake_heads(&mut self, j: JunctionId) {
         let heads: Vec<MoverId> = self
             .traffic
             .at(j)
@@ -183,7 +187,7 @@ impl World {
         self.traffic.lights_mut(j).unwrap().pending = false;
         match l.state {
             LightState::Green => {
-                if self.next_with_demand(&l).is_none() {
+                if self.next_with_demand(&l).is_none() && !self.ped_demand(j) {
                     return; // rest on green
                 }
                 let on = now - l.since;
@@ -198,7 +202,22 @@ impl World {
                     self.lights_step_at(j, now + 1);
                 }
             }
-            LightState::Amber => {
+            LightState::Amber if self.ped_demand(j) => {
+                // People are waiting at a signal crossing: the green man,
+                // with every approach on red.
+                let x = self.traffic.lights_mut(j).unwrap();
+                x.state = LightState::Walk;
+                x.since = now;
+                self.lights_step_at(j, now + WALK_GREEN);
+                self.walk_stage_started(j);
+            }
+            LightState::Walk => {
+                let x = self.traffic.lights_mut(j).unwrap();
+                x.state = LightState::Clear;
+                x.since = now;
+                self.lights_step_at(j, now + WALK_CLEAR);
+            }
+            LightState::Amber | LightState::Clear => {
                 let n = l.order.len() as u32;
                 let next = self.next_with_demand(&l).unwrap_or((l.phase + 1) % n);
                 let x = self.traffic.lights_mut(j).unwrap();
@@ -265,6 +284,24 @@ impl World {
             LightState::Green => "green",
             LightState::Amber => "amber",
             LightState::RedAmber => "red and amber",
+            LightState::Walk => {
+                return Some(format!(
+                    "  Traffic lights: red everywhere, green man at the signal crossings ({}s); green {} to {}s; {} greens so far",
+                    self.tick.saturating_sub(l.since),
+                    l.min_green,
+                    l.max_green,
+                    l.greens
+                ))
+            }
+            LightState::Clear => {
+                return Some(format!(
+                    "  Traffic lights: red everywhere while people finish crossing ({}s); green {} to {}s; {} greens so far",
+                    self.tick.saturating_sub(l.since),
+                    l.min_green,
+                    l.max_green,
+                    l.greens
+                ))
+            }
         };
         Some(format!(
             "  Traffic lights: {what} for {} ({}s); green {} to {}s; {} greens so far",

@@ -65,7 +65,8 @@ impl World {
     /// The place standing for the towns beyond the map, made the first time
     /// anyone takes work there. It sits at the county boundary, beside the
     /// gateway, as a second unit of the same building.
-    pub(crate) fn region_place(&mut self) -> Option<PlaceId> {
+    #[doc(hidden)]
+    pub fn region_place(&mut self) -> Option<PlaceId> {
         if let Some(p) = self.transport.region {
             return Some(p);
         }
@@ -236,7 +237,8 @@ impl World {
     }
 
     /// A household buys a used car from savings; it is parked at home.
-    pub(crate) fn buy_car(&mut self, h: HouseholdId, home: PlaceId) -> VehicleId {
+    #[doc(hidden)]
+    pub fn buy_car(&mut self, h: HouseholdId, home: PlaceId) -> VehicleId {
         let id = VehicleId(self.transport.vehicles.len() as u32);
         let day = self.tick / TICKS_PER_DAY + 1;
         self.move_money(
