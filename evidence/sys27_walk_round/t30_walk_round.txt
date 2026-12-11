@@ -1,0 +1,3 @@
+junction 0 at Day 1 04:05:12
+resident 214: gave up waiting to cross Road 2 after 60s; walking round to cross at the junction with Road 1, Road 3 and Road 4 (JCT-0000)
+  walking round to cross at the junction with Road 1, Road 3 and Road 4 (JCT-0000); gave up crossing Road 2 at Day 1 04:05:03

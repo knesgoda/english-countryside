@@ -1,5 +1,19 @@
 # Status
 
+## Section 23: giving up waiting to cross, and walking round to the junction (G1 decision 8): in review
+
+Branch `walk/crossing-replan`. Design, results, limits: `docs/sections/sys27_walk_round.md`.
+
+1. Someone who has waited 60 s to cross a street between junctions looks once along that road for
+   the nearest junction (up to 250 m each way) and walks round to cross there, if it adds at most
+   200 m and crosses fewer roads between junctions. Otherwise they keep waiting.
+2. The rest of the walk is laid out from the side of the road they stand on; the walked part stays.
+   People walking together walk round together. The person panel says where they are going to cross.
+3. T-30 under traffic lights: worst walk lost 222 s down to 98 s, mean 22.4 s to 8.7 s; T-30 now 64 of
+   64 with a new check per control (nobody waits over a minute between junctions).
+4. Regression: only T-30 with lights and T-31 G2 part 4's red-light run changed (one person walks
+   round). 4 new tests in `crates/sim/tests/replan.rs`.
+
 ## G1 decisions (11 December): every recommendation accepted
 
 Kevin accepted all 13 recommendations in the G1 review pack. They are recorded, with where each

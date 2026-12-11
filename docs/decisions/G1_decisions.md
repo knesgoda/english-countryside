@@ -13,7 +13,7 @@ playtest with people who have never seen the game, and Kevin's call that it pass
 | 5 | Lifecycle | Households arrive on their own at G2 once the region has housing demand; couples separating comes later. | G2 regional economy section |
 | 6 | Lifecycle | Funerals and a churchyard come with heritage, when the church is built. | Heritage (G2) |
 | 7 | Transport | Arrivals get a spread of savings, some with a car already, when the regional economy lands. | G2 regional economy section |
-| 8 | Transport | People on foot re-plan to the nearest crossing after about 60 s of waiting at the kerb. | Next section (transport pass) |
+| 8 | Transport | People on foot re-plan to the nearest crossing after about 60 s of waiting at the kerb. | Section 23 (`docs/sections/sys27_walk_round.md`) |
 | 9 | Jobs | Villagers looking for work stay a visible pressure; revisited with regional jobs. | G2 regional economy section |
 | 10 | Playtest | Creative's "adjust" stays turn and preview only (no moving a placed building) for G1; a remove-building tool comes sooner if a playtester gets stuck. | G3 editing tools, or sooner on playtest evidence |
 | 11 | Playtest | Sessions start at 30x with the road tool in hand; tuned from the first players' records. | After playtests |

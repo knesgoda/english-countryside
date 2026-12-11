@@ -623,6 +623,7 @@ impl World {
             return false;
         };
         let road_name = self.street_name(k);
+        let at_j = self.junction_with(j, street);
         let waited = now.saturating_sub(self.walkers.walker(rid).map_or(now, |w| w.held_at));
         for m in members {
             let Some(pos) = self.walker_body_at(*m, now) else {
@@ -634,7 +635,7 @@ impl World {
                 t.route = route.clone();
             }
             r.last_note = format!(
-                "gave up waiting to cross {road_name} after {waited}s; walking round to cross at {j}"
+                "gave up waiting to cross {road_name} after {waited}s; walking round to cross at {at_j}"
             );
             if let Some(w) = self.walkers.walker_mut(*m) {
                 w.replan = Some(Replan {
@@ -1187,8 +1188,9 @@ impl World {
         ))
     }
 
-    /// "Walking round to cross at J3 (gave up crossing Road 2 at 14:02:11)"
-    /// for the person panel while a re-planned walk goes on.
+    /// "walking round to cross at the junction with Road 1 (JCT-0003); gave
+    /// up crossing Road 2 at Day 1 14:02:11" for the person panel while a
+    /// re-planned walk goes on.
     pub fn walker_replan_line(&self, rid: ResidentId) -> Option<String> {
         let w = self.walkers.walker(rid)?;
         let rp = w.replan.as_ref()?;
@@ -1197,10 +1199,35 @@ impl World {
             None => self.graph.edge(rp.street).label.clone(),
         };
         Some(format!(
-            "walking round to cross at {} (gave up crossing {road} at {})",
-            rp.junction,
+            "walking round to cross at {}; gave up crossing {road} at {}",
+            self.junction_with(rp.junction, rp.street),
             ec_sim_core::time::fmt_tick(rp.at)
         ))
+    }
+
+    /// "the junction with Road 1" (the other roads there than `street`'s),
+    /// and its id.
+    pub fn junction_with(&self, j: JunctionId, street: EdgeId) -> String {
+        let own = self.graph.edge(street).road;
+        let mut names: Vec<String> = Vec::new();
+        for a in &self.junctions.junctions[j.index()].approaches {
+            let ap = self.junctions.approach(*a);
+            if ap.road.is_some() && ap.road == own {
+                continue;
+            }
+            let n = self.approach_name(*a);
+            if !names.contains(&n) {
+                names.push(n);
+            }
+        }
+        names.sort();
+        match names.split_last() {
+            None => format!("the junction ({j})"),
+            Some((last, [])) => format!("the junction with {last} ({j})"),
+            Some((last, rest)) => {
+                format!("the junction with {} and {last} ({j})", rest.join(", "))
+            }
+        }
     }
 
     /// Panel lines for the crossings at `j`.
