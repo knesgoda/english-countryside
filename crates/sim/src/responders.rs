@@ -414,9 +414,14 @@ impl World {
         self.responder_wake(u, end);
     }
 
-    /// Call off the end of its motion (it is braking or rerouting).
+    /// Call off the end of its motion (it is braking or rerouting). Only a
+    /// vehicle on its way has one: pulled up (or pulling up) at the scene,
+    /// its next wake is the crew's, and that stands.
     pub(crate) fn responder_cancel_done(&mut self, u: ResponderId) {
-        self.emergency.responders[u.index()].step += 1;
+        let r = &mut self.emergency.responders[u.index()];
+        if r.phase == Stage::Driving && !r.arriving {
+            r.step += 1;
+        }
     }
 
     /// Pulled up beside the scene: the crew get to work.

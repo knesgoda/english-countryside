@@ -137,7 +137,7 @@ impl World {
         let round = splice(&self.graph, &head, j, &mid, &tail);
         let ci = self.case_on(usual.edges[s]);
         if let Some(ci) = ci {
-            self.went_round(ci, round.length_mm - usual.length_mm, &mid);
+            self.went_round(ci, round.length_mm - usual.length_mm, &round, &usual);
         }
         Ok(round)
     }
@@ -187,7 +187,7 @@ impl World {
             return false;
         };
         let kb = *tail.nodes.last().unwrap();
-        let mut best: Option<(Route, Route)> = None;
+        let mut best: Option<Route> = None;
         for j in turns {
             let Some(alt) = self.graph.route_via_avoiding(
                 route.edges[j - 1],
@@ -199,15 +199,15 @@ impl World {
                 continue;
             };
             let r = splice(&self.graph, &route, j, &alt, &tail);
-            if best.as_ref().is_none_or(|b| r.length_mm < b.0.length_mm) {
-                best = Some((r, alt));
+            if best.as_ref().is_none_or(|b| r.length_mm < b.length_mm) {
+                best = Some(r);
             }
         }
-        let Some((round, alt)) = best else {
+        let Some(round) = best else {
             return false;
         };
         if let Some(ci) = self.case_on(route.edges[s]) {
-            self.went_round(ci, round.length_mm - route.length_mm, &alt);
+            self.went_round(ci, round.length_mm - route.length_mm, &round, &route);
         }
         if let ResState::Driving(t) = &mut self.residents[rid.index()].state {
             t.route = round.clone();
@@ -216,9 +216,10 @@ impl World {
         true
     }
 
-    /// Someone went round the scene of case `ci`, `extra_mm` further, by
-    /// `alt`. The case says so the first time.
-    fn went_round(&mut self, ci: usize, extra_mm: i64, alt: &Route) {
+    /// Someone went round the scene of case `ci`, `extra_mm` further,
+    /// taking `round` instead of `usual`. The case says so the first time,
+    /// naming the first road of the way round.
+    fn went_round(&mut self, ci: usize, extra_mm: i64, round: &Route, usual: &Route) {
         let d = &mut self.detours;
         if d.went_round.len() <= ci {
             d.went_round.resize(ci + 1, 0);
@@ -227,18 +228,15 @@ impl World {
         d.went_round[ci] += 1;
         d.extra_m[ci] += extra_mm.max(0) / 1000;
         if d.went_round[ci] == 1 {
-            let road = self.emergency.cases[ci].scene.road.clone();
-            let mut by: Vec<String> = Vec::new();
-            for e in &alt.edges {
-                let l = &self.graph.edge(*e).label;
-                if *l != road && !by.contains(l) {
-                    by.push(l.clone());
-                }
-            }
-            let by = match by.first() {
-                Some(l) => format!(" by {l}"),
-                None => String::new(),
-            };
+            let road = &self.emergency.cases[ci].scene.road;
+            let by = round
+                .edges
+                .iter()
+                .filter(|e| !usual.edges.contains(e))
+                .map(|e| &self.graph.edge(*e).label)
+                .find(|l| *l != road)
+                .map(|l| format!(" by {l}"))
+                .unwrap_or_default();
             self.case_note(ci, format!("traffic going another way round{by}"));
         }
     }
