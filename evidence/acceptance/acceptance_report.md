@@ -2,11 +2,11 @@
 
 - Fixture: village100-rear-lane-repair v1
 - Seed: 0xEC00015EED
-- Build: ec_headless 0.1.0 (e400765, release, linux x86_64)
+- Build: ec_headless 0.1.0 (27150ea, release, linux x86_64)
 - Clock: fixed integer ticks (1 tick = 1 sim second), no wall clock in the sim
 - Motion authority: deterministic stand-in (no authored art mapped)
 - Final state hash: 9dbdd319df11ba21
-- Wall time: 28.10ms
+- Wall time: 23.49ms
 
 | Result | Check | Detail |
 |---|---|---|

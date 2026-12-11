@@ -182,11 +182,17 @@ impl World {
                         .households
                         .iter()
                         .filter(|h| {
+                            // A young family whose parents have no parents
+                            // in the village yet. (A child's own link to its
+                            // parent in the household does not count.)
                             h.members
                                 .iter()
                                 .any(|m| needs_escort(self.resident(*m).age))
                                 && !h.members.iter().any(|m| {
-                                    self.resident(*m).kin.iter().any(|k| k.rel == Rel::Child)
+                                    self.resident(*m).kin.iter().any(|k| {
+                                        k.rel == Rel::Child
+                                            && self.resident(k.who).household != h.id
+                                    })
                                 })
                         })
                         .map(|h| h.id)

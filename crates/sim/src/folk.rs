@@ -80,6 +80,20 @@ impl World {
             })
     }
 
+    /// Is `rid` walking on a school run: taking or fetching children, being
+    /// walked as a young child, or leading children on the current leg?
+    pub(crate) fn on_care_trip(&self, rid: ResidentId) -> bool {
+        let r = self.resident(rid);
+        let ResState::Walking(t) = &r.state else {
+            return false;
+        };
+        matches!(t.purpose, Purpose::Escort | Purpose::Collect)
+            || needs_escort(r.age)
+            || r.plan
+                .get(r.plan_idx as usize)
+                .is_some_and(|a| !a.carry.is_empty())
+    }
+
     fn step_note(&mut self, rid: ResidentId, dest: PlaceId, note: &str) {
         let r = &mut self.residents[rid.index()];
         if let Some(s) = r
@@ -145,6 +159,14 @@ impl World {
                 r.today.missed += 1;
                 r.today.care_trouble += 1;
                 r.plan_idx += 1;
+                let hh = r.household;
+                if matches!(act.purpose, Purpose::Escort | Purpose::Collect)
+                    || !act.carry.is_empty()
+                {
+                    // Someone else must fetch or take the children.
+                    let t = self.tick;
+                    self.schedule(t, Event::Replan { household: hh });
+                }
                 self.skip_to_after(rid, act.dest);
             }
             return;

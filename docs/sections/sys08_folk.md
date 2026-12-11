@@ -47,14 +47,15 @@ Everything in "In this slice" is implemented and tested. Evidence:
 - `crates/sim/tests/folk.rs`: care rule every five minutes in the frozen village, the hold rule (a single
   parent on an evening shift will not leave a five-year-old alone), invitation validation, hunger and
   wellbeing reasons with no shop, the working week, saves mid school run (T-04 style) and journal replay,
-  and the cached walking reach against a fresh search.
+  the cached walking reach against a fresh search, a school run turned back by a road removal (the
+  family replans), and retired newcomers becoming grandparents of a family already living there.
 - Placeholder view: `cargo run --release -p ec_game -- --families` starts in the T-05 village with Tom
   inspected. The person inspector shows life stage, wellbeing and its reasons, family, today's plan with
   planned and actual times, and what went wrong. `P` steps through the people in a building or a family.
   Screenshot: `evidence/sys08_families_inspector.png`.
 - Scale (`evidence/bench_cloud_container/ladder_sys08.md`): planning moved from one midnight tick to each
-  household's own dawn slot. 10k max tick 0.8 to 12.7 ms across runs (was 43.7 ms), day wall 0.16 to
-  0.31 s (was 0.34 s). 30k max tick about 12 ms (was 224 ms) but day wall 4.8 s (was 1.5 s), because
+  household's own dawn slot. 10k max tick 0.85 to 1.34 ms across runs (was 43.7 ms), day wall 0.19 to
+  0.25 s (was 0.34 s). 30k max tick 10 to 16 ms (was 224 ms) but day wall 4.6 to 5.2 s (was 1.5 s), because
   people now make about three times as many trips. Walking reach, routes and place lookups are cached
   until the network changes; hashes are unchanged by the caches.
 

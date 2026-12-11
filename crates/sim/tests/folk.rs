@@ -383,3 +383,76 @@ fn cached_reach_matches_a_fresh_search() {
     let school = w.place(r.school).node;
     assert!(!w.walk_reach(gran_home)[school.index()]);
 }
+
+/// Review finding: a grandparent already walking to fetch a child is turned
+/// back by a road removal. The family must replan; the child must not be
+/// left at school.
+#[test]
+fn turned_back_school_run_replans() {
+    let (mut w, r) = t05::build(t05::T05_SEED);
+    // Run until Joan has set off to collect Lily.
+    while w.tick < at(1, 16, 0) {
+        let next = w.tick + 10;
+        w.run_until(next);
+        if matches!(&w.resident(r.gran).state, ResState::Walking(t) if t.purpose == Purpose::Collect)
+        {
+            break;
+        }
+    }
+    assert!(
+        matches!(&w.resident(r.gran).state, ResState::Walking(t) if t.purpose == Purpose::Collect),
+        "Joan should be on her way to school"
+    );
+    let lane = t05::mill_lane(&w).unwrap();
+    let msg = w.submit(Command::RemoveRoad { road: lane }).unwrap();
+    assert!(msg.contains("turned back"), "{msg}");
+    run_checked(&mut w, at(1, 15, 20));
+    // The lane comes back; it must not matter.
+    w.submit(Command::BuildRoad {
+        a: m(-150, 0),
+        b: m(-150, 180),
+        kind: EdgeKind::Street,
+        bend: None,
+        raised: false,
+    })
+    .unwrap();
+    run_checked(&mut w, at(1, 20, 0));
+    assert_eq!(where_is(&w, r.child), Some(r.home), "Lily is home");
+    assert!(w
+        .resident(r.gran)
+        .exceptions
+        .iter()
+        .any(|e| e.1.contains("turned back")));
+    assert!(w
+        .resident(r.parent)
+        .exceptions
+        .iter()
+        .any(|e| e.1.starts_with("plans changed")));
+    run_checked(&mut w, at(2, 6, 0));
+    assert!(
+        w.check_invariants().is_empty(),
+        "{:?}",
+        w.check_invariants()
+    );
+}
+
+/// Review finding: retired newcomers can move near a young family and become
+/// the children's grandparents (kin across households).
+#[test]
+fn grandparents_move_near_young_families() {
+    let (w, _) = ec_sim::town::build_town(5, 120, ec_sim::town::Mix::Village, 10);
+    let cross = w.residents.iter().any(|r| {
+        r.kin
+            .iter()
+            .any(|k| k.rel == Rel::Grandparent && w.resident(k.who).household != r.household)
+    });
+    assert!(
+        cross,
+        "no grandparent linked to a family in another household"
+    );
+    assert!(
+        w.check_invariants().is_empty(),
+        "{:?}",
+        w.check_invariants()
+    );
+}

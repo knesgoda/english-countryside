@@ -6,7 +6,7 @@ Branch `sys08/folk`. Design and evidence: `docs/sections/sys08_folk.md`.
 
 1. Life stages, family links across households, plausible arriving families, personality traits.
 2. Each household plans its day at its own dawn slot (04:00 to 05:00) together with relatives' households.
-   This removed the midnight planning spike (10k max tick 43.7 ms to about 1 to 13 ms in the container).
+   This removed the midnight planning spike (10k max tick 43.7 ms to about 1 ms in the container).
 3. Care: school runs by a parent, a free adult or a grandparent, breakfast and after-school clubs, joint
    walks (children walk with their carer on the same route), and the rule that nobody leaves a young
    child without a responsible adult. Failed care trips replan the family from where everyone is.
