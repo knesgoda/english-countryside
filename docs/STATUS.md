@@ -1,6 +1,6 @@
 # Status
 
-## Section 22: flood water into buildings (SYS-13 part 3, T-09 part 5): in review
+## Section 22: flood water into buildings (SYS-13 part 3, T-09 part 5): merged to main (PR #23)
 
 Branch `water/buildings`. Design, numbers, sources, limits and evidence: `docs/sections/sys13_flood_harm.md`.
 

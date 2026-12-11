@@ -4,7 +4,7 @@ Source: PRD v0.18 SYS-13 (weather, water and the environment acting on the built
 consequences people can see and plan around) and T-09 G2 ("disabled flood harm respected"; harm
 that follows from the water, not from a script).
 
-Status: in review. Evidence: `evidence/sys13_flood_harm/t09e_report.md` (14 of 14) and its saves,
+Status: merged to main (PR #23). Evidence: `evidence/sys13_flood_harm/t09e_report.md` (14 of 14) and its saves,
 `evidence/sys13_flood_harm_water_in.png`, `evidence/sys13_flood_harm_caravans.png`,
 `evidence/sys13_flood_harm_shop_shut.png`. Tests: `crates/sim/tests/damage.rs` (7), two in
 `crates/sim/src/damage.rs` and one in `crates/game/src/damage_view.rs`. Run it:
