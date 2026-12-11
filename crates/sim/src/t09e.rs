@@ -111,8 +111,9 @@ pub fn lane_world() -> LaneWorld {
         buildings.push(BuildingId(n as u32));
     }
     // A delivery set out on the new shop's shelves the night before the
-    // storm (Brookside has no wholesaler's carter: fixture set-up, through
-    // the stock ledger).
+    // storm (fixture set-up, through the stock ledger: the shop's goods-in
+    // at the back faces the brook, with no cart way to it, so no carter
+    // can deliver).
     let shop = w
         .shops
         .iter()
@@ -205,8 +206,9 @@ struct Watch {
     /// Night checks of flooded homes' households during repairs:
     /// (night, household, members at home, members).
     nights: Vec<(Tick, HouseholdId, usize, usize)>,
-    /// Shop sales at the start of each day.
-    sales: Vec<(u64, u64)>,
+    /// The shop's units sold and customers who came for nothing, at the
+    /// start of each day.
+    sales: Vec<(u64, u64, u64)>,
 }
 
 fn watch(w: &mut World, lane: &[PlaceId], buildings: &[BuildingId], end: Tick) -> Watch {
@@ -266,8 +268,9 @@ fn watch(w: &mut World, lane: &[PlaceId], buildings: &[BuildingId], end: Tick) -
         }
         if t.is_multiple_of(TICKS_PER_DAY) {
             if let Some(si) = shop {
+                let s = &w.shops[si];
                 wa.sales
-                    .push((t / TICKS_PER_DAY + 1, w.shops[si].sales_units));
+                    .push((t / TICKS_PER_DAY + 1, s.sales_units, s.unmet_visits));
             }
         }
     }
@@ -790,22 +793,36 @@ pub fn run() -> T09eReport {
         let sales: Vec<String> = wa
             .sales
             .windows(2)
-            .map(|p| format!("day {}: {}", p[0].0, p[1].1 - p[0].1))
+            .map(|p| {
+                format!(
+                    "{}: {} sold, {} came for nothing",
+                    day_time(at(p[0].0, 0, 0))
+                        .split(',')
+                        .next()
+                        .unwrap_or_default(),
+                    p[1].1 - p[0].1,
+                    p[1].2 - p[0].2
+                )
+            })
             .collect();
         rep.days = sales.clone();
         let x = rec(w.shop(base.shop).place);
-        let shut_sales = x
+        let (shut_sold, shut_came, after_came) = x
             .and_then(|x| {
                 let u = x.until?;
                 let first = wa.sales.iter().find(|s| at(s.0, 0, 0) > x.water_in)?;
                 let last = wa.sales.iter().rev().find(|s| at(s.0, 0, 0) <= u)?;
-                Some(last.1 - first.1)
+                let end = wa.sales.last()?;
+                Some((last.1 - first.1, last.2 - first.2, end.2 - last.2))
             })
-            .unwrap_or(1);
+            .unwrap_or((1, 1, 0));
         rep.checks.push(check(
-            "Nothing is sold while the shop is shut",
-            shut_sales == 0,
-            format!("Units sold on each day watched: {}.", sales.join(", ")),
+            "Nobody shops at the shut shop; they come back when it opens",
+            shut_sold == 0 && shut_came == 0 && after_came > 0,
+            format!(
+                "Day by day: {}. While it was shut nobody came; once open again {after_came} came, to shelves the flood had emptied (no cart way to its goods-in).",
+                sales.join("; ")
+            ),
         ));
     }
 
@@ -923,7 +940,6 @@ pub fn run() -> T09eReport {
                 day_time(cut)
             ),
         ));
-        rep.snaps.push(("repairs".into(), cut, saved));
     }
 
     // 14. A village with no building in reach.
@@ -950,6 +966,9 @@ pub fn run() -> T09eReport {
         let wet_t = peak_t + 30 * MIN;
         a.run_until(wet_t);
         rep.snaps.push(("water_in".into(), wet_t, a.save_string()));
+        let fix_t = at(STORM_DAY + 3, 11, 0);
+        a.run_until(fix_t);
+        rep.snaps.push(("repairs".into(), fix_t, a.save_string()));
     }
     rep
 }
@@ -991,6 +1010,6 @@ pub fn markdown(rep: &T09eReport, build: &str, wall: &str) -> String {
         md.push_str(x);
         md.push('\n');
     }
-    md.push_str("\n## Limits\n\n- Only ground floors flood, all at the same 150 mm above the ground; no cellars, no raised thresholds, no flood doors or air-brick covers yet.\n- Water gets in at once when it is over the floor; there is no seepage through walls or up through the floor, and no sandbags.\n- The bill is a game curve (one rate for every kind of building and contents); the insurer always pays, and there is no flood defence, so premiums and Flood Re's eligibility rules are not modelled.\n- Builders come from the towns and are not seen in the village; caravans are not drawn.\n- Spoiled stock is written off, not claimed; the shop is restocked only by deliveries.\n- Roads, crops and farm buildings take no harm yet (closed ways only, as before).\n");
+    md.push_str("\n## Limits\n\n- Only ground floors flood, all at the same 150 mm above the ground; no cellars, no raised thresholds, no flood doors or air-brick covers yet.\n- Water gets in at once when it is over the floor; there is no seepage through walls or up through the floor, and no sandbags.\n- The bill is a game curve (one rate for every kind of building and contents); the insurer always pays, and there is no flood defence, so premiums and Flood Re's eligibility rules are not modelled.\n- Builders come from the towns and are not seen in the village; caravans are not drawn.\n- Spoiled stock is written off, not claimed; the shop is restocked only by deliveries (and Water Lane's shop has no cart way to its goods-in, so its shelves stay empty after the flood).\n- Roads, crops and farm buildings take no harm yet (closed ways only, as before).\n");
     md
 }

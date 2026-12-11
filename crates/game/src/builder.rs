@@ -8,6 +8,7 @@
 //!   (or management). The session record goes to out/playtest_<preset>_<time>.md
 //!   whenever a task is reached, and on F10.
 
+use crate::damage_view;
 use crate::field_view;
 use crate::folk_ui;
 use crate::sheep_view;
@@ -163,6 +164,16 @@ impl Village {
 struct ResidentVis(usize);
 #[derive(Component)]
 struct SceneryVis;
+/// A building in the view, and its colour when dry (SYS-13: flooded
+/// buildings are drawn otherwise).
+#[derive(Component)]
+struct BuildingVis {
+    id: BuildingId,
+    base: Color,
+}
+/// A household's caravan on the drive while its home is repaired.
+#[derive(Component)]
+struct CaravanVis(ec_sim_core::ids::PlaceId);
 /// A sheep in the view (SYS-12): its number and what it is (a lamb grown
 /// into a ewe would be drawn afresh).
 #[derive(Component)]
@@ -382,6 +393,7 @@ pub fn run(out_dir: PathBuf, start: Start) {
                 brook_view,
                 field_vis,
                 sheep_vis,
+                damage_vis,
                 sync,
                 draw,
                 camera,
@@ -1568,6 +1580,78 @@ fn field_keys(keys: &ButtonInput<KeyCode>, v: &mut Village) {
 }
 
 /// Every live sheep drawn where it stands (see `sheep_view::spots`).
+/// Flooded buildings (SYS-13): muddy with the water in, pale while drying
+/// out; a caravan on the drive for each household out of its home.
+fn damage_vis(
+    mut commands: Commands,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut mats: ResMut<Assets<StandardMaterial>>,
+    v: Res<Village>,
+    houses: Query<(&BuildingVis, &MeshMaterial3d<StandardMaterial>)>,
+    vans: Query<(Entity, &CaravanVis)>,
+) {
+    let w = &v.w;
+    for (b, m) in &houses {
+        let want = damage_view::colour(damage_view::look(w, b.id), b.base);
+        // Only touch the material when it changes (a mutable look marks it
+        // changed).
+        if mats.get(&m.0).is_some_and(|mat| mat.base_color != want) {
+            if let Some(mut mat) = mats.get_mut(&m.0) {
+                mat.base_color = want;
+            }
+        }
+    }
+    let wanted = damage_view::caravans(w);
+    let mut have = Vec::new();
+    for (e, c) in &vans {
+        if wanted.iter().any(|x| x.home == c.0) {
+            have.push(c.0);
+        } else {
+            commands.entity(e).despawn();
+        }
+    }
+    for c in wanted.iter().filter(|c| !have.contains(&c.home)) {
+        let (l, wd, h) = (
+            damage_view::CARAVAN_LEN,
+            damage_view::CARAVAN_WIDE,
+            damage_view::CARAVAN_HIGH,
+        );
+        let size = if c.along_x {
+            Vec3::new(l, h, wd)
+        } else {
+            Vec3::new(wd, h, l)
+        };
+        commands
+            .spawn((
+                Mesh3d(meshes.add(Cuboid::from_size(size))),
+                MeshMaterial3d(mats.add(StandardMaterial {
+                    base_color: Color::srgb(0.93, 0.92, 0.86),
+                    perceptual_roughness: 0.6,
+                    ..default()
+                })),
+                Transform::from_translation(c.at),
+                SceneryVis,
+                CaravanVis(c.home),
+            ))
+            .with_children(|p| {
+                // A stripe along its side.
+                let stripe = if c.along_x {
+                    Vec3::new(l + 0.02, 0.25, wd + 0.02)
+                } else {
+                    Vec3::new(wd + 0.02, 0.25, l + 0.02)
+                };
+                p.spawn((
+                    Mesh3d(meshes.add(Cuboid::from_size(stripe))),
+                    MeshMaterial3d(mats.add(StandardMaterial {
+                        base_color: Color::srgb(0.30, 0.45, 0.62),
+                        ..default()
+                    })),
+                    Transform::from_translation(Vec3::Y * 0.1),
+                ));
+            });
+    }
+}
+
 fn sheep_vis(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
@@ -1745,6 +1829,10 @@ fn spawn_new(
             MeshMaterial3d(mat(colour)),
             Transform::from_translation(centre),
             SceneryVis,
+            BuildingVis {
+                id: b.id,
+                base: colour,
+            },
         ));
     }
     v.spawned_buildings = buildings.len();
@@ -2686,6 +2774,7 @@ fn village_text(w: &SimWorld) -> String {
         .weather_lines()
         .into_iter()
         .chain(w.water_lines())
+        .chain(w.damage_lines().into_iter().map(|l| format!("Flood: {l}")))
         .chain(w.farm_lines())
         .chain(w.transport_lines())
         .chain(w.bus_lines())
@@ -2751,6 +2840,16 @@ fn building_text(w: &SimWorld, b: u32) -> String {
                 }
             }
         ));
+    }
+    for p in w.places.iter().filter(|p| p.building == b.id) {
+        let lines = damage_view::place_lines(w, p.id);
+        if !lines.is_empty() {
+            s.push_str(&format!(" {} after the flood:\n", p.name));
+            for l in lines {
+                s.push_str(&l);
+                s.push('\n');
+            }
+        }
     }
     for l in folk_ui::household_lines(w, b.id) {
         s.push_str(&l);

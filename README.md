@@ -14,7 +14,7 @@ service access, and the same pending shipment is replanned and delivered.
 | `crates/sim_core` | Ticks, typed stable IDs, seeded RNG, text codec, state hashing | none (std only) |
 | `crates/sim` | Authoritative world: graph and routing, folk, shop, deliveries, repairs, commands, journal, save/load, diagnostics, invariants, frozen fixture, acceptance run | none (std only) |
 | `crates/placeholder_view` | PLACEHOLDER view adapter (read-only) and the art seam map | none |
-| `crates/headless` | `ec_headless acceptance`, `t04`, `t05`, `t07`, `t11`, `t22`, `t28`, `gp`, `t30`, `t31`, `t31g2`, `t31g2b`, `t31g2c`, `t31g2d`, `t09`, `t09b`, `t09c`, `t09d`, `life`, `bench` and `ladder` | none |
+| `crates/headless` | `ec_headless acceptance`, `t04`, `t05`, `t07`, `t11`, `t22`, `t28`, `gp`, `t30`, `t31`, `t31g2`, `t31g2b`, `t31g2c`, `t31g2d`, `t09`, `t09b`, `t09c`, `t09d`, `t09e`, `life`, `bench` and `ladder` | none |
 | `crates/game` | Bevy app: placeholder 3D view, inspector, temporary-access tool, frame benchmark | Bevy 0.20.1 |
 
 The simulation never reads the wall clock, scene nodes or animation names. Bevy reads
@@ -44,6 +44,7 @@ cargo run --release -p ec_headless -- t09          # T-09 weather, seasons and t
 cargo run --release -p ec_headless -- t09b         # T-09 brooks and floods: 20 years of a brook, and a village either side of it in a flood (out/t09b_report.md, saves)
 cargo run --release -p ec_headless -- t09c         # T-09 farms and winter wheat: a farmyard's two fields through a year, a wet autumn and a spring flood (out/t09c_report.md, saves)
 cargo run --release -p ec_headless -- t09d         # T-09 pasture and sheep: two pastures and a flock of 30 ewes through a year and on five, lambing, sales and a winter flood (out/t09d_report.md, saves)
+cargo run --release -p ec_headless -- t09e         # T-09 flood water into buildings: Water Lane on the meadow through a winter storm, damage, caravans, shut shop (out/t09e_report.md, saves)
 cargo run --release -p ec_headless -- life         # ten villager years in a 150-home village (out/life_report.md, out/life_town.ecsave)
 cargo run --release -p ec_game -- --blank          # build a village from a blank map
 cargo run --release -p ec_game -- --families       # start in a small village where four families live
@@ -106,6 +107,7 @@ placement, recovery time and rejected attempts.
 - Brooks, water levels and floods (Section 19, SYS-13 part 2): `evidence/sys13_water/t09b_report.md` (T-09 part 2, 13 checks) and its saves, `crates/sim/tests/water.rs`, `docs/sections/sys13_water.md`, `evidence/sys13_water_ford_in_spate.png`, `sys13_water_big_flood.png`, `sys13_water_new_village_brook.png`.
 - Farms, fields and winter wheat (Section 20, SYS-12 part 1): `evidence/sys12_farms/t09c_report.md` (T-09 part 3, 12 checks) and its saves, `crates/sim/tests/farm.rs`, `docs/sections/sys12_farms.md`, `evidence/sys12_farms_sowing.png`, `sys12_farms_spring_flood.png`, `sys12_farms_harvest.png`.
 - Pasture and sheep (Section 21, SYS-12 part 2): `evidence/sys12_sheep/t09d_report.md` (T-09 part 4, 16 checks) and its saves, `crates/sim/tests/sheep.rs`, `docs/sections/sys12_sheep.md`, `evidence/sys12_sheep_on_the_road.png`, `sys12_sheep_lambing.png`, `sys12_sheep_flood_move.png`.
+- Flood water into buildings (Section 22, SYS-13 part 3): `evidence/sys13_flood_harm/t09e_report.md` (T-09 part 5, 14 checks) and its saves, `crates/sim/tests/damage.rs`, `docs/sections/sys13_flood_harm.md`, `evidence/sys13_flood_harm_water_in.png`, `sys13_flood_harm_caravans.png`, `sys13_flood_harm_shop_shut.png`.
 - First-session playtest (T-11 G1): `evidence/t11/` (rehearsal report, 23 checks; the session records both presets would write; `playtest_start.png`, `playtest_delivery_held.png`, `playtest_follow_cart.png`), `crates/sim/tests/playtest.rs`.
 
 See `docs/STATUS.md` for what is done, what is not and the open questions.

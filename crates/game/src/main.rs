@@ -13,6 +13,7 @@
 #![allow(clippy::type_complexity)] // Bevy query filters are idiomatic here.
 
 mod builder;
+mod damage_view;
 mod field_view;
 mod folk_ui;
 mod sheep_view;
