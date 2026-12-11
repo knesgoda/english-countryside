@@ -1,6 +1,29 @@
 # Status
 
-## Section 20: farms, fields and winter wheat (SYS-12 part 1, T-09 part 3): in review
+## Section 21: pasture and sheep (SYS-12 part 2, T-09 part 4): in review
+
+Branch `farms/sheep`. Design, numbers, sources, limits and evidence: `docs/sections/sys12_sheep.md`.
+
+1. A bare field goes down to grass (`SetFieldUse`, April to September, £375/ha) or a pasture is
+   ploughed up again; grass grows gram by gram by AHDB's curve for England and the village's own
+   weather (snow, cold, dry or waterlogged ground, flood water), with die-back of old grass.
+2. Every sheep is its own animal: bought shearlings and rams (`BuyFlock`, 14 ewes a hectare at
+   most), born lambs, each sold or dead with its day and reason; a `Sheep` ledger in head and a
+   `Hay` ledger in kg, both checked by the invariants.
+3. Each eats its AHDB allowance for its stage of the year, grazing to 1,200 kg DM/ha, then hay
+   bought by the tonne (no money, a short flock and slower lambs).
+4. Farm workers look round the flock daily (three-hourly at lambing; the farmer from home on
+   Sundays) and drive it on foot along the roads between pastures when the grass runs down, when
+   flood water stands on it, or when told (`MoveFlock`).
+5. The year: culls and replacements in September, rams in October, scanning, lambing 145 days after
+   conception in March and April, lambs sold at 40 kg. `ec_headless t09d`: 16 of 16 (a year
+   watched minute by minute, five years on, a winter flood, split runs). 9 new tests. Game: pastures
+   coloured by their grass, every sheep drawn, G/K/M with a field inspected. Every earlier report and
+   save unchanged.
+
+Not yet: lorries for hay and stock, sheep in the traffic, shearing, cattle, flood harm to houses.
+
+## Section 20: farms, fields and winter wheat (SYS-12 part 1, T-09 part 3): merged to main (PR #21)
 
 Branch `farms/fields`. Design, numbers, limits and evidence: `docs/sections/sys12_farms.md`.
 

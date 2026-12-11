@@ -540,6 +540,23 @@ pub enum Command {
         corners: Vec<PosMm>,
         farm: PlaceId,
     },
+    /// Put a bare field down to grass (`pasture`), or plough a pasture up
+    /// for arable (SYS-12).
+    SetFieldUse {
+        field: u32,
+        pasture: bool,
+    },
+    /// Buy shearling ewes (and the rams they need) for a farmyard with
+    /// pasture (SYS-12).
+    BuyFlock {
+        farm: PlaceId,
+        ewes: u32,
+    },
+    /// Have the farm move its flock to another of its pastures (SYS-12).
+    MoveFlock {
+        farm: PlaceId,
+        to: u32,
+    },
 }
 
 impl Persist for Command {
@@ -712,6 +729,21 @@ impl Persist for Command {
                 e.put(corners);
                 e.put(farm)
             }
+            Command::SetFieldUse { field, pasture } => {
+                e.tag("fielduse");
+                e.u32(*field);
+                e.bool(*pasture)
+            }
+            Command::BuyFlock { farm, ewes } => {
+                e.tag("buyflock");
+                e.put(farm);
+                e.u32(*ewes)
+            }
+            Command::MoveFlock { farm, to } => {
+                e.tag("moveflock");
+                e.put(farm);
+                e.u32(*to)
+            }
         }
     }
     fn load(d: &mut Dec) -> Result<Self, DecodeError> {
@@ -804,6 +836,18 @@ impl Persist for Command {
                 name: d.get()?,
                 corners: d.get()?,
                 farm: d.get()?,
+            },
+            "fielduse" => Command::SetFieldUse {
+                field: d.u32()?,
+                pasture: d.bool()?,
+            },
+            "buyflock" => Command::BuyFlock {
+                farm: d.get()?,
+                ewes: d.u32()?,
+            },
+            "moveflock" => Command::MoveFlock {
+                farm: d.get()?,
+                to: d.u32()?,
             },
             t => return Err(DecodeError(format!("bad command `{t}`"))),
         })
@@ -904,6 +948,9 @@ pub struct World {
     /// Fields, their crops and the farm work (SYS-12). None until a field
     /// is drawn (no `farm` chunk).
     pub farm: crate::farm::Farms,
+    /// Pastures and sheep (SYS-12). None until a field is put down to
+    /// grass (no `sheep` chunk).
+    pub sheep: crate::sheep::Sheepfold,
     /// Transient human-readable trace. Not part of saved state or the hash.
     pub trace: Vec<String>,
     pub trace_enabled: bool,
@@ -1213,6 +1260,9 @@ impl World {
                 let (name, corners) = (name.clone(), corners.clone());
                 self.cmd_add_field(&name, &corners, *farm)
             }
+            Command::SetFieldUse { field, pasture } => self.cmd_set_field_use(*field, *pasture),
+            Command::BuyFlock { farm, ewes } => self.cmd_buy_flock(*farm, *ewes),
+            Command::MoveFlock { farm, to } => self.cmd_move_flock(*farm, *to),
         };
         let (accepted, message) = match &result {
             Ok(m) => (true, m.clone()),
@@ -1325,6 +1375,7 @@ impl World {
             water: Default::default(),
             water_ways: Vec::new(),
             farm: Default::default(),
+            sheep: Default::default(),
             trace: Vec::new(),
             trace_enabled: false,
             rejected_motion: 0,
@@ -1479,5 +1530,15 @@ pub fn command_label(c: &Command) -> String {
         Command::SetFloodHarm { on: true } => "flood harm on".into(),
         Command::SetFloodHarm { on: false } => "flood harm off".into(),
         Command::AddField { name, .. } => format!("add field {name}"),
+        Command::SetFieldUse {
+            field,
+            pasture: true,
+        } => format!("put field {field} down to grass"),
+        Command::SetFieldUse {
+            field,
+            pasture: false,
+        } => format!("plough up field {field}"),
+        Command::BuyFlock { ewes, .. } => format!("buy {ewes} ewes"),
+        Command::MoveFlock { to, .. } => format!("move the flock to field {to}"),
     }
 }

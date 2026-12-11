@@ -332,6 +332,7 @@ impl World {
         v.extend(self.weather_violations());
         v.extend(self.water_violations());
         v.extend(self.farm_violations());
+        v.extend(self.sheep_violations());
         // Every resident in the village belongs to exactly one household,
         // which lists them and whose home is theirs. People who died or
         // moved away are listed by none, hold nothing, and are archived once.
@@ -377,6 +378,8 @@ impl World {
         let mut stock_in = 0i64;
         let mut money_in = 0i64;
         let mut grain_in = 0i64;
+        let mut sheep_in = 0i64;
+        let mut hay_in = 0i64;
         let mut bal: std::collections::BTreeMap<Account, i64> = Default::default();
         for e in &self.ledger {
             *bal.entry(e.from).or_default() -= e.amount;
@@ -391,6 +394,8 @@ impl World {
                 Ledger::Stock => stock_in += sign * e.amount,
                 Ledger::Money => money_in += sign * e.amount,
                 Ledger::Grain => grain_in += sign * e.amount,
+                Ledger::Sheep => sheep_in += sign * e.amount,
+                Ledger::Hay => hay_in += sign * e.amount,
             }
         }
         // Grain (SYS-12): what was harvested less what was sold is in the
@@ -405,6 +410,27 @@ impl World {
         for (place, kg) in &self.farm.stores {
             if bal.get(&Account::Granary(*place)).copied().unwrap_or(0) != *kg {
                 v.push(format!("{place} grain store disagrees with ledger"));
+            }
+        }
+        // Sheep and hay (SYS-12): bought and born less sold and died is the
+        // flocks; bought less put out is the hay stores.
+        let alive = self.sheep.sheep.iter().filter(|s| s.alive()).count() as i64;
+        if alive != sheep_in {
+            v.push(format!(
+                "sheep not conserved: {alive} alive vs {sheep_in} in the ledger"
+            ));
+        }
+        let hay: i64 = self.sheep.flocks.iter().map(|f| f.hay_kg).sum();
+        if hay != hay_in {
+            v.push(format!("hay not conserved: {hay} kg held vs {hay_in} kg"));
+        }
+        for f in &self.sheep.flocks {
+            let n = self.sheep.alive_at(f.farm).count() as i64;
+            if bal.get(&Account::Fold(f.farm)).copied().unwrap_or(0) != n {
+                v.push(format!("{} flock disagrees with the sheep ledger", f.farm));
+            }
+            if bal.get(&Account::HayLoft(f.farm)).copied().unwrap_or(0) != f.hay_kg {
+                v.push(format!("{} hay store disagrees with the ledger", f.farm));
             }
         }
         if self.stock_total() != stock_in {

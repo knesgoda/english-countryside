@@ -10,6 +10,7 @@
 
 use crate::field_view;
 use crate::folk_ui;
+use crate::sheep_view;
 use crate::sky;
 use crate::water_view;
 use crate::{cursor_ground, to_bevy, MainCamera, SPEEDS, SPEED_NAMES};
@@ -162,6 +163,13 @@ impl Village {
 struct ResidentVis(usize);
 #[derive(Component)]
 struct SceneryVis;
+/// A sheep in the view (SYS-12): its number and what it is (a lamb grown
+/// into a ewe would be drawn afresh).
+#[derive(Component)]
+struct SheepVis {
+    id: u32,
+    kind: ec_sim::sheep::Kind,
+}
 /// A brook's water in the view: its channel, or its meadow when flooded.
 #[derive(Component)]
 struct BrookVis {
@@ -373,6 +381,7 @@ pub fn run(out_dir: PathBuf, start: Start) {
                 spawn_new,
                 brook_view,
                 field_vis,
+                sheep_vis,
                 sync,
                 draw,
                 camera,
@@ -743,6 +752,7 @@ fn input(
         }
     }
     junction_keys(&keys, &mut v);
+    field_keys(&keys, &mut v);
     if keys.just_pressed(KeyCode::KeyP) {
         next_person(&mut v);
     }
@@ -1528,6 +1538,101 @@ fn arm_name(w: &SimWorld, a: ec_sim_core::ids::ApproachId) -> String {
     format!("{} arm ({road})", compass(ap.dir))
 }
 
+/// Keys for the field being inspected (SYS-12): G puts it down to grass
+/// or ploughs it up, K buys ewes for its farm, M moves the flock onto it.
+fn field_keys(keys: &ButtonInput<KeyCode>, v: &mut Village) {
+    let Inspect::Field(i) = v.inspect else {
+        return;
+    };
+    let Some(farm) = v.w.farm.fields.get(i as usize).map(|f| f.farm) else {
+        return;
+    };
+    if keys.just_pressed(KeyCode::KeyG) {
+        let pasture = !v.w.sheep.is_pasture(i as usize);
+        let r = v.w.submit(Command::SetFieldUse { field: i, pasture });
+        let m = r.unwrap_or_else(|e| format!("Not changed: {e}"));
+        v.msg(m);
+    }
+    if keys.just_pressed(KeyCode::KeyK) {
+        let (cap, have) = sheep_view::room(&v.w, farm);
+        let ewes = cap.saturating_sub(have).clamp(1, 10);
+        let r = v.w.submit(Command::BuyFlock { farm, ewes });
+        let m = r.unwrap_or_else(|e| format!("No sheep bought: {e}"));
+        v.msg(m);
+    }
+    if keys.just_pressed(KeyCode::KeyM) {
+        let r = v.w.submit(Command::MoveFlock { farm, to: i });
+        let m = r.unwrap_or_else(|e| format!("Not moved: {e}"));
+        v.msg(m);
+    }
+}
+
+/// Every live sheep drawn where it stands (see `sheep_view::spots`).
+fn sheep_vis(
+    mut commands: Commands,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut mats: ResMut<Assets<StandardMaterial>>,
+    v: Res<Village>,
+    mut shown: Query<(Entity, &SheepVis, &mut Transform)>,
+) {
+    use std::collections::BTreeMap;
+    let w = &v.w;
+    let spots: BTreeMap<u32, sheep_view::Spot> = sheep_view::spots(w)
+        .into_iter()
+        .map(|s| (s.id, s))
+        .collect();
+    let mut have = std::collections::BTreeSet::new();
+    for (e, sv, mut t) in &mut shown {
+        let s = w.sheep.sheep.get(sv.id as usize);
+        match (spots.get(&sv.id), s) {
+            (Some(sp), Some(s)) if s.kind == sv.kind => {
+                let (len, _) = sheep_view::look(s);
+                t.translation = sp.at + Vec3::Y * (field_view::FIELD_Y + len * 0.35);
+                t.rotation = Quat::from_rotation_y(sp.yaw);
+                have.insert(sv.id);
+            }
+            _ => commands.entity(e).despawn(),
+        }
+    }
+    for (id, sp) in &spots {
+        if have.contains(id) {
+            continue;
+        }
+        let Some(s) = w.sheep.sheep.get(*id as usize) else {
+            continue;
+        };
+        let (len, fleece) = sheep_view::look(s);
+        let body = Vec3::new(len * 0.55, len * 0.5, len);
+        let head = Vec3::splat(len * 0.3);
+        commands
+            .spawn((
+                Mesh3d(meshes.add(Cuboid::from_size(body))),
+                MeshMaterial3d(mats.add(StandardMaterial {
+                    base_color: fleece,
+                    perceptual_roughness: 1.0,
+                    ..default()
+                })),
+                Transform::from_translation(sp.at + Vec3::Y * (field_view::FIELD_Y + len * 0.35))
+                    .with_rotation(Quat::from_rotation_y(sp.yaw)),
+                SheepVis {
+                    id: *id,
+                    kind: s.kind,
+                },
+            ))
+            .with_children(|p| {
+                p.spawn((
+                    Mesh3d(meshes.add(Cuboid::from_size(head))),
+                    MeshMaterial3d(mats.add(StandardMaterial {
+                        base_color: Color::srgb(0.16, 0.14, 0.12),
+                        perceptual_roughness: 1.0,
+                        ..default()
+                    })),
+                    Transform::from_translation(Vec3::new(0.0, len * 0.12, len * 0.6)),
+                ));
+            });
+    }
+}
+
 fn advance(time: Res<Time>, mut v: ResMut<Village>) {
     if v.paused {
         return;
@@ -1689,7 +1794,10 @@ fn sync(v: Res<Village>, mut people: Query<(&ResidentVis, &mut Transform, &mut V
         }
         // At work in a field: drawn where the work has got to.
         if !r.look.shown() {
-            if let Some(p) = field_view::worker_pos(&v.w, ResidentId(rv.0 as u32)) {
+            let rid = ResidentId(rv.0 as u32);
+            if let Some(p) =
+                field_view::worker_pos(&v.w, rid).or_else(|| sheep_view::shepherd_pos(&v.w, rid))
+            {
                 t.translation = mm3(p, 1.5);
                 *vis = Visibility::Visible;
                 continue;
@@ -2399,7 +2507,8 @@ fn field_vis(
             commands.entity(e).despawn();
         }
         for (i, f) in fields.iter().enumerate() {
-            let (colour, shade) = field_view::crop_colour(f);
+            let (colour, shade) =
+                sheep_view::pasture_colour(&v.w, i).unwrap_or_else(|| field_view::crop_colour(f));
             commands.spawn((
                 Mesh3d(meshes.add(field_view::field_mesh(&f.corners, field_view::FIELD_Y))),
                 MeshMaterial3d(mats.add(StandardMaterial {
@@ -2452,7 +2561,8 @@ fn field_vis(
             }
             continue;
         }
-        let (colour, shade) = field_view::crop_colour(f);
+        let (colour, shade) = sheep_view::pasture_colour(&v.w, fv.field)
+            .unwrap_or_else(|| field_view::crop_colour(f));
         if shade != fv.shade {
             if let Some(mut m) = mats.get_mut(&mat.0) {
                 m.base_color = colour;
@@ -2867,7 +2977,9 @@ fn ui(
             }
             Inspect::Junction(j) => junction_text(w, j, v.arm, v.turn),
             Inspect::Delivery(sid) => delivery_text(w, sid),
-            Inspect::Field(i) => field_view::field_text(w, i as usize),
+            Inspect::Field(i) => {
+                field_view::field_text(w, i as usize) + &sheep_view::flock_text(w, i as usize)
+            }
         };
         s.push_str("\nMessages:\n");
         for m in &v.messages {
@@ -2880,6 +2992,6 @@ fn ui(
         t.0 = s;
     }
     if let Ok(mut t) = help.single_mut() {
-        t.0 = "BUILD A VILLAGE\nR road tool (again: street,\n  footpath, service lane)\nC curved road on/off\nV bridge on/off\nB building tool (again: next type)\nX turn building   Esc/right-click stop\nBackspace bulldozer (remove a road)\nH field: click its corners near a\n  farmyard, Enter to finish\nN welcome newcomers on/off\nClick (no tool) inspect a building,\n  person, handcart or junction\nP people in a building / family\nF follow the person or handcart\nI the delivery for a shop or yard\nJunction: Tab arm, G sign,\n  Z crossing, T automatic,\n  L lights, K plan, M turn,\n  Y ban/allow turn\nO sky preview (look only)\nShift+O hold the weather / let go\nSpace pause   1-4 speed\nWASD pan  Q/E rotate  wheel zoom\nF5 save   F9 load\n\nHow it works: the white ball in the\neast is the road to the region. New\nhouseholds arrive there and walk to\nan empty home they can reach.\nFront doors need a street within\n25 m. A shop's goods-in (orange)\nneeds a cart way behind it.".into();
+        t.0 = "BUILD A VILLAGE\nR road tool (again: street,\n  footpath, service lane)\nC curved road on/off\nV bridge on/off\nB building tool (again: next type)\nX turn building   Esc/right-click stop\nBackspace bulldozer (remove a road)\nH field: click its corners near a\n  farmyard, Enter to finish\nField: G grass/arable, K buy ewes,\n  M move the flock there\nN welcome newcomers on/off\nClick (no tool) inspect a building,\n  person, handcart or junction\nP people in a building / family\nF follow the person or handcart\nI the delivery for a shop or yard\nJunction: Tab arm, G sign,\n  Z crossing, T automatic,\n  L lights, K plan, M turn,\n  Y ban/allow turn\nO sky preview (look only)\nShift+O hold the weather / let go\nSpace pause   1-4 speed\nWASD pan  Q/E rotate  wheel zoom\nF5 save   F9 load\n\nHow it works: the white ball in the\neast is the road to the region. New\nhouseholds arrive there and walk to\nan empty home they can reach.\nFront doors need a street within\n25 m. A shop's goods-in (orange)\nneeds a cart way behind it.".into();
     }
 }

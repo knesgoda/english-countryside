@@ -704,8 +704,9 @@ impl World {
         self.farm
             .fields
             .iter()
-            .filter(|f| f.farm == farm)
-            .map(|f| f.area_m2 * INPUTS_P_PER_HA / 10_000)
+            .enumerate()
+            .filter(|(i, f)| f.farm == farm && !self.sheep.is_pasture(*i))
+            .map(|(_, f)| f.area_m2 * INPUTS_P_PER_HA / 10_000)
             .sum()
     }
 
@@ -1048,13 +1049,16 @@ impl World {
         }
         self.farm_credit_all(t);
         self.farm_grow(t);
+        // The pastures and the sheep (SYS-12 part 2): the stock are seen to
+        // before the field work takes the hands.
+        self.sheep_step(t);
         self.farm_assign(t);
         self.farm.last = t;
         self.schedule_farm_step(t + STEP);
     }
 
     /// The weather the fields have now: temperature, ground, sky.
-    fn field_weather(&self, t: Tick) -> (i64, i64, Sky) {
+    pub(crate) fn field_weather(&self, t: Tick) -> (i64, i64, Sky) {
         if self.weather.on {
             let n = &self.weather.now;
             (n.temp_dc, self.weather.soil_um, n.sky)
@@ -1073,6 +1077,14 @@ impl World {
         let (temp, soil, sky) = self.field_weather(t);
         let floods = self.water.harm && self.water.brooks.iter().any(|b| b.depth_mm > b.bank_mm);
         for i in 0..self.farm.fields.len() {
+            if self.sheep.is_pasture(i) {
+                // Grass, not wheat (the sheep step grows it); flood water
+                // standing on it is still watched.
+                if floods || !self.farm.fields[i].under.is_empty() {
+                    self.field_water(i, temp);
+                }
+                continue;
+            }
             // The window closes on a field never sown.
             {
                 let f = &self.farm.fields[i];
@@ -1210,7 +1222,7 @@ impl World {
 
     /// Farm workers free to go out now: on shift in the farmyard with an
     /// hour or more of it left, and not already sent.
-    fn free_hands(&self, farm: PlaceId) -> Vec<ResidentId> {
+    pub(crate) fn free_hands(&self, farm: PlaceId) -> Vec<ResidentId> {
         let t = self.tick;
         let day = t / TICKS_PER_DAY + 1;
         let wd = crate::daily::weekday(day);
@@ -1224,6 +1236,7 @@ impl World {
             }
             if self.resident(rid).state != ResState::At(farm)
                 || self.farm.crew.iter().any(|c| c.resident == rid)
+                || self.sheep.errands.iter().any(|e| e.shepherd == rid)
             {
                 continue;
             }
@@ -1235,6 +1248,9 @@ impl World {
     fn farm_assign(&mut self, t: Tick) {
         let doy = day_of_year(day_of(t));
         for i in 0..self.farm.fields.len() {
+            if self.sheep.is_pasture(i) {
+                continue;
+            }
             let task = self.farm.fields[i].task(doy);
             let blocked = task.and_then(|_| self.field_blocked(i));
             let place = self.farm.fields[i].place;
@@ -1578,6 +1594,9 @@ impl World {
 
     /// A field in a line: "Top Field (3.4 ha): growing, 1,234 °C days; ...".
     pub fn field_line(&self, i: usize) -> String {
+        if let Some(s) = self.pasture_line(i) {
+            return s;
+        }
         let f = &self.farm.fields[i];
         let mut s = format!("{} ({}): ", f.name, fmt_ha(f.area_m2));
         let doy = day_of_year(day_of(self.tick));
@@ -1629,6 +1648,7 @@ impl World {
         let mut v: Vec<String> = (0..self.farm.fields.len())
             .map(|i| self.field_line(i))
             .collect();
+        v.extend(self.flock_lines());
         for h in self.farm.harvests.iter().rev().take(3) {
             let name = &self.farm.fields[h.field as usize].name;
             v.push(format!(

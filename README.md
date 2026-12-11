@@ -14,7 +14,7 @@ service access, and the same pending shipment is replanned and delivered.
 | `crates/sim_core` | Ticks, typed stable IDs, seeded RNG, text codec, state hashing | none (std only) |
 | `crates/sim` | Authoritative world: graph and routing, folk, shop, deliveries, repairs, commands, journal, save/load, diagnostics, invariants, frozen fixture, acceptance run | none (std only) |
 | `crates/placeholder_view` | PLACEHOLDER view adapter (read-only) and the art seam map | none |
-| `crates/headless` | `ec_headless acceptance`, `t04`, `t05`, `t07`, `t11`, `t22`, `t28`, `gp`, `t30`, `t31`, `t31g2`, `t31g2b`, `t31g2c`, `t31g2d`, `t09`, `t09b`, `t09c`, `life`, `bench` and `ladder` | none |
+| `crates/headless` | `ec_headless acceptance`, `t04`, `t05`, `t07`, `t11`, `t22`, `t28`, `gp`, `t30`, `t31`, `t31g2`, `t31g2b`, `t31g2c`, `t31g2d`, `t09`, `t09b`, `t09c`, `t09d`, `life`, `bench` and `ladder` | none |
 | `crates/game` | Bevy app: placeholder 3D view, inspector, temporary-access tool, frame benchmark | Bevy 0.20.1 |
 
 The simulation never reads the wall clock, scene nodes or animation names. Bevy reads
@@ -43,6 +43,7 @@ cargo run --release -p ec_headless -- t31g2d       # T-31 G2 red lights, zebras 
 cargo run --release -p ec_headless -- t09          # T-09 weather, seasons and the ground: 20 years of climate and a village year (out/t09_report.md, saves)
 cargo run --release -p ec_headless -- t09b         # T-09 brooks and floods: 20 years of a brook, and a village either side of it in a flood (out/t09b_report.md, saves)
 cargo run --release -p ec_headless -- t09c         # T-09 farms and winter wheat: a farmyard's two fields through a year, a wet autumn and a spring flood (out/t09c_report.md, saves)
+cargo run --release -p ec_headless -- t09d         # T-09 pasture and sheep: two pastures and a flock of 30 ewes through a year and on five, lambing, sales and a winter flood (out/t09d_report.md, saves)
 cargo run --release -p ec_headless -- life         # ten villager years in a 150-home village (out/life_report.md, out/life_town.ecsave)
 cargo run --release -p ec_game -- --blank          # build a village from a blank map
 cargo run --release -p ec_game -- --families       # start in a small village where four families live
@@ -104,6 +105,7 @@ placement, recovery time and rejected attempts.
 - Weather, seasons and the ground (Section 18, SYS-13 part 1): `evidence/sys13_weather/t09_report.md` (T-09 part 1, 16 checks) and its saves, `crates/sim/tests/weather.rs`, `docs/sections/sys13_weather.md`, `evidence/sys13_weather_heavy_rain_dusk.png`, `sys13_weather_morning_mist.png`, `sys13_weather_held_snow.png`.
 - Brooks, water levels and floods (Section 19, SYS-13 part 2): `evidence/sys13_water/t09b_report.md` (T-09 part 2, 13 checks) and its saves, `crates/sim/tests/water.rs`, `docs/sections/sys13_water.md`, `evidence/sys13_water_ford_in_spate.png`, `sys13_water_big_flood.png`, `sys13_water_new_village_brook.png`.
 - Farms, fields and winter wheat (Section 20, SYS-12 part 1): `evidence/sys12_farms/t09c_report.md` (T-09 part 3, 12 checks) and its saves, `crates/sim/tests/farm.rs`, `docs/sections/sys12_farms.md`, `evidence/sys12_farms_sowing.png`, `sys12_farms_spring_flood.png`, `sys12_farms_harvest.png`.
+- Pasture and sheep (Section 21, SYS-12 part 2): `evidence/sys12_sheep/t09d_report.md` (T-09 part 4, 16 checks) and its saves, `crates/sim/tests/sheep.rs`, `docs/sections/sys12_sheep.md`, `evidence/sys12_sheep_on_the_road.png`, `sys12_sheep_lambing.png`, `sys12_sheep_flood_move.png`.
 - First-session playtest (T-11 G1): `evidence/t11/` (rehearsal report, 23 checks; the session records both presets would write; `playtest_start.png`, `playtest_delivery_held.png`, `playtest_follow_cart.png`), `crates/sim/tests/playtest.rs`.
 
 See `docs/STATUS.md` for what is done, what is not and the open questions.
@@ -119,6 +121,7 @@ Starts on open country with one road to the wider region (white ball, east).
 - Click a junction (no tool) to inspect it: `Tab` picks an arm, `G` cycles priority / Give Way / Stop, `Z` cycles unmarked / zebra / signal crossing, `T` puts it back on automatic controls. `L` turns traffic lights on or off, `K` steps through signal plans (shortest and longest green), `M` picks a turn from the arm and `Y` bans or allows it. Cars and the bus queue at the stop line and obey the signs, lights and bans; the panel shows how many went through each arm, the waits and who is waiting now. People on foot wait at the kerb (amber ring) for a gap, walk straight over a zebra while drivers give way, or press for the green man at a signal crossing; the panel shows the crossings' counts and the pedestrian lights.
 - `B` building tool. Press again for the next type (cottage, terrace pair, village shop with flat, pub, workshop, school, flats, corner shop, carrier's yard, bus stop, farmyard, doctors' surgery). `X` turns it. Green outline fits, red explains why not.
 - `H` field: click its corners near a farmyard, then Enter (or click the first corner). The preview gives its size and where its gate will be, or why it cannot be. The farm's hands sow winter wheat in the autumn when the ground allows and harvest it the next summer; click a field to see its crop, who is out in it and its year.
+- With a field inspected: `G` puts it down to grass (April to September, £375/ha) or ploughs a pasture up; `K` buys shearling ewes for its farm (up to 10 at a time, 14 a hectare of pasture at most, with a ram for every 50); `M` sends a worker to move the flock onto it. Pastures are coloured by their grass; every sheep is drawn, lambs at their mothers' sides, and a flock being moved follows the worker along the road.
 - `N` welcomes newcomers. Every 20 game minutes one household arrives at the regional road and walks to an empty home it can reach.
 - Front doors need a street within 25 m. A shop's goods-in (orange) needs a cart way (street, service lane) that does not run through the building.
 - Click with no tool to inspect the village, a building, a person or a junction. F5/F9 save and load `out/village.ecsave`.

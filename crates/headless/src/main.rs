@@ -72,6 +72,7 @@ fn main() -> ExitCode {
         Some("t09") => t09_cmd(&out),
         Some("t09b") => t09b_cmd(&out),
         Some("t09c") => t09c_cmd(&out),
+        Some("t09d") => t09d_cmd(&out),
         Some("t22") => t22_cmd(&out),
         Some("t11") => t11_cmd(&out),
         Some("t28") => t28_cmd(&out),
@@ -98,7 +99,7 @@ fn main() -> ExitCode {
             ladder_cmd(&out, &sizes)
         }
         _ => {
-            eprintln!("usage: ec-headless acceptance | t04 | t05 | t07 | t11 | t22 | t28 | gp | t30 | t31 | t31g2 | t31g2b | t31g2c | t31g2d | t09 | t09b | t09c | life [--years N] | bench [--days N] | ladder [--sizes A,B] [--out DIR]");
+            eprintln!("usage: ec-headless acceptance | t04 | t05 | t07 | t11 | t22 | t28 | gp | t30 | t31 | t31g2 | t31g2b | t31g2c | t31g2d | t09 | t09b | t09c | t09d | life [--years N] | bench [--days N] | ladder [--sizes A,B] [--out DIR]");
             ExitCode::from(2)
         }
     }
@@ -509,6 +510,29 @@ fn t09c_cmd(out: &Path) -> ExitCode {
     for (slug, _, save) in &rep.snaps {
         let p = out.join(format!("t09c_{slug}.ecsave"));
         fs::write(&p, save).expect("write T-09 part 3 save");
+    }
+    for c in &rep.checks {
+        println!("{} {}", if c.pass { "PASS" } else { "FAIL" }, c.name);
+    }
+    if rep.all_pass() {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
+}
+
+fn t09d_cmd(out: &Path) -> ExitCode {
+    use ec_sim::t09d;
+    let t0 = Instant::now();
+    let rep = t09d::run();
+    let wall = format!("{:.2?}", t0.elapsed());
+    let md = t09d::markdown(&rep, &build_id(), &wall);
+    let path = out.join("t09d_report.md");
+    fs::write(&path, &md).expect("write T-09 part 4 report");
+    println!("Wrote {}", path.display());
+    for (slug, _, save) in &rep.snaps {
+        let p = out.join(format!("t09d_{slug}.ecsave"));
+        fs::write(&p, save).expect("write T-09 part 4 save");
     }
     for c in &rep.checks {
         println!("{} {}", if c.pass { "PASS" } else { "FAIL" }, c.name);
