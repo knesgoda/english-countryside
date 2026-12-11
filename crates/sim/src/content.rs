@@ -460,6 +460,46 @@ pub fn catalogue() -> Vec<BuildingDef> {
             opening_stock: 0,
         },
         BuildingDef {
+            id: "ec.farmyard",
+            name: "Farmyard",
+            // Barns and a yard round a wide gate (SYS-12). Its fields are
+            // drawn on the map and worked from here.
+            width_mm: 30_000,
+            depth_mm: 24_000,
+            units: vec![UnitDef {
+                floor: 0,
+                usage: UnitUse::Workplace,
+                label: "Farmyard",
+                place: PlaceKind::Farm,
+                capacity: 0,
+            }],
+            accesses: vec![AccessDef {
+                kind: AccessKind::Service,
+                unit: 0,
+                x: 0,
+                y: 0,
+                floor: 0,
+                label: "farm gate",
+            }],
+            jobs: vec![
+                JobDef {
+                    unit: 0,
+                    title: "Farmer",
+                    start: hm(6, 0),
+                    end: hm(17, 0),
+                    days: MON_SAT,
+                },
+                JobDef {
+                    unit: 0,
+                    title: "Farm hand",
+                    start: hm(6, 30),
+                    end: hm(16, 30),
+                    days: MON_SAT,
+                },
+            ],
+            opening_stock: 0,
+        },
+        BuildingDef {
             id: "ec.surgery",
             name: "Doctors' surgery",
             width_mm: 14_000,

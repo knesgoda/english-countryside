@@ -276,7 +276,13 @@ impl World {
         let from = self.places[here.index()].node;
         let to = self.places[dest.index()].node;
         let route = self.walk_route(from, to)?;
-        self.clock_off(rid, here);
+        // Leaving a field: the work done there so far counts (SYS-12).
+        self.farm_left(rid, here);
+        // Farm workers going between the farmyard and the fields are still
+        // on shift.
+        if purpose != Purpose::FarmWork {
+            self.clock_off(rid, here);
+        }
         let dur = (route.length_mm + WALK_MM_PER_TICK - 1) / WALK_MM_PER_TICK;
         let trip = Trip {
             from: here,
@@ -333,7 +339,17 @@ impl World {
         self.schedule_next(rid);
     }
 
-    fn schedule_next(&mut self, rid: ResidentId) {
+    /// Is a departure for `rid`'s current plan leg already waiting?
+    pub(crate) fn depart_pending(&self, rid: ResidentId) -> bool {
+        let r = &self.residents[rid.index()];
+        let (gen, idx) = (r.plan_gen, r.plan_idx);
+        self.events.values().any(|e| {
+            matches!(e, Event::Depart { resident, stamp, idx: i }
+                if *resident == rid && *stamp == gen && *i == idx)
+        })
+    }
+
+    pub(crate) fn schedule_next(&mut self, rid: ResidentId) {
         let r = &self.residents[rid.index()];
         if let Some(a) = r.plan.get(r.plan_idx as usize) {
             let (t, stamp, idx) = (a.depart_at.max(self.tick + 5 * MIN), r.plan_gen, r.plan_idx);
@@ -401,7 +417,7 @@ impl World {
             if let Some(s) = r
                 .itinerary
                 .iter_mut()
-                .filter(|_| purpose != Purpose::TurnedBack)
+                .filter(|_| !matches!(purpose, Purpose::TurnedBack | Purpose::FarmWork))
                 .find(|s| s.done.is_none() && s.dest == to && s.at <= depart)
             {
                 s.done = Some(tick);
@@ -431,6 +447,16 @@ impl World {
                     idx,
                 },
             );
+            return;
+        }
+        // Farm work (SYS-12): out at a field, or back in the farmyard. Not
+        // a leg of the day's plan, so the plan does not move on; if its
+        // next leg fell due on the way, it goes now.
+        if purpose == Purpose::FarmWork {
+            self.farm_arrived(rid, to);
+            if !self.depart_pending(rid) {
+                self.schedule_next(rid);
+            }
             return;
         }
         let place = self.place(to).clone();

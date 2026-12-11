@@ -19,6 +19,7 @@ pub mod diag;
 pub mod dogs;
 pub mod economy;
 pub mod emergency;
+pub mod farm;
 pub mod fixture;
 pub mod folk;
 pub mod geo;

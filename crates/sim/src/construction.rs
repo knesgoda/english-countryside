@@ -148,7 +148,7 @@ fn nearest_on_edges(
 }
 
 /// Node at `q` on edge `e`: an existing end if close enough, else a split.
-fn join_at(g: &mut Graph, e: EdgeId, q: PosMm, label: &str) -> Result<NodeId, String> {
+pub(crate) fn join_at(g: &mut Graph, e: EdgeId, q: PosMm, label: &str) -> Result<NodeId, String> {
     let ed = g.edge(e).clone();
     if ed.closed_by.is_some() {
         return Err(format!(
@@ -835,6 +835,7 @@ impl World {
                     PlaceKind::Pub => BusinessKind::Pub,
                     PlaceKind::Workshop => BusinessKind::Workshop,
                     PlaceKind::Depot => BusinessKind::Carrier,
+                    PlaceKind::Farm => BusinessKind::Farm,
                     _ => continue,
                 };
                 let shop = self.shops.iter().find(|s| s.place == place).map(|s| s.id);
@@ -1035,7 +1036,9 @@ impl World {
             return broken;
         };
         t.arrive = arrive;
-        if to != t.to {
+        // Farm workers stay on farm work wherever they end up (SYS-12):
+        // the farm sends them on again from there.
+        if to != t.to && t.purpose != Purpose::FarmWork {
             t.purpose = match back {
                 Some(p) => p,
                 None if to == home => Purpose::Home,

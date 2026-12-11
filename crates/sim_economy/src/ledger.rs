@@ -50,6 +50,9 @@ pub enum Account {
     Business(BusinessId),
     /// The parish council: the village's municipal ledger.
     Parish,
+    /// A farm's grain store (kilograms, in the grain ledger), by the
+    /// farmyard's place.
+    Granary(PlaceId),
 }
 
 impl Persist for Account {
@@ -82,6 +85,10 @@ impl Persist for Account {
                 e.put(b)
             }
             Account::Parish => e.tag("parish"),
+            Account::Granary(p) => {
+                e.tag("granary");
+                e.put(p)
+            }
         }
     }
     fn load(d: &mut Dec) -> Result<Self, DecodeError> {
@@ -95,6 +102,7 @@ impl Persist for Account {
             "pantry" => Account::Pantry(d.get()?),
             "biz" => Account::Business(d.get()?),
             "parish" => Account::Parish,
+            "granary" => Account::Granary(d.get()?),
             t => return Err(DecodeError(format!("bad account `{t}`"))),
         })
     }
@@ -106,8 +114,10 @@ pub enum Ledger {
     Money,
     /// Whole goods units.
     Stock,
+    /// Grain, kilograms (SYS-12).
+    Grain,
 }
-persist_unit_enum!(Ledger { Money = 0, Stock = 1 });
+persist_unit_enum!(Ledger { Money = 0, Stock = 1, Grain = 2 });
 
 /// Double-entry transfer. Every change to money or stock is one of these.
 #[derive(Clone, Debug, PartialEq, Eq)]

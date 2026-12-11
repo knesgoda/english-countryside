@@ -156,6 +156,11 @@ pub enum Event {
     WaterStep {
         step: u64,
     },
+    /// The fields are worked out again and the farm work handed out (every
+    /// half hour once there is a field).
+    FarmStep {
+        step: u64,
+    },
 }
 
 impl Persist for Event {
@@ -298,6 +303,10 @@ impl Persist for Event {
                 e.tag("water");
                 e.u64(*step)
             }
+            Event::FarmStep { step } => {
+                e.tag("farm");
+                e.u64(*step)
+            }
         }
     }
     fn load(d: &mut Dec) -> Result<Self, DecodeError> {
@@ -377,6 +386,7 @@ impl Persist for Event {
             },
             "wx" => Event::WeatherStep { step: d.u64()? },
             "water" => Event::WaterStep { step: d.u64()? },
+            "farm" => Event::FarmStep { step: d.u64()? },
             t => return Err(DecodeError(format!("bad event `{t}`"))),
         })
     }
@@ -521,6 +531,14 @@ pub enum Command {
     /// Turn on (or off) floods closing ways (SYS-13 "only if enabled").
     SetFloodHarm {
         on: bool,
+    },
+    /// Draw an arable field (SYS-12): its corners in order round it, worked
+    /// from the farmyard at `farm`. Its gate goes where it comes nearest a
+    /// road or lane.
+    AddField {
+        name: String,
+        corners: Vec<PosMm>,
+        farm: PlaceId,
     },
 }
 
@@ -684,6 +702,16 @@ impl Persist for Command {
                 e.tag("floodharm");
                 e.bool(*on)
             }
+            Command::AddField {
+                name,
+                corners,
+                farm,
+            } => {
+                e.tag("field");
+                e.put(name);
+                e.put(corners);
+                e.put(farm)
+            }
         }
     }
     fn load(d: &mut Dec) -> Result<Self, DecodeError> {
@@ -772,6 +800,11 @@ impl Persist for Command {
                 fall_mm_per_km: d.u32()?,
             },
             "floodharm" => Command::SetFloodHarm { on: d.bool()? },
+            "field" => Command::AddField {
+                name: d.get()?,
+                corners: d.get()?,
+                farm: d.get()?,
+            },
             t => return Err(DecodeError(format!("bad command `{t}`"))),
         })
     }
@@ -868,6 +901,9 @@ pub struct World {
     pub water: crate::water::Water,
     /// Ways near the brooks (derived from the map; never saved).
     pub water_ways: Vec<crate::water::Exposure>,
+    /// Fields, their crops and the farm work (SYS-12). None until a field
+    /// is drawn (no `farm` chunk).
+    pub farm: crate::farm::Farms,
     /// Transient human-readable trace. Not part of saved state or the hash.
     pub trace: Vec<String>,
     pub trace_enabled: bool,
@@ -1051,6 +1087,7 @@ impl World {
             Event::ResponderStep { unit, step } => self.on_responder_step(unit, step),
             Event::WeatherStep { step } => self.on_weather_step(step),
             Event::WaterStep { step } => self.on_water_step(step),
+            Event::FarmStep { step } => self.on_farm_step(step),
         }
     }
 
@@ -1168,6 +1205,14 @@ impl World {
                 )
             }
             Command::SetFloodHarm { on } => self.cmd_set_flood_harm(*on),
+            Command::AddField {
+                name,
+                corners,
+                farm,
+            } => {
+                let (name, corners) = (name.clone(), corners.clone());
+                self.cmd_add_field(&name, &corners, *farm)
+            }
         };
         let (accepted, message) = match &result {
             Ok(m) => (true, m.clone()),
@@ -1279,6 +1324,7 @@ impl World {
             weather: Default::default(),
             water: Default::default(),
             water_ways: Vec::new(),
+            farm: Default::default(),
             trace: Vec::new(),
             trace_enabled: false,
             rejected_motion: 0,
@@ -1432,5 +1478,6 @@ pub fn command_label(c: &Command) -> String {
         Command::AddBrook { name, .. } => format!("add {name}"),
         Command::SetFloodHarm { on: true } => "flood harm on".into(),
         Command::SetFloodHarm { on: false } => "flood harm off".into(),
+        Command::AddField { name, .. } => format!("add field {name}"),
     }
 }

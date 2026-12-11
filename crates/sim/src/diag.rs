@@ -331,6 +331,7 @@ impl World {
         v.extend(self.emergency_violations());
         v.extend(self.weather_violations());
         v.extend(self.water_violations());
+        v.extend(self.farm_violations());
         // Every resident in the village belongs to exactly one household,
         // which lists them and whose home is theirs. People who died or
         // moved away are listed by none, hold nothing, and are archived once.
@@ -375,6 +376,7 @@ impl World {
         // Ledger replays to the stored balances (double entry, nothing appears from nowhere).
         let mut stock_in = 0i64;
         let mut money_in = 0i64;
+        let mut grain_in = 0i64;
         let mut bal: std::collections::BTreeMap<Account, i64> = Default::default();
         for e in &self.ledger {
             *bal.entry(e.from).or_default() -= e.amount;
@@ -388,6 +390,21 @@ impl World {
             match e.ledger {
                 Ledger::Stock => stock_in += sign * e.amount,
                 Ledger::Money => money_in += sign * e.amount,
+                Ledger::Grain => grain_in += sign * e.amount,
+            }
+        }
+        // Grain (SYS-12): what was harvested less what was sold is in the
+        // farms' stores, each store as its ledger says.
+        if self.farm.store_total() != grain_in {
+            v.push(format!(
+                "grain not conserved: {} kg held vs {} kg harvested less sold",
+                self.farm.store_total(),
+                grain_in
+            ));
+        }
+        for (place, kg) in &self.farm.stores {
+            if bal.get(&Account::Granary(*place)).copied().unwrap_or(0) != *kg {
+                v.push(format!("{place} grain store disagrees with ledger"));
             }
         }
         if self.stock_total() != stock_in {
