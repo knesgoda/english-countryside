@@ -8,7 +8,7 @@
 
 use crate::geo::{Mode, RouteFail};
 use crate::model::*;
-use crate::world::{Event, World};
+use crate::world::World;
 use ec_sim_core::ids::*;
 use ec_sim_core::time::{TICKS_PER_DAY, TICKS_PER_HOUR, TICKS_PER_MINUTE};
 use ec_sim_core::{PosMm, Route, Tick};
@@ -236,7 +236,7 @@ impl World {
     }
 
     /// A household buys a used car from savings; it is parked at home.
-    fn buy_car(&mut self, h: HouseholdId, home: PlaceId) -> VehicleId {
+    pub(crate) fn buy_car(&mut self, h: HouseholdId, home: PlaceId) -> VehicleId {
         let id = VehicleId(self.transport.vehicles.len() as u32);
         let day = self.tick / TICKS_PER_DAY + 1;
         self.move_money(
@@ -296,7 +296,11 @@ impl World {
 
     /// Where a driver (and their car) is during a drive, and whether they
     /// are on the map at all (beyond the boundary they are not).
-    pub fn drive_pos(&self, t: &Trip, tick: Tick) -> (PosMm, bool) {
+    pub fn drive_pos(&self, rid: ResidentId, tick: Tick) -> (PosMm, bool) {
+        let r = self.resident(rid);
+        let ResState::Driving(t) = &r.state else {
+            return (self.resident_pos_at(rid, tick), false);
+        };
         let dt = self.drive_times(t.from, t.to, t.route.length_mm);
         let since = tick.saturating_sub(t.depart);
         let start = *t.route.nodes.first().unwrap();
@@ -304,12 +308,40 @@ impl World {
         if since < dt.before {
             return (self.graph.node(start).pos, !self.is_region(t.from));
         }
-        let driven = since - dt.before;
-        if driven >= dt.driving {
+        let d = match self
+            .transport
+            .driven_by(rid)
+            .and_then(|c| self.mover_mm_at(MoverId::Car(c), tick))
+        {
+            Some(d) => d,
+            None => (since - dt.before) as i64 * CAR_MM_PER_TICK,
+        };
+        if d >= t.route.length_mm {
             return (self.graph.node(end).pos, !self.is_region(t.to));
         }
-        let d = driven as i64 * CAR_MM_PER_TICK;
         (self.graph.pos_along(&t.route.nodes, d), true)
+    }
+
+    /// Tooling and test hook: `rid`, at a place where a household car is
+    /// parked, drives it to `dest` now, outside their day plan.
+    #[doc(hidden)]
+    pub fn drive_now(&mut self, rid: ResidentId, dest: PlaceId) -> Result<(), String> {
+        let r = self.resident(rid);
+        let ResState::At(here) = r.state else {
+            return Err("not at a place".into());
+        };
+        let purpose = if dest == r.home {
+            Purpose::Home
+        } else {
+            Purpose::Work
+        };
+        let act = Activity {
+            depart_at: self.tick,
+            dest,
+            purpose,
+            carry: vec![],
+        };
+        self.start_drive(rid, here, &act)
     }
 
     /// `rid` sets off by car from `here` for `act`. Err with the reason if
@@ -346,15 +378,23 @@ impl World {
             arrive: self.tick + dt.before + dt.driving + dt.after,
             purpose: act.purpose,
         };
-        let arrive = trip.arrive;
         let dest_name = self.place(act.dest).name.clone();
         self.transport.vehicles[car.index()].state = VehicleState::Driven(rid);
+        let start = trip.depart + dt.before;
+        let route = trip.route.clone();
         let r = &mut self.residents[rid.index()];
         r.trip_seq += 1;
-        let seq = r.trip_seq;
         r.state = ResState::Driving(trip);
         r.last_note = format!("driving to {dest_name}");
-        self.schedule(arrive, Event::Arrive { resident: rid, seq });
+        // Junction controls decide when it gets there.
+        self.set_motion(
+            MoverId::Car(car),
+            &route,
+            start,
+            0,
+            CAR_MM_PER_TICK,
+            crate::traffic::CAR_SPACE_MM,
+        );
         Ok(())
     }
 
@@ -364,6 +404,7 @@ impl World {
         let Some(car) = self.transport.driven_by(rid) else {
             return;
         };
+        self.end_motion(MoverId::Car(car));
         let mut metres = trip.route.length_mm / 1000;
         if self.is_region(trip.from) || self.is_region(trip.to) {
             metres += REGION_KM * 1000;

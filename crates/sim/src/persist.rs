@@ -123,6 +123,13 @@ fn chunks(w: &World) -> Vec<(&'static str, String)> {
         e.nl();
         out.push(("bus", e.finish()));
     }
+    // Optional: only worlds where a vehicle has moved under junction control.
+    if w.traffic != Default::default() {
+        let mut e = Enc::new();
+        e.put(&w.traffic);
+        e.nl();
+        out.push(("traffic", e.finish()));
+    }
     out
 }
 
@@ -274,6 +281,10 @@ impl World {
             Some(body) => Dec::new(body).get()?,
             None => Default::default(),
         };
+        let traffic = match bodies.get("traffic") {
+            Some(body) => Dec::new(body).get()?,
+            None => Default::default(),
+        };
         let mut w = World {
             seed,
             tick,
@@ -304,6 +315,7 @@ impl World {
             life,
             transport,
             bus,
+            traffic,
             trace: Vec::new(),
             trace_enabled: false,
             rejected_motion: 0,
@@ -318,6 +330,7 @@ impl World {
             // Saves from before junction records: derive them from the graph.
             w.refresh_junctions();
         }
+        w.sync_turn_bans();
         Ok(w)
     }
 

@@ -908,7 +908,13 @@ impl World {
         let since = self.tick.saturating_sub(t.depart);
         let done = if drive {
             let dt = self.drive_times(t.from, t.to, t.route.length_mm);
-            (since.saturating_sub(dt.before) as i64) * crate::transport::CAR_MM_PER_TICK
+            self.transport
+                .driven_by(rid)
+                .and_then(|c| self.traffic.mover(MoverId::Car(c)))
+                .map(|m| m.mm_at(self.tick))
+                .unwrap_or(
+                    (since.saturating_sub(dt.before) as i64) * crate::transport::CAR_MM_PER_TICK,
+                )
         } else {
             (since as i64) * crate::folk::WALK_MM_PER_TICK
         };
@@ -1230,6 +1236,24 @@ impl World {
             res.trip_seq += 1;
             res.last_note = note;
             let seq = res.trip_seq;
+            if let ResState::Driving(t) = &res.state {
+                // The car goes on under junction control along the new way.
+                let (route, depart, from, to) = (t.route.clone(), t.depart, t.from, t.to);
+                let before = self.drive_times(from, to, route.length_mm).before;
+                if let Some(car) = self.transport.driven_by(*rid) {
+                    let id = MoverId::Car(car);
+                    let waited = self.traffic.mover(id).map(|m| m.waited).unwrap_or(0);
+                    self.set_motion(
+                        id,
+                        &route,
+                        depart + before,
+                        waited,
+                        crate::transport::CAR_MM_PER_TICK,
+                        crate::traffic::CAR_SPACE_MM,
+                    );
+                    continue;
+                }
+            }
             self.schedule(
                 arrive,
                 crate::world::Event::Arrive {

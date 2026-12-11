@@ -1,0 +1,7 @@
+junction 0 at Day 1 04:01:05; 6 queued
+2 stopped at JCT-0000 on Road 2 from the west: waiting at the lights (red) (3s)
+60 stopped at JCT-0000 on Road 1 from the east: queueing behind 1 vehicle (21s)
+124 stopped at JCT-0000 on Road 1 from the east: waiting at the lights (red and amber) (24s)
+140 stopped at JCT-0000 on Road 4 from the north: waiting at the lights (red) (23s)
+141 stopped at JCT-0000 on Road 4 from the north: queueing behind 1 vehicle (1s)
+180 stopped at JCT-0000 on Road 1 from the east: queueing behind 2 vehicles (18s)

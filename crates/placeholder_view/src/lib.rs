@@ -358,10 +358,10 @@ pub fn frame(w: &World, alpha: f32) -> VisualFrame {
                 });
             }
             VehicleState::Driven(d) => {
-                let Some(t) = w.resident(d).state.trip() else {
+                if w.resident(d).state.trip().is_none() {
                     continue;
-                };
-                let ((a, on_a), (b, on_b)) = (w.drive_pos(t, t0), w.drive_pos(t, t1));
+                }
+                let ((a, on_a), (b, on_b)) = (w.drive_pos(d, t0), w.drive_pos(d, t1));
                 if on_a || on_b {
                     cars.push(CarVisual {
                         id: v.id,

@@ -13,14 +13,18 @@ pub mod fixture;
 pub mod folk;
 pub mod geo;
 pub mod life;
+pub mod lights;
 pub mod logistics;
 pub mod model;
 pub mod persist;
 pub mod settlement;
 pub mod t05;
 pub mod t07;
+pub mod t30;
 pub mod town;
+pub mod traffic;
 pub mod transport;
+pub mod turns;
 pub mod world;
 
 pub use diag::{DeliveryState, Diagnosis};

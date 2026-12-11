@@ -1,6 +1,27 @@
 # Status
 
-## Section 7: SYS-10 transport, part 2a: the county bus: in review
+## Section 8: SYS-10 transport, part 2b: cars and buses at junction controls: in review
+
+Branch `sys10/junctions`. Design, numbers and evidence: `docs/sections/sys10_junctions.md`.
+
+1. Cars and the county bus stop at each junction's stop line and queue. Give Way and Stop signs, right
+   turns giving way to oncoming traffic, no entry while a conflicting vehicle is inside or the road beyond
+   is queued back.
+2. Traffic lights (junction panel `L`): each arm in turn, changing for traffic like UK vehicle-actuated
+   signals, resting on green when nobody else waits. Signal plans (`K`): shortest and longest green.
+3. Turn bans (`M` picks a turn, `Y` bans it): cars, the bus and carts route around them; drivers on their
+   way take another way. A ban that would cut off a home, a bus stop or a driver on the road is refused.
+4. Builder: light heads, stop lines, queues, banned turns drawn; junction panel with throughput, waits and
+   queues per arm; "stopped at ... waiting at the lights" in the person panel. New optional save chunk
+   `traffic`.
+5. T-30 (`ec_headless t30`): 33 of 33 checks across signs, Stop, lights, a plan change and a ban, at a rural
+   T and a busy crossroads, deterministic through a save. 17 new tests. T-05 15 of 15, T-07 14 of 14,
+   frozen G0 fixture unchanged (9dbdd319df11ba21). Ladder hashes unchanged.
+
+Not yet: pedestrian crossings acting on walkers and vehicles (next section), acceleration and lanes,
+costs for lights, vehicle contact checks (T-31), rail and T-06.
+
+## Section 7: SYS-10 transport, part 2a: the county bus: merged to main (PR #7)
 
 Branch `sys10/buses`. Design, numbers and evidence: `docs/sections/sys10_buses.md`.
 
@@ -20,8 +41,8 @@ Branch `sys10/buses`. Design, numbers and evidence: `docs/sections/sys10_buses.m
    run now fills all 38 posts in the towns in year 1 (17 by year 10 with cars only), with nobody left
    behind and every invariant passing. Ladder: `ladder_sys10_buses.md` (unchanged; no stops in ladder towns).
 
-Not yet: cars and buses at junction controls (part 2b, T-30 G2), rail and T-06, freight vans, vehicle
-contact checks (T-31). Bus drivers are company staff from the towns, not villagers.
+Not yet: rail and T-06, freight vans, vehicle contact checks (T-31). Bus drivers are company staff from
+the towns, not villagers.
 
 ## Section 6: SYS-10 transport, part 1: cars and work in the wider region: merged to main (PR #6)
 

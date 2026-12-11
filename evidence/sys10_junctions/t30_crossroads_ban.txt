@@ -1,0 +1,4 @@
+junction 0 at Day 1 04:05:23; 3 queued
+129 stopped at JCT-0000 on Road 1 from the east: queueing behind 1 vehicle (1s)
+153 stopped at JCT-0000 on Road 4 from the north: waiting for Alex Jessop 10's car to clear the junction (1s)
+185 stopped at JCT-0000 on Road 1 from the east: waiting for Alex Jessop 10's car to clear the junction (5s)

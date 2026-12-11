@@ -376,6 +376,28 @@ impl World {
         kerb_path(&self.graph, self.place(stop).node).map(|r| *r.nodes.last().unwrap())
     }
 
+    /// The bus sets off on its leg; junction controls decide when it gets
+    /// to the end of it.
+    fn bus_motion(&mut self, run: u32, route: &ec_sim_core::Route) {
+        let (bus, depart) = {
+            let r = self.bus.run(run).unwrap();
+            (r.bus, r.leg.as_ref().unwrap().depart)
+        };
+        self.set_motion(
+            MoverId::Bus(bus),
+            route,
+            depart,
+            0,
+            BUS_MM_PER_TICK,
+            crate::traffic::BUS_SPACE_MM,
+        );
+    }
+
+    /// The bus reaches the end of its leg at `t`.
+    pub(crate) fn bus_leg_end_at(&mut self, run: u32, t: Tick) {
+        self.run_step_at(run, t);
+    }
+
     fn run_step_at(&mut self, run: u32, t: Tick) {
         let Some(r) = self.bus.run_mut(run) else {
             return;
@@ -406,6 +428,8 @@ impl World {
             }
             RunPhase::ToBoundary | RunPhase::Held => self.bus_next_leg(run),
             RunPhase::Driving => {
+                let b = self.bus.run(run).unwrap().bus;
+                self.end_motion(MoverId::Bus(b));
                 let r = self.bus.run_mut(run).unwrap();
                 let leg = r.leg.take().unwrap();
                 r.at = *leg.route.nodes.last().unwrap();
@@ -455,11 +479,11 @@ impl World {
                     rr.phase = RunPhase::Driving;
                     rr.note.clear();
                     rr.leg = Some(BusLeg {
-                        route,
+                        route: route.clone(),
                         depart: now,
                         arrive,
                     });
-                    self.run_step_at(run, arrive);
+                    self.bus_motion(run, &route);
                     return;
                 }
                 Err(RouteFail::Closed { .. }) => {
@@ -488,11 +512,11 @@ impl World {
                 rr.phase = RunPhase::Driving;
                 rr.note.clear();
                 rr.leg = Some(BusLeg {
-                    route,
+                    route: route.clone(),
                     depart: now,
                     arrive,
                 });
-                self.run_step_at(run, arrive);
+                self.bus_motion(run, &route);
             }
             Err(_) => {
                 let rr = self.bus.run_mut(run).unwrap();
@@ -989,6 +1013,9 @@ impl World {
         match r.phase {
             RunPhase::Driving => {
                 let leg = r.leg.as_ref()?;
+                if let Some(p) = self.mover_pos_at(MoverId::Bus(b), &leg.route, tick) {
+                    return Some(p);
+                }
                 let d = (tick.saturating_sub(leg.depart) as i64) * BUS_MM_PER_TICK;
                 Some(
                     self.graph

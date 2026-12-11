@@ -180,10 +180,11 @@ fn with_no_work_in_the_village_he_buys_a_car_and_drives_to_the_towns() {
     // The car is on the village roads: on the map until the boundary,
     // following the route.
     let mid = t.depart + 60;
-    let (p, on_map) = w.drive_pos(&t, mid);
+    let (p, on_map) = w.drive_pos(mark, mid);
     assert!(on_map);
     assert_eq!(p, w.resident_pos_at(mark, mid));
-    let (_, on_map) = w.drive_pos(&t, t.arrive - 60);
+    run_checked(&mut w, t.arrive - 60);
+    let (_, on_map) = w.drive_pos(mark, w.tick);
     assert!(!on_map, "the last stretch is beyond the county boundary");
     // He is at work on time, and the car is parked in the towns.
     run_checked(&mut w, day2 + start);

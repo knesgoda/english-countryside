@@ -159,6 +159,10 @@ pub struct Graph {
     pub path_requests: u64,
     /// Transient benchmark capture of route requests; never saved or hashed.
     pub route_log: Option<Vec<(NodeId, NodeId, Mode)>>,
+    /// Banned turns for vehicles: (junction node, edge in, edge out), sorted.
+    /// Derived from the junction records (never saved; the owner refreshes
+    /// it after loading and after junction edits).
+    pub turn_bans: Vec<(NodeId, EdgeId, EdgeId)>,
 }
 
 impl Graph {
@@ -235,6 +239,10 @@ impl Graph {
         })
     }
 
+    fn banned(&self, n: NodeId, ein: EdgeId, eout: EdgeId) -> bool {
+        self.turn_bans.binary_search(&(n, ein, eout)).is_ok()
+    }
+
     fn dijkstra(
         &self,
         from: NodeId,
@@ -242,6 +250,9 @@ impl Graph {
         mode: Mode,
         ignore_closures: bool,
     ) -> Option<Route> {
+        if mode != Mode::Walk && !self.turn_bans.is_empty() {
+            return self.dijkstra_turns(None, from, to, mode, ignore_closures);
+        }
         let n = self.nodes.len();
         let mut dist = vec![i64::MAX; n];
         let mut prev: Vec<Option<EdgeId>> = vec![None; n];
@@ -292,6 +303,119 @@ impl Graph {
             edges,
             length_mm: dist[to.index()],
         })
+    }
+
+    /// Shortest path that never makes a banned turn: the search runs over
+    /// (edge, direction) states. With `via`, the vehicle arrives at `from`
+    /// along that edge (so turns at `from` count, and it does not go back).
+    fn dijkstra_turns(
+        &self,
+        via: Option<EdgeId>,
+        from: NodeId,
+        to: NodeId,
+        mode: Mode,
+        ignore_closures: bool,
+    ) -> Option<Route> {
+        if from == to {
+            return Some(Route {
+                nodes: vec![from],
+                edges: vec![],
+                length_mm: 0,
+            });
+        }
+        // State 2e+1: on edge e having arrived at e.b; 2e: arrived at e.a.
+        let state = |e: EdgeId, at: NodeId| {
+            let ed = &self.edges[e.index()];
+            e.index() * 2 + usize::from(ed.b == at && ed.a != at)
+        };
+        let at_of = |s: usize| {
+            let ed = &self.edges[s / 2];
+            if s % 2 == 1 {
+                ed.b
+            } else {
+                ed.a
+            }
+        };
+        const NONE: usize = usize::MAX;
+        let ns = self.edges.len() * 2;
+        let mut dist = vec![i64::MAX; ns];
+        let mut prev = vec![NONE; ns];
+        let mut heap = BinaryHeap::new();
+        let ok = |e: &Edge| {
+            !e.removed && e.kind.allows(mode) && (ignore_closures || e.closed_by.is_none())
+        };
+        for &eid in &self.adjacency[from.index()] {
+            let e = &self.edges[eid.index()];
+            if !ok(e) || Some(eid) == via || via.is_some_and(|v| self.banned(from, v, eid)) {
+                continue;
+            }
+            let s = state(eid, e.other(from));
+            if e.length_mm < dist[s] {
+                dist[s] = e.length_mm;
+                heap.push(Reverse((e.length_mm, s)));
+            }
+        }
+        let mut goal = NONE;
+        while let Some(Reverse((d, s))) = heap.pop() {
+            if d > dist[s] {
+                continue;
+            }
+            let u = at_of(s);
+            if u == to {
+                goal = s;
+                break;
+            }
+            let ein = EdgeId((s / 2) as u32);
+            for &eid in &self.adjacency[u.index()] {
+                let e = &self.edges[eid.index()];
+                if eid == ein || !ok(e) || self.banned(u, ein, eid) {
+                    continue;
+                }
+                let t = state(eid, e.other(u));
+                let nd = d + e.length_mm;
+                if nd < dist[t] {
+                    dist[t] = nd;
+                    prev[t] = s;
+                    heap.push(Reverse((nd, t)));
+                }
+            }
+        }
+        if goal == NONE {
+            return None;
+        }
+        let mut edges = Vec::new();
+        let mut nodes = vec![to];
+        let mut s = goal;
+        loop {
+            let e = EdgeId((s / 2) as u32);
+            edges.push(e);
+            let u = at_of(s);
+            nodes.push(self.edges[e.index()].other(u));
+            if prev[s] == NONE {
+                break;
+            }
+            s = prev[s];
+        }
+        nodes.reverse();
+        edges.reverse();
+        Some(Route {
+            nodes,
+            edges,
+            length_mm: dist[goal],
+        })
+    }
+
+    /// Shortest open route (no closures), never a banned turn. Not counted
+    /// as a path request.
+    pub fn route_open(&self, from: NodeId, to: NodeId, mode: Mode) -> Option<Route> {
+        self.dijkstra(from, to, mode, false)
+    }
+
+    /// Route for a vehicle already arriving at `from` along `via`: banned
+    /// turns at `from` count, and it does not turn back. Not counted as a
+    /// path request.
+    pub fn route_via(&self, via: EdgeId, from: NodeId, to: NodeId, mode: Mode) -> Option<Route> {
+        self.dijkstra_turns(Some(via), from, to, mode, false)
     }
 
     /// Route for a mode. On failure, explains whether closures are the cause.
@@ -540,6 +664,7 @@ impl Persist for Graph {
             footprints,
             path_requests,
             route_log: None,
+            turn_bans: Vec::new(),
         })
     }
 }
