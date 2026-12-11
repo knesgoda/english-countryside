@@ -23,6 +23,9 @@ pub use ec_sim_folk::life::*;
 /// When the nightly round runs: everyone is at home, and it is well before
 /// households plan their day (04:00 to 05:00).
 pub const LIFE_TOD: Tick = 2 * TICKS_PER_HOUR;
+/// The second half of the round (couples, homes, carers) follows this
+/// many seconds after the first (birthdays, deaths, births).
+pub const LIFE_HOMES_DELAY: Tick = 30;
 /// Days from learning a baby is on the way to the birth: three quarters of
 /// a villager year.
 pub const DUE_DAYS: u64 = 21;
@@ -59,7 +62,12 @@ fn day_start(day: u64) -> Tick {
 /// A draw that comes true `pct` percent of the time over a villager year,
 /// spread evenly over its days.
 fn yearly(seed: u64, label: &str, index: u64, pct: u64) -> bool {
-    SimRng::stream(seed, label, index).below(100 * YEAR_DAYS) < pct
+    yearly_draw(seed, label, index) < pct
+}
+
+/// The draw behind `yearly`: true when it is below the yearly percent.
+fn yearly_draw(seed: u64, label: &str, index: u64) -> u64 {
+    SimRng::stream(seed, label, index).below(100 * YEAR_DAYS)
 }
 
 /// Order in which relatives inherit, by what they were to the person who
@@ -203,6 +211,21 @@ impl World {
         self.birthdays(day);
         self.deaths(day);
         self.births(day);
+        // The rest of the night's round half a minute later, so no single
+        // tick carries all of it in a large town.
+        self.schedule(
+            day_start(day) + LIFE_TOD + LIFE_HOMES_DELAY,
+            Event::LifeHomes { day },
+        );
+    }
+
+    /// Second half of the night's round: new couples, leaving home, homes
+    /// for those waiting, and who stays home with a baby.
+    pub(crate) fn on_life_homes(&mut self, day: u64) {
+        if !self.life.enabled {
+            return;
+        }
+        self.life.year_mut(year_of(day));
         self.new_couples(day);
         self.leaving_home(day);
         self.housing_waits(day);
@@ -212,13 +235,18 @@ impl World {
     // ------------------------------------------------------------ ageing
 
     fn birthdays(&mut self, day: u64) {
-        let doy = day_of_year(day);
-        for i in 0..self.residents.len() {
+        let doy = day_of_year(day) as u8;
+        let today: Vec<usize> = self
+            .life
+            .birthdays_upto(self.seed, self.residents.len())
+            .iter()
+            .enumerate()
+            .filter(|(_, d)| **d == doy)
+            .map(|(i, _)| i)
+            .collect();
+        for i in today {
             let rid = ResidentId(i as u32);
-            if self.residents[i].state == ResState::Gone
-                || self.life.birthday(self.seed, rid) != doy
-                || self.life.born_on(rid) == Some(day)
-            {
+            if self.residents[i].state == ResState::Gone || self.life.born_on(rid) == Some(day) {
                 continue;
             }
             self.residents[i].age += 1;
@@ -752,11 +780,18 @@ impl World {
             self.life.expecting.remove(i);
         }
         // Couples who learn a baby is on the way.
+        let mut expecting: Vec<HouseholdId> =
+            self.life.expecting.iter().map(|e| e.household).collect();
+        expecting.sort_unstable();
         for hi in 0..self.households.len() {
             let h = HouseholdId(hi as u32);
-            if self.households[hi].members.len() < 2
-                || self.life.expecting.iter().any(|e| e.household == h)
-            {
+            if self.households[hi].members.len() < 2 || expecting.binary_search(&h).is_ok() {
+                continue;
+            }
+            // The year's draw first: most nights it rules a couple out
+            // before anything else is looked at (same draw as `yearly`).
+            let draw = yearly_draw(self.seed, "birth", (day << 32) | hi as u64);
+            if draw >= (0..=3).map(birth_pct).max().unwrap_or(0) {
                 continue;
             }
             let Some((a, b)) = self.couple_in(h) else {
@@ -774,12 +809,7 @@ impl World {
             kids.extend(self.children_of(b));
             kids.sort();
             kids.dedup();
-            if !yearly(
-                self.seed,
-                "birth",
-                (day << 32) | hi as u64,
-                birth_pct(kids.len()),
-            ) {
+            if draw >= birth_pct(kids.len()) {
                 continue;
             }
             self.begin_expecting(h);
@@ -788,7 +818,10 @@ impl World {
 
     /// The first couple living together in a household, if any.
     fn couple_in(&self, h: HouseholdId) -> Option<(ResidentId, ResidentId)> {
-        for m in self.present_members(h) {
+        for &m in &self.households[h.index()].members {
+            if self.life.is_leaving(m) {
+                continue;
+            }
             if let Some(p) = self.partner_of(m) {
                 if self.resident(p).household == h && !self.life.is_leaving(p) {
                     return Some((m.min(p), m.max(p)));
@@ -898,6 +931,12 @@ impl World {
         if singles.len() < 2 {
             return;
         }
+        // Singles by age, each list in id order, so a match is found by
+        // looking outwards from the same age instead of through everyone.
+        let mut by_age: Vec<Vec<ResidentId>> = vec![Vec::new(); *COURTING_AGES.end() as usize + 1];
+        for &s in &singles {
+            by_age[self.resident(s).age as usize].push(s);
+        }
         let mut taken: Vec<ResidentId> = Vec::new();
         for &a in &singles {
             if taken.contains(&a)
@@ -907,18 +946,26 @@ impl World {
             }
             let ar = self.resident(a);
             let reach = self.walk_reach(self.place(ar.home).node);
-            let pick = singles
-                .iter()
-                .copied()
-                .filter(|b| {
-                    let br = self.resident(*b);
-                    *b != a
-                        && !taken.contains(b)
-                        && ar.kin_of(*b).is_none()
-                        && ar.age.abs_diff(br.age) <= MAX_AGE_GAP
-                        && reach[self.place(br.home).node.index()]
-                })
-                .min_by_key(|b| (ar.age.abs_diff(self.resident(*b).age), *b));
+            let suits = |b: ResidentId| {
+                b != a
+                    && !taken.contains(&b)
+                    && ar.kin_of(b).is_none()
+                    && reach[self.place(self.resident(b).home).node.index()]
+            };
+            // The closest in age, then the lowest id.
+            let mut pick = None;
+            for gap in 0..=MAX_AGE_GAP {
+                let ages = [ar.age.checked_sub(gap), (gap > 0).then_some(ar.age + gap)];
+                pick = ages
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|age| by_age.get(age as usize))
+                    .filter_map(|list| list.iter().copied().find(|b| suits(*b)))
+                    .min();
+                if pick.is_some() {
+                    break;
+                }
+            }
             if let Some(b) = pick {
                 taken.push(a);
                 taken.push(b);
@@ -957,6 +1004,17 @@ impl World {
     /// that one lives on their own (with their children) and there is room;
     /// otherwise both move to an empty home with room. False if neither works.
     fn settle_couple(&mut self, a: ResidentId, b: ResidentId) -> bool {
+        self.settle_couple_among(a, b, &mut None)
+    }
+
+    /// As `settle_couple`, looking for an empty home through `vacant` (see
+    /// `home_of_their_own_among`).
+    fn settle_couple_among(
+        &mut self,
+        a: ResidentId,
+        b: ResidentId,
+        vacant: &mut Option<Vec<PlaceId>>,
+    ) -> bool {
         let (ha, hb) = (self.resident(a).household, self.resident(b).household);
         if ha == hb {
             return true;
@@ -989,10 +1047,14 @@ impl World {
         }
         let need = ua.len() + ub.len();
         let rb = self.walk_reach(self.place(self.resident(b).home).node);
-        let home = self.vacant_homes().into_iter().find(|p| {
-            let n = self.place(*p).node.index();
-            reach[n] && rb[n] && self.dwelling_capacity(*p) as usize >= need
-        });
+        let home = vacant
+            .get_or_insert_with(|| self.vacant_homes())
+            .iter()
+            .copied()
+            .find(|p| {
+                let n = self.place(*p).node.index();
+                reach[n] && rb[n] && self.dwelling_capacity(*p) as usize >= need
+            });
         let Some(home) = home else {
             return false;
         };
@@ -1091,6 +1153,14 @@ impl World {
     // ------------------------------------------------------------ leaving home
 
     fn leaving_home(&mut self, day: u64) {
+        let mut waiting: Vec<ResidentId> = self
+            .life
+            .waiting
+            .iter()
+            .flat_map(|w| [Some(w.who), w.with])
+            .flatten()
+            .collect();
+        waiting.sort_unstable();
         let mut want: Vec<ResidentId> = Vec::new();
         let mut for_work: Vec<ResidentId> = Vec::new();
         for r in &self.residents {
@@ -1125,11 +1195,7 @@ impl World {
                 || r.job.is_none()
                 || r.state != ResState::At(r.home)
                 || self.life.is_leaving(r.id)
-                || self
-                    .life
-                    .waiting
-                    .iter()
-                    .any(|w| w.who == r.id || w.with == Some(r.id))
+                || waiting.binary_search(&r.id).is_ok()
             {
                 continue;
             }
@@ -1175,14 +1241,30 @@ impl World {
 
     /// Move `rid` into an empty home within walking reach. False if none.
     fn home_of_their_own(&mut self, rid: ResidentId) -> bool {
+        self.home_of_their_own_among(rid, &mut None)
+    }
+
+    /// As `home_of_their_own`, looking through `vacant` (the empty homes,
+    /// worked out on first use and kept while nobody has moved).
+    fn home_of_their_own_among(
+        &mut self,
+        rid: ResidentId,
+        vacant: &mut Option<Vec<PlaceId>>,
+    ) -> bool {
         let unit = self.unit_of(rid);
         if !self.can_leave(&unit) {
             return false;
         }
         let reach = self.walk_reach(self.place(self.resident(rid).home).node);
-        let Some(home) = self.vacant_homes().into_iter().find(|p| {
-            reach[self.place(*p).node.index()] && self.dwelling_capacity(*p) as usize >= unit.len()
-        }) else {
+        let Some(home) = vacant
+            .get_or_insert_with(|| self.vacant_homes())
+            .iter()
+            .copied()
+            .find(|p| {
+                reach[self.place(*p).node.index()]
+                    && self.dwelling_capacity(*p) as usize >= unit.len()
+            })
+        else {
             return false;
         };
         let surname = self.surname_of(self.resident(rid).household);
@@ -1197,15 +1279,18 @@ impl World {
     fn housing_waits(&mut self, day: u64) {
         let list = std::mem::take(&mut self.life.waiting);
         let mut keep = Vec::new();
+        // The empty homes, worked out once and again only after a move.
+        let mut vacant = None;
         for w in list {
             if self.is_gone(w.who) || w.with.is_some_and(|p| self.is_gone(p)) {
                 continue;
             }
             let housed = match w.with {
-                Some(p) => self.settle_couple(w.who, p),
-                None => self.home_of_their_own(w.who),
+                Some(p) => self.settle_couple_among(w.who, p, &mut vacant),
+                None => self.home_of_their_own_among(w.who, &mut vacant),
             };
             if housed {
+                vacant = None;
                 continue;
             }
             if day >= w.since_day + YEAR_DAYS {
@@ -1334,6 +1419,19 @@ impl World {
     fn carers(&mut self, _day: u64) {
         for hi in 0..self.households.len() {
             let h = HouseholdId(hi as u32);
+            // Most households have no baby and no one staying home: check
+            // that without building lists.
+            let quiet = self.households[hi].members.iter().all(|m| {
+                let r = self.resident(*m);
+                !needs_constant_care(r.age)
+                    && !(is_adult(r.age)
+                        && r.job.is_none()
+                        && !r.seeking_work
+                        && !is_retired(r.age))
+            });
+            if quiet {
+                continue;
+            }
             let mem = self.present_members(h);
             if mem.is_empty() {
                 continue;

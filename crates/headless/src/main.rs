@@ -380,7 +380,7 @@ fn ladder_cmd(out: &Path, sizes: &[usize]) -> ExitCode {
         "# Benchmark ladder\nbuild: {}\nhost_os: {} {}\n\
 Each rung: blank map -> town_commands (BuildRoad/PlaceBuilding) -> newcomers until every home is taken -> 1 simulated day timed.\n\
 RSS is the whole process after the rung (rungs run in order in one process).\n\n\
-| target | mix | residents | households | buildings | edges | build+fill s | fill days | day wall s | sim s per wall s | busy tick p50/p95/p99 ns | max tick ms | save KB | save+load ms | RSS MB | invariants | hash |\n\
+| target | mix | residents | households | buildings | edges | build+fill s | fill days | day wall s | sim s per wall s | busy tick p50/p95/p99 ns | max tick ms (at) | save KB | save+load ms | RSS MB | invariants | hash |\n\
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|\n",
         build_id(),
         std::env::consts::OS,
@@ -408,6 +408,7 @@ RSS is the whole process after the rung (rungs run in order in one process).\n\n
         let end = start + TICKS_PER_DAY;
         let mut busy = Vec::new();
         let mut max_ns = 0u128;
+        let mut max_at = start;
         let t_day = Instant::now();
         while w.tick < end {
             let has_event = w.events.keys().next().is_some_and(|k| k.0 <= w.tick);
@@ -417,10 +418,14 @@ RSS is the whole process after the rung (rungs run in order in one process).\n\n
                 w.run_until(next);
                 continue;
             }
+            let at = w.tick;
             let t = Instant::now();
             w.step();
             let ns = t.elapsed().as_nanos();
-            max_ns = max_ns.max(ns);
+            if ns > max_ns {
+                max_ns = ns;
+                max_at = at;
+            }
             busy.push(ns);
         }
         let day_s = t_day.elapsed().as_secs_f64();
@@ -433,7 +438,7 @@ RSS is the whole process after the rung (rungs run in order in one process).\n\n
         let inv = w.check_invariants();
         ok &= inv.is_empty() && same && b.rejected.is_empty();
         txt.push_str(&format!(
-            "| {n} | {mix:?} | {} | {} | {} | {} | {build_s:.2} | {} | {day_s:.2} | {:.0} | {}/{}/{} | {:.2} | {} | {save_ms:.0}{} | {:.0} | {} | {:016x} |\n",
+            "| {n} | {mix:?} | {} | {} | {} | {} | {build_s:.2} | {} | {day_s:.2} | {:.0} | {}/{}/{} | {:.2} ({}) | {} | {save_ms:.0}{} | {:.0} | {} | {:016x} |\n",
             w.residents.len(),
             w.households.len(),
             w.buildings.len() - 1,
@@ -444,6 +449,7 @@ RSS is the whole process after the rung (rungs run in order in one process).\n\n
             pct(&busy, 0.95),
             pct(&busy, 0.99),
             max_ns as f64 / 1e6,
+            ec_sim_core::time::fmt_tick(max_at),
             save.len() / 1024,
             if same { "" } else { " MISMATCH" },
             rss_kb().unwrap_or(0) as f64 / 1024.0,

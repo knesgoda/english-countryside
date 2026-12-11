@@ -79,9 +79,14 @@ pub enum Event {
     ConsignmentDue {
         order: OrderId,
     },
-    /// Nightly lifecycle round (02:00): birthdays, births, partnerships,
-    /// leaving home, deaths (villagers' lifecycle).
+    /// Nightly lifecycle round (02:00): birthdays, deaths and births
+    /// (villagers' lifecycle). Schedules `LifeHomes` for the rest.
     LifeDay {
+        day: u64,
+    },
+    /// Second half of the night's round, 30 s later: couples, leaving
+    /// home, homes for those waiting, carers.
+    LifeHomes {
         day: u64,
     },
 }
@@ -161,6 +166,10 @@ impl Persist for Event {
                 e.tag("lifeday");
                 e.u64(*day)
             }
+            Event::LifeHomes { day } => {
+                e.tag("lifehomes");
+                e.u64(*day)
+            }
         }
     }
     fn load(d: &mut Dec) -> Result<Self, DecodeError> {
@@ -199,6 +208,7 @@ impl Persist for Event {
             "payday" => Event::Payday { day: d.u64()? },
             "consign" => Event::ConsignmentDue { order: d.get()? },
             "lifeday" => Event::LifeDay { day: d.u64()? },
+            "lifehomes" => Event::LifeHomes { day: d.u64()? },
             t => return Err(DecodeError(format!("bad event `{t}`"))),
         })
     }
@@ -611,6 +621,7 @@ impl World {
             Event::Payday { day } => self.on_payday(day),
             Event::ConsignmentDue { order } => self.on_consignment_due(order),
             Event::LifeDay { day } => self.on_life_day(day),
+            Event::LifeHomes { day } => self.on_life_homes(day),
         }
     }
 

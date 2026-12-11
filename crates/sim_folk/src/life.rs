@@ -5,6 +5,7 @@
 //! Founder decision (2026-12-11): a villager year passes every 28 game days,
 //! a week per season. Daily routines keep the ordinary clock.
 
+use ec_sim_core::codec::{Dec, DecodeError, Enc, Persist};
 use ec_sim_core::ids::*;
 use ec_sim_core::{persist_struct, persist_unit_enum, SimRng, Tick};
 
@@ -163,17 +164,49 @@ pub struct Lifecycle {
     pub archive: Vec<Archived>,
     /// One entry per villager year so far (the last one is this year).
     pub years: Vec<YearBook>,
+    /// Day of the year of each resident's birthday, by resident id. Derived
+    /// from the seed and `born`, so it is never saved and never compared.
+    pub birthdays: BirthdayCache,
 }
-persist_struct!(Lifecycle {
-    enabled,
-    born,
-    expecting,
-    waiting,
-    leaving,
-    bereaved,
-    archive,
-    years
-});
+
+/// Birthdays worked out once per resident instead of every night.
+#[derive(Clone, Debug, Default)]
+pub struct BirthdayCache(Vec<u8>);
+impl PartialEq for BirthdayCache {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+impl Eq for BirthdayCache {}
+
+impl Persist for Lifecycle {
+    fn save(&self, e: &mut Enc) {
+        e.tag("Lifecycle");
+        self.enabled.save(e);
+        self.born.save(e);
+        self.expecting.save(e);
+        self.waiting.save(e);
+        self.leaving.save(e);
+        self.bereaved.save(e);
+        self.archive.save(e);
+        self.years.save(e);
+        e.nl();
+    }
+    fn load(d: &mut Dec) -> Result<Self, DecodeError> {
+        d.expect("Lifecycle")?;
+        Ok(Lifecycle {
+            enabled: Persist::load(d)?,
+            born: Persist::load(d)?,
+            expecting: Persist::load(d)?,
+            waiting: Persist::load(d)?,
+            leaving: Persist::load(d)?,
+            bereaved: Persist::load(d)?,
+            archive: Persist::load(d)?,
+            years: Persist::load(d)?,
+            birthdays: BirthdayCache::default(),
+        })
+    }
+}
 
 impl Lifecycle {
     /// Day of the villager year (0..28) on which `who` has their birthday.
@@ -182,6 +215,16 @@ impl Lifecycle {
             Ok(i) => day_of_year(self.born[i].1),
             Err(_) => SimRng::stream(seed, "birthday", who.0 as u64).below(YEAR_DAYS),
         }
+    }
+
+    /// Birthdays (day of the year) of residents `0..n`, worked out for any
+    /// not seen before. Ids are never reused and birthdays never change.
+    pub fn birthdays_upto(&mut self, seed: u64, n: usize) -> &[u8] {
+        for i in self.birthdays.0.len()..n {
+            let d = self.birthday(seed, ResidentId(i as u32));
+            self.birthdays.0.push(d as u8);
+        }
+        &self.birthdays.0[..n]
     }
 
     /// The game day `who` was born, if they were born in the village.
@@ -232,5 +275,28 @@ mod tests {
             assert!(mortality_ppm(age) >= last);
             last = mortality_ppm(age);
         }
+    }
+
+    #[test]
+    fn birthday_cache_matches_the_draw_and_is_not_saved() {
+        let mut life = Lifecycle {
+            enabled: true,
+            born: vec![(ResidentId(3), 40)],
+            ..Default::default()
+        };
+        let seed = 0xEC;
+        let cached = life.birthdays_upto(seed, 5).to_vec();
+        for (i, d) in cached.iter().enumerate() {
+            assert_eq!(*d as u64, life.birthday(seed, ResidentId(i as u32)));
+        }
+        assert_eq!(cached[3] as u64, day_of_year(40));
+        // A sixth resident later on is added to the cache, not recomputed.
+        assert_eq!(life.birthdays_upto(seed, 6).len(), 6);
+        let mut e = Enc::new();
+        life.save(&mut e);
+        let text = e.finish();
+        let back = Lifecycle::load(&mut Dec::new(&text)).unwrap();
+        assert_eq!(back, life, "the cache never makes two lifecycles differ");
+        assert!(back.birthdays.0.is_empty(), "rebuilt after loading");
     }
 }

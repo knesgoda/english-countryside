@@ -489,7 +489,7 @@ fn a_young_adult_who_waits_a_year_for_a_home_moves_away() {
     assert!(!w.want_own_home(ruth), "no empty home");
     assert_eq!(w.life.waiting.len(), 1);
     // A year later, still no home: she walks out by the regional road.
-    w.run_until(at(2 + YEAR_DAYS, 2, 0) + 1);
+    w.run_until(at(2 + YEAR_DAYS, 2, 1));
     assert!(w.life.is_leaving(ruth), "{}", w.resident(ruth).last_note);
     assert!(
         matches!(&w.resident(ruth).state, ResState::Walking(t) if t.purpose == Purpose::Leaving)
