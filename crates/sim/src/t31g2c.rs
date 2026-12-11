@@ -390,7 +390,7 @@ pub fn report(seed: u64) -> G2Report {
         let asked = note_at(w, 0, "the next county asked");
         let third = aid.first();
         rep.checks.push(check(
-            "Every ambulance in the county busy: after 10 minutes the next county is asked and sends one, which gets there in well under the 87 minutes the third casualty waited in part 1",
+            "Every ambulance in the county busy: after 10 minutes the next county is asked and sends one, which gets there in well under the 87 minutes the third casualty waited before (Section 14)",
             amb.len() == 3
                 && aid.len() == 1
                 && asked == Some(call + crate::aid::AID_AFTER)
@@ -552,6 +552,36 @@ pub fn report(seed: u64) -> G2Report {
         ));
     }
     keep(&mut rep, &mut bad, plan_p.name, plan_p.what, &p);
+
+    // ------------------------------------------------ saves for pictures
+    // The neighbour on the back lane, and the next county's ambulance just
+    // pulled up at the family's.
+    let lane_t = track_of(&r1, MoverId::Car(g.oncoming_car))
+        .iter()
+        .find(|(_, p)| p.y > (LANE_Y_M - 5) * 1000)
+        .map(|p| p.0);
+    let aid_t = a.w.emergency.cases[0]
+        .needs
+        .iter()
+        .find(|n| n.unit.is_some_and(|u| a.w.is_aid(u)))
+        .and_then(|n| n.arrived);
+    for (slug, gw, plan, t) in [
+        ("going_round", &g, &plan_r1, lane_t),
+        (
+            "next_county_ambulance",
+            &base,
+            &plan_a,
+            aid_t.map(|t| t + 30),
+        ),
+    ] {
+        if let Some(t) = t {
+            let mut p = plan.clone();
+            p.peek = None;
+            p.end = t;
+            let run = play(gw, &p, &Split::Jump);
+            rep.snaps.push((slug.into(), t, run.w.save_string()));
+        }
+    }
 
     // ------------------------------------------------ S splits and saves
     let mut plan_s = plan_r1.clone();

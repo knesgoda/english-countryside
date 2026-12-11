@@ -983,15 +983,21 @@ pub fn report(seed: u64) -> G2Report {
             .iter()
             .filter(|n| n.sent.is_some_and(|s| s > call))
             .count();
+        // Sent by the next county once it had waited (Section 16).
+        let helped = amb
+            .iter()
+            .filter(|n| n.unit.is_some_and(|u| w.is_aid(u)))
+            .count();
         let waited_note = note_at(w, 0, "must wait");
         let all_home = g
             .family
             .iter()
             .all(|r| matches!(w.resident(*r).state, ResState::At(_)));
         rep.checks.push(check(
-            "Three hurt at once: three ambulances asked for, two in the county; the third waits, says why, and is sent when one comes free",
+            "Three hurt at once: three ambulances asked for, two in the county; the third waits and says why, and after 10 minutes the next county sends one",
             amb.len() == 3
                 && late == 1
+                && helped == 1
                 && w.emergency.stats.waited >= 1
                 && waited_note.is_some()
                 && w.emergency.stats.admitted == 3
