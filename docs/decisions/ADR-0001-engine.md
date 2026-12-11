@@ -15,8 +15,9 @@ engine.
 
 1. **The simulation is our own engine.** Everything that decides what happens (residents and
    households, the ledgers, roads and junctions, vehicles, weather, water, farms, services, saves
-   and replay) lives in our Rust crates (`sim_core`, `sim`, `headless`), uses only the Rust
-   standard library and has no Bevy dependency. It runs and is tested headless.
+   and replay) lives in our Rust crates (`sim_core`, `sim_geography`, `sim_folk`, `sim_economy`,
+   `sim_logistics`, `sim`, `headless`), uses only the Rust standard library and has no Bevy
+   dependency. It runs and is tested headless.
 2. **Bevy is the renderer and input layer, and is replaceable.** `crates/game` reads the sim's
    state and submits the same validated commands the headless runner does. Nothing in a save,
    a hash or a rule depends on Bevy.
