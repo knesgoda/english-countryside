@@ -11,6 +11,7 @@
 //! home works the same way the other way round. A vehicle that cannot get
 //! where it is going (no open road) waits at the boundary and says why.
 
+use crate::aid::{AID_HOME, AID_LEG};
 use crate::emergency::*;
 use crate::geo::Mode;
 use crate::model::*;
@@ -39,21 +40,20 @@ pub const PICK_UP: Tick = 20 * MIN;
 pub const HANDOVER_TOWNS: Tick = 15 * MIN;
 pub const HANDOVER_HOME: Tick = 5 * MIN;
 
-/// Body length and width of responder `u` (mm), by its place in the fleet:
-/// ambulances (a large van), the police car, the animal rescue van.
-pub fn responder_size(u: ResponderId) -> (i64, i64) {
-    match u.0 {
-        0 | 1 => (6_500, 2_200),
-        2 => (4_800, 1_800),
-        3 => (5_500, 2_000),
-        // The recovery truck (made when first needed).
-        _ => (8_000, 2_500),
+/// Body length and width of a responder (mm), by service: an ambulance (a
+/// large van), a police car, the animal rescue van, the recovery truck.
+pub fn responder_size(s: Service) -> (i64, i64) {
+    match s {
+        Service::Ambulance => (6_500, 2_200),
+        Service::Police => (4_800, 1_800),
+        Service::AnimalRescue => (5_500, 2_000),
+        Service::Recovery => (8_000, 2_500),
     }
 }
 
 /// Its length plus the gap behind it in a queue.
-fn spacing(u: ResponderId) -> i64 {
-    responder_size(u).0 + 2_500
+fn spacing(s: Service) -> i64 {
+    responder_size(s).0 + 2_500
 }
 
 impl World {
@@ -87,7 +87,12 @@ impl World {
         n.unit = Some(u);
         n.sent = Some(now);
         n.why.clear();
-        self.case_note(ci, format!("{name} sent from the towns"));
+        let from = if self.is_aid(u) {
+            "the next county"
+        } else {
+            "the towns"
+        };
+        self.case_note(ci, format!("{name} sent from {from}"));
         self.responder_wake(u, now + mobilise(service));
     }
 
@@ -160,9 +165,17 @@ impl World {
         match r.phase {
             Stage::Base => {}
             Stage::Mobilising => {
+                let aid = self.is_aid(u);
                 let r = &mut self.emergency.responders[u.index()];
                 r.phase = Stage::ToBoundary;
-                r.until = now + if r.blue { BLUE_LEG } else { REGION_LEG };
+                r.until = now
+                    + if aid {
+                        AID_LEG
+                    } else if r.blue {
+                        BLUE_LEG
+                    } else {
+                        REGION_LEG
+                    };
                 let t = r.until;
                 self.responder_wake(u, t);
             }
@@ -182,7 +195,8 @@ impl World {
             }
             Stage::AtHome => self.responder_after_home(u),
             Stage::ToTowns => self.responder_in_towns(u),
-            Stage::Handover => self.responder_free(u),
+            Stage::Handover => self.responder_done(u),
+            Stage::ToBase => self.responder_free(u),
         }
     }
 
@@ -379,13 +393,14 @@ impl World {
             return;
         }
         self.emergency.responders[u.index()].at = None;
+        let s = self.emergency.responders[u.index()].service;
         self.set_motion(
             MoverId::Service(u),
             &route,
             now,
             0,
             CAR_MM_PER_TICK,
-            spacing(u),
+            spacing(s),
         );
         // Not off into someone still in the road in front of it.
         let id = MoverId::Service(u);
@@ -545,19 +560,12 @@ impl World {
                 r.until = now + HANDOVER_HOME;
                 self.responder_wake(u, now + HANDOVER_HOME);
             }
-            Dest::Boundary => {
-                r.phase = Stage::ToTowns;
-                r.at = None;
-                r.until = now + if r.blue { BLUE_LEG } else { REGION_LEG };
-                let t = r.until;
-                self.responder_wake(u, t);
-            }
+            Dest::Boundary => self.responder_out(u),
         }
     }
 
     /// From `at`: a dog to drop at home first, then back to the boundary.
     fn responder_next(&mut self, u: ResponderId, at: NodeId) {
-        let now = self.tick;
         while let Some((_, home)) = self.emergency.responders[u.index()].drops.first().cloned() {
             match self.home_kerb(home).and_then(|k| self.route_from(at, k)) {
                 Some(route) => {
@@ -576,12 +584,7 @@ impl World {
             return;
         };
         if at == b {
-            let r = &mut self.emergency.responders[u.index()];
-            r.phase = Stage::ToTowns;
-            r.at = None;
-            r.until = now + if r.blue { BLUE_LEG } else { REGION_LEG };
-            let t = r.until;
-            self.responder_wake(u, t);
+            self.responder_out(u);
             return;
         }
         match self.route_from(at, b) {
@@ -610,6 +613,23 @@ impl World {
         }
     }
 
+    /// Off the village roads at the boundary: to the towns, or (the next
+    /// county's, with nobody aboard) straight back to its own county.
+    fn responder_out(&mut self, u: ResponderId) {
+        let now = self.tick;
+        let r = &self.emergency.responders[u.index()];
+        if self.is_aid(u) && r.carrying.is_empty() {
+            self.responder_done(u);
+            return;
+        }
+        let r = &mut self.emergency.responders[u.index()];
+        r.phase = Stage::ToTowns;
+        r.at = None;
+        r.until = now + if r.blue { BLUE_LEG } else { REGION_LEG };
+        let t = r.until;
+        self.responder_wake(u, t);
+    }
+
     fn responder_in_towns(&mut self, u: ResponderId) {
         let now = self.tick;
         self.car_to_compound(u);
@@ -617,13 +637,32 @@ impl World {
         r.at = None;
         r.blue = false;
         if r.carrying.is_empty() {
-            self.responder_free(u);
+            self.responder_done(u);
             return;
         }
         r.phase = Stage::Handover;
         r.until = now + HANDOVER_TOWNS;
         self.hand_over_in_towns(u);
         self.responder_wake(u, now + HANDOVER_TOWNS);
+    }
+
+    /// Its work done: back at base (the next county's go home first).
+    fn responder_done(&mut self, u: ResponderId) {
+        if !self.is_aid(u) {
+            self.responder_free(u);
+            return;
+        }
+        let now = self.tick;
+        let r = &mut self.emergency.responders[u.index()];
+        r.phase = Stage::ToBase;
+        r.until = now + AID_HOME;
+        r.job = None;
+        r.blue = false;
+        r.drops.clear();
+        r.leg = None;
+        r.at = None;
+        r.note.clear();
+        self.responder_wake(u, now + AID_HOME);
     }
 
     /// Back at base and free for the next call.
@@ -696,9 +735,12 @@ impl World {
             None => (String::new(), String::new()),
         };
         let blue = if r.blue { " on blue lights" } else { "" };
+        let aid = self.is_aid(r.id);
         match r.phase {
+            Stage::Base if aid => "at base in the next county".into(),
             Stage::Base => "at base in the towns".into(),
             Stage::Mobilising => format!("getting ready to go out ({task})"),
+            Stage::ToBoundary if aid => format!("on its way from the next county{blue} ({task})"),
             Stage::ToBoundary => format!("on the county road{blue} ({task})"),
             Stage::Driving => match r.leg.as_ref().map(|l| l.dest) {
                 Some(Dest::Scene) => format!("on its way to {who}{blue}"),
@@ -710,6 +752,7 @@ impl World {
             Stage::AtHome => format!("handing over at home ({who})"),
             Stage::ToTowns => format!("on the county road back to the towns{blue}"),
             Stage::Handover => "handing over in the towns".into(),
+            Stage::ToBase => "on its way back to the next county".into(),
         }
     }
 }

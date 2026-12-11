@@ -264,9 +264,10 @@ impl Graph {
         to: NodeId,
         mode: Mode,
         ignore_closures: bool,
+        avoid: &[EdgeId],
     ) -> Option<Route> {
         if mode != Mode::Walk && !self.turn_bans.is_empty() {
-            return self.dijkstra_turns(None, from, to, mode, ignore_closures);
+            return self.dijkstra_turns(None, from, to, mode, ignore_closures, avoid);
         }
         let n = self.nodes.len();
         let mut dist = vec![i64::MAX; n];
@@ -284,8 +285,10 @@ impl Graph {
             }
             for &eid in &self.adjacency[u.index()] {
                 let e = &self.edges[eid.index()];
-                let ok =
-                    !e.removed && e.kind.allows(mode) && (ignore_closures || e.closed_by.is_none());
+                let ok = !e.removed
+                    && e.kind.allows(mode)
+                    && (ignore_closures || e.closed_by.is_none())
+                    && (avoid.is_empty() || avoid.binary_search(&eid).is_err());
                 if !ok {
                     continue;
                 }
@@ -330,6 +333,7 @@ impl Graph {
         to: NodeId,
         mode: Mode,
         ignore_closures: bool,
+        avoid: &[EdgeId],
     ) -> Option<Route> {
         if from == to {
             return Some(Route {
@@ -357,7 +361,10 @@ impl Graph {
         let mut prev = vec![NONE; ns];
         let mut heap = BinaryHeap::new();
         let ok = |e: &Edge| {
-            !e.removed && e.kind.allows(mode) && (ignore_closures || e.closed_by.is_none())
+            !e.removed
+                && e.kind.allows(mode)
+                && (ignore_closures || e.closed_by.is_none())
+                && (avoid.is_empty() || avoid.binary_search(&e.id).is_err())
         };
         for &eid in &self.adjacency[from.index()] {
             let e = &self.edges[eid.index()];
@@ -423,14 +430,38 @@ impl Graph {
     /// Shortest open route (no closures), never a banned turn. Not counted
     /// as a path request.
     pub fn route_open(&self, from: NodeId, to: NodeId, mode: Mode) -> Option<Route> {
-        self.dijkstra(from, to, mode, false)
+        self.dijkstra(from, to, mode, false, &[])
     }
 
     /// Route for a vehicle already arriving at `from` along `via`: banned
     /// turns at `from` count, and it does not turn back. Not counted as a
     /// path request.
     pub fn route_via(&self, via: EdgeId, from: NodeId, to: NodeId, mode: Mode) -> Option<Route> {
-        self.dijkstra_turns(Some(via), from, to, mode, false)
+        self.dijkstra_turns(Some(via), from, to, mode, false, &[])
+    }
+
+    /// Shortest open route that keeps off the edges in `avoid` (sorted),
+    /// never a banned turn. Not counted as a path request.
+    pub fn route_avoiding(
+        &self,
+        from: NodeId,
+        to: NodeId,
+        mode: Mode,
+        avoid: &[EdgeId],
+    ) -> Option<Route> {
+        self.dijkstra(from, to, mode, false, avoid)
+    }
+
+    /// `route_via` that keeps off the edges in `avoid` (sorted).
+    pub fn route_via_avoiding(
+        &self,
+        via: EdgeId,
+        from: NodeId,
+        to: NodeId,
+        mode: Mode,
+        avoid: &[EdgeId],
+    ) -> Option<Route> {
+        self.dijkstra_turns(Some(via), from, to, mode, false, avoid)
     }
 
     /// Route for a mode. On failure, explains whether closures are the cause.
@@ -439,10 +470,10 @@ impl Graph {
         if let Some(log) = self.route_log.as_mut() {
             log.push((from, to, mode));
         }
-        if let Some(r) = self.dijkstra(from, to, mode, false) {
+        if let Some(r) = self.dijkstra(from, to, mode, false, &[]) {
             return Ok(r);
         }
-        match self.dijkstra(from, to, mode, true) {
+        match self.dijkstra(from, to, mode, true, &[]) {
             Some(r) => {
                 let closed: Vec<EdgeId> = r
                     .edges
@@ -461,7 +492,7 @@ impl Graph {
     /// A route that may use edges closed for now (a timetable is planned
     /// for the road as built). Not a path request.
     pub fn route_through_closures(&self, from: NodeId, to: NodeId, mode: Mode) -> Option<Route> {
-        self.dijkstra(from, to, mode, true)
+        self.dijkstra(from, to, mode, true, &[])
     }
 
     /// Every node connected to `from` for a mode, counting edges that are
@@ -539,7 +570,7 @@ impl Graph {
 
     /// Reachability probe that does not count as a path request (diagnostics only).
     pub fn reachable(&self, from: NodeId, to: NodeId, mode: Mode) -> bool {
-        self.dijkstra(from, to, mode, false).is_some()
+        self.dijkstra(from, to, mode, false, &[]).is_some()
     }
 
     /// Position along a route after travelling `dist_mm` of its length (as

@@ -52,19 +52,27 @@ const REACH_MM: i64 = 30_000;
 /// Roads this short next to a crossing count as part of it.
 const SHORT_EDGE_MM: i64 = 15_000;
 
-pub fn body_len(id: MoverId) -> i64 {
-    match id {
-        MoverId::Car(_) => CAR_LEN_MM,
-        MoverId::Bus(_) => BUS_LEN_MM,
-        MoverId::Service(u) => crate::responders::responder_size(u).0,
+impl World {
+    pub fn body_len(&self, id: MoverId) -> i64 {
+        match id {
+            MoverId::Car(_) => CAR_LEN_MM,
+            MoverId::Bus(_) => BUS_LEN_MM,
+            MoverId::Service(u) => self.responder_dims(u).0,
+        }
     }
-}
 
-pub fn body_half_width(id: MoverId) -> i64 {
-    match id {
-        MoverId::Car(_) => CAR_W_MM / 2,
-        MoverId::Bus(_) => BUS_W_MM / 2,
-        MoverId::Service(u) => crate::responders::responder_size(u).1 / 2,
+    pub fn body_half_width(&self, id: MoverId) -> i64 {
+        match id {
+            MoverId::Car(_) => CAR_W_MM / 2,
+            MoverId::Bus(_) => BUS_W_MM / 2,
+            MoverId::Service(u) => self.responder_dims(u).1 / 2,
+        }
+    }
+
+    /// Body length and width of responder `u` (mm).
+    pub fn responder_dims(&self, u: ResponderId) -> (i64, i64) {
+        let s = self.emergency.responders[u.index()].service;
+        crate::responders::responder_size(s)
     }
 }
 
@@ -220,7 +228,7 @@ impl World {
         let d = self.mover_mm_at(id, t)?;
         Some((
             self.lane_pos(route, d),
-            self.lane_pos(route, d - body_len(id)),
+            self.lane_pos(route, d - self.body_len(id)),
             self.on_street(route, d),
         ))
     }
@@ -246,7 +254,7 @@ impl World {
     fn near_entry(&self, id: MoverId, nodes: &[NodeId], at: Tick) -> Option<Near> {
         let (route, _) = self.mover_route_ref(id)?;
         let front = self.mover_mm_at(id, at)?;
-        let from = front - body_len(id) - REACH_MM;
+        let from = front - self.body_len(id) - REACH_MM;
         let mut cum = 0;
         for (i, n) in route.nodes.iter().enumerate() {
             if cum >= from && nodes.contains(n) {
@@ -505,7 +513,11 @@ impl World {
         let Some((route, _)) = self.mover_route_ref(id) else {
             return;
         };
-        let (len, hw, r) = (body_len(id), body_half_width(id), self.actor_radius(actor));
+        let (len, hw, r) = (
+            self.body_len(id),
+            self.body_half_width(id),
+            self.actor_radius(actor),
+        );
         let tr = self.track(actor, a);
         for t in a..b {
             let (Some(d0), Some(d1)) = (self.mover_mm_at(id, t), self.mover_mm_at(id, t + 1))

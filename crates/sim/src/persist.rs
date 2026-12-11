@@ -162,6 +162,12 @@ fn chunks(w: &World) -> Vec<(&'static str, String)> {
     if crate::police::wanted(w) {
         out.push(("police", crate::police::save_chunk(w)));
     }
+    if crate::aid::wanted(w) {
+        out.push(("aid", crate::aid::save_chunk(w)));
+    }
+    if crate::detours::wanted(w) {
+        out.push(("detours", crate::detours::save_chunk(w)));
+    }
     // Optional: only worlds split into districts (T-28).
     if w.partitions.cell_mm != 0 {
         out.push(("districts", crate::partition::save_chunk(w)));
@@ -360,6 +366,14 @@ impl World {
             Some(body) => crate::police::load_chunk(body)?,
             None => Default::default(),
         };
+        let aid = match bodies.get("aid") {
+            Some(body) => crate::aid::load_chunk(body)?,
+            None => Default::default(),
+        };
+        let detours = match bodies.get("detours") {
+            Some(body) => crate::detours::load_chunk(body)?,
+            None => Default::default(),
+        };
         let (partitions, district_checks) = match bodies.get("districts") {
             Some(body) => crate::partition::load_chunk(body)?,
             None => (Default::default(), vec![]),
@@ -402,6 +416,8 @@ impl World {
             health,
             emergency,
             police,
+            aid,
+            detours,
             trace: Vec::new(),
             trace_enabled: false,
             rejected_motion: 0,

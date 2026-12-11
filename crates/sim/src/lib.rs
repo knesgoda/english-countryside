@@ -2,6 +2,7 @@
 //! playable village slice. No rendering, windowing or engine dependency.
 
 pub mod acceptance;
+pub mod aid;
 pub mod audit;
 pub mod blank;
 pub mod bodies;
@@ -11,6 +12,7 @@ pub mod contact;
 pub mod content;
 pub mod crossings;
 pub mod daily;
+pub mod detours;
 pub mod diag;
 pub mod dogs;
 pub mod economy;

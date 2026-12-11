@@ -531,7 +531,7 @@ pub fn frame(w: &World, alpha: f32) -> VisualFrame {
     for r in &w.emergency.responders {
         let id = MoverId::Service(r.id);
         if let Some((pos, heading, _)) = body(id) {
-            let (l, wd) = ec_sim::responders::responder_size(r.id);
+            let (l, wd) = ec_sim::responders::responder_size(r.service);
             services.push(ServiceVisual {
                 id: r.id,
                 service: r.service,

@@ -584,7 +584,7 @@ impl World {
                 continue;
             };
             let front = self.mover_mm_at(m.id, now).unwrap_or(0);
-            let rear = front - crate::contact::body_len(m.id);
+            let rear = front - self.body_len(m.id);
             let Some(at) = node_mm_on(&self.graph, route, k.node, rear - STREET_ZONE_MM) else {
                 continue;
             };

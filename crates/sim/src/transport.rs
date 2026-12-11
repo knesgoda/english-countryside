@@ -271,7 +271,8 @@ impl World {
     /// the street. Starts and ends at the two places' nodes.
     pub(crate) fn drive_route(&mut self, from: PlaceId, to: PlaceId) -> Result<Route, RouteFail> {
         let (a, b) = (self.place(from).node, self.place(to).node);
-        drive_path(&mut self.graph, a, b)
+        // Round a collision if there is a way (SYS-27).
+        self.drive_path_now(a, b)
     }
 
     /// How a drive between these places is split in time.

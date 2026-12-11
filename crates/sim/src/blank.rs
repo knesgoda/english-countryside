@@ -53,6 +53,8 @@ impl World {
             health: Default::default(),
             emergency: Default::default(),
             police: Default::default(),
+            aid: Default::default(),
+            detours: Default::default(),
             trace: vec![],
             trace_enabled: false,
             rejected_motion: 0,
