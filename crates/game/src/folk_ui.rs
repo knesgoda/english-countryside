@@ -71,14 +71,20 @@ pub fn person_text(w: &SimWorld, rid: ResidentId) -> String {
             fmt_clock(t.arrive)
         ),
         ResState::Driving(t) => format!(
-            "driving to {} (arrives {})",
+            "driving to {} (arrives {}){}",
             w.place(t.to).name,
-            fmt_clock(t.arrive)
+            fmt_clock(t.arrive),
+            w.driver_wait_line(rid)
+                .map(|l| format!("\n  {l}"))
+                .unwrap_or_default()
         ),
         ResState::Riding { bus, to, .. } => format!(
-            "on the county bus ({bus}) to {} (due {})",
+            "on the county bus ({bus}) to {} (due {}){}",
             w.place(*to).name,
-            fmt_clock(w.ride_due(*bus, *to))
+            fmt_clock(w.ride_due(*bus, *to)),
+            w.mover_wait_line(MoverId::Bus(*bus))
+                .map(|l| format!("\n  {l}"))
+                .unwrap_or_default()
         ),
         ResState::WithCart { .. } => "working with a cart".into(),
         ResState::Gone => "no longer in the village".into(),

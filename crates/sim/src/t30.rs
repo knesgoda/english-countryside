@@ -135,6 +135,8 @@ pub struct Outcome {
     pub greens: u64,
     pub final_hash: u64,
     pub end: Tick,
+    /// When the most vehicles were queued at the junction, and how many.
+    pub busiest: (Tick, usize),
 }
 
 fn road(w: &mut World, a: (i64, i64), b: (i64, i64)) {
@@ -390,6 +392,17 @@ fn south_and_east(w: &World, j: JunctionId) -> (ApproachId, ApproachId) {
 /// control is set) until everyone is home or in the towns. With `save_at`,
 /// the run is saved then and the rest is run from the loaded save.
 pub fn run(f: &Fixture, control: Control, save_at: Option<Tick>) -> Outcome {
+    run_world(f, control, save_at, None).0
+}
+
+/// As `run`, stopping at `stop_at` if given; also returns the world as it
+/// is then (for screenshots).
+pub fn run_world(
+    f: &Fixture,
+    control: Control,
+    save_at: Option<Tick>,
+    stop_at: Option<Tick>,
+) -> (Outcome, World) {
     let mut w = f.w.clone();
     let j = f.j;
     let mut out = Outcome {
@@ -505,9 +518,18 @@ pub fn run(f: &Fixture, control: Control, save_at: Option<Tick>) -> Outcome {
                 .extend(v.into_iter().map(|x| format!("{}: {x}", fmt_tick(w.tick))));
         }
         if let Some(jt) = w.traffic.at(j) {
+            let mut all = 0;
             for (i, a) in aps.iter().enumerate() {
-                longest_q[i] = longest_q[i].max(jt.queue(*a).len());
+                let q = jt.queue(*a).len();
+                longest_q[i] = longest_q[i].max(q);
+                all += q;
             }
+            if all > out.busiest.1 {
+                out.busiest = (w.tick, all);
+            }
+        }
+        if stop_at == Some(w.tick) {
+            return (out, w);
         }
         for rid in set_off.keys() {
             if arrived.contains_key(rid) {
@@ -572,7 +594,7 @@ pub fn run(f: &Fixture, control: Control, save_at: Option<Tick>) -> Outcome {
     let inv = w.check_invariants();
     out.violations.extend(inv);
     out.final_hash = w.state_hash();
-    out
+    (out, w)
 }
 
 /// Junctions a route passes through (in on one arm, out on another), from

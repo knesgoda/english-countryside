@@ -14,7 +14,7 @@ use ec_placeholder_view::{frame, scenery, EdgeLook, PLACEHOLDER_BANNER};
 use ec_sim::construction::{footprint_of, road_points};
 use ec_sim::content;
 use ec_sim::geo::{closest_on_segment, CrossingKind, EdgeKind, Sign, Turn};
-use ec_sim::model::{AccessKind, PlaceKind, ResState, Support};
+use ec_sim::model::{AccessKind, Aspect, PlaceKind, ResState, Support};
 use ec_sim::{Command, World as SimWorld};
 use ec_sim_core::ids::{BuildingId, JunctionId, ResidentId, RoadId};
 use ec_sim_core::time::{at, day_of, fmt_hm, fmt_tick};
@@ -78,8 +78,9 @@ struct Village {
     preview: Option<Result<String, String>>,
     preview_key: Option<PreviewKey>,
     inspect: Inspect,
-    /// Junction inspector: the selected arm.
+    /// Junction inspector: the selected arm, and the selected turn out of it.
     arm: usize,
+    turn: usize,
     /// P key: the building whose people are being stepped through.
     people_of: Option<BuildingId>,
     messages: VecDeque<String>,
@@ -122,6 +123,7 @@ pub fn run(out_dir: PathBuf, families: bool) {
     } else {
         SimWorld::blank(SEED)
     };
+    let loaded = std::env::var("EC_LOAD").is_ok();
     if let Ok(path) = std::env::var("EC_LOAD") {
         // QA: start from a saved world (for example the ten-year town the
         // headless life report saves).
@@ -134,7 +136,9 @@ pub fn run(out_dir: PathBuf, families: bool) {
         }
     }
     w.trace_enabled = false;
-    w.run_until(w.tick.max(at(1, 7, 0)));
+    if !loaded {
+        w.run_until(w.tick.max(at(1, 7, 0)));
+    }
     if let Ok(t) = std::env::var("EC_START_HM") {
         // QA: jump to a time of day, e.g. 15:20, on day 1 or EC_START_DAY.
         let day = std::env::var("EC_START_DAY")
@@ -160,6 +164,13 @@ pub fn run(out_dir: PathBuf, families: bool) {
     {
         // QA: open the person panel for resident `r`.
         inspect = Inspect::Resident(r);
+    }
+    if let Some(j) = std::env::var("EC_INSPECT_JUNCTION")
+        .ok()
+        .and_then(|j| j.parse().ok())
+    {
+        // QA: open the junction panel for junction `j`.
+        inspect = Inspect::Junction(j);
     }
     if std::env::var("EC_AUTOPLAY").is_ok() && !families {
         if let Some(j) = qa_village(&mut w) {
@@ -193,7 +204,9 @@ pub fn run(out_dir: PathBuf, families: bool) {
             preview: None,
             preview_key: None,
             inspect,
-            arm: 0,
+            // QA: pick a junction arm and one of its turns for a screenshot.
+            arm: qa_index("EC_ARM"),
+            turn: qa_index("EC_TURN"),
             people_of: None,
             messages: VecDeque::new(),
             out_dir,
@@ -209,6 +222,14 @@ pub fn run(out_dir: PathBuf, families: bool) {
             (input, advance, spawn_new, sync, draw, camera, ui).chain(),
         )
         .run();
+}
+
+/// QA only: a small index from the environment, 0 when unset.
+fn qa_index(name: &str) -> usize {
+    std::env::var(name)
+        .ok()
+        .and_then(|x| x.parse().ok())
+        .unwrap_or(0)
 }
 
 /// QA only: the same commands a player would issue, for screenshots.
@@ -406,12 +427,20 @@ fn setup(
     commands.spawn((text(13.0, 8.0, None, Some(8.0), 340.0), HelpText));
     if v.w.residents.is_empty() {
         v.msg("A blank map. The regional road comes in from the east. Build a street off it, then homes.");
+    } else if let Ok(path) = std::env::var("EC_LOAD") {
+        let name = std::path::Path::new(&path)
+            .file_name()
+            .map(|n| n.to_string_lossy().to_string())
+            .unwrap_or(path);
+        let day = day_of(v.w.tick);
+        let m = format!(
+            "Loaded {name}: day {day} ({}).",
+            ec_sim::life::season_label(day)
+        );
+        v.msg(m);
     } else if day_of(v.w.tick) > 1 {
         // QA start later on: the opening story no longer fits.
-        let what = match std::env::var("EC_LOAD") {
-            Ok(path) => format!("Loaded {path}"),
-            Err(_) => "The families' village".to_string(),
-        };
+        let what = "The families' village".to_string();
         let m = format!(
             "{what}, {} days on ({}).",
             day_of(v.w.tick) - 1,
@@ -682,6 +711,7 @@ fn pick(v: &mut Village, c: PosMm) {
     if let Some((j, _)) = jn {
         v.inspect = Inspect::Junction(j);
         v.arm = 0;
+        v.turn = 0;
         return;
     }
     for f in &w.graph.footprints {
@@ -796,8 +826,29 @@ fn removal_text(w: &SimWorld, r: RoadId) -> Result<String, String> {
     Ok(s)
 }
 
+/// Signal plans the K key steps through: (shortest, longest green).
+const PLANS: [(u32, u32); 4] = [(7, 30), (10, 45), (15, 60), (5, 20)];
+
+/// The turns out of an arm, in a fixed order (left, ahead, right).
+fn turns_from(
+    w: &SimWorld,
+    j: JunctionId,
+    a: ec_sim_core::ids::ApproachId,
+) -> Vec<ec_sim::geo::Movement> {
+    let mut v: Vec<_> = w
+        .junctions
+        .live_movements(j)
+        .filter(|m| m.from == a)
+        .cloned()
+        .collect();
+    v.sort_by_key(|m| (m.turn as u8, m.id));
+    v
+}
+
 /// Junction inspector keys: Tab picks an arm, G changes its sign, Z its
-/// crossing, T puts the junction back on automatic controls.
+/// crossing, T puts the junction back on automatic controls, L traffic
+/// lights on or off, K the next signal plan, M picks a turn out of the arm
+/// and Y bans or allows it.
 fn junction_keys(keys: &ButtonInput<KeyCode>, v: &mut Village) {
     let Inspect::Junction(j) = v.inspect else {
         return;
@@ -816,6 +867,7 @@ fn junction_keys(keys: &ButtonInput<KeyCode>, v: &mut Village) {
     }
     if keys.just_pressed(KeyCode::Tab) {
         v.arm = (v.arm + 1) % jn.approaches.len();
+        v.turn = 0;
     }
     let a = jn.approaches[v.arm.min(jn.approaches.len() - 1)];
     let arm = arm_name(&v.w, a);
@@ -852,6 +904,58 @@ fn junction_keys(keys: &ButtonInput<KeyCode>, v: &mut Village) {
             };
             v.msg(m);
         }
+    }
+    if keys.just_pressed(KeyCode::KeyL) {
+        let on = v.w.traffic.lights(jn.id).is_none();
+        let r = v.w.submit(Command::SetJunctionLights {
+            junction: jn.id,
+            on,
+        });
+        let m = match r {
+            Ok(_) if on => "Traffic lights on: each arm has green in turn".to_string(),
+            Ok(_) => "Traffic lights off: the signs apply".to_string(),
+            Err(e) => format!("Not changed: {e}"),
+        };
+        v.msg(m);
+    }
+    if keys.just_pressed(KeyCode::KeyK) {
+        if let Some(l) = v.w.traffic.lights(jn.id) {
+            let now = (l.min_green as u32, l.max_green as u32);
+            let i = PLANS.iter().position(|p| *p == now).map_or(0, |i| i + 1);
+            let (min_green, max_green) = PLANS[i % PLANS.len()];
+            let r = v.w.submit(Command::SetSignalPlan {
+                junction: jn.id,
+                min_green,
+                max_green,
+            });
+            let m = match r {
+                Ok(_) => format!("Signal plan: green {min_green} to {max_green} seconds"),
+                Err(e) => format!("Not changed: {e}"),
+            };
+            v.msg(m);
+        } else {
+            v.msg("No traffic lights here (L to put them in)".to_string());
+        }
+    }
+    let turns = turns_from(&v.w, jn.id, a);
+    if keys.just_pressed(KeyCode::KeyM) && !turns.is_empty() {
+        v.turn = (v.turn + 1) % turns.len();
+    }
+    if keys.just_pressed(KeyCode::KeyY) && !turns.is_empty() {
+        let mv = &turns[v.turn.min(turns.len() - 1)];
+        let to = arm_name(&v.w, mv.to);
+        let r = v.w.submit(Command::SetTurnAllowed {
+            movement: mv.id,
+            allowed: !mv.allowed,
+        });
+        let m = match r {
+            Ok(_) if mv.allowed => {
+                format!("No {} turn from the {arm} into the {to}", mv.turn.label())
+            }
+            Ok(_) => format!("{} turn into the {to} allowed again", mv.turn.label()),
+            Err(e) => format!("Not changed: {e}"),
+        };
+        v.msg(m);
     }
     if keys.just_pressed(KeyCode::KeyT) {
         let r = v.w.submit(Command::ResetJunction { junction: jn.id });
@@ -1096,31 +1200,86 @@ fn draw_junctions(v: &Village, gizmos: &mut Gizmos) {
         };
         let r = if selected { 8.0 } else { 5.0 };
         gizmos.circle(Isometry3d::new(mm3(node, 0.25), flat), r, ring);
+        let lights = v.w.traffic.lights(jn.id);
         for (i, a) in jn.approaches.iter().enumerate() {
             let ap = js.approach(*a);
             let post = arm_point(node, ap.dir, 9.0, 4.5) + Vec3::Y * 1.6;
-            match ap.sign {
-                Sign::None => {}
-                Sign::GiveWay => {
-                    gizmos.sphere(Isometry3d::from_translation(post), 0.7, Color::WHITE);
-                    let l = (
-                        arm_point(node, ap.dir, 7.0, 0.3),
-                        arm_point(node, ap.dir, 7.0, 3.5),
-                    );
-                    gizmos.line(l.0 + Vec3::Y * 0.2, l.1 + Vec3::Y * 0.2, Color::WHITE);
+            // Traffic lights: a three-lamp head on a post; the lit lamp shows.
+            if let Some(l) = lights {
+                let asp = l.aspect(*a);
+                let base = arm_point(node, ap.dir, 8.0, 4.5);
+                gizmos.line(base, base + Vec3::Y * 2.0, Color::srgb(0.2, 0.2, 0.2));
+                let lamps = [
+                    (
+                        3.2,
+                        Color::srgb(0.95, 0.1, 0.1),
+                        matches!(asp, Aspect::Red | Aspect::RedAmber),
+                    ),
+                    (
+                        2.6,
+                        Color::srgb(1.0, 0.65, 0.0),
+                        matches!(asp, Aspect::Amber | Aspect::RedAmber),
+                    ),
+                    (2.0, Color::srgb(0.1, 0.9, 0.3), asp == Aspect::Green),
+                ];
+                for (h, c, on) in lamps {
+                    let c = if on { c } else { c.with_alpha(0.15) };
+                    gizmos.sphere(Isometry3d::from_translation(base + Vec3::Y * h), 0.3, c);
                 }
-                Sign::Stop => {
-                    gizmos.sphere(
-                        Isometry3d::from_translation(post),
-                        0.8,
-                        Color::srgb(0.9, 0.1, 0.1),
-                    );
-                    let l = (
-                        arm_point(node, ap.dir, 7.0, 0.3),
-                        arm_point(node, ap.dir, 7.0, 3.5),
-                    );
-                    gizmos.line(l.0 + Vec3::Y * 0.2, l.1 + Vec3::Y * 0.2, Color::WHITE);
-                    gizmos.line(l.0 + Vec3::Y * 0.25, l.1 + Vec3::Y * 0.25, Color::WHITE);
+                // The stop line.
+                let l2 = (
+                    arm_point(node, ap.dir, 6.0, 0.3),
+                    arm_point(node, ap.dir, 6.0, 3.5),
+                );
+                gizmos.line(l2.0 + Vec3::Y * 0.2, l2.1 + Vec3::Y * 0.2, Color::WHITE);
+            }
+            // Banned turns: a red line along the way the turn would go.
+            for mv in js
+                .live_movements(jn.id)
+                .filter(|m| m.from == *a && !m.allowed)
+            {
+                let to = js.approach(mv.to);
+                let p = arm_point(node, ap.dir, 8.0, 1.8) + Vec3::Y * 0.3;
+                let q = arm_point(node, to.dir, 8.0, -1.8) + Vec3::Y * 0.3;
+                gizmos.line(p, q, Color::srgb(0.95, 0.1, 0.1));
+                let mid = (p + q) / 2.0;
+                gizmos.line(
+                    mid + Vec3::new(-1.0, 0.0, -1.0),
+                    mid + Vec3::new(1.0, 0.0, 1.0),
+                    Color::srgb(0.95, 0.1, 0.1),
+                );
+                gizmos.line(
+                    mid + Vec3::new(-1.0, 0.0, 1.0),
+                    mid + Vec3::new(1.0, 0.0, -1.0),
+                    Color::srgb(0.95, 0.1, 0.1),
+                );
+            }
+            if lights.is_some() {
+                // Lights take over from the signs.
+            } else {
+                match ap.sign {
+                    Sign::None => {}
+                    Sign::GiveWay => {
+                        gizmos.sphere(Isometry3d::from_translation(post), 0.7, Color::WHITE);
+                        let l = (
+                            arm_point(node, ap.dir, 7.0, 0.3),
+                            arm_point(node, ap.dir, 7.0, 3.5),
+                        );
+                        gizmos.line(l.0 + Vec3::Y * 0.2, l.1 + Vec3::Y * 0.2, Color::WHITE);
+                    }
+                    Sign::Stop => {
+                        gizmos.sphere(
+                            Isometry3d::from_translation(post),
+                            0.8,
+                            Color::srgb(0.9, 0.1, 0.1),
+                        );
+                        let l = (
+                            arm_point(node, ap.dir, 7.0, 0.3),
+                            arm_point(node, ap.dir, 7.0, 3.5),
+                        );
+                        gizmos.line(l.0 + Vec3::Y * 0.2, l.1 + Vec3::Y * 0.2, Color::WHITE);
+                        gizmos.line(l.0 + Vec3::Y * 0.25, l.1 + Vec3::Y * 0.25, Color::WHITE);
+                    }
                 }
             }
             if let Some(x) = js.crossings.iter().find(|x| !x.removed && x.approach == *a) {
@@ -1153,6 +1312,19 @@ fn draw_junctions(v: &Village, gizmos: &mut Gizmos) {
                 let o = mm3(node, 0.5);
                 let tip = arm_point(node, ap.dir, 14.0, 0.0) + Vec3::Y * 0.5;
                 gizmos.arrow(o, tip, Color::srgb(0.2, 1.0, 1.0));
+                // The selected turn out of this arm.
+                let turns = turns_from(&v.w, jn.id, *a);
+                if let Some(mv) = turns.get(v.turn.min(turns.len().saturating_sub(1))) {
+                    let to = js.approach(mv.to);
+                    let p = arm_point(node, ap.dir, 10.0, 1.8) + Vec3::Y * 0.6;
+                    let q = arm_point(node, to.dir, 12.0, -1.8) + Vec3::Y * 0.6;
+                    let c = if mv.allowed {
+                        Color::srgb(0.2, 1.0, 1.0)
+                    } else {
+                        Color::srgb(1.0, 0.3, 0.3)
+                    };
+                    gizmos.arrow(p, q, c);
+                }
             }
         }
     }
@@ -1526,7 +1698,7 @@ fn building_text(w: &SimWorld, b: u32) -> String {
     s
 }
 
-fn junction_text(w: &SimWorld, j: u32, arm: usize) -> String {
+fn junction_text(w: &SimWorld, j: u32, arm: usize, turn: usize) -> String {
     let Some(jn) = w.junctions.junctions.get(j as usize).filter(|x| !x.removed) else {
         return format!("That junction is gone.\n{}", village_text(w));
     };
@@ -1574,7 +1746,52 @@ fn junction_text(w: &SimWorld, j: u32, arm: usize) -> String {
         turns(Turn::Straight),
         turns(Turn::Right),
     ));
-    s.push_str("Tab next arm   G sign   Z crossing   T automatic\n(Signs and crossings take effect when traffic arrives)\n");
+    let banned: Vec<String> = mv
+        .iter()
+        .filter(|m| !m.allowed)
+        .map(|m| {
+            format!(
+                "{} from the {} into the {}",
+                m.turn.label(),
+                compass(js.approach(m.from).dir),
+                compass(js.approach(m.to).dir)
+            )
+        })
+        .collect();
+    if !banned.is_empty() {
+        s.push_str(&format!("Banned turns: {}\n", banned.join(", ")));
+    }
+    let sel = jn.approaches[arm.min(jn.approaches.len() - 1)];
+    let turns = turns_from(w, jn.id, sel);
+    if !turns.is_empty() {
+        let list: Vec<String> = turns
+            .iter()
+            .enumerate()
+            .map(|(i, m)| {
+                format!(
+                    "{}{} into {}{}",
+                    if i == turn.min(turns.len() - 1) {
+                        ">"
+                    } else {
+                        ""
+                    },
+                    m.turn.label(),
+                    compass(js.approach(m.to).dir),
+                    if m.allowed { "" } else { " (BANNED)" }
+                )
+            })
+            .collect();
+        s.push_str(&format!("Turns from this arm: {}\n", list.join(", ")));
+    }
+    let traffic = w.junction_traffic_lines(jn.id);
+    if !traffic.is_empty() {
+        s.push_str("Traffic (since the junction was made):\n");
+        for l in traffic {
+            s.push_str(&l);
+            s.push('\n');
+        }
+    }
+    s.push_str("Tab next arm   G sign   Z crossing   T automatic\nL lights on/off   K signal plan   M pick a turn   Y ban/allow it\n");
     s
 }
 
@@ -1644,7 +1861,7 @@ fn ui(
                 });
                 s
             }
-            Inspect::Junction(j) => junction_text(w, j, v.arm),
+            Inspect::Junction(j) => junction_text(w, j, v.arm, v.turn),
         };
         s.push_str("\nMessages:\n");
         for m in &v.messages {
@@ -1653,6 +1870,6 @@ fn ui(
         t.0 = s;
     }
     if let Ok(mut t) = help.single_mut() {
-        t.0 = "BUILD A VILLAGE\nR road tool (again: street,\n  footpath, service lane)\nC curved road on/off\nV bridge on/off\nB building tool (again: next type)\nX turn building   Esc/right-click stop\nBackspace bulldozer (remove a road)\nN welcome newcomers on/off\nClick (no tool) inspect a building,\n  person or junction\nP people in a building / family\nJunction: Tab arm, G sign,\n  Z crossing, T automatic\nSpace pause   1-4 speed\nWASD pan  Q/E rotate  wheel zoom\nF5 save   F9 load\n\nHow it works: the white ball in the\neast is the road to the region. New\nhouseholds arrive there and walk to\nan empty home they can reach.\nFront doors need a street within\n25 m. A shop's goods-in (orange)\nneeds a cart way behind it.".into();
+        t.0 = "BUILD A VILLAGE\nR road tool (again: street,\n  footpath, service lane)\nC curved road on/off\nV bridge on/off\nB building tool (again: next type)\nX turn building   Esc/right-click stop\nBackspace bulldozer (remove a road)\nN welcome newcomers on/off\nClick (no tool) inspect a building,\n  person or junction\nP people in a building / family\nJunction: Tab arm, G sign,\n  Z crossing, T automatic,\n  L lights, K plan, M turn,\n  Y ban/allow turn\nSpace pause   1-4 speed\nWASD pan  Q/E rotate  wheel zoom\nF5 save   F9 load\n\nHow it works: the white ball in the\neast is the road to the region. New\nhouseholds arrive there and walk to\nan empty home they can reach.\nFront doors need a street within\n25 m. A shop's goods-in (orange)\nneeds a cart way behind it.".into();
     }
 }

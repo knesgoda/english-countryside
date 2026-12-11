@@ -731,6 +731,47 @@ impl World {
         Some(self.graph.pos_along(&route.nodes, d.min(route.length_mm)))
     }
 
+    /// Why a vehicle is stopped at a junction now, if it is: "at JCT-0002
+    /// on Road 3 from the south: giving way to ... (4s)".
+    pub fn mover_wait_line(&self, id: MoverId) -> Option<String> {
+        let m = self.traffic.mover(id)?;
+        if !m.queued {
+            return None;
+        }
+        let c = m.control()?;
+        let ahead = self
+            .traffic
+            .at(c.junction)
+            .and_then(|t| t.queue(c.approach).iter().position(|w| *w == id))
+            .unwrap_or(0);
+        let why = if ahead > 0 {
+            format!(
+                "queueing behind {ahead} {}",
+                if ahead == 1 { "vehicle" } else { "vehicles" }
+            )
+        } else if let Some(a) = self
+            .aspect(c.junction, c.approach)
+            .filter(|a| *a != Aspect::Green)
+        {
+            // The lights may have changed since the driver stopped.
+            format!("waiting at the lights ({})", a.label())
+        } else {
+            m.why.clone()
+        };
+        Some(format!(
+            "stopped at {} on {}: {why} ({}s)",
+            c.junction,
+            self.approach_label(c.approach),
+            self.tick.saturating_sub(m.line_at)
+        ))
+    }
+
+    /// The same for a driver, by who is driving.
+    pub fn driver_wait_line(&self, rid: ResidentId) -> Option<String> {
+        let car = self.transport.driven_by(rid)?;
+        self.mover_wait_line(MoverId::Car(car))
+    }
+
     /// Lines for the junction panel: queues, waits and throughput.
     pub fn junction_traffic_lines(&self, j: JunctionId) -> Vec<String> {
         let mut v = Vec::new();
