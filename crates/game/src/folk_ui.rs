@@ -65,14 +65,20 @@ pub fn person_text(w: &SimWorld, rid: ResidentId) -> String {
             Some(_) => r.last_note.clone(),
             None => format!("at {}", w.place(*p).name),
         },
-        ResState::Walking(t) => match w.walker_wait_line(rid) {
-            Some(l) => format!("{}\n  {l}", t.purpose.towards(&w.place(t.to).name)),
-            None => format!(
-                "{} (arrives {})",
-                t.purpose.towards(&w.place(t.to).name),
-                fmt_clock(t.arrive)
-            ),
-        },
+        ResState::Walking(t) => {
+            let dog = w
+                .dog_with(rid)
+                .map(|d| format!(", with {} the dog", w.dogs[d.index()].name))
+                .unwrap_or_default();
+            match w.walker_wait_line(rid) {
+                Some(l) => format!("{}{dog}\n  {l}", t.purpose.towards(&w.place(t.to).name)),
+                None => format!(
+                    "{}{dog} (arrives {})",
+                    t.purpose.towards(&w.place(t.to).name),
+                    fmt_clock(t.arrive)
+                ),
+            }
+        }
         ResState::Driving(t) => format!(
             "driving to {} (arrives {}){}",
             w.place(t.to).name,
@@ -91,6 +97,11 @@ pub fn person_text(w: &SimWorld, rid: ResidentId) -> String {
         ),
         ResState::WithCart { .. } => "working with a cart".into(),
         ResState::Gone => "no longer in the village".into(),
+    };
+    // Out in the road on a scripted fault (T-31): that, before anything.
+    let now = match w.in_road_line(Actor::Resident(rid)) {
+        Some(l) => format!("{l}\n  (otherwise {now})"),
+        None => now,
     };
     let role = r
         .job
@@ -238,6 +249,9 @@ pub fn household_lines(w: &SimWorld, b: BuildingId) -> Vec<String> {
             }
             for l in w.car_lines(hh.id) {
                 v.push(format!("   {l}"));
+            }
+            for d in w.dogs.iter().filter(|d| d.household == hh.id && !d.gone) {
+                v.push(format!("   {}", w.dog_line(d.id)));
             }
             if let Some(e) = w.life.expecting.iter().find(|e| e.household == hh.id) {
                 v.push(format!(

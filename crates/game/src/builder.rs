@@ -1356,8 +1356,15 @@ fn draw(v: Res<Village>, mut gizmos: Gizmos) {
         };
         let (a, b) = (to_bevy(e.a) + Vec3::Y * 0.15, to_bevy(e.b) + Vec3::Y * 0.15);
         gizmos.line(a, b, c);
-        if matches!(e.look, EdgeLook::Street | EdgeLook::ServiceLane) {
-            let side = (b - a).cross(Vec3::Y).normalize_or_zero() * 0.6;
+        // Kerb lines: a street's carriageway is two lanes wide (people
+        // walk on the pavement beyond them); a service lane is narrow.
+        let half = match e.look {
+            EdgeLook::Street => Some(ec_sim::bodies::KERB_EDGE_MM as f32 / 1000.0),
+            EdgeLook::ServiceLane => Some(0.6),
+            _ => None,
+        };
+        if let Some(half) = half {
+            let side = (b - a).cross(Vec3::Y).normalize_or_zero() * half;
             gizmos.line(a + side, b + side, c);
             gizmos.line(a - side, b - side, c);
         }
@@ -1382,17 +1389,53 @@ fn draw(v: Res<Village>, mut gizmos: Gizmos) {
         );
     }
     // Cars (placeholder boxes): parked by the door, or on the road.
+    // Each car is its real 4.2 m by 1.8 m body, turned the way it faces.
+    // Amber while the driver brakes or waits for someone in the road.
     for car in &f.cars {
         let c = to_bevy(car.pos) + Vec3::new(0.0, 0.8, 0.0);
-        let colour = if car.moving {
+        let colour = if car.braking {
+            Color::srgb(1.0, 0.65, 0.1)
+        } else if car.moving {
             Color::srgb(0.85, 0.15, 0.15)
         } else {
             Color::srgb(0.55, 0.2, 0.2)
         };
+        let turn = Quat::from_rotation_y(car.heading.1.atan2(car.heading.0));
         gizmos.cube(
-            Transform::from_translation(c).with_scale(Vec3::new(4.0, 1.4, 1.8)),
+            Transform::from_translation(c)
+                .with_rotation(turn)
+                .with_scale(Vec3::new(4.2, 1.4, 1.8)),
             colour,
         );
+    }
+    // Dogs: a small brown marker at heel, or a lighter one when loose.
+    for dog in &f.dogs {
+        let colour = if dog.loose {
+            Color::srgb(0.85, 0.65, 0.35)
+        } else {
+            Color::srgb(0.45, 0.3, 0.15)
+        };
+        gizmos.sphere(
+            Isometry3d::from_translation(to_bevy(dog.pos) + Vec3::Y * 0.35),
+            0.3,
+            colour,
+        );
+    }
+    // Where someone and a vehicle touched: a ring on the road, yellow
+    // for a harmless bump at walking pace, red for an impact.
+    for inc in &f.incidents {
+        let colour = if inc.harmless {
+            Color::srgb(1.0, 0.9, 0.2)
+        } else {
+            Color::srgb(1.0, 0.1, 0.1)
+        };
+        let at = to_bevy(inc.pos) + Vec3::Y * 0.2;
+        gizmos.circle(
+            Isometry3d::new(at, Quat::from_rotation_x(std::f32::consts::FRAC_PI_2)),
+            2.0,
+            colour,
+        );
+        gizmos.line(at, at + Vec3::Y * 4.0, colour);
     }
     // The county bus (placeholder box, a long green single-decker).
     for bus in &f.buses {
@@ -1620,7 +1663,12 @@ fn village_text(w: &SimWorld) -> String {
             s.push('\n');
         }
     }
-    for l in w.transport_lines().into_iter().chain(w.bus_lines()) {
+    for l in w
+        .transport_lines()
+        .into_iter()
+        .chain(w.bus_lines())
+        .chain(w.contact_lines())
+    {
         s.push_str(&l);
         s.push('\n');
     }

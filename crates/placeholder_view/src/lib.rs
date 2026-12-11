@@ -93,9 +93,30 @@ impl ResidentLook {
 #[derive(Clone, Debug)]
 pub struct CarVisual {
     pub id: VehicleId,
+    /// Middle of the car.
     pub pos: P3,
+    /// Which way it faces on the map (unit vector, x east, y north).
+    pub heading: (f32, f32),
     /// Being driven (otherwise parked).
     pub moving: bool,
+    /// Braking or waiting for someone in the road.
+    pub braking: bool,
+}
+
+/// A dog out of the house: on its lead behind someone, or loose.
+#[derive(Clone, Debug)]
+pub struct DogVisual {
+    pub id: DogId,
+    pub pos: P3,
+    pub loose: bool,
+}
+
+/// Where a person or dog and a vehicle touched.
+#[derive(Clone, Debug)]
+pub struct IncidentVisual {
+    pub id: IncidentId,
+    pub pos: P3,
+    pub harmless: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -145,6 +166,8 @@ pub struct VisualFrame {
     /// are not drawn.
     pub cars: Vec<CarVisual>,
     pub buses: Vec<BusVisual>,
+    pub dogs: Vec<DogVisual>,
+    pub incidents: Vec<IncidentVisual>,
 }
 
 /// Static scenery: edges, buildings and access points.
@@ -287,11 +310,20 @@ pub fn frame(w: &World, alpha: f32) -> VisualFrame {
         .residents
         .iter()
         .map(|r| {
-            let (a, b) = (
-                p3(w.resident_pos_at(r.id, t0)),
-                p3(w.resident_pos_at(r.id, t1)),
-            );
+            // On foot (or out in the road): their body, on their side of
+            // the street and on its crossings; otherwise where they are.
+            let out = w.in_road_now(Actor::Resident(r.id), t0);
+            let body = |t: u64| {
+                if out || matches!(r.state, ResState::Walking(_)) {
+                    if let Some(p) = w.actor_body_at(Actor::Resident(r.id), t) {
+                        return p3(p);
+                    }
+                }
+                p3(w.resident_pos_at(r.id, t))
+            };
+            let (a, b) = (body(t0), body(t1));
             let look = match r.state {
+                _ if out => ResidentLook::Walking,
                 ResState::At(p) if w.is_region(p) => ResidentLook::Away,
                 ResState::At(p) if w.place(p).kind == PlaceKind::BusStop => ResidentLook::Waiting,
                 ResState::Riding { .. } => ResidentLook::Riding,
@@ -344,6 +376,28 @@ pub fn frame(w: &World, alpha: f32) -> VisualFrame {
             }
         })
         .collect();
+    // A vehicle's box on its lane: its middle and heading.
+    let body = |id: MoverId| -> Option<(P3, (f32, f32), bool)> {
+        let (Some((fa, ra, on_a)), Some((fb, rb, on_b))) =
+            (w.vehicle_body_at(id, t0), w.vehicle_body_at(id, t1))
+        else {
+            return None;
+        };
+        let (front, rear) = (lerp(p3(fa), p3(fb)), lerp(p3(ra), p3(rb)));
+        let (dx, dy) = (front.x - rear.x, front.y - rear.y);
+        let l = (dx * dx + dy * dy).sqrt();
+        let heading = if l > 0.05 {
+            (dx / l, dy / l)
+        } else {
+            (1.0, 0.0)
+        };
+        let mid = P3 {
+            x: (front.x + rear.x) / 2.0,
+            y: (front.y + rear.y) / 2.0,
+            z: (front.z + rear.z) / 2.0,
+        };
+        Some((mid, heading, on_a || on_b))
+    };
     let mut cars = Vec::new();
     for v in &w.transport.vehicles {
         match v.state {
@@ -354,11 +408,27 @@ pub fn frame(w: &World, alpha: f32) -> VisualFrame {
                 cars.push(CarVisual {
                     id: v.id,
                     pos,
+                    heading: (1.0, 0.0),
                     moving: false,
+                    braking: false,
                 });
             }
             VehicleState::Driven(d) => {
                 if w.resident(d).state.trip().is_none() {
+                    continue;
+                }
+                let id = MoverId::Car(v.id);
+                let braking = w.traffic.mover(id).is_some_and(|m| m.brake.is_some());
+                if let Some((pos, heading, on)) = body(id) {
+                    if on {
+                        cars.push(CarVisual {
+                            id: v.id,
+                            pos,
+                            heading,
+                            moving: true,
+                            braking,
+                        });
+                    }
                     continue;
                 }
                 let ((a, on_a), (b, on_b)) = (w.drive_pos(d, t0), w.drive_pos(d, t1));
@@ -366,15 +436,55 @@ pub fn frame(w: &World, alpha: f32) -> VisualFrame {
                     cars.push(CarVisual {
                         id: v.id,
                         pos: lerp(p3(a), p3(b)),
+                        heading: (1.0, 0.0),
                         moving: true,
+                        braking,
                     });
                 }
             }
             _ => {}
         }
     }
+    let mut dogs = Vec::new();
+    for d in w.dogs.iter().filter(|d| !d.gone) {
+        let loose = w.in_road_now(Actor::Dog(d.id), t0);
+        if d.with.is_none() && !loose {
+            continue;
+        }
+        let (Some(a), Some(b)) = (
+            w.actor_body_at(Actor::Dog(d.id), t0),
+            w.actor_body_at(Actor::Dog(d.id), t1),
+        ) else {
+            continue;
+        };
+        dogs.push(DogVisual {
+            id: d.id,
+            pos: lerp(p3(a), p3(b)),
+            loose,
+        });
+    }
+    let incidents = w
+        .contact
+        .incidents
+        .iter()
+        .map(|i| IncidentVisual {
+            id: i.id,
+            pos: p3(i.pos),
+            harmless: i.harmless,
+        })
+        .collect();
     let mut buses = Vec::new();
     for run in &w.bus.runs {
+        if let Some((pos, heading, _)) = body(MoverId::Bus(run.bus)) {
+            buses.push(BusVisual {
+                id: run.bus,
+                pos,
+                heading,
+                riders: run.riders.len(),
+                at_stop: run.phase == RunPhase::AtStop,
+            });
+            continue;
+        }
         let (Some(a), Some(b)) = (w.bus_pos_at(run.bus, t0), w.bus_pos_at(run.bus, t1)) else {
             continue;
         };
@@ -396,5 +506,7 @@ pub fn frame(w: &World, alpha: f32) -> VisualFrame {
         payloads,
         cars,
         buses,
+        dogs,
+        incidents,
     }
 }

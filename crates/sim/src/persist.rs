@@ -137,6 +137,20 @@ fn chunks(w: &World) -> Vec<(&'static str, String)> {
         e.nl();
         out.push(("walkers", e.finish()));
     }
+    // Optional: only once vehicles are on the roads.
+    if w.contact != Default::default() {
+        let mut e = Enc::new();
+        e.put(&w.contact);
+        e.nl();
+        out.push(("contact", e.finish()));
+    }
+    // Optional: only worlds with a dog.
+    if !w.dogs.is_empty() {
+        let mut e = Enc::new();
+        e.vec(&w.dogs);
+        e.nl();
+        out.push(("dogs", e.finish()));
+    }
     out
 }
 
@@ -297,6 +311,14 @@ impl World {
             Some(body) => Dec::new(body).get()?,
             None => Default::default(),
         };
+        let contact = match bodies.get("contact") {
+            Some(body) => Dec::new(body).get()?,
+            None => Default::default(),
+        };
+        let dogs = match bodies.get("dogs") {
+            Some(body) => Dec::new(body).vec()?,
+            None => Vec::new(),
+        };
         let mut w = World {
             seed,
             tick,
@@ -329,11 +351,15 @@ impl World {
             bus,
             traffic,
             walkers,
+            contact,
+            dogs,
             trace: Vec::new(),
             trace_enabled: false,
             rejected_motion: 0,
             walk_comp: Default::default(),
             walk_routes: Default::default(),
+            walk_kerb_cache: Default::default(),
+            dog_index: Default::default(),
             places_by_kind: Default::default(),
             school_roll: None,
             jobs_at: Default::default(),
@@ -348,6 +374,18 @@ impl World {
             // Saves from before crossings acted on people: turn them on if
             // they already matter.
             w.walkers_from_older_save();
+        } else if w
+            .walkers
+            .walkers
+            .iter()
+            .any(|x| x.kerbs.iter().any(|k| k.path.is_empty()))
+        {
+            // Section 9 saves: walks are laid out on the ground again.
+            w.walkers_from_section9_save();
+        }
+        if had_walkers && w.walkers.tracking && !bodies.contains_key("contact") {
+            // Vehicles were already about: contact is checked from now on.
+            w.contact.swept_to = w.tick;
         }
         Ok(w)
     }

@@ -659,3 +659,23 @@ impl Persist for Resident {
         Ok(r)
     }
 }
+
+/// A household's dog (SYS-08 basic animals; SYS-27 body). It lives at its
+/// household's home and goes out on a lead with one of them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Dog {
+    pub id: DogId,
+    pub name: String,
+    pub household: HouseholdId,
+    /// Out on a lead with this resident (None: at home).
+    pub with: Option<ResidentId>,
+    /// Left the village with its household.
+    pub gone: bool,
+}
+persist_struct!(Dog {
+    id,
+    name,
+    household,
+    with,
+    gone
+});

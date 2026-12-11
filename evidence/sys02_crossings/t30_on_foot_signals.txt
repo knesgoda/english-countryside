@@ -1,4 +1,5 @@
-junction 0 at Day 1 04:04:29
-198 at the kerb at JCT-0000: waiting for the green man to cross Road 2 from the west (1s)
-206 at the kerb at JCT-0000: waiting for the green man to cross Road 2 from the west (2s)
-94 stopped at JCT-0000 on Road 3 from the south: stopped at the pedestrian crossing lights (amber for traffic) (10s)
+junction 0 at Day 1 04:02:38
+205 at the kerb at JCT-0000: waiting for the green man to cross Road 1 from the east (14s)
+213 at the kerb at JCT-0000: waiting for the green man to cross Road 4 from the north (1s)
+145 stopped at JCT-0000 on Road 4 from the north: giving way to traffic on Road 2 from the west (11s)
+182 stopped at JCT-0000 on Road 1 from the east: giving way to traffic on Road 2 from the west (2s)

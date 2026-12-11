@@ -54,3 +54,5 @@ id_type!(BusinessId, "BIZ");
 id_type!(OrderId, "ORD");
 id_type!(VehicleId, "VEH");
 id_type!(BusId, "BUS");
+id_type!(DogId, "DOG");
+id_type!(IncidentId, "INC");

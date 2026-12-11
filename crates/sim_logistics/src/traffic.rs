@@ -69,11 +69,32 @@ persist_struct!(Control {
     at
 });
 
+/// A vehicle braking for someone in the road (SYS-27 COL-01): from `at` it
+/// slows by `decel` each tick from where it was then (`from_mm`, at its
+/// full speed), comes to rest at `stop_mm`, and stays there until `until`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Brake {
+    pub at: Tick,
+    pub from_mm: i64,
+    /// Millimetres per tick per tick.
+    pub decel: i64,
+    pub stop_mm: i64,
+    pub until: Tick,
+}
+persist_struct!(Brake {
+    at,
+    from_mm,
+    decel,
+    stop_mm,
+    until
+});
+
 /// A car or bus moving on the village roads.
 ///
-/// Its distance along the route at `t` is `(t - start - waited) * speed`:
-/// time spent stopped at stop lines is added to `waited`, so a journey with
-/// no waiting takes exactly as long as before junctions had any effect.
+/// Its distance along the route at `t` is `(t - start - waited) * speed`
+/// (less `lag_mm`): time spent stopped at stop lines is added to `waited`,
+/// so a journey with no waiting takes exactly as long as before junctions
+/// had any effect.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Mover {
     pub id: MoverId,
@@ -99,41 +120,105 @@ pub struct Mover {
     pub step: u64,
     /// Why it is waiting, for the inspector.
     pub why: String,
+    /// Braking for someone in the road, if it is.
+    pub brake: Option<Brake>,
+    /// Less than a tick's travel lost to braking, so that it moves off
+    /// again from exactly where it stopped (mm).
+    pub lag_mm: i64,
 }
-persist_struct!(Mover {
-    id,
-    speed,
-    length_mm,
-    route_mm,
-    start,
-    controls,
-    next,
-    queued,
-    line_at,
-    waited,
-    step,
-    why
-});
+
+impl Persist for Mover {
+    fn save(&self, e: &mut Enc) {
+        // A vehicle that has never braked saves as before (Section 8).
+        let v2 = self.brake.is_some() || self.lag_mm != 0;
+        e.tag(if v2 { "Mover2" } else { "Mover" });
+        self.id.save(e);
+        self.speed.save(e);
+        self.length_mm.save(e);
+        self.route_mm.save(e);
+        self.start.save(e);
+        self.controls.save(e);
+        self.next.save(e);
+        self.queued.save(e);
+        self.line_at.save(e);
+        self.waited.save(e);
+        self.step.save(e);
+        self.why.save(e);
+        if v2 {
+            self.brake.save(e);
+            self.lag_mm.save(e);
+        }
+        e.nl();
+    }
+    fn load(d: &mut Dec) -> Result<Self, DecodeError> {
+        let v2 = match d.tag()? {
+            "Mover" => false,
+            "Mover2" => true,
+            t => return Err(DecodeError(format!("bad mover record `{t}`"))),
+        };
+        let mut m = Mover {
+            id: Persist::load(d)?,
+            speed: Persist::load(d)?,
+            length_mm: Persist::load(d)?,
+            route_mm: Persist::load(d)?,
+            start: Persist::load(d)?,
+            controls: Persist::load(d)?,
+            next: Persist::load(d)?,
+            queued: Persist::load(d)?,
+            line_at: Persist::load(d)?,
+            waited: Persist::load(d)?,
+            step: Persist::load(d)?,
+            why: Persist::load(d)?,
+            brake: None,
+            lag_mm: 0,
+        };
+        if v2 {
+            m.brake = Persist::load(d)?;
+            m.lag_mm = Persist::load(d)?;
+        }
+        Ok(m)
+    }
+}
 
 impl Mover {
-    /// Where the next stop line is (or the end of the route).
+    /// Where the next stop line is (or the end of the route), or where it
+    /// comes to rest while braking, if that is sooner.
     pub fn cap_mm(&self) -> i64 {
-        self.controls
+        let c = self
+            .controls
             .get(self.next as usize)
             .map(|c| c.stop_mm)
-            .unwrap_or(self.route_mm)
+            .unwrap_or(self.route_mm);
+        match &self.brake {
+            Some(b) => c.min(b.stop_mm),
+            None => c,
+        }
     }
     /// Distance along the route at `t` (at the stop line while queued).
     pub fn mm_at(&self, t: Tick) -> i64 {
         if self.queued {
             return self.cap_mm();
         }
+        if let Some(b) = &self.brake {
+            if t > b.at {
+                let dt = (t - b.at) as i64;
+                let stop_t = self.speed / b.decel.max(1);
+                let d = if dt >= stop_t {
+                    b.stop_mm
+                } else {
+                    b.from_mm + self.speed * dt - b.decel * dt * dt / 2
+                };
+                return d.min(self.cap_mm());
+            }
+        }
         let moving = t.saturating_sub(self.start + self.waited) as i64;
-        (moving * self.speed).min(self.cap_mm())
+        (moving * self.speed - self.lag_mm)
+            .max(0)
+            .min(self.cap_mm())
     }
     /// When it reaches `mm` along the route, moving from now on.
     pub fn time_to(&self, mm: i64) -> Tick {
-        self.start + self.waited + ((mm + self.speed - 1) / self.speed).max(0) as Tick
+        self.start + self.waited + ((mm + self.lag_mm + self.speed - 1) / self.speed).max(0) as Tick
     }
     pub fn control(&self) -> Option<&Control> {
         self.controls.get(self.next as usize)

@@ -2,71 +2,75 @@
 
 - Fixture: t30-junction-controls v1
 - Seed: 0xEC0000300001
-- Build: ec_headless 0.1.0 (3115389, release, linux x86_64)
+- Build: ec_headless 0.1.0 (bcf9516, release, linux x86_64)
 - Two junctions built from a blank map with player commands. The same timetable of drivers runs under each control: some set off for the towns between 04:00 and 04:15, others (who drove out at 02:00) come home in the same window. Controls are set at 03:30.
 - Each run is made twice from scratch and once through a save a third of the way into the peak; vehicle and junction checks run every second.
-- Wall time: 1.93s
+- Wall time: 3.17s
 
-56 of 56 checks pass.
+60 of 60 checks pass.
 
 | Result | Check | Detail |
 |---|---|---|
 | PASS | Rural T-junction, Give Way on the lanes (defaults): everyone set off and arrived | 78 of 78 drivers arrived by Day 1 04:35:50 |
 | PASS | Rural T-junction, Give Way on the lanes (defaults): no conflicting admissions, stranded queues or lost agents | vehicle and junction checks every second, invariants at the end: none |
 | PASS | Rural T-junction, Give Way on the lanes (defaults): no junction passed without its control | 78 junction passes on the routes, 78 let in by the rules |
-| PASS | Rural T-junction, Give Way on the lanes (defaults): deterministic, and through a save mid-peak | 17d958770158f650 / 17d958770158f650 / 17d958770158f650 |
+| PASS | Rural T-junction, Give Way on the lanes (defaults): deterministic, and through a save mid-peak | b0fce56026ba20dc / b0fce56026ba20dc / b0fce56026ba20dc |
 | PASS | Rural T-junction, Stop sign on the south lane: everyone set off and arrived | 78 of 78 drivers arrived by Day 1 04:35:50 |
 | PASS | Rural T-junction, Stop sign on the south lane: no conflicting admissions, stranded queues or lost agents | vehicle and junction checks every second, invariants at the end: none |
 | PASS | Rural T-junction, Stop sign on the south lane: no junction passed without its control | 78 junction passes on the routes, 78 let in by the rules |
-| PASS | Rural T-junction, Stop sign on the south lane: deterministic, and through a save mid-peak | ec481b6fd62778ff / ec481b6fd62778ff / ec481b6fd62778ff |
+| PASS | Rural T-junction, Stop sign on the south lane: deterministic, and through a save mid-peak | ffe943a81fde37bf / ffe943a81fde37bf / ffe943a81fde37bf |
 | PASS | Rural T-junction, Traffic lights (green 7 to 30 s): everyone set off and arrived | 78 of 78 drivers arrived by Day 1 04:35:55 |
 | PASS | Rural T-junction, Traffic lights (green 7 to 30 s): no conflicting admissions, stranded queues or lost agents | vehicle and junction checks every second, invariants at the end: none |
 | PASS | Rural T-junction, Traffic lights (green 7 to 30 s): no junction passed without its control | 78 junction passes on the routes, 78 let in by the rules |
-| PASS | Rural T-junction, Traffic lights (green 7 to 30 s): deterministic, and through a save mid-peak | e3af645b889d1b01 / e3af645b889d1b01 / e3af645b889d1b01 |
+| PASS | Rural T-junction, Traffic lights (green 7 to 30 s): deterministic, and through a save mid-peak | 88db3c0f7b4b5d09 / 88db3c0f7b4b5d09 / 88db3c0f7b4b5d09 |
 | PASS | Busy crossroads, Give Way on the lanes (defaults): everyone set off and arrived | 196 of 196 drivers arrived by Day 1 04:36:05 |
 | PASS | Busy crossroads, Give Way on the lanes (defaults): no conflicting admissions, stranded queues or lost agents | vehicle and junction checks every second, invariants at the end: none |
 | PASS | Busy crossroads, Give Way on the lanes (defaults): no junction passed without its control | 392 junction passes on the routes, 392 let in by the rules |
-| PASS | Busy crossroads, Give Way on the lanes (defaults): deterministic, and through a save mid-peak | e96c68d87ff5a065 / e96c68d87ff5a065 / e96c68d87ff5a065 |
+| PASS | Busy crossroads, Give Way on the lanes (defaults): deterministic, and through a save mid-peak | 5d8edef9c7920227 / 5d8edef9c7920227 / 5d8edef9c7920227 |
 | PASS | Busy crossroads, Traffic lights (green 7 to 30 s): everyone set off and arrived | 196 of 196 drivers arrived by Day 1 04:36:07 |
 | PASS | Busy crossroads, Traffic lights (green 7 to 30 s): no conflicting admissions, stranded queues or lost agents | vehicle and junction checks every second, invariants at the end: none |
 | PASS | Busy crossroads, Traffic lights (green 7 to 30 s): no junction passed without its control | 392 junction passes on the routes, 392 let in by the rules |
-| PASS | Busy crossroads, Traffic lights (green 7 to 30 s): deterministic, and through a save mid-peak | 296ec6f73ebaa956 / 296ec6f73ebaa956 / 296ec6f73ebaa956 |
+| PASS | Busy crossroads, Traffic lights (green 7 to 30 s): deterministic, and through a save mid-peak | 7ee41adef69c8a17 / 7ee41adef69c8a17 / 7ee41adef69c8a17 |
 | PASS | Busy crossroads, Lights, plan changed to 10 to 45 s at 04:07:30: everyone set off and arrived | 196 of 196 drivers arrived by Day 1 04:36:21 |
 | PASS | Busy crossroads, Lights, plan changed to 10 to 45 s at 04:07:30: no conflicting admissions, stranded queues or lost agents | vehicle and junction checks every second, invariants at the end: none |
 | PASS | Busy crossroads, Lights, plan changed to 10 to 45 s at 04:07:30: no junction passed without its control | 392 junction passes on the routes, 392 let in by the rules |
-| PASS | Busy crossroads, Lights, plan changed to 10 to 45 s at 04:07:30: deterministic, and through a save mid-peak | 9ed6b0b14c0786c2 / 9ed6b0b14c0786c2 / 9ed6b0b14c0786c2 |
+| PASS | Busy crossroads, Lights, plan changed to 10 to 45 s at 04:07:30: deterministic, and through a save mid-peak | e9866be29974b144 / e9866be29974b144 / e9866be29974b144 |
 | PASS | Busy crossroads, Defaults, no right turn out of the south lane: everyone set off and arrived | 196 of 196 drivers arrived by Day 1 04:36:05 |
 | PASS | Busy crossroads, Defaults, no right turn out of the south lane: no conflicting admissions, stranded queues or lost agents | vehicle and junction checks every second, invariants at the end: none |
 | PASS | Busy crossroads, Defaults, no right turn out of the south lane: no junction passed without its control | 352 junction passes on the routes, 352 let in by the rules |
-| PASS | Busy crossroads, Defaults, no right turn out of the south lane: deterministic, and through a save mid-peak | 9a1730df220bd02b / 9a1730df220bd02b / 9a1730df220bd02b |
+| PASS | Busy crossroads, Defaults, no right turn out of the south lane: deterministic, and through a save mid-peak | a71b55c58ad99899 / a71b55c58ad99899 / a71b55c58ad99899 |
 | PASS | Busy crossroads with people on foot, Unmarked crossings (defaults): everyone set off and arrived | 196 of 196 drivers, 24 of 24 on foot arrived by Day 1 04:36:05 |
 | PASS | Busy crossroads with people on foot, Unmarked crossings (defaults): no conflicting admissions, stranded queues or lost agents | vehicle and junction checks every second, invariants at the end: none |
 | PASS | Busy crossroads with people on foot, Unmarked crossings (defaults): no junction passed without its control | 392 junction passes on the routes, 392 let in by the rules |
-| PASS | Busy crossroads with people on foot, Unmarked crossings (defaults): every road crossed on foot was counted at its crossing | 16 roads to cross on the walkers' routes, 16 crossings counted |
-| PASS | Busy crossroads with people on foot, Unmarked crossings (defaults): deterministic, and through a save mid-peak | 4c7d5caf05fea195 / 4c7d5caf05fea195 / 4c7d5caf05fea195 |
+| PASS | Busy crossroads with people on foot, Unmarked crossings (defaults): every road crossed on foot was counted at its crossing | 30 roads to cross on the walkers' routes, 30 crossings counted |
+| PASS | Busy crossroads with people on foot, Unmarked crossings (defaults): no one on foot, and no dog, touched a vehicle | bodies swept every quarter metre: 375 close vehicle-body pairs checked, 0 contacts, 0 drivers had to brake |
+| PASS | Busy crossroads with people on foot, Unmarked crossings (defaults): deterministic, and through a save mid-peak | ecd8ce7a0f22e503 / ecd8ce7a0f22e503 / ecd8ce7a0f22e503 |
 | PASS | Busy crossroads with people on foot, A zebra on every arm: everyone set off and arrived | 196 of 196 drivers, 24 of 24 on foot arrived by Day 1 04:36:05 |
 | PASS | Busy crossroads with people on foot, A zebra on every arm: no conflicting admissions, stranded queues or lost agents | vehicle and junction checks every second, invariants at the end: none |
 | PASS | Busy crossroads with people on foot, A zebra on every arm: no junction passed without its control | 392 junction passes on the routes, 392 let in by the rules |
-| PASS | Busy crossroads with people on foot, A zebra on every arm: every road crossed on foot was counted at its crossing | 16 roads to cross on the walkers' routes, 16 crossings counted |
-| PASS | Busy crossroads with people on foot, A zebra on every arm: deterministic, and through a save mid-peak | 20ad9cf6e3a5124c / 20ad9cf6e3a5124c / 20ad9cf6e3a5124c |
+| PASS | Busy crossroads with people on foot, A zebra on every arm: every road crossed on foot was counted at its crossing | 30 roads to cross on the walkers' routes, 30 crossings counted |
+| PASS | Busy crossroads with people on foot, A zebra on every arm: no one on foot, and no dog, touched a vehicle | bodies swept every quarter metre: 444 close vehicle-body pairs checked, 0 contacts, 0 drivers had to brake |
+| PASS | Busy crossroads with people on foot, A zebra on every arm: deterministic, and through a save mid-peak | 5819691ada305713 / 5819691ada305713 / 5819691ada305713 |
 | PASS | Busy crossroads with people on foot, Pedestrian lights on every arm: everyone set off and arrived | 196 of 196 drivers, 24 of 24 on foot arrived by Day 1 04:36:05 |
 | PASS | Busy crossroads with people on foot, Pedestrian lights on every arm: no conflicting admissions, stranded queues or lost agents | vehicle and junction checks every second, invariants at the end: none |
 | PASS | Busy crossroads with people on foot, Pedestrian lights on every arm: no junction passed without its control | 392 junction passes on the routes, 392 let in by the rules |
-| PASS | Busy crossroads with people on foot, Pedestrian lights on every arm: every road crossed on foot was counted at its crossing | 16 roads to cross on the walkers' routes, 16 crossings counted |
-| PASS | Busy crossroads with people on foot, Pedestrian lights on every arm: deterministic, and through a save mid-peak | ece27c11a2d0b3be / ece27c11a2d0b3be / ece27c11a2d0b3be |
-| PASS | Busy crossroads with people on foot, Traffic lights with a green-man stage: everyone set off and arrived | 196 of 196 drivers, 24 of 24 on foot arrived by Day 1 04:36:13 |
+| PASS | Busy crossroads with people on foot, Pedestrian lights on every arm: every road crossed on foot was counted at its crossing | 30 roads to cross on the walkers' routes, 30 crossings counted |
+| PASS | Busy crossroads with people on foot, Pedestrian lights on every arm: no one on foot, and no dog, touched a vehicle | bodies swept every quarter metre: 456 close vehicle-body pairs checked, 0 contacts, 0 drivers had to brake |
+| PASS | Busy crossroads with people on foot, Pedestrian lights on every arm: deterministic, and through a save mid-peak | a4ddd157fd3afbee / a4ddd157fd3afbee / a4ddd157fd3afbee |
+| PASS | Busy crossroads with people on foot, Traffic lights with a green-man stage: everyone set off and arrived | 196 of 196 drivers, 24 of 24 on foot arrived by Day 1 04:36:20 |
 | PASS | Busy crossroads with people on foot, Traffic lights with a green-man stage: no conflicting admissions, stranded queues or lost agents | vehicle and junction checks every second, invariants at the end: none |
 | PASS | Busy crossroads with people on foot, Traffic lights with a green-man stage: no junction passed without its control | 392 junction passes on the routes, 392 let in by the rules |
-| PASS | Busy crossroads with people on foot, Traffic lights with a green-man stage: every road crossed on foot was counted at its crossing | 16 roads to cross on the walkers' routes, 16 crossings counted |
-| PASS | Busy crossroads with people on foot, Traffic lights with a green-man stage: deterministic, and through a save mid-peak | 6a4f7633a4fd22a5 / 6a4f7633a4fd22a5 / 6a4f7633a4fd22a5 |
+| PASS | Busy crossroads with people on foot, Traffic lights with a green-man stage: every road crossed on foot was counted at its crossing | 30 roads to cross on the walkers' routes, 30 crossings counted |
+| PASS | Busy crossroads with people on foot, Traffic lights with a green-man stage: no one on foot, and no dog, touched a vehicle | bodies swept every quarter metre: 547 close vehicle-body pairs checked, 0 contacts, 0 drivers had to brake |
+| PASS | Busy crossroads with people on foot, Traffic lights with a green-man stage: deterministic, and through a save mid-peak | e6bafed87a146050 / e6bafed87a146050 / e6bafed87a146050 |
 | PASS | Rural T: the Stop sign costs the lane more time than Give Way | the lane waited 37s with Give Way and 94s with the Stop sign (24 vehicles, at least 3s each) |
 | PASS | Rural T: with signs the main road has priority over the lane | mean wait: main road 0.0s, lane 1.5s |
 | PASS | Crossroads: the lights take turns and change for traffic | 73 greens with the default plan, 67 with the plan change |
 | PASS | Crossroads: a new plan with longer greens changes the lights less often | 67 greens, against 73 |
 | PASS | Crossroads: with no right turn out of the south lane, its drivers go by the back lane | by the back lane: 40 of them with the ban, 0 without; mean route 841 m against 471 m |
-| PASS | On foot: at zebras people wait less, and drivers give way more, than at unmarked crossings | mean wait 0.0s at zebras against 1.2s unmarked; drivers gave way 13 times against 6 |
-| PASS | On foot: pedestrian lights stop the traffic for the green man, and nobody waits more than a cycle | 12 green men; worst wait 22s (a cycle from the end of a green man is 28s, plus a vehicle clearing the crossing) |
-| PASS | On foot: traffic lights give people a stage of their own, at a cost to drivers | 14 green-man stages; mean driver delay 25.0s against 17.5s at the lights without them |
+| PASS | On foot: at zebras drivers give way and people wait less at the junction's kerbs than at unmarked crossings | 2s waiting at the kerbs in all at zebras against 163s unmarked (whole walk: 1.9s a walker against 5.4s); drivers gave way 23 times against 23 |
+| PASS | On foot: pedestrian lights stop the traffic for the green man, and nobody waits at them more than a cycle | 13 green men; worst wait at the lights 25s (a cycle from the end of a green man is 28s, plus a vehicle clearing the crossing) |
+| PASS | On foot: traffic lights give people a stage of their own, at a cost to drivers | 14 green-man stages; mean driver delay 24.3s against 17.5s at the lights without them |
 
 ## Rural T-junction
 
@@ -112,30 +116,30 @@ Demand: Main Street west: 60 set off for the towns, 24 come home; South Lane: 40
 
 | Control | Through the junction | Waiting there (s, all vehicles) | Mean wait (s) | Delay per trip (s, mean / worst) | Greens |
 |---|---|---|---|---|---|
-| Unmarked crossings (defaults) | 196 | 359 | 1.8 | 2.8 / 15 | - |
-| A zebra on every arm | 196 | 439 | 2.2 | 3.2 / 25 | - |
-| Pedestrian lights on every arm | 196 | 865 | 4.4 | 5.4 / 39 | - |
-| Traffic lights with a green-man stage | 196 | 4709 | 24.0 | 25.0 / 77 | 62 |
+| Unmarked crossings (defaults) | 196 | 850 | 4.3 | 5.3 / 49 | - |
+| A zebra on every arm | 196 | 915 | 4.6 | 5.6 / 36 | - |
+| Pedestrian lights on every arm | 196 | 1050 | 5.3 | 6.3 / 49 | - |
+| Traffic lights with a green-man stage | 196 | 4557 | 23.2 | 24.3 / 64 | 61 |
 
 By approach (through / waited s / longest queue seen):
 
 | Control | Main Street from the east | North Lane | Main Street from the west | South Lane |
 |---|---|---|---|---|
-| Unmarked crossings (defaults) | 56 / 57 / 2 | 40 / 124 / 1 | 60 / 0 / 0 | 40 / 178 / 1 |
-| A zebra on every arm | 56 / 86 / 2 | 40 / 126 / 1 | 60 / 24 / 1 | 40 / 203 / 2 |
-| Pedestrian lights on every arm | 56 / 174 / 2 | 40 / 253 / 2 | 60 / 102 / 2 | 40 / 336 / 2 |
-| Traffic lights with a green-man stage | 56 / 1462 / 5 | 40 / 1055 / 3 | 60 / 1384 / 4 | 40 / 808 / 3 |
+| Unmarked crossings (defaults) | 56 / 110 / 2 | 40 / 279 / 3 | 60 / 25 / 1 | 40 / 436 / 3 |
+| A zebra on every arm | 56 / 175 / 3 | 40 / 248 / 2 | 60 / 135 / 2 | 40 / 357 / 2 |
+| Pedestrian lights on every arm | 56 / 149 / 3 | 40 / 311 / 2 | 60 / 139 / 2 | 40 / 451 / 3 |
+| Traffic lights with a green-man stage | 56 / 1353 / 4 | 40 / 996 / 3 | 60 / 1262 / 4 | 40 / 946 / 3 |
 
-People on foot (roads crossed at the junction; time lost waiting at the kerb against walking with nobody about):
+People on foot (roads crossed at the junction; time lost on the whole walk against walking with nobody about; waiting at the junction's kerbs alone; crossings of the street away from the junction, from the door's side of the road):
 
-| Control | Arrived | Roads crossed | Wait per walker (s, mean / worst) | Vehicles gave way | Green men |
-|---|---|---|---|---|---|
-| Unmarked crossings (defaults) | 24 of 24 | 16 | 1.2 / 8 | 6 | - |
-| A zebra on every arm | 24 of 24 | 16 | 0.0 / 0 | 13 | - |
-| Pedestrian lights on every arm | 24 of 24 | 16 | 2.9 / 22 | 0 | 12 |
-| Traffic lights with a green-man stage | 24 of 24 | 16 | 4.8 / 15 | 0 | 14 |
+| Control | Arrived | Roads crossed | Lost per walker (s, mean / worst) | At the junction's kerbs (s, total / worst) | Away from the junction (crossings, s total / worst) | Vehicles gave way | Green men | Contacts | Drivers braked |
+|---|---|---|---|---|---|---|---|---|---|
+| Unmarked crossings (defaults) | 24 of 24 | 30 | 5.4 / 26 | 163 / 18 | 2: 32 / 26 | 23 | - | 0 | 0 |
+| A zebra on every arm | 24 of 24 | 30 | 1.9 / 38 | 2 / 1 | 2: 44 / 38 | 23 | - | 0 | 0 |
+| Pedestrian lights on every arm | 24 of 24 | 30 | 7.4 / 38 | 209 / 25 | 2: 44 / 38 | 15 | 13 | 0 | 0 |
+| Traffic lights with a green-man stage | 24 of 24 | 30 | 22.4 / 222 | 210 / 16 | 2: 410 / 222 | 1 | 14 | 0 | 0 |
 
 ## Not in this run
 
 - Comparison across fidelity tiers: only the detailed tier exists so far; the comparison is made when the coarser tiers are built.
-- Crossings away from junctions (mid-block zebras), footways and pavement sides: people cross at the junction's legs only.
+- Zebras and signal crossings away from junctions: people cross away from a junction only where their door is on the other side of the street, by a gap in the traffic.

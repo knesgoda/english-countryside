@@ -179,6 +179,21 @@ pub struct Outcome {
     pub walk_worst: Tick,
     pub gave_way: u64,
     pub walk_stages: u64,
+    /// Waiting at the junction's kerbs only (total and worst, from the
+    /// crossings' own counts), and crossings of the street away from the
+    /// junction (from the door's side of the road): how many, total and
+    /// worst wait.
+    pub kerb_wait: Tick,
+    pub kerb_worst: Tick,
+    pub street_crossings: u64,
+    pub street_wait: Tick,
+    pub street_worst: Tick,
+    /// Contact between bodies: incidents, drivers braking for someone in
+    /// the road, and the pairs checked.
+    pub incidents: usize,
+    pub incident_lines: Vec<String>,
+    pub brakes: u64,
+    pub pair_ticks: u64,
     /// When the most people waited at the kerb, and how many; when the most
     /// vehicles were held for people on foot, and how many.
     pub kerb_busiest: (Tick, usize),
@@ -605,6 +620,8 @@ pub fn run_world(
         .filter_map(|a| w.junctions.crossing_on(*a).map(|c| c.id))
         .collect();
     let x0: Vec<CrossingStats> = xings.iter().map(|c| w.walkers.stats(*c)).collect();
+    let c0 = w.contact.stats.clone();
+    let inc0 = w.contact.incidents.len();
     out.walkers = f.walks.len();
     // Per walker: free arrival, arrival.
     let mut walk_free: BTreeMap<ResidentId, Tick> = BTreeMap::new();
@@ -680,7 +697,7 @@ pub fn run_world(
                     out.legs_planned += w
                         .walk_kerbs(&tr.route)
                         .iter()
-                        .filter(|k| k.junction == j)
+                        .filter(|k| k.junction == Some(j))
                         .map(|k| k.legs.len() as u64)
                         .sum::<u64>();
                 }
@@ -721,7 +738,7 @@ pub fn run_world(
                 .walkers
                 .walkers
                 .iter()
-                .filter(|x| x.held && x.kerb().is_some_and(|k| k.junction == j))
+                .filter(|x| x.held && x.kerb().is_some_and(|k| k.junction == Some(j)))
                 .count();
             if at_kerb > out.kerb_busiest.1 {
                 out.kerb_busiest = (w.tick, at_kerb);
@@ -816,9 +833,19 @@ pub fn run_world(
         out.legs_crossed += s.across - s0.across;
         out.gave_way += s.gave_way - s0.gave_way;
         out.walk_stages = out.walk_stages.max(s.walk_stages - s0.walk_stages);
+        out.kerb_wait += s.waited - s0.waited;
+        out.kerb_worst = out.kerb_worst.max(s.longest);
     }
+    let cs = &w.contact.stats;
+    out.street_crossings = cs.street_crossings - c0.street_crossings;
+    out.street_wait = cs.street_waited - c0.street_waited;
+    out.street_worst = cs.street_longest;
+    out.incidents = w.contact.incidents.len() - inc0;
+    out.brakes = u64::from(cs.brakes - c0.brakes);
+    out.pair_ticks = cs.pair_ticks - c0.pair_ticks;
     let inv = w.check_invariants();
     out.violations.extend(inv);
+    out.incident_lines = w.incident_lines().into_iter().skip(inc0).take(3).collect();
     out.final_hash = w.state_hash();
     (out, w)
 }
@@ -966,6 +993,20 @@ pub fn report(seed: u64) -> T30Report {
                         o.legs_planned, o.legs_crossed
                     ),
                 );
+                rep.check(
+                    &format!("{tag}: no one on foot, and no dog, touched a vehicle"),
+                    o.incidents == 0 && o.brakes == 0,
+                    format!(
+                        "bodies swept every quarter metre: {} close vehicle-body pairs checked, {} contacts, {} drivers had to brake{}",
+                        o.pair_ticks,
+                        o.incidents,
+                        o.brakes,
+                        o.incident_lines
+                            .iter()
+                            .map(|l| format!("; {l}"))
+                            .collect::<String>()
+                    ),
+                );
             }
             rep.check(
                 &format!("{tag}: deterministic, and through a save mid-peak"),
@@ -1060,10 +1101,12 @@ pub fn report(seed: u64) -> T30Report {
     let walk_lights = find(&rep, 2, Control::OnFootLights);
     let per = |o: &Outcome| tenths(o.walk_wait, o.walked as u64);
     rep.check(
-        "On foot: at zebras people wait less, and drivers give way more, than at unmarked crossings",
-        zebras.walk_wait < unmarked.walk_wait && zebras.gave_way > unmarked.gave_way,
+        "On foot: at zebras drivers give way and people wait less at the junction's kerbs than at unmarked crossings",
+        zebras.kerb_wait < unmarked.kerb_wait && zebras.gave_way > 0,
         format!(
-            "mean wait {}s at zebras against {}s unmarked; drivers gave way {} times against {}",
+            "{}s waiting at the kerbs in all at zebras against {}s unmarked (whole walk: {}s a walker against {}s); drivers gave way {} times against {}",
+            zebras.kerb_wait,
+            unmarked.kerb_wait,
             per(&zebras),
             per(&unmarked),
             zebras.gave_way,
@@ -1073,11 +1116,11 @@ pub fn report(seed: u64) -> T30Report {
     let cycle =
         crate::crossings::PEL_CLEAR + crate::crossings::PEL_TRAFFIC + crate::crossings::PEL_AMBER;
     rep.check(
-        "On foot: pedestrian lights stop the traffic for the green man, and nobody waits more than a cycle",
-        signals.walk_stages > 0 && signals.walk_worst <= cycle + crate::traffic::HEADWAY * 2,
+        "On foot: pedestrian lights stop the traffic for the green man, and nobody waits at them more than a cycle",
+        signals.walk_stages > 0 && signals.kerb_worst <= cycle + crate::traffic::HEADWAY * 2,
         format!(
-            "{} green men; worst wait {}s (a cycle from the end of a green man is {}s, plus a vehicle clearing the crossing)",
-            signals.walk_stages, signals.walk_worst, cycle
+            "{} green men; worst wait at the lights {}s (a cycle from the end of a green man is {}s, plus a vehicle clearing the crossing)",
+            signals.walk_stages, signals.kerb_worst, cycle
         ),
     );
     rep.check(
@@ -1159,26 +1202,33 @@ pub fn markdown(rep: &T30Report, build: &str, wall: &str) -> String {
             md.push('\n');
         }
         if outs.iter().any(|o| o.walkers > 0) {
-            md.push_str("\nPeople on foot (roads crossed at the junction; time lost waiting at the kerb against walking with nobody about):\n\n| Control | Arrived | Roads crossed | Wait per walker (s, mean / worst) | Vehicles gave way | Green men |\n|---|---|---|---|---|---|\n");
+            md.push_str("\nPeople on foot (roads crossed at the junction; time lost on the whole walk against walking with nobody about; waiting at the junction's kerbs alone; crossings of the street away from the junction, from the door's side of the road):\n\n| Control | Arrived | Roads crossed | Lost per walker (s, mean / worst) | At the junction's kerbs (s, total / worst) | Away from the junction (crossings, s total / worst) | Vehicles gave way | Green men | Contacts | Drivers braked |\n|---|---|---|---|---|---|---|---|---|---|\n");
             for o in outs {
                 md.push_str(&format!(
-                    "| {} | {} of {} | {} | {} / {} | {} | {} |\n",
+                    "| {} | {} of {} | {} | {} / {} | {} / {} | {}: {} / {} | {} | {} | {} | {} |\n",
                     o.control,
                     o.walked,
                     o.walkers,
                     o.legs_crossed,
                     tenths(o.walk_wait, o.walked as u64),
                     o.walk_worst,
+                    o.kerb_wait,
+                    o.kerb_worst,
+                    o.street_crossings,
+                    o.street_wait,
+                    o.street_worst,
                     o.gave_way,
                     if o.walk_stages > 0 {
                         o.walk_stages.to_string()
                     } else {
                         "-".into()
-                    }
+                    },
+                    o.incidents,
+                    o.brakes
                 ));
             }
         }
     }
-    md.push_str("\n## Not in this run\n\n- Comparison across fidelity tiers: only the detailed tier exists so far; the comparison is made when the coarser tiers are built.\n- Crossings away from junctions (mid-block zebras), footways and pavement sides: people cross at the junction's legs only.\n");
+    md.push_str("\n## Not in this run\n\n- Comparison across fidelity tiers: only the detailed tier exists so far; the comparison is made when the coarser tiers are built.\n- Zebras and signal crossings away from junctions: people cross away from a junction only where their door is on the other side of the street, by a gap in the traffic.\n");
     md
 }

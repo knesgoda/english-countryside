@@ -351,6 +351,7 @@ impl World {
             shop_list: 0,
             replans: 0,
         });
+        self.maybe_dog(hid);
         self.transfer(
             Ledger::Money,
             Account::External,

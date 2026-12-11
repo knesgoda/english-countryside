@@ -3,12 +3,15 @@
 
 pub mod acceptance;
 pub mod blank;
+pub mod bodies;
 pub mod bus;
 pub mod construction;
+pub mod contact;
 pub mod content;
 pub mod crossings;
 pub mod daily;
 pub mod diag;
+pub mod dogs;
 pub mod economy;
 pub mod fixture;
 pub mod folk;
@@ -22,6 +25,7 @@ pub mod settlement;
 pub mod t05;
 pub mod t07;
 pub mod t30;
+pub mod t31;
 pub mod town;
 pub mod traffic;
 pub mod transport;
