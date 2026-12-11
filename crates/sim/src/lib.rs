@@ -23,6 +23,7 @@ pub mod t07;
 pub mod town;
 pub mod traffic;
 pub mod transport;
+pub mod turns;
 pub mod world;
 
 pub use diag::{DeliveryState, Diagnosis};

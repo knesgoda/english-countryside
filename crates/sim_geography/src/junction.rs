@@ -45,6 +45,16 @@ pub enum Turn {
 }
 persist_unit_enum!(Turn { Left = 0, Straight = 1, Right = 2 });
 
+impl Turn {
+    pub fn label(self) -> &'static str {
+        match self {
+            Turn::Left => "left",
+            Turn::Straight => "straight on",
+            Turn::Right => "right",
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CrossingKind {
     /// Lawful uncontrolled crossing (no markings).
@@ -514,8 +524,40 @@ impl Junctions {
         ))
     }
 
+    /// Allow or ban one turn. At least one way out of every approach stays
+    /// allowed (a vehicle cannot turn back at the stop line).
+    pub fn set_allowed(&mut self, m: MovementId, allowed: bool) -> Result<String, String> {
+        let mv = self
+            .movements
+            .get(m.index())
+            .filter(|x| !x.removed)
+            .ok_or_else(|| format!("{m} is not a current turn"))?
+            .clone();
+        if mv.allowed == allowed {
+            return Err(format!(
+                "that turn is already {}",
+                if allowed { "allowed" } else { "banned" }
+            ));
+        }
+        if !allowed
+            && !self
+                .live_movements(mv.junction)
+                .any(|x| x.from == mv.from && x.id != m && x.allowed)
+        {
+            return Err("that is the last way out of this approach".into());
+        }
+        self.movements[m.index()].allowed = allowed;
+        self.junctions[mv.junction.index()].manual = true;
+        Ok(format!(
+            "{} turn {} at {}",
+            mv.turn.label(),
+            if allowed { "allowed" } else { "banned" },
+            mv.junction
+        ))
+    }
+
     /// Back to automatic defaults: main-road priority, Give Way elsewhere,
-    /// unmarked crossings.
+    /// unmarked crossings, every turn allowed.
     pub fn reset(&mut self, j: JunctionId) -> Result<String, String> {
         if self.junctions.get(j.index()).is_none_or(|x| x.removed) {
             return Err(format!("{j} is not a current junction"));
@@ -524,6 +566,9 @@ impl Junctions {
         self.set_defaults(j);
         for c in self.crossings.iter_mut().filter(|c| c.junction == j) {
             c.kind = CrossingKind::Unmarked;
+        }
+        for m in self.movements.iter_mut().filter(|m| m.junction == j) {
+            m.allowed = true;
         }
         Ok(format!("{j} reset to automatic controls"))
     }

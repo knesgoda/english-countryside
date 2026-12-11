@@ -330,6 +330,7 @@ impl World {
             // Saves from before junction records: derive them from the graph.
             w.refresh_junctions();
         }
+        w.sync_turn_bans();
         Ok(w)
     }
 

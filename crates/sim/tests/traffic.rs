@@ -910,3 +910,200 @@ fn a_new_signal_plan_while_traffic_waits_takes_effect_safely() {
     run_home_free(&mut w, &all, region);
     healthy(&w);
 }
+
+/// The movement at `j` from approach `from` to approach `to`.
+fn movement(w: &World, j: JunctionId, from: ApproachId, to: ApproachId) -> MovementId {
+    w.junctions
+        .live_movements(j)
+        .find(|m| m.from == from && m.to == to)
+        .unwrap()
+        .id
+}
+
+/// Main Street towards the towns (the east arm) at `j`.
+fn approach_east(w: &World, j: JunctionId) -> ApproachId {
+    *w.junctions.junctions[j.index()]
+        .approaches
+        .iter()
+        .find(|a| w.junctions.approach(**a).dir.0 > 900)
+        .unwrap()
+}
+
+/// A lane from the far end of Brook Lane round to Main Street at x = -60,
+/// so the lane has a second way out. Returns the junction it makes.
+fn loop_lane(w: &mut World) -> JunctionId {
+    for (a, b) in [((-100, -150), (-60, -150)), ((-60, -150), (-60, 0))] {
+        w.submit(Command::BuildRoad {
+            a: m(a.0, a.1),
+            b: m(b.0, b.1),
+            kind: EdgeKind::Street,
+            bend: None,
+            raised: false,
+        })
+        .expect("the loop lane");
+    }
+    let node = w
+        .graph
+        .nodes
+        .iter()
+        .find(|n| n.pos == m(-60, 0))
+        .unwrap()
+        .id;
+    w.junctions
+        .junction_at(node)
+        .expect("a T-junction at -60")
+        .id
+}
+
+fn passes(w: &World, r: ResidentId, j: JunctionId) -> bool {
+    let ResState::Driving(t) = &w.resident(r).state else {
+        panic!("not driving")
+    };
+    let node = w.junctions.junctions[j.index()].node;
+    t.route.nodes.contains(&node)
+}
+
+fn makes_turn(w: &World, r: ResidentId, mv: MovementId) -> bool {
+    let ResState::Driving(t) = &w.resident(r).state else {
+        panic!("not driving")
+    };
+    let m = &w.junctions.movements[mv.index()];
+    let node = w.junctions.junctions[m.junction.index()].node;
+    let (ein, eout) = (
+        w.junctions.approach(m.from).edge,
+        w.junctions.approach(m.to).edge,
+    );
+    (1..t.route.nodes.len() - 1).any(|k| {
+        t.route.nodes[k] == node && t.route.edges[k - 1] == ein && t.route.edges[k] == eout
+    })
+}
+
+#[test]
+fn a_banned_turn_is_driven_around() {
+    let Tee {
+        mut w,
+        j,
+        side,
+        region,
+        ..
+    } = tee(79);
+    let k = loop_lane(&mut w);
+    let ann = side[0];
+    let right = movement(&w, j, lane_approach(&w, j), approach_east(&w, j));
+    assert_eq!(w.junctions.movements[right.index()].turn, Turn::Right);
+    // Before the ban she turns right out of the lane.
+    let mut c = w.clone();
+    c.drive_now(ann, region).unwrap();
+    assert!(makes_turn(&c, ann, right));
+    let direct = alone_arrival(&w, ann, region) - w.tick;
+    // No right turn out of Brook Lane: she goes round by the new lane.
+    w.submit(Command::SetTurnAllowed {
+        movement: right,
+        allowed: false,
+    })
+    .unwrap();
+    let t0 = w.tick;
+    w.drive_now(ann, region).unwrap();
+    assert!(!makes_turn(&w, ann, right));
+    assert!(passes(&w, ann, k));
+    let got = run_home_free(&mut w, &[ann], region);
+    assert!(got[0] > t0 + direct, "the way round is longer");
+    // The ban is kept in the save, and routing still honours it after loading.
+    let mut back = World::load_string(&w.save_string()).unwrap();
+    assert_eq!(back.graph.turn_bans, w.graph.turn_bans);
+    assert!(!back.graph.turn_bans.is_empty());
+    let home = back.resident(ann).home;
+    back.drive_now(ann, home).unwrap();
+    // Reset lifts it.
+    w.submit(Command::ResetJunction { junction: j }).unwrap();
+    assert!(w.graph.turn_bans.is_empty());
+    assert!(w.junctions.movements[right.index()].allowed);
+    healthy(&w);
+}
+
+#[test]
+fn a_driver_on_the_way_takes_another_way_when_their_turn_is_banned() {
+    let Tee {
+        mut w,
+        j,
+        side,
+        region,
+        ..
+    } = tee(83);
+    let k = loop_lane(&mut w);
+    let (ann, bea) = (side[0], side[1]);
+    let right = movement(&w, j, lane_approach(&w, j), approach_east(&w, j));
+    // Bea is already driving up the lane; Ann is walking out to her car.
+    w.drive_now(bea, region).unwrap();
+    let line = line_tick(&w, bea, j);
+    run_checked(&mut w, line - 10);
+    w.drive_now(ann, region).unwrap();
+    run_checked(&mut w, line - 2);
+    assert!(makes_turn(&w, ann, right) && makes_turn(&w, bea, right));
+    // Bea is nearly at the junction: with no turning back on the road, the
+    // ban would leave her no way on, so it is refused, with the reason.
+    let e = w
+        .submit(Command::SetTurnAllowed {
+            movement: right,
+            allowed: false,
+        })
+        .unwrap_err();
+    assert!(e.contains("Bea Reed1's car would have no way on"), "{e}");
+    assert!(w.graph.turn_bans.is_empty());
+    // Once she has turned, the ban goes in; Ann, not yet in her car, sets
+    // off the other way round.
+    let t = w.tick + 5;
+    run_checked(&mut w, t);
+    let before = w.resident_pos_at(ann, w.tick);
+    w.submit(Command::SetTurnAllowed {
+        movement: right,
+        allowed: false,
+    })
+    .unwrap();
+    assert!(!makes_turn(&w, ann, right));
+    assert!(passes(&w, ann, k));
+    assert!(makes_turn(&w, bea, right), "Bea had passed the stop line");
+    // Same place: the way so far is unchanged.
+    assert_eq!(w.resident_pos_at(ann, w.tick), before);
+    assert!(w.resident(ann).last_note.contains("banned"));
+    run_home_free(&mut w, &[ann, bea], region);
+    healthy(&w);
+}
+
+#[test]
+fn a_ban_that_would_cut_a_home_off_is_refused() {
+    let Tee {
+        mut w, j, region, ..
+    } = tee(89);
+    let lane = lane_approach(&w, j);
+    let right = movement(&w, j, lane, approach_east(&w, j));
+    let left = movement(&w, j, lane, approach_main(&w, j));
+    // With no other way out of Brook Lane, its homes would be cut off.
+    let e = w
+        .submit(Command::SetTurnAllowed {
+            movement: right,
+            allowed: false,
+        })
+        .unwrap_err();
+    assert!(e.contains("no way to the towns by car"), "{e}");
+    assert!(w.junctions.movements[right.index()].allowed);
+    assert!(w.graph.turn_bans.is_empty());
+    // Banning the left turn is fine (they never need it).
+    w.submit(Command::SetTurnAllowed {
+        movement: left,
+        allowed: false,
+    })
+    .unwrap();
+    let _ = region;
+    // With the loop lane, the right turn could go, but not both: a vehicle
+    // cannot turn back at the stop line.
+    loop_lane(&mut w);
+    let e = w
+        .submit(Command::SetTurnAllowed {
+            movement: right,
+            allowed: false,
+        })
+        .unwrap_err();
+    assert!(e.contains("last way out"), "{e}");
+    healthy(&w);
+}

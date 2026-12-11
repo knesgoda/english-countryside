@@ -349,6 +349,12 @@ pub enum Command {
         junction: JunctionId,
         on: bool,
     },
+    /// Junction controls: allow or ban one turn (movement). Vehicles route
+    /// around a banned turn.
+    SetTurnAllowed {
+        movement: MovementId,
+        allowed: bool,
+    },
     /// Junction controls: the signal plan (shortest and longest green, in
     /// seconds) at a junction with lights.
     SetSignalPlan {
@@ -445,6 +451,11 @@ impl Persist for Command {
                 e.put(junction);
                 e.bool(*on)
             }
+            Command::SetTurnAllowed { movement, allowed } => {
+                e.tag("turn");
+                e.put(movement);
+                e.bool(*allowed)
+            }
             Command::SetSignalPlan {
                 junction,
                 min_green,
@@ -523,6 +534,10 @@ impl Persist for Command {
             "jlights" => Command::SetJunctionLights {
                 junction: d.get()?,
                 on: d.bool()?,
+            },
+            "turn" => Command::SetTurnAllowed {
+                movement: d.get()?,
+                allowed: d.bool()?,
             },
             "jplan" => Command::SetSignalPlan {
                 junction: d.get()?,
@@ -790,10 +805,12 @@ impl World {
                 let r = self.junctions.reset(*junction);
                 if r.is_ok() {
                     self.lights_off(*junction);
+                    self.sync_turn_bans();
                 }
                 r
             }
             Command::SetJunctionLights { junction, on } => self.cmd_set_lights(*junction, *on),
+            Command::SetTurnAllowed { movement, allowed } => self.cmd_set_turn(*movement, *allowed),
             Command::SetSignalPlan {
                 junction,
                 min_green,
@@ -929,6 +946,7 @@ impl World {
         let mut j = std::mem::take(&mut self.junctions);
         j.refresh(&self.graph);
         self.junctions = j;
+        self.sync_turn_bans();
     }
 
     /// Hash of the canonical save encoding. Equal hashes mean equal state.
@@ -1010,6 +1028,9 @@ pub fn command_label(c: &Command) -> String {
         }
         Command::SetCrossing { crossing, kind } => format!("set {crossing} to {kind:?}"),
         Command::ResetJunction { junction } => format!("reset {junction}"),
+        Command::SetTurnAllowed { movement, allowed } => {
+            format!("{} {movement}", if *allowed { "allow" } else { "ban" })
+        }
         Command::SetSignalPlan {
             junction,
             min_green,
