@@ -1,5 +1,12 @@
 # Status
 
+## G1 decisions (11 December): every recommendation accepted
+
+Kevin accepted all 13 recommendations in the G1 review pack. They are recorded, with where each
+lands in the build, in `docs/decisions/G1_decisions.md`; the engine choice (our own sim in Rust,
+Bevy as a replaceable renderer, replaced only on a measured bar) is `docs/decisions/ADR-0001-engine.md`.
+G1 stays open for the T-11 playtest with fresh players and Kevin's call.
+
 ## Section 22: flood water into buildings (SYS-13 part 3, T-09 part 5): merged to main (PR #23)
 
 Branch `water/buildings`. Design, numbers, sources, limits and evidence: `docs/sections/sys13_flood_harm.md`.
@@ -534,8 +541,8 @@ Updated 2026-12-10. Owner of production code: Claude. Decisions: Kevin.
 
 ## Open questions for Kevin
 
-1. PRD v0.18 still names Godot 4 and GDScript in SYS-05 and ADR-01/02. This code follows the founder
-   direction of Rust on Bevy. Should the PRD text be updated, or is an ADR enough?
+1. Answered (G1 decision 12, 11 December): an ADR is enough until the renderer trial ends; see
+   `docs/decisions/ADR-0001-engine.md`. All 13 G1 answers: `docs/decisions/G1_decisions.md`.
 2. Bevy 0.20.1 is the only third-party dependency. The sim is std-only, including the save format.
    OK to keep it that way until a measured reason appears?
 3. Mac benchmarks need Rust installed on the Mac (rustup). Approve installing it, or install it yourself?
