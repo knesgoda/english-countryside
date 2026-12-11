@@ -151,6 +151,10 @@ fn chunks(w: &World) -> Vec<(&'static str, String)> {
         e.nl();
         out.push(("dogs", e.finish()));
     }
+    // Optional: only worlds split into districts (T-28).
+    if w.partitions.cell_mm != 0 {
+        out.push(("districts", crate::partition::save_chunk(w)));
+    }
     out
 }
 
@@ -181,6 +185,20 @@ impl World {
             head.push_str(body);
         }
         head
+    }
+
+    /// Hash of the canonical save with some chunks left out: for comparing
+    /// what the simulation did between worlds that differ only in
+    /// bookkeeping (districts) and in the commands that set it up.
+    pub fn hash_without(&self, skip: &[&str]) -> u64 {
+        let mut h = StateHasher::new();
+        for (name, body) in chunks(self) {
+            if !skip.contains(&name) {
+                h.write(name.as_bytes());
+                h.write(body.as_bytes());
+            }
+        }
+        h.finish()
     }
 
     /// Load any supported save version.
@@ -319,6 +337,10 @@ impl World {
             Some(body) => Dec::new(body).vec()?,
             None => Vec::new(),
         };
+        let (partitions, district_checks) = match bodies.get("districts") {
+            Some(body) => crate::partition::load_chunk(body)?,
+            None => (Default::default(), vec![]),
+        };
         let mut w = World {
             seed,
             tick,
@@ -353,6 +375,7 @@ impl World {
             walkers,
             contact,
             dogs,
+            partitions,
             trace: Vec::new(),
             trace_enabled: false,
             rejected_motion: 0,
@@ -383,6 +406,10 @@ impl World {
             // Section 9 saves: walks are laid out on the ground again.
             w.walkers_from_section9_save();
         }
+        crate::partition::check_digests(&w, &district_checks)?;
+        // Look at everyone from the tick the save was made, not from
+        // whenever the next event happens to be.
+        w.partitions_after_load();
         if had_walkers && w.walkers.tracking && !bodies.contains_key("contact") {
             // Vehicles were already about: contact is checked from now on.
             w.contact.swept_to = w.tick;

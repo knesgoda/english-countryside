@@ -8,6 +8,7 @@
 //!   ec-headless t07 [--out DIR]
 //!   ec-headless t22 [--out DIR]
 //!   ec-headless t11 [--out DIR]     T-11 G1 first-session playtest rehearsal
+//!   ec-headless t28 [--out DIR]     T-28 G1 travel between districts
 //!   ec-headless life [--years N] [--out DIR]
 
 use ec_sim::acceptance;
@@ -65,6 +66,7 @@ fn main() -> ExitCode {
         Some("t31") => t31_cmd(&out),
         Some("t22") => t22_cmd(&out),
         Some("t11") => t11_cmd(&out),
+        Some("t28") => t28_cmd(&out),
         Some("t04") => t04_cmd(&out),
         Some("life") => {
             let years: u64 = arg(&args, "--years")
@@ -87,7 +89,7 @@ fn main() -> ExitCode {
             ladder_cmd(&out, &sizes)
         }
         _ => {
-            eprintln!("usage: ec-headless acceptance | t04 | t05 | t07 | t11 | t22 | t30 | t31 | life [--years N] | bench [--days N] | ladder [--sizes A,B] [--out DIR]");
+            eprintln!("usage: ec-headless acceptance | t04 | t05 | t07 | t11 | t22 | t28 | t30 | t31 | life [--years N] | bench [--days N] | ladder [--sizes A,B] [--out DIR]");
             ExitCode::from(2)
         }
     }
@@ -265,6 +267,25 @@ fn t11_cmd(out: &Path) -> ExitCode {
         println!("{} {}", if c.pass { "PASS" } else { "FAIL" }, c.name);
     }
     if rep.checks.iter().all(|c| c.pass) {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
+}
+
+fn t28_cmd(out: &Path) -> ExitCode {
+    use ec_sim::t28;
+    let t0 = Instant::now();
+    let rep = t28::run();
+    let wall = format!("{:.2?}", t0.elapsed());
+    let md = t28::markdown(&rep, &build_id(), &wall);
+    let path = out.join("t28_report.md");
+    fs::write(&path, &md).expect("write T-28 report");
+    println!("Wrote {}", path.display());
+    for c in &rep.checks {
+        println!("{} {}", if c.pass { "PASS" } else { "FAIL" }, c.name);
+    }
+    if rep.all_pass() {
         ExitCode::SUCCESS
     } else {
         ExitCode::FAILURE

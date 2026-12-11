@@ -41,6 +41,7 @@ cargo run --release -p ec_game -- --blank          # build a village from a blan
 cargo run --release -p ec_game -- --families       # start in a small village where four families live
 cargo run --release -p ec_game -- --playtest management   # T-11 first-session playtest (or: creative); see docs/playtest/T-11_G1_kit.md
 cargo run --release -p ec_headless -- t11          # T-11 scripted rehearsal of both presets (out/t11_report.md, records, saves)
+cargo run --release -p ec_headless -- t28          # T-28 people crossing between districts in the paired worlds (out/t28_report.md)
 EC_LOAD=out/life_town.ecsave cargo run --release -p ec_game   # open the ten-year town from the life report
 cargo run --release -p ec_game -- --bench-frames   # fixed camera route, 1920x1080, no vsync
 ```
@@ -86,6 +87,7 @@ placement, recovery time and rejected attempts.
 - People, dogs and vehicles in the same space (Section 10, SYS-27): `evidence/sys27_contact/t31_report.md` (T-31, 12 checks) and its saves, `crates/sim/tests/contact.rs`, and `evidence/sys27_contact_room_to_stop.png`, `sys27_contact_harmless.png`, `sys27_contact_dog.png`.
 - Shops with homes above, timed stairs and mid-trip replay (Section 11, T-22 and T-04 G1): `evidence/g1_paired/t22_report.md` (20 checks), `evidence/g1_paired/t04_report.md` (7 checks) and the village saves, `crates/sim/tests/structure.rs`, and `evidence/g1_paired/stairs_inspector.png`.
 
+- Real travel between districts (Section 12, T-28 G1): `evidence/t28/t28_report.md` (37 checks), `crates/sim/tests/districts.rs`, `docs/sections/t28_districts.md`.
 - First-session playtest (T-11 G1): `evidence/t11/` (rehearsal report, 23 checks; the session records both presets would write; `playtest_start.png`, `playtest_delivery_held.png`, `playtest_follow_cart.png`), `crates/sim/tests/playtest.rs`.
 
 See `docs/STATUS.md` for what is done, what is not and the open questions.
