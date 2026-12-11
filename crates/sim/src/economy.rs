@@ -1429,7 +1429,10 @@ impl World {
             return vec![];
         }
         let p = &self.finance.parish;
-        let mut out = vec![format!("Parish account: {}", money(p.cash_p))];
+        let mut out = vec![format!(
+            "Parish account: {}",
+            crate::works::pounds(p.cash_p)
+        )];
         let w = if self.finance.paydays > 0 {
             &p.last_week
         } else {
@@ -1438,24 +1441,27 @@ impl World {
         if self.finance.paydays > 0 {
             out.push(format!(
                 "Last week in: rent {}, council tax {}, business rates {}, education grant {}",
-                money(w.rent_p),
-                money(w.council_tax_p),
-                money(w.rates_p),
-                money(w.grant_p)
+                crate::works::pounds(w.rent_p),
+                crate::works::pounds(w.council_tax_p),
+                crate::works::pounds(w.rates_p),
+                crate::works::pounds(w.grant_p)
             ));
             out.push(format!(
                 "Last week out: school wages {}, road upkeep {}",
-                money(w.school_wages_p),
-                money(w.upkeep_p)
+                crate::works::pounds(w.school_wages_p),
+                crate::works::pounds(w.upkeep_p)
             ));
             if w.arrears_p > 0 {
                 out.push(format!(
                     "Unpaid rent and tax last week: {}",
-                    money(w.arrears_p)
+                    crate::works::pounds(w.arrears_p)
                 ));
             }
             if w.upkeep_short_p > 0 {
-                out.push(format!("Road upkeep deferred: {}", money(w.upkeep_short_p)));
+                out.push(format!(
+                    "Road upkeep deferred: {}",
+                    crate::works::pounds(w.upkeep_short_p)
+                ));
             }
         } else {
             out.push("First payday is Friday at 18:00".into());

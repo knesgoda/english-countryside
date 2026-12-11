@@ -285,7 +285,7 @@ impl World {
             return Err(why);
         }
         Ok(match q {
-            Some(q) => format!("{msg}; would cost {}", crate::economy::money(q.p)),
+            Some(q) => format!("{msg}; {}", self.works_price_note(q.p)),
             None => msg,
         })
     }

@@ -74,6 +74,7 @@ fn main() -> ExitCode {
         Some("t09c") => t09c_cmd(&out),
         Some("t09d") => t09d_cmd(&out),
         Some("t09e") => t09e_cmd(&out),
+        Some("works") => works_cmd(&out),
         Some("t22") => t22_cmd(&out),
         Some("t11") => t11_cmd(&out),
         Some("t28") => t28_cmd(&out),
@@ -100,7 +101,7 @@ fn main() -> ExitCode {
             ladder_cmd(&out, &sizes)
         }
         _ => {
-            eprintln!("usage: ec-headless acceptance | t04 | t05 | t07 | t11 | t22 | t28 | gp | t30 | t31 | t31g2 | t31g2b | t31g2c | t31g2d | t09 | t09b | t09c | t09d | t09e | life [--years N] | bench [--days N] | ladder [--sizes A,B] [--out DIR]");
+            eprintln!("usage: ec-headless acceptance | t04 | t05 | t07 | t11 | t22 | t28 | gp | t30 | t31 | t31g2 | t31g2b | t31g2c | t31g2d | t09 | t09b | t09c | t09d | t09e | works | life [--years N] | bench [--days N] | ladder [--sizes A,B] [--out DIR]");
             ExitCode::from(2)
         }
     }
@@ -557,6 +558,29 @@ fn t09e_cmd(out: &Path) -> ExitCode {
     for (slug, _, save) in &rep.snaps {
         let p = out.join(format!("t09e_{slug}.ecsave"));
         fs::write(&p, save).expect("write T-09 part 5 save");
+    }
+    for c in &rep.checks {
+        println!("{} {}", if c.pass { "PASS" } else { "FAIL" }, c.name);
+    }
+    if rep.all_pass() {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
+}
+
+fn works_cmd(out: &Path) -> ExitCode {
+    use ec_sim::works_report as wr;
+    let t0 = Instant::now();
+    let rep = wr::run();
+    let wall = format!("{:.2?}", t0.elapsed());
+    let md = wr::markdown(&rep, &build_id(), &wall);
+    let path = out.join("works_report.md");
+    fs::write(&path, &md).expect("write Section 24 report");
+    println!("Wrote {}", path.display());
+    for (slug, _, save) in &rep.snaps {
+        let p = out.join(format!("works_{slug}.ecsave"));
+        fs::write(&p, save).expect("write Section 24 save");
     }
     for c in &rep.checks {
         println!("{} {}", if c.pass { "PASS" } else { "FAIL" }, c.name);

@@ -259,6 +259,19 @@ pub fn run(out_dir: PathBuf, start: Start) {
             eprintln!("brook: {e}");
         }
         let _ = w.submit(Command::SetFloodHarm { on: true });
+        // Building costs money (G1 decision 3): in Management the parish
+        // pays for its public works from a county start-up grant and the
+        // builders' levy; `--creative` keeps them free (an explicit
+        // subsidy pays).
+        let creative = std::env::args().any(|a| a == "--creative");
+        let _ = w.submit(Command::SetPublicWorks {
+            mode: if creative {
+                ec_sim::works::WorksMode::Creative
+            } else {
+                ec_sim::works::WorksMode::Management
+            },
+            grant_p: ec_sim::works::START_GRANT_P,
+        });
     }
     if !loaded && recording.is_none() {
         w.run_until(w.tick.max(at(1, 7, 0)));
@@ -939,11 +952,21 @@ fn input(
             (Tool::Bulldoze, Some(_)) => v.hover_road.map(|r| removal_text(&v.w, r)),
             (Tool::Building(i), Some(c)) => {
                 let p = v.w.preview_building(v.defs[i].id, c, v.rot);
+                let mut money = String::new();
+                if p.cost_p > 0 {
+                    money.push_str(&format!("; {}", v.w.works_price_note(p.cost_p)));
+                }
+                if p.levy_p > 0 {
+                    money.push_str(&format!(
+                        "; its builder pays the parish {} levy",
+                        ec_sim::works::pounds(p.levy_p)
+                    ));
+                }
                 Some(if p.ok {
                     Ok(if p.warnings.is_empty() {
-                        "fits here".to_string()
+                        format!("fits here{money}")
                     } else {
-                        format!("fits, but {}", p.warnings.join("; "))
+                        format!("fits, but {}{money}", p.warnings.join("; "))
                     })
                 } else {
                     Err(p.reason.unwrap_or_default())
@@ -1448,7 +1471,11 @@ fn junction_keys(keys: &ButtonInput<KeyCode>, v: &mut Village) {
             };
             let r = v.w.submit(Command::SetCrossing { crossing, kind });
             let m = match r {
-                Ok(_) => format!("{arm}: {} crossing", crossing_label(kind)),
+                Ok(m) => format!(
+                    "{arm}: {} crossing{}",
+                    crossing_label(kind),
+                    ec_sim::works::tail(&m)
+                ),
                 Err(e) => format!("Not changed: {e}"),
             };
             v.msg(m);
@@ -1461,7 +1488,10 @@ fn junction_keys(keys: &ButtonInput<KeyCode>, v: &mut Village) {
             on,
         });
         let m = match r {
-            Ok(_) if on => "Traffic lights on: each arm has green in turn".to_string(),
+            Ok(m) if on => format!(
+                "Traffic lights on: each arm has green in turn{}",
+                ec_sim::works::tail(&m)
+            ),
             Ok(_) => "Traffic lights off: the signs apply".to_string(),
             Err(e) => format!("Not changed: {e}"),
         };
@@ -2982,6 +3012,10 @@ fn junction_text(w: &SimWorld, j: u32, arm: usize, turn: usize) -> String {
             s.push_str(&l);
             s.push('\n');
         }
+    }
+    if let Some(l) = w.works_price_line() {
+        s.push_str(&l);
+        s.push('\n');
     }
     s.push_str("Tab next arm   G sign   Z crossing   T automatic\nL lights on/off   K signal plan   M pick a turn   Y ban/allow it\n");
     s

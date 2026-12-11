@@ -50,7 +50,6 @@
 //! nothing. Removing a road refunds nothing and costs nothing.
 
 use crate::content::{self, BuildingDef};
-use crate::economy::money;
 use crate::geo::{CrossingKind, EdgeKind, Graph};
 use crate::model::*;
 use crate::world::{Command, World};
@@ -104,7 +103,7 @@ pub const LEVY_SHOP_P_PER_M2: i64 = 7_377;
 /// The county's start-up grant to a new parish going over to Management
 /// (pence): a game figure, about what a first street, a school, a surgery
 /// and a bus stop cost (a G2 balance question).
-pub const START_GRANT_P: i64 = 250_000_000;
+pub const START_GRANT_P: i64 = 300_000_000;
 
 /// The parish's public works money for a period.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -209,6 +208,25 @@ pub fn tail(msg: &str) -> &str {
     msg.find("; public works ")
         .or_else(|| msg.find("; levy "))
         .map_or("", |i| &msg[i..])
+}
+
+/// Money for people: "£2,500,000" or "£14,163.84".
+pub fn pounds(p: i64) -> String {
+    let sign = if p < 0 { "-" } else { "" };
+    let a = p.abs();
+    let whole = (a / 100).to_string();
+    let mut out = String::new();
+    for (i, ch) in whole.chars().enumerate() {
+        if i > 0 && (whole.len() - i).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(ch);
+    }
+    if a % 100 == 0 {
+        format!("{sign}£{out}")
+    } else {
+        format!("{sign}£{out}.{:02}", a % 100)
+    }
 }
 
 fn kind_bit(k: CrossingKind) -> u32 {
@@ -403,7 +421,7 @@ impl World {
                     (SIGNAL_CROSSING_P, "signal-controlled crossing")
                 };
                 Some(Quote {
-                    what: format!("{word} at {}", x.junction),
+                    what: format!("{word} at {}", self.junction_name(x.junction)),
                     p,
                     lights: None,
                     crossing: Some((*crossing, bit)),
@@ -414,7 +432,7 @@ impl World {
                     return None;
                 }
                 Some(Quote {
-                    what: format!("traffic lights at {junction}"),
+                    what: format!("traffic lights at {}", self.junction_name(*junction)),
                     p: JUNCTION_LIGHTS_P,
                     lights: Some(*junction),
                     crossing: None,
@@ -422,6 +440,54 @@ impl World {
             }
             _ => None,
         }
+    }
+
+    /// "the junction of Road 1 and Road 2"
+    pub fn junction_name(&self, j: JunctionId) -> String {
+        let mut names: Vec<String> = Vec::new();
+        for a in &self.junctions.junctions[j.index()].approaches {
+            let n = self.approach_name(*a);
+            if !names.contains(&n) {
+                names.push(n);
+            }
+        }
+        names.sort();
+        match names.split_last() {
+            None => format!("{j}"),
+            Some((last, [])) => format!("the end of {last}"),
+            Some((last, rest)) => format!("the junction of {} and {last}", rest.join(", ")),
+        }
+    }
+
+    /// "would cost £X" for a preview, saying who pays.
+    pub fn works_price_note(&self, p: i64) -> String {
+        match self.works.mode {
+            WorksMode::Creative => {
+                format!("would cost {}, paid by the Creative subsidy", pounds(p))
+            }
+            _ => format!(
+                "would cost {} (the parish has {})",
+                pounds(p),
+                pounds(self.balance(Account::Parish))
+            ),
+        }
+    }
+
+    /// The junction panel's price line, with public works on.
+    pub fn works_price_line(&self) -> Option<String> {
+        if self.works.mode == WorksMode::Off {
+            return None;
+        }
+        Some(format!(
+            "Prices: zebra {}, signal crossing {}, traffic lights {} (once fitted, free to put back){}",
+            pounds(ZEBRA_P),
+            pounds(SIGNAL_CROSSING_P),
+            pounds(JUNCTION_LIGHTS_P),
+            match self.works.mode {
+                WorksMode::Creative => "; Creative: paid by the subsidy".to_string(),
+                _ => format!("; the parish has {}", pounds(self.balance(Account::Parish))),
+            }
+        ))
     }
 
     /// Why a priced command cannot go ahead: the parish cannot afford it
@@ -433,8 +499,8 @@ impl World {
             format!(
                 "the parish cannot afford it: {} costs {} and the parish has {}",
                 q.what,
-                money(q.p),
-                money(has)
+                pounds(q.p),
+                pounds(has)
             )
         })
     }
@@ -477,8 +543,8 @@ impl World {
                 });
                 return format!(
                     "; levy {} paid to the parish by the builder (parish now {})",
-                    money(got),
-                    money(self.balance(Account::Parish))
+                    pounds(got),
+                    pounds(self.balance(Account::Parish))
                 );
             }
         }
@@ -531,13 +597,13 @@ impl World {
         if creative {
             format!(
                 "; public works {} (Creative: paid by the subsidy)",
-                money(paid)
+                pounds(paid)
             )
         } else {
             format!(
                 "; public works {} from the parish (parish now {})",
-                money(paid),
-                money(self.balance(Account::Parish))
+                pounds(paid),
+                pounds(self.balance(Account::Parish))
             )
         }
     }
@@ -571,11 +637,11 @@ impl World {
             self.works.granted = true;
             self.works.week.grant_p += got;
             self.works.total.grant_p += got;
-            msg.push_str(&format!("; county start-up grant {}", money(got)));
+            msg.push_str(&format!("; county start-up grant {}", pounds(got)));
         }
         msg.push_str(&format!(
             "; parish account {}",
-            money(self.balance(Account::Parish))
+            pounds(self.balance(Account::Parish))
         ));
         Ok(msg)
     }
@@ -594,29 +660,32 @@ impl World {
         let mut out = vec![format!(
             "Public works ({}): this week {}, last week {}, in all {} on {} job(s)",
             w.mode.label(),
-            money(w.week.spent_p),
-            money(w.last_week.spent_p),
-            money(w.total.spent_p),
+            pounds(w.week.spent_p),
+            pounds(w.last_week.spent_p),
+            pounds(w.total.spent_p),
             w.projects.iter().filter(|p| !p.levy).count()
         )];
         if w.total.subsidy_p > 0 {
             out.push(format!(
                 "Paid by the Creative subsidy: {}",
-                money(w.total.subsidy_p)
+                pounds(w.total.subsidy_p)
             ));
         }
         if w.total.levy_p > 0 {
             out.push(format!(
                 "Infrastructure levy from new homes and shops: this week {}, in all {}",
-                money(w.week.levy_p),
-                money(w.total.levy_p)
+                pounds(w.week.levy_p),
+                pounds(w.total.levy_p)
             ));
         }
         if w.total.grant_p > 0 {
-            out.push(format!("County start-up grant: {}", money(w.total.grant_p)));
+            out.push(format!(
+                "County start-up grant: {}",
+                pounds(w.total.grant_p)
+            ));
         }
         if let Some(p) = w.projects.iter().rev().find(|p| !p.levy) {
-            out.push(format!("Last job: {} for {}", p.what, money(p.p)));
+            out.push(format!("Last job: {} for {}", p.what, pounds(p.p)));
         }
         if w.mode == WorksMode::Management {
             let has = self.balance(Account::Parish).max(0);
