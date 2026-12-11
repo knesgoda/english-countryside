@@ -580,6 +580,9 @@ impl World {
         self.places_by_kind = Default::default();
         self.jobs_at = Default::default();
         self.bus_times = Default::default();
+        // Ways near the brooks, and which the water closes (SYS-13).
+        self.water_exposures();
+        self.water_update_closed();
         self.refresh_junctions();
         self.traffic_network_changed();
         self.walkers_network_changed();

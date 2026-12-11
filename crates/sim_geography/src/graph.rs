@@ -163,6 +163,24 @@ pub struct Graph {
     /// Derived from the junction records (never saved; the owner refreshes
     /// it after loading and after junction edits).
     pub turn_bans: Vec<(NodeId, EdgeId, EdgeId)>,
+    /// Edges under too much flood water for a mode, sorted: (edge, mask),
+    /// bit [`WATER_WALK`] for people on foot, [`WATER_WHEELS`] for cars,
+    /// carts and every other vehicle. Derived from the water state (never
+    /// saved; the owner refreshes it after loading and after each change).
+    pub under_water: Vec<(EdgeId, u8)>,
+}
+
+/// [`Graph::under_water`] bit: too deep to walk through.
+pub const WATER_WALK: u8 = 1;
+/// [`Graph::under_water`] bit: too deep to drive through.
+pub const WATER_WHEELS: u8 = 2;
+
+/// The [`Graph::under_water`] bit that stops `mode`.
+pub fn water_bit(mode: Mode) -> u8 {
+    match mode {
+        Mode::Walk => WATER_WALK,
+        Mode::Cart | Mode::Car => WATER_WHEELS,
+    }
 }
 
 impl Graph {
@@ -287,7 +305,7 @@ impl Graph {
                 let e = &self.edges[eid.index()];
                 let ok = !e.removed
                     && e.kind.allows(mode)
-                    && (ignore_closures || e.closed_by.is_none())
+                    && (ignore_closures || self.open_for(e, mode))
                     && (avoid.is_empty() || avoid.binary_search(&eid).is_err());
                 if !ok {
                     continue;
@@ -363,7 +381,7 @@ impl Graph {
         let ok = |e: &Edge| {
             !e.removed
                 && e.kind.allows(mode)
-                && (ignore_closures || e.closed_by.is_none())
+                && (ignore_closures || self.open_for(e, mode))
                 && (avoid.is_empty() || avoid.binary_search(&e.id).is_err())
         };
         for &eid in &self.adjacency[from.index()] {
@@ -464,6 +482,22 @@ impl Graph {
         self.dijkstra_turns(Some(via), from, to, mode, false, avoid)
     }
 
+    /// Too much flood water on `e` for `mode`.
+    pub fn flooded_for(&self, e: EdgeId, mode: Mode) -> bool {
+        if self.under_water.is_empty() {
+            return false;
+        }
+        match self.under_water.binary_search_by_key(&e, |x| x.0) {
+            Ok(i) => self.under_water[i].1 & water_bit(mode) != 0,
+            Err(_) => false,
+        }
+    }
+
+    /// Neither closed for works nor under too much water for `mode`.
+    pub fn open_for(&self, e: &Edge, mode: Mode) -> bool {
+        e.closed_by.is_none() && !self.flooded_for(e.id, mode)
+    }
+
     /// Route for a mode. On failure, explains whether closures are the cause.
     pub fn route(&mut self, from: NodeId, to: NodeId, mode: Mode) -> Result<Route, RouteFail> {
         self.path_requests += 1;
@@ -479,7 +513,7 @@ impl Graph {
                     .edges
                     .iter()
                     .copied()
-                    .filter(|e| self.edges[e.index()].closed_by.is_some())
+                    .filter(|e| !self.open_for(&self.edges[e.index()], mode))
                     .collect();
                 Err(RouteFail::Closed {
                     closed_edges: closed,
@@ -732,6 +766,7 @@ impl Persist for Graph {
             path_requests,
             route_log: None,
             turn_bans: Vec::new(),
+            under_water: Vec::new(),
         })
     }
 }

@@ -57,6 +57,8 @@ impl World {
             detours: Default::default(),
             controls: Default::default(),
             weather: Default::default(),
+            water: Default::default(),
+            water_ways: Vec::new(),
             trace: vec![],
             trace_enabled: false,
             rejected_motion: 0,

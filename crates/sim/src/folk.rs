@@ -234,8 +234,10 @@ impl World {
             Ok(()) => {}
             Err(f) => {
                 let why = match f {
-                    RouteFail::Closed { .. } => "the way is closed",
-                    RouteFail::NoConnection => "there is no walking route",
+                    RouteFail::Closed { closed_edges } => self
+                        .flooded_reason(&closed_edges, crate::geo::Mode::Walk)
+                        .unwrap_or_else(|| "the way is closed".into()),
+                    RouteFail::NoConnection => "there is no walking route".into(),
                 };
                 let note = format!(
                     "could not go to {}: {why}",

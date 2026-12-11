@@ -917,11 +917,15 @@ impl World {
             v.push("weather: a spell of snow (snow is rain in the cold)".into());
         }
         if w.on {
+            // The next step; or, worked out early this very half hour (a
+            // command first), this half hour's own step still to run.
             let due = (w.last / STEP + 1) * STEP;
-            let pending = self
-                .events
-                .range((due, 0)..=(due, u64::MAX))
-                .any(|(_, e)| matches!(e, Event::WeatherStep { step } if *step * STEP == due));
+            let at = |t: Tick| {
+                self.events
+                    .range((t, 0)..=(t, u64::MAX))
+                    .any(|(_, e)| matches!(e, Event::WeatherStep { step } if *step * STEP == t))
+            };
+            let pending = at(due) || (w.last % STEP == 0 && w.last == self.tick && at(w.last));
             if !pending {
                 v.push("weather: on, with no half-hourly step to come".into());
             }

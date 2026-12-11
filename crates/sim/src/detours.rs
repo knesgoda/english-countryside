@@ -87,6 +87,22 @@ impl World {
         v
     }
 
+    /// Scenes and ways too deep in flood water to drive through (sorted,
+    /// once each): what a driver goes round.
+    fn obstacle_edges(&self) -> Vec<EdgeId> {
+        let mut v = self.scene_edges();
+        v.extend(
+            self.graph
+                .under_water
+                .iter()
+                .filter(|x| x.1 & crate::geo::WATER_WHEELS != 0)
+                .map(|x| x.0),
+        );
+        v.sort();
+        v.dedup();
+        v
+    }
+
     /// The open case whose scene is on `e`, if any (the oldest).
     fn case_on(&self, e: EdgeId) -> Option<usize> {
         self.emergency
@@ -158,7 +174,12 @@ impl World {
         let MoverId::Car(v) = id else {
             return false;
         };
-        if !self.emergency.cases.iter().any(|c| c.open()) {
+        let flooded = self
+            .graph
+            .under_water
+            .iter()
+            .any(|x| x.1 & crate::geo::WATER_WHEELS != 0);
+        if !flooded && !self.emergency.cases.iter().any(|c| c.open()) {
             return false;
         }
         let VehicleState::Driven(rid) = self.transport.vehicles[v.index()].state else {
@@ -174,7 +195,7 @@ impl World {
         if m.brake.is_some() {
             return false;
         }
-        let avoid = self.scene_edges();
+        let avoid = self.obstacle_edges();
         let here = m.mm_at(self.tick);
         let Some(s) = self.scene_ahead(&route, here, &avoid) else {
             return false;
@@ -216,6 +237,13 @@ impl World {
         };
         if let Some(ci) = self.case_on(route.edges[s]) {
             self.went_round(ci, round.length_mm - route.length_mm, &round, &route);
+        } else {
+            // Round the water (SYS-13).
+            let label = self.graph.edge(route.edges[s]).label.clone();
+            self.water.turned_off += 1;
+            self.log(format!(
+                "{rid} turned off before {label}: too deep to drive through"
+            ));
         }
         if let ResState::Driving(t) = &mut self.residents[rid.index()].state {
             t.route = round.clone();
