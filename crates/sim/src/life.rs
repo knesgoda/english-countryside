@@ -126,14 +126,18 @@ impl World {
     }
 
     /// Household members who are not on their way out of the village.
+    /// Not counting anyone in hospital (SYS-27).
     pub(crate) fn present_members(&self, h: HouseholdId) -> Vec<ResidentId> {
         let m = &self.households[h.index()].members;
-        if self.life.leaving.is_empty() {
+        if self.life.leaving.is_empty() && self.emergency.cases.is_empty() {
             return m.clone();
         }
         m.iter()
             .copied()
-            .filter(|x| !self.life.is_leaving(*x))
+            .filter(|x| {
+                !self.life.is_leaving(*x)
+                    && !matches!(self.resident(*x).state, ResState::Care { .. })
+            })
             .collect()
     }
 
@@ -339,6 +343,13 @@ impl World {
         if !matches!(self.resident(rid).state, ResState::At(_)) {
             return false;
         }
+        self.pass_away_now(rid, cause);
+        true
+    }
+
+    /// `rid` dies now, wherever they are (their trip, if any, already
+    /// called off): everything `pass_away` does.
+    pub(crate) fn pass_away_now(&mut self, rid: ResidentId, cause: &str) {
         let tick = self.tick;
         let year = year_of(tick / TICKS_PER_DAY + 1);
         let h = self.resident(rid).household;
@@ -379,12 +390,18 @@ impl World {
             }
             let close = matches!(k.rel, Rel::Partner | Rel::Parent | Rel::Child);
             let o = &mut self.residents[k.who.index()];
-            o.exception(tick, format!("{name}, their {}, died", k.rel.label()));
+            // A sudden death is told as it happened ("was killed in a road
+            // collision on ..."); old age and illness as "died".
+            let how = if cause.starts_with("killed") {
+                format!("was {cause}")
+            } else {
+                "died".to_string()
+            };
+            o.exception(tick, format!("{name}, their {}, {how}", k.rel.label()));
             o.wellbeing = (o.wellbeing - if close { 150 } else { 80 }).max(0);
         }
         self.log(format!("{rid} {name} died aged {age} ({cause})"));
         self.after_departure(h);
-        true
     }
 
     /// Drop someone who has died or left from the lists that name them.

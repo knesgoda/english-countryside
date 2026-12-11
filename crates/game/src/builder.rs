@@ -13,9 +13,10 @@ use crate::{cursor_ground, to_bevy, MainCamera, SPEEDS, SPEED_NAMES};
 use bevy::input::mouse::AccumulatedMouseScroll;
 use bevy::prelude::*;
 use bevy::window::{PrimaryWindow, WindowResolution};
-use ec_placeholder_view::{frame, scenery, EdgeLook, PLACEHOLDER_BANNER};
+use ec_placeholder_view::{frame, scenery, EdgeLook, ResidentLook, PLACEHOLDER_BANNER};
 use ec_sim::construction::{footprint_of, road_points};
 use ec_sim::content;
+use ec_sim::emergency::Service;
 use ec_sim::geo::{closest_on_segment, CrossingKind, EdgeKind, Sign, Turn};
 use ec_sim::model::{AccessKind, Aspect, Phase, PlaceKind, ResState, Support};
 use ec_sim::playtest::{self, Preset, Session};
@@ -197,6 +198,9 @@ pub fn run(out_dir: PathBuf, start: Start) {
         // People see a GP in a new village (SYS-11); the T-11 playtest kit
         // keeps the world its players were given.
         let _ = w.submit(Command::SetHealthcare { on: true });
+        // People and dogs can be hurt in collisions, and the county's
+        // ambulances, police and animal rescue answer (SYS-27 COL-06).
+        let _ = w.submit(Command::SetHarm { on: true });
     }
     if !loaded && recording.is_none() {
         w.run_until(w.tick.max(at(1, 7, 0)));
@@ -1502,7 +1506,14 @@ fn sync(v: Res<Village>, mut people: Query<(&ResidentVis, &mut Transform, &mut V
         let Some(r) = f.residents.get(rv.0) else {
             continue;
         };
-        t.translation = to_bevy(r.pos) + Vec3::Y * 1.5;
+        // Hurt and down in the road: lying there.
+        if r.look == ResidentLook::Down {
+            t.translation = to_bevy(r.pos) + Vec3::Y * 0.5;
+            t.rotation = Quat::from_rotation_z(std::f32::consts::FRAC_PI_2);
+        } else {
+            t.translation = to_bevy(r.pos) + Vec3::Y * 1.5;
+            t.rotation = Quat::IDENTITY;
+        }
         // Indoors, in a car, in the towns, died or moved away: not drawn.
         *vis = if r.look.shown() {
             Visibility::Visible
@@ -1758,9 +1769,12 @@ fn draw(v: Res<Village>, mut gizmos: Gizmos) {
             colour,
         );
     }
-    // Dogs: a small brown marker at heel, or a lighter one when loose.
+    // Dogs: a small brown marker at heel, a lighter one when loose, dark
+    // red when hurt and down in the road.
     for dog in &f.dogs {
-        let colour = if dog.loose {
+        let colour = if dog.down {
+            Color::srgb(0.6, 0.1, 0.1)
+        } else if dog.loose {
             Color::srgb(0.85, 0.65, 0.35)
         } else {
             Color::srgb(0.45, 0.3, 0.15)
@@ -1799,6 +1813,50 @@ fn draw(v: Res<Village>, mut gizmos: Gizmos) {
                 .with_scale(Vec3::new(10.0, 3.0, 2.5)),
             Color::srgb(0.1, 0.5, 0.25),
         );
+    }
+    // The county's emergency vehicles (placeholder boxes at their real
+    // size): ambulances pale yellow, the police car white with a blue band,
+    // the animal rescue van green. A blue light flashes on top on blue
+    // lights; a ring marks one at work at the scene.
+    for sv in &f.services {
+        let c = to_bevy(sv.pos) + Vec3::new(0.0, 1.2, 0.0);
+        let turn = Quat::from_rotation_y(sv.heading.1.atan2(sv.heading.0));
+        let colour = match sv.service {
+            Service::Ambulance => Color::srgb(0.95, 0.9, 0.35),
+            Service::Police => Color::srgb(0.95, 0.95, 0.95),
+            Service::AnimalRescue => Color::srgb(0.3, 0.6, 0.35),
+        };
+        gizmos.cube(
+            Transform::from_translation(c)
+                .with_rotation(turn)
+                .with_scale(Vec3::new(sv.size.0, 2.2, sv.size.1)),
+            colour,
+        );
+        if sv.service == Service::Police {
+            gizmos.cube(
+                Transform::from_translation(c)
+                    .with_rotation(turn)
+                    .with_scale(Vec3::new(sv.size.0 + 0.05, 0.4, sv.size.1 + 0.05)),
+                Color::srgb(0.1, 0.25, 0.9),
+            );
+        }
+        if sv.blue && v.w.tick.is_multiple_of(2) {
+            gizmos.sphere(
+                Isometry3d::from_translation(c + Vec3::Y * 1.5),
+                0.4,
+                Color::srgb(0.1, 0.3, 1.0),
+            );
+        }
+        if sv.at_scene {
+            gizmos.circle(
+                Isometry3d::new(
+                    to_bevy(sv.pos) + Vec3::Y * 0.2,
+                    Quat::from_rotation_x(std::f32::consts::FRAC_PI_2),
+                ),
+                sv.size.0 * 0.7,
+                Color::srgb(0.2, 0.4, 1.0),
+            );
+        }
     }
     for pl in f.payloads.iter().filter(|pl| !pl.committed) {
         let off = match pl.owner {
@@ -2031,6 +2089,7 @@ fn village_text(w: &SimWorld) -> String {
         .into_iter()
         .chain(w.bus_lines())
         .chain(w.contact_lines())
+        .chain(w.emergency_lines())
     {
         s.push_str(&l);
         s.push('\n');

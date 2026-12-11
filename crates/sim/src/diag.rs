@@ -249,6 +249,12 @@ impl World {
             ResState::Gone => self.graph.node(self.place(self.resident(r).home).node).pos,
             ResState::Driving(_) => self.drive_pos(r, tick).0,
             ResState::Riding { bus, .. } => self.rider_pos_at(*bus, tick),
+            // In an ambulance, or (in hospital in the towns) at the edge of
+            // the map where the road goes to the towns.
+            ResState::Care { .. } => self.care_pos_at(r, tick).unwrap_or_else(|| {
+                let p = self.gateway_place().unwrap_or(self.resident(r).home);
+                self.graph.node(self.place(p).node).pos
+            }),
         }
     }
 
@@ -322,6 +328,7 @@ impl World {
         // People, dogs and vehicles (SYS-27): records in order, and a dog
         // only ever out with someone of its own household.
         v.extend(self.contact_violations());
+        v.extend(self.emergency_violations());
         // Every resident in the village belongs to exactly one household,
         // which lists them and whose home is theirs. People who died or
         // moved away are listed by none, hold nothing, and are archived once.
@@ -527,6 +534,10 @@ impl World {
             };
             let ok = match &c.state {
                 ResState::Gone => true,
+                // At the scene of a collision, the crews and the police look
+                // after them; while every adult of theirs is in hospital,
+                // others do (provisional: no carer is modelled yet).
+                _ if self.at_scene(Actor::Resident(c.id)) || self.carers_in_care(c.id) => true,
                 ResState::At(p) => {
                     self.school_cares(*p) || self.carers_present(c.id, *p, None) || fetching(*p)
                 }
@@ -555,6 +566,8 @@ impl World {
                 }
                 // Children are not driven anywhere yet.
                 ResState::WithCart { .. } | ResState::Driving(_) => false,
+                // In an ambulance or in hospital: looked after there.
+                ResState::Care { .. } => true,
             };
             if !ok {
                 v.push(format!(

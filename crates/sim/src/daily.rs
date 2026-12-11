@@ -327,6 +327,7 @@ impl World {
             ResState::WithCart { from, .. } => (*from, self.tick + 30 * MIN),
             ResState::Gone => (r.home, self.tick),
             ResState::Riding { bus, to, .. } => (*to, self.ride_due(*bus, *to)),
+            ResState::Care { .. } => (r.home, self.tick + TICKS_PER_DAY),
         }
     }
 

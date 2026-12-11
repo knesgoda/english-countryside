@@ -256,6 +256,7 @@ impl World {
                     }
                 }
             }
+            MoverId::Service(u) => self.responder_cancel_done(u),
         }
     }
 
@@ -278,6 +279,10 @@ impl World {
     /// Moving on from its current point: schedule its arrival at the next
     /// stop line, or the end of its journey.
     pub(crate) fn mover_go_on(&mut self, id: MoverId) {
+        // A collision ahead: it stops short of the scene (SYS-27).
+        if self.scene_brake(id) {
+            return;
+        }
         let m = self.traffic.mover(id).unwrap().clone();
         match m.control() {
             Some(c) => {
@@ -327,6 +332,7 @@ impl World {
                 }
                 self.bus_leg_end_at(run, end);
             }
+            MoverId::Service(u) => self.responder_motion_done(u, end),
         }
     }
 
@@ -614,6 +620,12 @@ impl World {
                 _ => format!("{v}"),
             },
             MoverId::Bus(b) => format!("the county bus ({b})"),
+            MoverId::Service(u) => self
+                .emergency
+                .responders
+                .get(u.index())
+                .map(|r| format!("the {}", r.name.to_lowercase()))
+                .unwrap_or_else(|| format!("{u}")),
         }
     }
 
@@ -726,6 +738,20 @@ impl World {
                     leg.route = r;
                 }
             }
+            MoverId::Service(u) => {
+                let Some(r) = self
+                    .emergency
+                    .responders
+                    .get(u.index())
+                    .and_then(|r| r.leg.as_ref())
+                    .and_then(|l| self.resplit_route(&l.route))
+                else {
+                    return;
+                };
+                if let Some(leg) = self.emergency.responders[u.index()].leg.as_mut() {
+                    leg.route = r;
+                }
+            }
         }
     }
 
@@ -822,6 +848,7 @@ impl World {
                 let leg = r.leg.as_ref()?;
                 Some((&leg.route, leg.depart))
             }
+            MoverId::Service(u) => self.responder_route_ref(u),
         }
     }
 
@@ -1002,6 +1029,12 @@ impl World {
                     .bus
                     .run_of_bus(b)
                     .is_some_and(|r| r.phase == RunPhase::Driving && r.leg.is_some()),
+                MoverId::Service(u) => self.emergency.responders.get(u.index()).is_some_and(|r| {
+                    matches!(
+                        r.phase,
+                        crate::emergency::Stage::Driving | crate::emergency::Stage::OnScene
+                    ) && r.leg.is_some()
+                }),
             };
             if !alive {
                 v.push(format!("{} is in traffic but not on the road", m.id));

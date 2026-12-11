@@ -278,6 +278,12 @@ pub enum ResState {
         since: Tick,
         purpose: Purpose,
     },
+    /// Hurt in a road collision and in the care of the emergency services
+    /// (SYS-27 COL-02/03): in an ambulance, or in hospital in the towns.
+    /// Where they are is the case's to say.
+    Care {
+        case: CaseId,
+    },
 }
 
 // Written out so the common checks (`state == ResState::At(p)`, `Gone`)
@@ -307,6 +313,7 @@ impl PartialEq for ResState {
                     purpose: q,
                 },
             ) => a == b && t == u && s == v && p == q,
+            (ResState::Care { case: a }, ResState::Care { case: b }) => a == b,
             _ => false,
         }
     }
@@ -367,6 +374,10 @@ impl Persist for ResState {
                 e.u64(*since);
                 e.put(purpose)
             }
+            ResState::Care { case } => {
+                e.tag("care");
+                e.put(case)
+            }
         }
     }
     fn load(d: &mut Dec) -> Result<Self, DecodeError> {
@@ -385,6 +396,7 @@ impl Persist for ResState {
                 since: d.u64()?,
                 purpose: d.get()?,
             },
+            "care" => ResState::Care { case: d.get()? },
             t => return Err(DecodeError(format!("bad resident state `{t}`"))),
         })
     }

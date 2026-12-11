@@ -115,6 +115,7 @@ impl World {
             ResState::Walking(_)
             | ResState::Driving(_)
             | ResState::Riding { .. }
+            | ResState::Care { .. }
             | ResState::Gone => return, // arrival will schedule the next leg
             ResState::WithCart { .. } => {
                 // Busy with a delivery; try again shortly.

@@ -458,6 +458,7 @@ fn watch(
                     ResState::Driving(tr) => format!("driving to {}", w.place(tr.to).name),
                     ResState::WithCart { .. } => "with the handcart".into(),
                     ResState::Gone => "gone".into(),
+                    ResState::Care { .. } => "in hospital".into(),
                 };
                 if run.example.last().is_none_or(|l| !l.ends_with(&line)) {
                     run.example.push(format!("{} {}", fmt_tick(t), line));

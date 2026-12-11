@@ -1,6 +1,28 @@
 # Status
 
-## Section 13: a village GP surgery (SYS-11 part 1): in review
+## Section 14: what a collision does, and the emergency services (SYS-27 COL-02/03, T-31 G2 part 1): in review
+
+Branch `sys27/emergency`. Design, numbers, limits and evidence: `docs/sections/sys27_emergency.md`.
+
+1. `SetHarm { on }` (journaled, off by default; new `--blank` and `--families` games turn it on). With it
+   off a contact is recorded exactly as at G1. Every earlier save and hash is unchanged.
+2. An impact's outcome (minor, serious, killed) is drawn once from the speed and the age of whoever was
+   hit, on the published curves (Tefft 2011). Dogs too.
+3. One case per collision. The person or dog is down where they were hit; the car stays; traffic holds
+   30 m back. The driver calls 999 a minute later for what the casualties need.
+4. Two ambulances, a police car and an animal rescue van are real vehicles from the towns: they get
+   going, drive the county road on blue lights and the village roads to the scene. If none is free, or a
+   road is closed, the call waits and says why.
+5. Minor injuries are treated at the scene; serious ones go to hospital for 3 to 10 days and come home by
+   ambulance; a death is recorded once in the lifecycle and the family are told. Dogs go to the vet.
+6. `ec_headless t31g2`: 23 of 23 across ten scenarios (response 16:51 min; hospital 10.2 days; the third
+   ambulance 87 min when three are hurt; road closed 14 min). Same hash however the run is split or
+   saved. 7 new tests. Vehicles, people lying in the road and panels in the game.
+
+Not yet: who was at fault (COL-04), rerouting round a scene, mutual aid, carers for children whose adults
+are in hospital.
+
+## Section 13: a village GP surgery (SYS-11 part 1): merged to main (PR #14)
 
 Branch `sys11/surgery`. Design, numbers, notes and evidence: `docs/sections/sys11_surgery.md`.
 

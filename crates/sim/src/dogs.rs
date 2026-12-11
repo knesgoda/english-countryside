@@ -50,11 +50,12 @@ impl World {
         })
     }
 
-    /// A dog of `h` at home.
+    /// A dog of `h` at home (not out, and not at the vet or on its way
+    /// there or back after a collision).
     pub fn dog_at_home(&self, h: HouseholdId) -> Option<DogId> {
         self.dogs_of(h).iter().copied().find(|d| {
-            let d = &self.dogs[d.index()];
-            !d.gone && d.with.is_none()
+            let dog = &self.dogs[d.index()];
+            !dog.gone && dog.with.is_none() && !self.dog_away(*d)
         })
     }
 
@@ -145,7 +146,12 @@ impl World {
     pub fn dog_line(&self, d: DogId) -> String {
         let dog = &self.dogs[d.index()];
         let hh = &self.households[dog.household.index()].name;
-        let doing = if dog.gone {
+        let care = self.care_line(Actor::Dog(d));
+        let doing = if let Some(c) =
+            care.filter(|_| dog.gone || self.dog_away(d) || self.is_down(Actor::Dog(d)))
+        {
+            c
+        } else if dog.gone {
             "left the village".to_string()
         } else {
             match dog.with {

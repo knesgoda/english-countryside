@@ -136,6 +136,18 @@ pub enum Event {
     Consult {
         request: u32,
     },
+    /// A collision case's clock: the 999 call, calls waiting for a vehicle,
+    /// someone ready to leave hospital (SYS-27 COL-03).
+    CaseStep {
+        case: CaseId,
+        step: u64,
+    },
+    /// An ambulance, police car or animal rescue van moves on to its next
+    /// stage.
+    ResponderStep {
+        unit: ResponderId,
+        step: u64,
+    },
 }
 
 impl Persist for Event {
@@ -260,6 +272,16 @@ impl Persist for Event {
                 e.tag("consult");
                 e.u32(*request)
             }
+            Event::CaseStep { case, step } => {
+                e.tag("case_step");
+                e.put(case);
+                e.u64(*step)
+            }
+            Event::ResponderStep { unit, step } => {
+                e.tag("responder_step");
+                e.put(unit);
+                e.u64(*step)
+            }
         }
     }
     fn load(d: &mut Dec) -> Result<Self, DecodeError> {
@@ -329,6 +351,14 @@ impl Persist for Event {
             },
             "gp_list" => Event::GpList { day: d.u64()? },
             "consult" => Event::Consult { request: d.u32()? },
+            "case_step" => Event::CaseStep {
+                case: d.get()?,
+                step: d.u64()?,
+            },
+            "responder_step" => Event::ResponderStep {
+                unit: d.get()?,
+                step: d.u64()?,
+            },
             t => return Err(DecodeError(format!("bad event `{t}`"))),
         })
     }
@@ -441,6 +471,12 @@ pub enum Command {
     /// Turn on (or off) people needing to see a GP (SYS-11). Off in worlds
     /// made before it existed and in the frozen fixtures.
     SetHealthcare {
+        on: bool,
+    },
+    /// Turn on (or off) people and dogs being hurt in collisions, and the
+    /// emergency services that answer (SYS-27 COL-02/03/06). Off in worlds
+    /// made before it existed and in the frozen fixtures.
+    SetHarm {
         on: bool,
     },
 }
@@ -571,6 +607,10 @@ impl Persist for Command {
                 e.tag("healthcare");
                 e.bool(*on)
             }
+            Command::SetHarm { on } => {
+                e.tag("harm");
+                e.bool(*on)
+            }
         }
     }
     fn load(d: &mut Dec) -> Result<Self, DecodeError> {
@@ -646,6 +686,7 @@ impl Persist for Command {
             },
             "districts" => Command::SetDistricts { metres: d.u32()? },
             "healthcare" => Command::SetHealthcare { on: d.bool()? },
+            "harm" => Command::SetHarm { on: d.bool()? },
             t => return Err(DecodeError(format!("bad command `{t}`"))),
         })
     }
@@ -721,6 +762,9 @@ pub struct World {
     /// GP surgeries, requests for appointments and visits (SYS-11). Off (no
     /// chunk) until a world turns it on.
     pub health: crate::health::Health,
+    /// Injuries, 999 calls and the county's emergency vehicles (SYS-27
+    /// COL-02/03). Off (no chunk) until a world turns harm on.
+    pub emergency: crate::emergency::Emergency,
     /// Transient human-readable trace. Not part of saved state or the hash.
     pub trace: Vec<String>,
     pub trace_enabled: bool,
@@ -842,10 +886,21 @@ impl World {
     pub fn run_until(&mut self, target: Tick) {
         while self.tick < target {
             // Fast-forward over empty ticks; results are identical to stepping.
-            match self.events.keys().next() {
-                Some(&(t, _)) if t > self.tick => self.tick = t.min(target),
-                None => self.tick = target,
-                _ => self.step(),
+            // With harm on and someone in the road near a vehicle, a tick at
+            // a time: an impact sets things off at the end of its own tick.
+            let next = match self.events.keys().next() {
+                Some(&(t, _)) if t > self.tick => t.min(target),
+                None => target,
+                _ => {
+                    self.step();
+                    continue;
+                }
+            };
+            if self.harm_watch() {
+                self.tick += 1;
+                self.contact_sweep(self.tick);
+            } else {
+                self.tick = next;
             }
         }
         self.contact_sweep(target);
@@ -889,6 +944,8 @@ impl World {
             Event::PelicanStep { junction, step } => self.on_pelican_step(junction, step),
             Event::GpList { day } => self.on_gp_list(day),
             Event::Consult { request } => self.on_consult(request),
+            Event::CaseStep { case, step } => self.on_case_step(case, step),
+            Event::ResponderStep { unit, step } => self.on_responder_step(unit, step),
         }
     }
 
@@ -982,6 +1039,7 @@ impl World {
             }
             Command::SetDistricts { metres } => self.cmd_set_districts(*metres),
             Command::SetHealthcare { on } => self.cmd_set_healthcare(*on),
+            Command::SetHarm { on } => self.cmd_set_harm(*on),
         };
         let (accepted, message) = match &result {
             Ok(m) => (true, m.clone()),
@@ -1085,6 +1143,7 @@ impl World {
             dogs: Vec::new(),
             partitions: Default::default(),
             health: Default::default(),
+            emergency: Default::default(),
             trace: Vec::new(),
             trace_enabled: false,
             rejected_motion: 0,
@@ -1229,5 +1288,7 @@ pub fn command_label(c: &Command) -> String {
         Command::SetDistricts { metres } => format!("districts {metres} m across"),
         Command::SetHealthcare { on: true } => "people see a GP".into(),
         Command::SetHealthcare { on: false } => "no GP visits".into(),
+        Command::SetHarm { on: true } => "people and dogs can be hurt".into(),
+        Command::SetHarm { on: false } => "nobody is hurt in collisions".into(),
     }
 }

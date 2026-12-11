@@ -162,6 +162,7 @@ impl World {
                 let leg = self.bus.run_of_bus(b)?.leg.as_ref()?;
                 Some(leg.route.clone())
             }
+            MoverId::Service(u) => self.responder_route_ref(u).map(|(r, _)| r.clone()),
         }
     }
 
@@ -257,6 +258,12 @@ impl World {
                     return;
                 };
                 if let Some(leg) = self.bus.run_mut(run).and_then(|r| r.leg.as_mut()) {
+                    leg.route = route.clone();
+                }
+                self.set_motion(id, &route, m.start, m.waited, m.speed, m.length_mm);
+            }
+            MoverId::Service(u) => {
+                if let Some(leg) = self.emergency.responders[u.index()].leg.as_mut() {
                     leg.route = route.clone();
                 }
                 self.set_motion(id, &route, m.start, m.waited, m.speed, m.length_mm);

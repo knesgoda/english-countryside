@@ -56,3 +56,5 @@ id_type!(VehicleId, "VEH");
 id_type!(BusId, "BUS");
 id_type!(DogId, "DOG");
 id_type!(IncidentId, "INC");
+id_type!(CaseId, "CASE");
+id_type!(ResponderId, "RSP");
