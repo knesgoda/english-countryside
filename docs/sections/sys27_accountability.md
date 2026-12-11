@@ -101,8 +101,8 @@ county road, 20 min to load.
 
 ## Limits (next sections)
 
-- Only speed and not looking are modelled as driver faults. Red lights and zebra crossings are always
-  obeyed in this version, so a driver can never be at fault for those yet.
+- Only speed and not looking are modelled as driver faults here. Red lights, zebras and people crossing
+  came in Section 17 (`docs/sections/sys27_controls.md`).
 - The released driver is driven home by the police; buses and taxis from the towns come later.
 - Courts, charges and sentences are not modelled (PRD: Next). "Released under investigation" is where
   it ends.

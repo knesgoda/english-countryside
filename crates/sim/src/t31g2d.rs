@@ -154,7 +154,7 @@ pub fn play(f: &Fixture, base: &World, s: &Scn, split: &Split) -> Run {
                     if fine {
                         watch(&mut run, &w);
                     }
-                    if run.violations.is_empty() && (fine || w.tick % MIN == 0) {
+                    if run.violations.is_empty() && (fine || w.tick.is_multiple_of(MIN)) {
                         run.violations = w
                             .check_invariants()
                             .into_iter()

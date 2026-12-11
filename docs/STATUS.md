@@ -1,6 +1,24 @@
 # Status
 
-## Section 16: going round a collision, and help from the next county (SYS-27 COL-03, T-31 G2 part 3): in review
+## Section 17: red lights, zebras and people crossing as police evidence (SYS-27 COL-04, T-31 G2 part 4): in review
+
+Branch `sys27/controls`. Design, numbers, limits and evidence: `docs/sections/sys27_controls.md`.
+
+1. A fixture hook makes one driver ignore the controls: through a red light or crossing lights on red,
+   past someone at a zebra or crossing. Every time, the breach is recorded with who was on the crossing.
+2. A collision within 20 s with one of those people follows from it: the police find the driver at
+   fault on that alone. Red light: dangerous driving; zebra or crossing: careless. A death is an arrest.
+3. The crossing check allows a vehicle over people on a crossing only on a recorded breach.
+4. Bug fixed from Section 14: people crossing a street waited for vehicles held at a collision scene as
+   if they could move off, so a held queue kept them at the kerb until it cleared.
+5. `ec_headless t31g2d`: 8 of 8 on the T-30 busy crossroads (red light, crossing lights, zebra,
+   unmarked crossing, the same driver obeying, a red light with nobody there, splits). 4 new tests.
+   Every other report and save unchanged.
+
+Not yet: people crossing against the lights, vehicles hitting each other, a calibrated rate of
+rule-breaking, enforcement without a collision.
+
+## Section 16: going round a collision, and help from the next county (SYS-27 COL-03, T-31 G2 part 3): merged to main (PR #17)
 
 Branch `sys27/diversions`. Design, numbers, limits and evidence: `docs/sections/sys27_diversions.md`.
 
@@ -18,7 +36,7 @@ Branch `sys27/diversions`. Design, numbers, limits and evidence: `docs/sections/
    a second police call answered by the next county in 38 min). 3 new tests. Part 1 still 23 of 23,
    part 2 unchanged, every report with harm off unchanged.
 
-Not yet: police turning back a queue already waiting, buses going round, red-light and zebra faults.
+Not yet: police turning back a queue already waiting, buses going round (red-light and zebra faults came in Section 17).
 
 ## Section 15: who was at fault, arrest and the seized car (SYS-27 COL-04, T-31 G2 part 2): merged to main (PR #16)
 
