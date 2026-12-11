@@ -177,3 +177,37 @@ fn a_save_from_section_16_runs_on() {
     let v = w.check_invariants();
     assert!(v.is_empty(), "{v:?}");
 }
+
+/// A driver breaks a zebra or a crossing only because someone was there:
+/// every such breach names them, including people waiting at the kerb of
+/// a zebra (or of a road a turning driver goes into), whom the driver
+/// should have stopped for.
+#[test]
+fn every_zebra_or_crossing_breach_names_who_was_there() {
+    let f = ec_sim::t30::crossroads_on_foot(t31g2d::SEED);
+    let mut named = 0;
+    for control in [Control::OnFootZebras, Control::OnFootUnmarked] {
+        let mut base = t31g2d::prepared(&f, control);
+        base.submit(Command::SetHarm { on: false }).unwrap();
+        for t in f.timetable.iter() {
+            let s = Scn {
+                control,
+                driver: t.rid,
+                delay: 0,
+                ignore: true,
+                scripted: vec![],
+                end: t.depart + 6 * 60,
+            };
+            let w = t31g2d::play(&f, &base, &s, &Split::Jump).w;
+            for b in &w.controls.breaches {
+                assert!(
+                    matches!(b.broke, Broke::Zebra | Broke::Crossing),
+                    "{control:?}: {b:?}"
+                );
+                assert!(!b.people.is_empty(), "{control:?}: nobody named in {b:?}");
+                named += 1;
+            }
+        }
+    }
+    assert!(named > 10, "only {named} breaches");
+}

@@ -30,7 +30,7 @@
 //! controls): who is ignoring them, every breach, and which impacts
 //! followed from which breach.
 
-use crate::geo::CrossingKind;
+use crate::geo::{CrossingKind, Turn};
 use crate::model::*;
 use crate::police::Finding;
 use crate::world::World;
@@ -174,8 +174,12 @@ impl World {
         Some((if zebra { Broke::Zebra } else { Broke::Crossing }, people))
     }
 
-    /// Everyone on foot on a crossing of a leg `c` uses, or about to step
-    /// onto one, and dogs with them.
+    /// Everyone on foot a vehicle at the line of `c` would have stopped
+    /// for, with dogs with them: on a crossing of a leg it uses, about to
+    /// step onto one, or waiting at the kerb of one where they have
+    /// priority (a zebra; an unmarked crossing of a road a turning vehicle
+    /// goes into or out of, rule H2, away from traffic lights). The same
+    /// people `walkers_block` stops for.
     fn people_on_legs(&self, c: &Control) -> Vec<Actor> {
         if !self.walkers.tracking {
             return vec![];
@@ -183,18 +187,39 @@ impl World {
         let now = self.tick;
         let j = c.junction;
         let mv = &self.junctions.movements[c.movement.index()];
+        let legs = [mv.from, mv.to];
+        let lit = self.traffic.lights(j).is_some();
+        let turning = mv.turn != Turn::Straight;
+        let priority = |a: &ApproachId| match self
+            .junctions
+            .crossing_on(*a)
+            .map_or(CrossingKind::Unmarked, |x| x.kind)
+        {
+            CrossingKind::Zebra => true,
+            CrossingKind::Unmarked => !lit && turning,
+            CrossingKind::Signal => false,
+        };
         let mut out: Vec<Actor> = Vec::new();
         for who in self.walkers.at(j) {
             let Some(w) = self.walkers.walker(*who) else {
                 continue;
             };
             let on = w.kerbs.iter().enumerate().any(|(ki, k)| {
-                k.junction == Some(j)
-                    && (k.legs.contains(&mv.from) || k.legs.contains(&mv.to))
-                    && (w.on_crossing(ki, now)
-                        || (w.next as usize == ki
-                            && !w.held
-                            && w.time_to(k.kerb_mm) <= now + crate::crossings::STEP_SEE))
+                if k.junction != Some(j) || !legs.iter().any(|a| k.legs.contains(a)) {
+                    return false;
+                }
+                if w.on_crossing(ki, now) {
+                    return true;
+                }
+                if w.next as usize != ki {
+                    return false;
+                }
+                if w.held {
+                    // Waiting at the kerb: owed priority there?
+                    w.down_mm.is_none() && legs.iter().any(|a| k.legs.contains(a) && priority(a))
+                } else {
+                    w.time_to(k.kerb_mm) <= now + crate::crossings::STEP_SEE
+                }
             });
             if on {
                 out.push(Actor::Resident(*who));

@@ -12,7 +12,7 @@ Branch `sys27/controls`. Design, numbers, limits and evidence: `docs/sections/sy
 4. Bug fixed from Section 14: people crossing a street waited for vehicles held at a collision scene as
    if they could move off, so a held queue kept them at the kerb until it cleared.
 5. `ec_headless t31g2d`: 8 of 8 on the T-30 busy crossroads (red light, crossing lights, zebra,
-   unmarked crossing, the same driver obeying, a red light with nobody there, splits). 4 new tests.
+   unmarked crossing, the same driver obeying, a red light with nobody there, splits). 5 new tests.
    Every other report and save unchanged.
 
 Not yet: people crossing against the lights, vehicles hitting each other, a calibrated rate of

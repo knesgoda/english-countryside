@@ -6,7 +6,7 @@ SYS-02/10 junction controls and T-30 G2 ("no ... ignored control"). Builds on Se
 
 Status: branch `sys27/controls`, in review. Evidence: `evidence/sys27_controls/t31g2d_report.md` (8 of 8)
 and its saves, `evidence/sys27_controls_red_light.png`, `evidence/sys27_controls_zebra.png`. Tests:
-`crates/sim/tests/controls.rs` (4). Run it: `cargo run --release -p ec_headless -- t31g2d`.
+`crates/sim/tests/controls.rs` (5). Run it: `cargo run --release -p ec_headless -- t31g2d`.
 
 ## Design
 
@@ -20,7 +20,9 @@ and its saves, `evidence/sys27_controls_red_light.png`, `evidence/sys27_controls
    someone already in the road). It still waits for vehicles inside the junction, gives way to priority
    traffic and stops at a Stop line: vehicles do not hit each other in this version.
 3. **Every breach is recorded**: the vehicle, junction, approach, what it went through, when, and who
-   was on or stepping onto those crossings then (and dogs with them). The log says "Alex Dunmore 76 went
+   it should have stopped for (and dogs with them): people on or stepping onto those crossings, and
+   people waiting at the kerb where they have priority (a zebra, or an unmarked crossing a turning
+   vehicle goes over). A zebra or crossing breach always names someone (tested over every driver). The log says "Alex Dunmore 76 went
    through a red light at JCT-0000 from Road 4 from the north (2 on foot there)".
 4. **An impact follows from a breach** when it is within 20 s of it and the person or dog hit was one of
    those on the crossing then. The driver stops ignoring the controls after any collision.
