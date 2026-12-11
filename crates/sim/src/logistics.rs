@@ -583,6 +583,7 @@ impl World {
         self.refresh_junctions();
         self.traffic_network_changed();
         self.walkers_network_changed();
+        self.emergency_network_changed();
         let ids: Vec<ShipmentId> = self.shipments.iter().map(|s| s.id).collect();
         for sid in ids {
             let sh = &self.shipments[sid.index()];

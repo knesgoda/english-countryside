@@ -111,29 +111,77 @@ pub struct Walker {
     pub step: u64,
     /// Why they are waiting, for the inspector.
     pub why: String,
+    /// Stopped where they are, wherever that is (SYS-27 COL-02): hit by a
+    /// vehicle and down in the road, or staying with someone who was. Held
+    /// here (distance along the route) rather than at a kerb.
+    pub down_mm: Option<i64>,
 }
-persist_struct!(Walker {
-    who,
-    party,
-    speed,
-    start,
-    route_mm,
-    kerbs,
-    next,
-    held,
-    held_at,
-    waited,
-    step,
-    why
-});
+
+impl Persist for Walker {
+    fn save(&self, e: &mut Enc) {
+        // Nobody stopped in the road: saved as before (Sections 9 to 13).
+        e.tag(if self.down_mm.is_some() {
+            "Walker2"
+        } else {
+            "Walker"
+        });
+        self.who.save(e);
+        self.party.save(e);
+        self.speed.save(e);
+        self.start.save(e);
+        self.route_mm.save(e);
+        self.kerbs.save(e);
+        self.next.save(e);
+        self.held.save(e);
+        self.held_at.save(e);
+        self.waited.save(e);
+        self.step.save(e);
+        self.why.save(e);
+        if let Some(d) = self.down_mm {
+            d.save(e);
+        }
+        e.nl();
+    }
+    fn load(d: &mut Dec) -> Result<Self, DecodeError> {
+        let v2 = match d.tag()? {
+            "Walker" => false,
+            "Walker2" => true,
+            t => return Err(DecodeError(format!("bad walker record `{t}`"))),
+        };
+        let mut w = Walker {
+            who: Persist::load(d)?,
+            party: Persist::load(d)?,
+            speed: Persist::load(d)?,
+            start: Persist::load(d)?,
+            route_mm: Persist::load(d)?,
+            kerbs: Persist::load(d)?,
+            next: Persist::load(d)?,
+            held: Persist::load(d)?,
+            held_at: Persist::load(d)?,
+            waited: Persist::load(d)?,
+            step: Persist::load(d)?,
+            why: Persist::load(d)?,
+            down_mm: None,
+        };
+        if v2 {
+            w.down_mm = Some(Persist::load(d)?);
+        }
+        Ok(w)
+    }
+}
 
 impl Walker {
-    /// The next kerb (or the end of the walk).
+    /// The next kerb (or the end of the walk), or where they are stopped.
     pub fn cap_mm(&self) -> i64 {
-        self.kerbs
+        let c = self
+            .kerbs
             .get(self.next as usize)
             .map(|k| k.kerb_mm)
-            .unwrap_or(self.route_mm)
+            .unwrap_or(self.route_mm);
+        match self.down_mm {
+            Some(d) => c.min(d),
+            None => c,
+        }
     }
     /// Distance along the route at `t` (at the kerb while waiting).
     pub fn mm_at(&self, t: Tick) -> i64 {

@@ -56,6 +56,7 @@ pub fn body_len(id: MoverId) -> i64 {
     match id {
         MoverId::Car(_) => CAR_LEN_MM,
         MoverId::Bus(_) => BUS_LEN_MM,
+        MoverId::Service(u) => crate::responders::responder_size(u).0,
     }
 }
 
@@ -63,6 +64,7 @@ pub fn body_half_width(id: MoverId) -> i64 {
     match id {
         MoverId::Car(_) => CAR_W_MM / 2,
         MoverId::Bus(_) => BUS_W_MM / 2,
+        MoverId::Service(u) => crate::responders::responder_size(u).1 / 2,
     }
 }
 
@@ -83,6 +85,7 @@ enum Track {
 }
 
 /// First touch in one tick between a vehicle and a body.
+#[derive(Clone)]
 struct Hit {
     t: Tick,
     milli: u32,
@@ -92,6 +95,12 @@ struct Hit {
     rel: i64,
     speed: i64,
     sampled: bool,
+}
+
+impl Hit {
+    fn clone_hit(&self) -> Hit {
+        self.clone()
+    }
 }
 
 /// What a check found.
@@ -140,6 +149,12 @@ impl World {
         let (rid, back) = match a {
             Actor::Resident(r) => (r, 0),
             Actor::Dog(d) => {
+                if self.dog_away(d) {
+                    return match self.dog_care_pos_at(d, t) {
+                        Some(p) => Track::Still(p),
+                        None => Track::None,
+                    };
+                }
                 let dog = &self.dogs[d.index()];
                 if dog.gone {
                     return Track::None;
@@ -394,8 +409,23 @@ impl World {
         s.substeps += found.substeps;
         s.layer_apart += found.layer_apart;
         found.hits.sort_by_key(|h| (h.t, h.milli, h.actor, h.mover));
+        let mut changed_at: Option<Tick> = None;
         for h in found.hits {
-            self.record_hit(h);
+            if changed_at.is_some_and(|t| h.t > t) {
+                // An impact earlier in this check stopped people and
+                // vehicles: look again from the tick after it.
+                break;
+            }
+            if self.record_hit(h.clone_hit()) {
+                changed_at = Some(h.t);
+            }
+        }
+        if let Some(t) = changed_at {
+            if t + 1 < to {
+                self.contact.swept_to = t + 1;
+                self.contact_sweep(to);
+                return;
+            }
         }
         // Someone out of the road before `to` has been checked all the way:
         // forget them now, so what is kept does not depend on how the run
@@ -566,7 +596,9 @@ impl World {
         }
     }
 
-    fn record_hit(&mut self, h: Hit) {
+    /// Record a touch; true if it was a new impact that hurt someone (and
+    /// so changed where people and vehicles are from then on).
+    fn record_hit(&mut self, h: Hit) -> bool {
         let open = self.contact.incidents.iter().rposition(|i| {
             i.vehicle == h.mover && i.actor == h.actor && i.last + ASSOC_TICKS >= h.t
         });
@@ -577,7 +609,7 @@ impl World {
             }
             inc.last = inc.last.max(h.t);
             inc.sampled |= h.sampled;
-            return;
+            return false;
         }
         let id = IncidentId(self.contact.incidents.len() as u32);
         let (place, cause) = self.describe_contact(h.actor, h.mover, h.t);
@@ -601,6 +633,11 @@ impl World {
         let line = incident_line(self, &inc);
         self.contact.incidents.push(inc);
         self.log(line);
+        if self.emergency.harm && !harmless {
+            self.on_impact(id);
+            return true;
+        }
+        false
     }
 
     /// Where the contact happened and what the body was doing there.
@@ -723,6 +760,7 @@ impl World {
             path: vec![dp, at(PAVE_MM), at(into_mm)],
             dwell,
             node: j,
+            hold: None,
         };
         let end = f.end();
         self.walk_tracking_on();
@@ -746,6 +784,40 @@ impl World {
     pub fn watch_area(&mut self, centre: PosMm, radius_mm: i64) {
         self.walk_tracking_on();
         self.contact.watch.push(Watch { centre, radius_mm });
+    }
+
+    /// `a`, out in the road on a fault at `t`, stops there (hit, or with
+    /// someone who was) until `fault_up`. False if not on a fault.
+    pub(crate) fn fault_down(&mut self, a: Actor, t: Tick) -> bool {
+        let Some(i) = self.fault_of(a, t) else {
+            return false;
+        };
+        let f = &mut self.contact.faults[i];
+        if f.hold.is_none() {
+            f.hold = Some((t, crate::emergency::HOLD));
+        }
+        self.contact.exposures.retain(|e| e.actor != a);
+        true
+    }
+
+    /// `a` gets up and goes back to their door the way they came.
+    pub(crate) fn fault_up(&mut self, a: Actor) {
+        let now = self.tick;
+        let mut back = None;
+        for f in &mut self.contact.faults {
+            if f.actor != a {
+                continue;
+            }
+            if let Some((x, u)) = f.hold {
+                if u > now {
+                    f.hold = Some((x, now.max(x)));
+                    back = Some((f.node, f.end()));
+                }
+            }
+        }
+        if let Some((node, end)) = back {
+            self.expose(a, node, now, end);
+        }
     }
 
     /// Drivers heading for someone who has just gone into the road brake.
@@ -861,7 +933,8 @@ impl World {
         let mut until = None;
         for f in &self.contact.faults {
             let end = f.end();
-            if end < now {
+            // Down in the road after a collision: the scene holds traffic.
+            if end < now || f.held_at(now) {
                 continue;
             }
             if self.first_touch(f.actor, id, now, end + 1).is_some() {

@@ -51,6 +51,7 @@ impl World {
             dogs: Vec::new(),
             partitions: Default::default(),
             health: Default::default(),
+            emergency: Default::default(),
             trace: vec![],
             trace_enabled: false,
             rejected_motion: 0,

@@ -155,6 +155,10 @@ fn chunks(w: &World) -> Vec<(&'static str, String)> {
     if crate::health::wanted(w) {
         out.push(("health", crate::health::save_chunk(w)));
     }
+    // Optional: only worlds where people and dogs can be hurt (SYS-27).
+    if crate::emergency::wanted(w) {
+        out.push(("emergency", crate::emergency::save_chunk(w)));
+    }
     // Optional: only worlds split into districts (T-28).
     if w.partitions.cell_mm != 0 {
         out.push(("districts", crate::partition::save_chunk(w)));
@@ -345,6 +349,10 @@ impl World {
             Some(body) => crate::health::load_chunk(body)?,
             None => Default::default(),
         };
+        let emergency = match bodies.get("emergency") {
+            Some(body) => crate::emergency::load_chunk(body)?,
+            None => Default::default(),
+        };
         let (partitions, district_checks) = match bodies.get("districts") {
             Some(body) => crate::partition::load_chunk(body)?,
             None => (Default::default(), vec![]),
@@ -385,6 +393,7 @@ impl World {
             dogs,
             partitions,
             health,
+            emergency,
             trace: Vec::new(),
             trace_enabled: false,
             rejected_motion: 0,

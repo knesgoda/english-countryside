@@ -121,16 +121,51 @@ pub struct Fault {
     pub dwell: Tick,
     /// The node of the road they go into.
     pub node: NodeId,
+    /// Stopped where they were from the first tick to the second (SYS-27
+    /// COL-02: hit, and down in the road until helped up or taken away);
+    /// they carry on from there afterwards. The second is far off while it
+    /// lasts.
+    pub hold: Option<(Tick, Tick)>,
 }
-persist_struct!(Fault {
-    actor,
-    kind,
-    start,
-    speed,
-    path,
-    dwell,
-    node
-});
+
+impl Persist for Fault {
+    fn save(&self, e: &mut Enc) {
+        // Never held: saved as at G1.
+        e.tag(if self.hold.is_some() { "Fault2" } else { "Fault" });
+        self.actor.save(e);
+        self.kind.save(e);
+        self.start.save(e);
+        self.speed.save(e);
+        self.path.save(e);
+        self.dwell.save(e);
+        self.node.save(e);
+        if let Some(h) = self.hold {
+            h.save(e);
+        }
+        e.nl();
+    }
+    fn load(d: &mut Dec) -> Result<Self, DecodeError> {
+        let v2 = match d.tag()? {
+            "Fault" => false,
+            "Fault2" => true,
+            t => return Err(DecodeError(format!("bad fault record `{t}`"))),
+        };
+        let mut f = Fault {
+            actor: Persist::load(d)?,
+            kind: Persist::load(d)?,
+            start: Persist::load(d)?,
+            speed: Persist::load(d)?,
+            path: Persist::load(d)?,
+            dwell: Persist::load(d)?,
+            node: Persist::load(d)?,
+            hold: None,
+        };
+        if v2 {
+            f.hold = Some(Persist::load(d)?);
+        }
+        Ok(f)
+    }
+}
 
 impl Fault {
     pub fn length_mm(&self) -> i64 {
@@ -139,9 +174,30 @@ impl Fault {
     fn out_ticks(&self) -> Tick {
         ((self.length_mm() + self.speed - 1) / self.speed.max(1)) as Tick
     }
+    /// Time spent held (stopped in the road).
+    fn held_for(&self) -> Tick {
+        self.hold.map(|(a, u)| u.saturating_sub(a)).unwrap_or(0)
+    }
+    /// The fault's own clock at `t`: it stands still while held.
+    fn own(&self, t: Tick) -> Tick {
+        match self.hold {
+            Some((a, u)) if t >= a => {
+                if t < u {
+                    a
+                } else {
+                    t - (u - a)
+                }
+            }
+            _ => t,
+        }
+    }
     /// Back where they started at.
     pub fn end(&self) -> Tick {
-        self.start + 2 * self.out_ticks() + self.dwell
+        (self.start + 2 * self.out_ticks() + self.dwell).saturating_add(self.held_for())
+    }
+    /// Held in the road at `t`?
+    pub fn held_at(&self, t: Tick) -> bool {
+        self.hold.is_some_and(|(a, u)| t >= a && t < u)
     }
     /// Distance out along the path at `t` (None outside the fault).
     pub fn out_mm_at(&self, t: Tick) -> Option<i64> {
@@ -149,7 +205,7 @@ impl Fault {
             return None;
         }
         let len = self.length_mm();
-        let e = t - self.start;
+        let e = self.own(t) - self.start;
         let out = self.out_ticks();
         Some(if e <= out {
             (e as i64 * self.speed).min(len)

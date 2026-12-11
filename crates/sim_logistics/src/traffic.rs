@@ -16,6 +16,8 @@ use ec_sim_core::{persist_struct, persist_unit_enum, Dec, DecodeError, Enc, Pers
 pub enum MoverId {
     Car(VehicleId),
     Bus(BusId),
+    /// An ambulance, police car or animal rescue van (SYS-27 COL-03).
+    Service(ResponderId),
 }
 
 impl Persist for MoverId {
@@ -29,12 +31,17 @@ impl Persist for MoverId {
                 e.tag("bus");
                 e.put(b)
             }
+            MoverId::Service(r) => {
+                e.tag("svc");
+                e.put(r)
+            }
         }
     }
     fn load(d: &mut Dec) -> Result<Self, DecodeError> {
         Ok(match d.tag()? {
             "car" => MoverId::Car(d.get()?),
             "bus" => MoverId::Bus(d.get()?),
+            "svc" => MoverId::Service(d.get()?),
             t => return Err(DecodeError(format!("bad mover `{t}`"))),
         })
     }
@@ -45,6 +52,7 @@ impl std::fmt::Display for MoverId {
         match self {
             MoverId::Car(v) => write!(f, "{v}"),
             MoverId::Bus(b) => write!(f, "{b}"),
+            MoverId::Service(r) => write!(f, "{r}"),
         }
     }
 }

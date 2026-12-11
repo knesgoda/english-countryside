@@ -188,7 +188,19 @@ impl World {
             waited: old.as_ref().map(|o| o.waited).unwrap_or(0),
             step: old.as_ref().map(|o| o.step + 1).unwrap_or(0),
             why: String::new(),
+            down_mm: None,
         };
+        if let Some(o) = old.as_ref().filter(|o| o.down_mm.is_some()) {
+            // Stopped in the road (hit, or staying with someone who was):
+            // they stay where they are, whatever changed.
+            w.down_mm = o.down_mm;
+            w.held = true;
+            w.held_at = o.held_at;
+            w.why = o.why.clone();
+            self.walkers.put(w);
+            self.contact_walker_changed(rid);
+            return;
+        }
         let keep = old.as_ref().is_some_and(|o| {
             o.held
                 && w.kerb()
@@ -262,6 +274,79 @@ impl World {
     /// They have arrived (or stopped walking): forget them.
     pub(crate) fn walk_ended(&mut self, rid: ResidentId) {
         self.walkers.remove(rid);
+    }
+
+    /// `rid` stops where they were at `t` (hit by a vehicle, or staying
+    /// with someone who was) and stays there until `walker_up` (SYS-27
+    /// COL-02). Their arrival is called off. Nothing happens to anyone not
+    /// walking.
+    pub(crate) fn walker_down(&mut self, rid: ResidentId, t: Tick, why: &str) {
+        let Some(here) = self.walk_mm_at(rid, t) else {
+            return;
+        };
+        if self.walkers.walker(rid).is_none() {
+            let ResState::Walking(trip) = &self.resident(rid).state else {
+                return;
+            };
+            let (route, start) = (trip.route.clone(), trip.depart);
+            let kerbs = self.walk_kerbs_cached(&route);
+            let next = kerbs
+                .iter()
+                .position(|k| k.kerb_mm >= here)
+                .unwrap_or(kerbs.len());
+            self.walkers.put(Walker {
+                who: rid,
+                party: rid,
+                speed: WALK_MM_PER_TICK,
+                start,
+                route_mm: route.length_mm,
+                kerbs,
+                next: next as u32,
+                held: false,
+                held_at: 0,
+                waited: 0,
+                step: 0,
+                why: String::new(),
+                down_mm: None,
+            });
+        }
+        let w = self.walkers.walker_mut(rid).unwrap();
+        w.down_mm = Some(here);
+        if !w.held {
+            w.held = true;
+            w.held_at = t;
+        }
+        w.step += 1;
+        w.why = why.to_string();
+        self.residents[rid.index()].trip_seq += 1;
+        self.contact_walker_changed(rid);
+    }
+
+    /// `rid` gets up and walks on from where they stopped.
+    pub(crate) fn walker_up(&mut self, rid: ResidentId) {
+        let now = self.tick;
+        let Some(w) = self.walkers.walker_mut(rid) else {
+            return;
+        };
+        if w.down_mm.is_none() {
+            return;
+        }
+        w.waited += now.saturating_sub(w.held_at);
+        w.held = false;
+        w.down_mm = None;
+        w.why.clear();
+        w.step += 1;
+        self.walk_arrival(rid);
+        self.walk_go_on(rid);
+        // Still on a crossing: in the road until they are over.
+        self.contact_walker_changed(rid);
+    }
+
+    /// Is `rid` stopped in the road?
+    pub fn walker_is_down(&self, rid: ResidentId) -> bool {
+        self.walkers
+            .walker(rid)
+            .is_some_and(|w| w.down_mm.is_some())
     }
 
     fn walk_step_at(&mut self, rid: ResidentId, t: Tick) {
