@@ -42,7 +42,9 @@ queue that is already waiting, red-light and zebra faults.
    asked for help" and "Ambulance 3 (next county) sent from the next county".
 6. **Records.** Per case: how many drivers went round and how much further they drove between them
    ("1 driver went round (0.1 km further between them)"), and the first time, "traffic going another way
-   round by Road 9". The village panel lists the next county's vehicles and calls answered.
+   round by Road 9". A driver is counted when their drive starts: checking whether there is a road out
+   (someone thinking of a job in the region) plans a route but is not a drive, and is not counted. The
+   village panel lists the next county's vehicles and calls answered.
 7. **Saves.** Two optional chunks, `aid` (which vehicles are the next county's, calls answered) and
    `detours` (counts by case), written only once used. A vehicle on its way back to the next county saves
    as stage 9. Nothing changes in a world where neither happened.

@@ -111,35 +111,43 @@ impl World {
 
     /// A drive from node `a` to node `b` planned now: round any open scene
     /// if there is a way, otherwise the usual way (it will wait at the
-    /// cordon). Counts a driver who goes round.
+    /// cordon). With the route, the case it goes round and the usual route
+    /// (None: the usual way). Nothing is recorded: a plan may only be a
+    /// check (is there a road out?); `drive_set_off` records a driver who
+    /// goes round when the drive starts.
     pub(crate) fn drive_path_now(
         &mut self,
         a: NodeId,
         b: NodeId,
-    ) -> Result<Route, crate::geo::RouteFail> {
+    ) -> Result<(Route, Option<(usize, Route)>), crate::geo::RouteFail> {
         let usual = crate::transport::drive_path(&mut self.graph, a, b)?;
         if !self.emergency.cases.iter().any(|c| c.open()) {
-            return Ok(usual);
+            return Ok((usual, None));
         }
         let avoid = self.scene_edges();
         let Some(s) = self.scene_ahead(&usual, 0, &avoid) else {
-            return Ok(usual);
+            return Ok((usual, None));
         };
         let (Some(head), Some(tail)) = (kerb_path(&self.graph, a), kerb_path(&self.graph, b))
         else {
-            return Ok(usual);
+            return Ok((usual, None));
         };
         let (ka, kb) = (*head.nodes.last().unwrap(), *tail.nodes.last().unwrap());
         let Some(mid) = self.graph.route_avoiding(ka, kb, Mode::Car, &avoid) else {
-            return Ok(usual);
+            return Ok((usual, None));
         };
         let j = head.edges.len();
         let round = splice(&self.graph, &head, j, &mid, &tail);
         let ci = self.case_on(usual.edges[s]);
-        if let Some(ci) = ci {
-            self.went_round(ci, round.length_mm - usual.length_mm, &round, &usual);
+        Ok((round, ci.map(|ci| (ci, usual))))
+    }
+
+    /// A drive that is starting now went round case `ci` (planned by
+    /// `drive_path_now`): count it.
+    pub(crate) fn drive_set_off(&mut self, round: &Route, by: Option<(usize, Route)>) {
+        if let Some((ci, usual)) = by {
+            self.went_round(ci, round.length_mm - usual.length_mm, round, &usual);
         }
-        Ok(round)
     }
 
     /// Car `id` before it goes on: if an open scene is on its way and it
@@ -268,3 +276,7 @@ impl World {
         v
     }
 }
+
+#[cfg(test)]
+#[path = "detours_tests.rs"]
+mod tests;

@@ -268,10 +268,20 @@ impl World {
     }
 
     /// Door to door by car: on foot to the street, by road, on foot from
-    /// the street. Starts and ends at the two places' nodes.
+    /// the street. Starts and ends at the two places' nodes. Round a
+    /// collision if there is a way (SYS-27); records nothing.
     pub(crate) fn drive_route(&mut self, from: PlaceId, to: PlaceId) -> Result<Route, RouteFail> {
+        self.drive_plan(from, to).map(|(r, _)| r)
+    }
+
+    /// As `drive_route`, with the case it goes round (if it does).
+    #[allow(clippy::type_complexity)]
+    fn drive_plan(
+        &mut self,
+        from: PlaceId,
+        to: PlaceId,
+    ) -> Result<(Route, Option<(usize, Route)>), RouteFail> {
         let (a, b) = (self.place(from).node, self.place(to).node);
-        // Round a collision if there is a way (SYS-27).
         self.drive_path_now(a, b)
     }
 
@@ -366,11 +376,13 @@ impl World {
         let Some(car) = car else {
             return Err("the car is not here".into());
         };
-        let route = match self.drive_route(here, act.dest) {
+        let (route, round) = match self.drive_plan(here, act.dest) {
             Ok(r) => r,
             Err(RouteFail::Closed { .. }) => return Err("the road is closed".into()),
             Err(RouteFail::NoConnection) => return Err("there is no road for the car".into()),
         };
+        // Counted as going round only now it is setting off.
+        self.drive_set_off(&route, round);
         self.clock_off(rid, here);
         let dt = self.drive_times(here, act.dest, route.length_mm);
         let trip = Trip {
