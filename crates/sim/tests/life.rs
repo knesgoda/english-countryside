@@ -716,3 +716,84 @@ fn eight_villager_years_keep_people_and_books_real() {
         w.life.years.last()
     );
 }
+
+/// Review finding: a leaver whose way out is cut by a road removal is sent
+/// home. They must stop leaving and rejoin their household's plans.
+#[test]
+fn a_leaver_turned_back_by_a_removed_road_stays_and_rejoins_the_household() {
+    let (mut w, _) = village(10);
+    w.run_until(at(2, 3, 0));
+    let ruth = w
+        .residents
+        .iter()
+        .find(|r| r.name == "Ruth Webb")
+        .unwrap()
+        .id;
+    let webb = w.resident(ruth).household;
+    let home = w.resident(ruth).home;
+    assert_eq!(w.resident(ruth).state, ResState::At(home));
+    assert!(w.begin_leaving(ruth, "no work in the village"));
+    // She sets off east along Main Street; cut the road to the region ahead.
+    w.run_until(w.tick + 1);
+    assert!(
+        matches!(&w.resident(ruth).state, ResState::Walking(t) if t.purpose == Purpose::Leaving)
+    );
+    let junction = t05::road_between(&w, t05::COUNTY_JUNCTION.0, t05::COUNTY_JUNCTION.1)
+        .expect("county junction road");
+    let msg = w.submit(Command::RemoveRoad { road: junction }).unwrap();
+    assert!(msg.contains("turned back"), "{msg}");
+    run_checked(&mut w, at(2, 4, 0));
+    let r = w.resident(ruth);
+    assert_eq!(r.state, ResState::At(home), "{}", r.last_note);
+    assert!(!w.life.is_leaving(ruth));
+    assert!(r.exceptions.iter().any(|e| e.1.contains("turned back")));
+    assert!(w.households[webb.index()].members.contains(&ruth));
+    assert!(w.life.archived(ruth).is_none());
+    // The next morning she is planned with her household again.
+    run_checked(&mut w, at(3, 9, 0));
+    assert_eq!(w.resident(ruth).plan_day, 3);
+}
+
+/// Review finding: a widowed parent who moves in with a new partner before
+/// the baby is due takes the pregnancy with them; the baby is still born.
+#[test]
+fn a_baby_on_the_way_moves_with_a_widowed_parent() {
+    let (mut w, _) = village(13);
+    let first = place(&mut w, "ec.cottage", -30, 6, 0)[0];
+    let second = place(&mut w, "ec.cottage", -200, 6, 0)[0];
+    // Owen lives alone in the first cottage (the lower household id).
+    let owen = invite(&mut w, first, "Lowe", vec![member("Owen", 33, None)], None)[0];
+    let pair = invite(
+        &mut w,
+        second,
+        "Brook",
+        vec![
+            member("Nell", 29, Some("Shop assistant")),
+            member("Ben", 31, Some("Bar staff")),
+        ],
+        None,
+    );
+    let (nell, ben) = (pair[0], pair[1]);
+    w.run_until(at(2, 3, 0));
+    let old = w.resident(nell).household;
+    assert!(w.begin_expecting(old));
+    let due = w.life.expecting[0].due_day;
+    assert_eq!(w.resident(ben).state, ResState::At(second));
+    assert!(w.pass_away(ben, "a short illness"));
+    // Both now live alone in homes of the same size: Nell moves to Owen's,
+    // the lower household id.
+    w.form_couple(nell, owen);
+    let lowe = w.resident(owen).household;
+    assert_eq!(w.resident(nell).household, lowe);
+    assert_eq!(w.life.expecting.len(), 1);
+    assert_eq!(w.life.expecting[0].household, lowe, "the baby moves too");
+    let before = w.residents.len();
+    run_checked(&mut w, at(due, 3, 0));
+    assert_eq!(w.residents.len(), before + 1, "born, not lost");
+    let baby = ResidentId(before as u32);
+    assert_eq!(w.resident(baby).household, lowe);
+    assert_eq!(w.resident(baby).state, ResState::At(first));
+    assert_eq!(w.resident(nell).kin_of(baby), Some(Rel::Parent));
+    assert_eq!(w.resident(ben).kin_of(baby), Some(Rel::Parent));
+    assert!(w.life.expecting.is_empty());
+}

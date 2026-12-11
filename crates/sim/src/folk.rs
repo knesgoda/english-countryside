@@ -287,7 +287,9 @@ impl World {
                 s.done = Some(tick);
             }
         }
-        if trip.purpose == Purpose::Leaving {
+        // Leaving the village, or turned back on the way out (a removed
+        // road can send a leaver home with a different purpose).
+        if trip.purpose == Purpose::Leaving || self.life.is_leaving(rid) {
             self.finish_leaving(rid, trip.to);
             return;
         }

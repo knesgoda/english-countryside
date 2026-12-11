@@ -387,10 +387,14 @@ impl World {
         self.life
             .waiting
             .retain(|w| w.who != rid && w.with != Some(rid));
-        for e in &mut self.life.expecting {
-            e.parents.retain(|p| *p != rid);
-        }
-        self.life.expecting.retain(|e| !e.parents.is_empty());
+        // A baby on the way keeps both parents in its family; it is lost
+        // only when no parent is left in the village.
+        let residents = &self.residents;
+        self.life.expecting.retain(|e| {
+            e.parents
+                .iter()
+                .any(|p| residents[p.index()].state != ResState::Gone)
+        });
         self.life.bereaved.retain(|(c, g)| *c != rid && *g != rid);
     }
 
@@ -750,21 +754,31 @@ impl World {
             .collect();
         let mut done = Vec::new();
         for i in due {
-            let e = self.life.expecting[i].clone();
-            let home = self.households[e.household.index()].home;
-            let parents: Vec<ResidentId> = e
+            let mut e = self.life.expecting[i].clone();
+            // Born where a parent lives now. With no parent left in the
+            // village (both died, or the last one moved away), no birth.
+            let alive: Vec<ResidentId> = e
                 .parents
                 .iter()
                 .copied()
-                .filter(|p| {
-                    let r = self.resident(*p);
-                    r.state != ResState::Gone && r.household == e.household
-                })
+                .filter(|p| !self.is_gone(*p))
                 .collect();
-            if parents.is_empty() {
+            let Some(&first) = alive.first() else {
                 done.push(i);
                 continue;
+            };
+            if !alive
+                .iter()
+                .any(|p| self.resident(*p).household == e.household)
+            {
+                e.household = self.resident(first).household;
+                self.life.expecting[i].household = e.household;
             }
+            let home = self.households[e.household.index()].home;
+            let parents: Vec<ResidentId> = alive
+                .into_iter()
+                .filter(|p| self.resident(*p).household == e.household)
+                .collect();
             // Born at home with a parent there; otherwise tomorrow night.
             if !parents
                 .iter()
@@ -773,7 +787,7 @@ impl World {
                 self.life.expecting[i].due_day = day + 1;
                 continue;
             }
-            self.be_born(e.household, &parents, day);
+            self.be_born(e.household, &e.parents, day);
             done.push(i);
         }
         for i in done.into_iter().rev() {
@@ -856,8 +870,8 @@ impl World {
         true
     }
 
-    /// A baby is born at home, with family links to parents, brothers and
-    /// sisters, and grandparents.
+    /// A baby is born at home, with family links to parents (including one
+    /// who died before the birth), brothers and sisters, and grandparents.
     fn be_born(&mut self, h: HouseholdId, parents: &[ResidentId], day: u64) -> ResidentId {
         let home = self.households[h.index()].home;
         let rid = ResidentId(self.residents.len() as u32);
@@ -905,7 +919,9 @@ impl World {
         }
         self.life.year_mut(year_of(day)).births += 1;
         for p in parents {
-            self.residents[p.index()].last_note = format!("welcomed baby {given}");
+            if !self.is_gone(*p) {
+                self.residents[p.index()].last_note = format!("welcomed baby {given}");
+            }
         }
         self.log(format!(
             "{rid} {given} {surname} born at {}",
@@ -1114,6 +1130,20 @@ impl World {
             let r = &mut self.residents[m.index()];
             r.household = to;
             r.home = new_home;
+        }
+        // A baby on the way moves with a parent who leaves no other parent
+        // behind (a widowed parent setting up home again).
+        let residents = &self.residents;
+        for e in &mut self.life.expecting {
+            if e.household == from
+                && e.parents.iter().any(|p| unit.contains(p))
+                && !e.parents.iter().any(|p| {
+                    let r = &residents[p.index()];
+                    r.state != ResState::Gone && r.household == from
+                })
+            {
+                e.household = to;
+            }
         }
         if !left_behind {
             self.wind_up_into(from, to, "moved in together");
@@ -1366,8 +1396,25 @@ impl World {
         }
         self.life.leaving.retain(|x| *x != rid);
         if self.place(at).kind != PlaceKind::Gateway {
-            self.residents[rid.index()].last_note =
-                "turned back on the way out of the village".into();
+            // Turned back (the way out was cut): they stay, go home if they
+            // are not there, and join the household's plans from tomorrow.
+            let tick = self.tick;
+            let home = self.resident(rid).home;
+            let note = "turned back on the way out of the village";
+            let r = &mut self.residents[rid.index()];
+            r.last_note = note.into();
+            r.exception(tick, note.to_string());
+            if at != home {
+                self.set_plan(
+                    rid,
+                    vec![Activity {
+                        depart_at: tick,
+                        dest: home,
+                        purpose: Purpose::Home,
+                        carry: vec![],
+                    }],
+                );
+            }
             return;
         }
         let tick = self.tick;
