@@ -28,8 +28,29 @@ engine.
    bar on the reference Mac (Apple M5, 16 GB). For example, a town of 30,000 people with its
    buildings, people and vehicles drawn at 60 fps at 1920x1080. Before replacing it, we try GPU
    instancing, levels of detail and our own render passes inside Bevy (it is built on wgpu). If it
-   still misses, only `crates/game` is replaced (our own wgpu renderer, or Godot as a renderer over
-   the same sim). The sim and the saves do not change.
+   still misses, only `crates/game` is replaced (our own wgpu renderer, or Unity, Unreal or Godot
+   as a renderer over the same sim). The sim and the saves do not change.
+
+## Unity and Unreal (Kevin asked, 11 December 2026)
+
+Both could host the sim as a native plugin (a C interface over the Rust crates), so choosing one
+later would redo only the drawing and UI layer. Not chosen now:
+
+| | Unity | Unreal | Bevy (now) |
+|---|---|---|---|
+| Cost | Free under $200K a year revenue or funding; Pro $2,310 a year above | Free until a game earns $1M, then 5% above that | Free (MIT/Apache) |
+| Language | C# (sim through a native plugin) | C++ and Blueprints (sim through a native plugin) | Rust, same as the sim |
+| How work is done | Editor-centred: scenes, prefabs, inspector | Editor-centred: levels, Blueprints, binary assets | All code: written, reviewed and tested from the command line |
+| On the 16 GB reference Mac | Comfortable | Heavy editor | Light |
+| Strengths | Mature tools, big asset store, large hiring pool; Cities: Skylines I and II use it | Best visuals out of the box, large hiring pool | One language, everything testable headless |
+
+Scale is not bought with the engine: Cities: Skylines II runs on Unity and launched with serious
+performance problems. If the bar in point 4 is missed, Unity is the first renderer to try for a
+top-down builder, and Unreal if close-up visuals matter most. A switch is also worth weighing if a
+team of human developers or artists joins, since far more of them know Unity or Unreal.
+
+Sources (checked 11 December 2026): [Unity plans and pricing](https://unity.com/products/pricing-updates),
+[Unreal Engine licence](https://www.unrealengine.com/license).
 
 ## Consequences
 
