@@ -9,7 +9,7 @@
 //! who is on the way, and when each approach last let a vehicle in.
 
 use ec_sim_core::ids::*;
-use ec_sim_core::{persist_struct, Dec, DecodeError, Enc, Persist, Tick};
+use ec_sim_core::{persist_struct, persist_unit_enum, Dec, DecodeError, Enc, Persist, Tick};
 
 /// Which vehicle is moving.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -249,6 +249,94 @@ persist_struct!(ApproachStats {
     most_queued
 });
 
+/// Where traffic lights are in their sequence for the approach whose turn
+/// it is (every other approach sees red).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LightState {
+    Green,
+    Amber,
+    /// Red and amber together: green is next.
+    RedAmber,
+}
+persist_unit_enum!(LightState {
+    Green = 0,
+    Amber = 1,
+    RedAmber = 2
+});
+
+/// What one approach sees.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Aspect {
+    Red,
+    RedAmber,
+    Green,
+    Amber,
+}
+
+impl Aspect {
+    pub fn label(self) -> &'static str {
+        match self {
+            Aspect::Red => "red",
+            Aspect::RedAmber => "red and amber",
+            Aspect::Green => "green",
+            Aspect::Amber => "amber",
+        }
+    }
+}
+
+/// Traffic lights at a junction. Each approach has green in turn (split
+/// phasing: no two approaches ever have green together), changing for
+/// traffic that is waiting.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Lights {
+    pub junction: JunctionId,
+    /// Approaches in the order they get green.
+    pub order: Vec<ApproachId>,
+    /// Index into `order` of the approach whose turn it is.
+    pub phase: u32,
+    pub state: LightState,
+    pub since: Tick,
+    /// Stamp of the pending change check; older ones are ignored.
+    pub step: u64,
+    /// A check is pending (otherwise resting on green).
+    pub pending: bool,
+    /// Greens given so far.
+    pub greens: u64,
+    /// The signal plan: shortest green once given, and longest while others
+    /// wait (seconds).
+    pub min_green: Tick,
+    pub max_green: Tick,
+}
+persist_struct!(Lights {
+    junction,
+    order,
+    phase,
+    state,
+    since,
+    step,
+    pending,
+    greens,
+    min_green,
+    max_green
+});
+
+impl Lights {
+    /// The approach whose turn it is.
+    pub fn current(&self) -> ApproachId {
+        self.order[self.phase as usize]
+    }
+    pub fn aspect(&self, a: ApproachId) -> Aspect {
+        if self.current() != a {
+            return Aspect::Red;
+        }
+        match self.state {
+            LightState::Green => Aspect::Green,
+            LightState::Amber => Aspect::Amber,
+            LightState::RedAmber => Aspect::RedAmber,
+        }
+    }
+}
+
 /// All vehicles under junction control.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Traffic {
@@ -258,11 +346,14 @@ pub struct Traffic {
     pub junctions: Vec<JunctionTraffic>,
     /// Indexed by approach id (grown as needed).
     pub stats: Vec<ApproachStats>,
+    /// Junctions with traffic lights, sorted by junction.
+    pub lights: Vec<Lights>,
 }
 persist_struct!(Traffic {
     movers,
     junctions,
-    stats
+    stats,
+    lights
 });
 
 impl Traffic {
@@ -300,6 +391,18 @@ impl Traffic {
                 .resize_with(j.index() + 1, JunctionTraffic::default);
         }
         &mut self.junctions[j.index()]
+    }
+    pub fn lights(&self, j: JunctionId) -> Option<&Lights> {
+        self.lights
+            .binary_search_by_key(&j, |l| l.junction)
+            .ok()
+            .map(|i| &self.lights[i])
+    }
+    pub fn lights_mut(&mut self, j: JunctionId) -> Option<&mut Lights> {
+        self.lights
+            .binary_search_by_key(&j, |l| l.junction)
+            .ok()
+            .map(|i| &mut self.lights[i])
     }
     pub fn stats(&self, a: ApproachId) -> ApproachStats {
         self.stats.get(a.index()).cloned().unwrap_or_default()

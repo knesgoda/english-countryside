@@ -201,7 +201,7 @@ impl World {
         }
     }
 
-    fn traffic_step_at(&mut self, id: MoverId, t: Tick) {
+    pub(crate) fn traffic_step_at(&mut self, id: MoverId, t: Tick) {
         let Some(m) = self.traffic.mover_mut(id) else {
             return;
         };
@@ -320,31 +320,45 @@ impl World {
             Ok(()) => self.enter_junction(id, &c),
             Err((retry, why)) => {
                 self.traffic.mover_mut(id).unwrap().why = why;
-                self.traffic_step_at(id, retry.max(now + 1));
+                match retry {
+                    Some(t) => self.traffic_step_at(id, t.max(now + 1)),
+                    // At red: woken when the lights give it green.
+                    None => self.lights_demand(c.junction),
+                }
             }
         }
     }
 
     /// May `id`, at the head of its approach, enter now? Err with when to
-    /// try again and why it waits.
-    fn may_enter(&self, id: MoverId, c: &Control) -> Result<(), (Tick, String)> {
+    /// try again (None: when the lights give it green) and why it waits.
+    fn may_enter(&self, id: MoverId, c: &Control) -> Result<(), (Option<Tick>, String)> {
         let now = self.tick;
         let m = self.traffic.mover(id).unwrap();
         let ap = self.junctions.approach(c.approach);
         let jt = self.traffic.at(c.junction);
+        // Traffic lights take over from the signs: go only on green.
+        let lit = self.aspect(c.junction, c.approach);
+        if let Some(a) = lit {
+            if a != Aspect::Green {
+                return Err((None, format!("waiting at the lights ({})", a.label())));
+            }
+        }
         // At a Stop sign each vehicle stops at the line itself: from when it
         // got there, or when the one in front went.
-        if ap.sign == Sign::Stop {
+        if lit.is_none() && ap.sign == Sign::Stop {
             let at_line = jt
                 .and_then(|j| j.last_in(c.approach))
                 .map_or(m.line_at, |t| t.max(m.line_at));
             if now < at_line + STOP_DWELL {
-                return Err((at_line + STOP_DWELL, "stopped at the Stop line".into()));
+                return Err((
+                    Some(at_line + STOP_DWELL),
+                    "stopped at the Stop line".into(),
+                ));
             }
         }
         if let Some(t) = jt.and_then(|j| j.last_in(c.approach)) {
             if now < t + HEADWAY {
-                return Err((t + HEADWAY, "following the vehicle in front".into()));
+                return Err((Some(t + HEADWAY), "following the vehicle in front".into()));
             }
         }
         let Some(jt) = jt else {
@@ -358,7 +372,7 @@ impl World {
             .max_by_key(|x| x.until)
         {
             return Err((
-                x.until,
+                Some(x.until),
                 format!(
                     "waiting for {} to clear the junction",
                     self.mover_name(x.who)
@@ -368,7 +382,7 @@ impl World {
         // Give way to priority traffic about to cross our path. On the main
         // road, a vehicle turning right gives way to oncoming traffic.
         let turn = self.junctions.movements[c.movement.index()].turn;
-        if !ap.priority || turn == Turn::Right {
+        if lit.is_none() && (!ap.priority || turn == Turn::Right) {
             let soon = jt
                 .coming
                 .iter()
@@ -388,8 +402,8 @@ impl World {
                 .min_by_key(|x| (x.3, x.0));
             if let Some((_, a, _, at)) = soon {
                 return Err((
-                    at.max(now) + 1,
-                    format!("giving way to traffic on {}", self.approach_name(a)),
+                    Some(at.max(now) + 1),
+                    format!("giving way to traffic on {}", self.approach_label(a)),
                 ));
             }
         }
@@ -408,7 +422,7 @@ impl World {
                 .unwrap_or(0);
             if used > 0 && used + m.length_mm > room {
                 return Err((
-                    now + HEADWAY,
+                    Some(now + HEADWAY),
                     "the road ahead is queued back to the junction".into(),
                 ));
             }
@@ -509,6 +523,24 @@ impl World {
         }
     }
 
+    /// "Main Street from the east": which road, and which way the traffic
+    /// on it comes from.
+    pub fn approach_label(&self, a: ApproachId) -> String {
+        let (x, y) = self.junctions.approach(a).dir;
+        let from = if x.abs() >= y.abs() {
+            if x > 0 {
+                "east"
+            } else {
+                "west"
+            }
+        } else if y > 0 {
+            "north"
+        } else {
+            "south"
+        };
+        format!("{} from the {from}", self.approach_name(a))
+    }
+
     pub fn approach_name(&self, a: ApproachId) -> String {
         let ap = self.junctions.approach(a);
         match ap.road {
@@ -565,6 +597,7 @@ impl World {
                 jt.coming.clear();
             }
         }
+        self.lights_network_changed();
     }
 
     fn resplit_mover_route(&mut self, id: MoverId) {
@@ -710,14 +743,21 @@ impl World {
             return v;
         };
         let jt = self.traffic.at(j);
+        if let Some(l) = self.lights_line(j) {
+            v.push(l);
+        }
         for a in &jn.approaches {
             let s = self.traffic.stats(*a);
             let q = jt.map(|t| t.queue(*a).len()).unwrap_or(0);
             let avg = s.waited.checked_div(s.through).unwrap_or(0);
+            let control = match self.aspect(j, *a) {
+                Some(x) => format!("lights, {}", x.label()),
+                None => self.junctions.approach(*a).sign.label().to_string(),
+            };
             v.push(format!(
                 "  {} ({}): {} through, wait avg {}s, longest {}s, most queued {}{}",
-                self.approach_name(*a),
-                self.junctions.approach(*a).sign.label(),
+                self.approach_label(*a),
+                control,
                 s.through,
                 avg,
                 s.longest,
@@ -776,6 +816,22 @@ impl World {
                             "{w} is in a queue at JCT-{j:04} but not waiting there"
                         )),
                     }
+                }
+            }
+        }
+        for l in &self.traffic.lights {
+            if l.pending {
+                continue;
+            }
+            // Resting on green: nobody may be waiting at red.
+            let jt = self.traffic.at(l.junction);
+            for a in &l.order {
+                let waiting = jt.map(|t| t.queue(*a).len()).unwrap_or(0);
+                if waiting > 0 && (l.state != LightState::Green || l.current() != *a) {
+                    v.push(format!(
+                        "{waiting} waiting at red at {} and the lights will not change",
+                        l.junction
+                    ));
                 }
             }
         }

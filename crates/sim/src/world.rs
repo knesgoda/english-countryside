@@ -111,6 +111,11 @@ pub enum Event {
         mover: MoverId,
         step: u64,
     },
+    /// Traffic lights at a junction check whether to change.
+    LightsStep {
+        junction: JunctionId,
+        step: u64,
+    },
 }
 
 impl Persist for Event {
@@ -212,6 +217,11 @@ impl Persist for Event {
                 e.put(mover);
                 e.u64(*step)
             }
+            Event::LightsStep { junction, step } => {
+                e.tag("lights");
+                e.put(junction);
+                e.u64(*step)
+            }
         }
     }
     fn load(d: &mut Dec) -> Result<Self, DecodeError> {
@@ -265,6 +275,10 @@ impl Persist for Event {
             },
             "traffic" => Event::TrafficStep {
                 mover: d.get()?,
+                step: d.u64()?,
+            },
+            "lights" => Event::LightsStep {
+                junction: d.get()?,
                 step: d.u64()?,
             },
             t => return Err(DecodeError(format!("bad event `{t}`"))),
@@ -325,9 +339,22 @@ pub enum Command {
         crossing: CrossingId,
         kind: CrossingKind,
     },
-    /// Junction controls back to automatic defaults.
+    /// Junction controls back to automatic defaults (signs, no lights).
     ResetJunction {
         junction: JunctionId,
+    },
+    /// Junction controls: traffic lights on or off. Lights take over from
+    /// the signs while on.
+    SetJunctionLights {
+        junction: JunctionId,
+        on: bool,
+    },
+    /// Junction controls: the signal plan (shortest and longest green, in
+    /// seconds) at a junction with lights.
+    SetSignalPlan {
+        junction: JunctionId,
+        min_green: u32,
+        max_green: u32,
     },
     /// A chosen household arrives from the region and walks to `home`
     /// (create your own household, GP-064).
@@ -413,6 +440,21 @@ impl Persist for Command {
                 e.tag("jreset");
                 e.put(junction)
             }
+            Command::SetJunctionLights { junction, on } => {
+                e.tag("jlights");
+                e.put(junction);
+                e.bool(*on)
+            }
+            Command::SetSignalPlan {
+                junction,
+                min_green,
+                max_green,
+            } => {
+                e.tag("jplan");
+                e.put(junction);
+                e.u32(*min_green);
+                e.u32(*max_green)
+            }
             Command::SetSettlement {
                 enabled,
                 max_households,
@@ -478,6 +520,15 @@ impl Persist for Command {
                 kind: d.get()?,
             },
             "jreset" => Command::ResetJunction { junction: d.get()? },
+            "jlights" => Command::SetJunctionLights {
+                junction: d.get()?,
+                on: d.bool()?,
+            },
+            "jplan" => Command::SetSignalPlan {
+                junction: d.get()?,
+                min_green: d.u32()?,
+                max_green: d.u32()?,
+            },
             "settlement" => Command::SetSettlement {
                 enabled: d.bool()?,
                 max_households: d.u32()?,
@@ -693,6 +744,7 @@ impl World {
             Event::BusStep { run, step } => self.on_bus_step(run, step),
             Event::BusWait { resident, since } => self.on_bus_wait(resident, since),
             Event::TrafficStep { mover, step } => self.on_traffic_step(mover, step),
+            Event::LightsStep { junction, step } => self.on_lights_step(junction, step),
         }
     }
 
@@ -734,7 +786,19 @@ impl World {
             Command::SetCrossing { crossing, kind } => {
                 self.junctions.set_crossing(*crossing, *kind)
             }
-            Command::ResetJunction { junction } => self.junctions.reset(*junction),
+            Command::ResetJunction { junction } => {
+                let r = self.junctions.reset(*junction);
+                if r.is_ok() {
+                    self.lights_off(*junction);
+                }
+                r
+            }
+            Command::SetJunctionLights { junction, on } => self.cmd_set_lights(*junction, *on),
+            Command::SetSignalPlan {
+                junction,
+                min_green,
+                max_green,
+            } => self.cmd_set_plan(*junction, *min_green as Tick, *max_green as Tick),
             Command::SetSettlement {
                 enabled,
                 max_households,
@@ -946,6 +1010,15 @@ pub fn command_label(c: &Command) -> String {
         }
         Command::SetCrossing { crossing, kind } => format!("set {crossing} to {kind:?}"),
         Command::ResetJunction { junction } => format!("reset {junction}"),
+        Command::SetSignalPlan {
+            junction,
+            min_green,
+            max_green,
+        } => format!("signal plan at {junction}: green {min_green} to {max_green}s"),
+        Command::SetJunctionLights { junction, on } => format!(
+            "traffic lights {} at {junction}",
+            if *on { "on" } else { "off" }
+        ),
         Command::InviteHousehold {
             home,
             surname,

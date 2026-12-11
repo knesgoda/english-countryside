@@ -6,6 +6,7 @@
 //! and a queue survives a save and a change to the roads.
 
 use ec_sim::geo::{EdgeKind, Sign, Turn};
+use ec_sim::lights;
 use ec_sim::model::*;
 use ec_sim::settlement::MemberSpec;
 use ec_sim::t05;
@@ -644,5 +645,268 @@ fn the_county_bus_stops_at_a_stop_sign_too() {
     assert_eq!(s.through - s0.through, 1);
     assert!(s.waited - s0.waited >= STOP_DWELL);
     assert!(w.traffic.mover(bus).unwrap().waited >= STOP_DWELL);
+    healthy(&w);
+}
+
+fn lights_on(w: &mut World, j: JunctionId) {
+    w.submit(Command::SetJunctionLights {
+        junction: j,
+        on: true,
+    })
+    .unwrap();
+}
+
+/// Only one approach at a time ever has anything but red.
+fn one_at_a_time(w: &World, j: JunctionId) {
+    let jn = &w.junctions.junctions[j.index()];
+    let not_red = jn
+        .approaches
+        .iter()
+        .filter(|a| w.aspect(j, **a) != Some(Aspect::Red))
+        .count();
+    assert_eq!(not_red, 1, "{}", fmt_tick(w.tick));
+}
+
+#[test]
+fn traffic_lights_change_for_each_approach_in_turn() {
+    let Tee {
+        mut w,
+        j,
+        main,
+        side,
+        region,
+    } = tee(61);
+    let ann = side[0];
+    lights_on(&mut w, j);
+    // The lights settle on green for the first approach (Main Street from
+    // the east, where nobody is coming).
+    let t = w.tick + 60;
+    run_checked(&mut w, t);
+    let east = w.traffic.lights(j).unwrap().order[0];
+    assert_eq!(w.aspect(j, east), Some(Aspect::Green));
+    assert!(!w.traffic.lights(j).unwrap().pending, "resting on green");
+    // Mark (from the west) and Ann (from the lane) reach the lights at the
+    // same second.
+    converge(&mut w, j, region, &[(main, 0), (ann, 0)]);
+    let line = line_tick(&w, ann, j);
+    run_checked(&mut w, line + 1);
+    for r in [main, ann] {
+        let mv = w.traffic.mover(car_of(&w, r)).unwrap();
+        assert!(mv.queued);
+        assert!(mv.why.starts_with("waiting at the lights"), "{}", mv.why);
+    }
+    // East goes to amber at once (nobody is using it), then red and amber
+    // for Mark's side, which comes first in turn.
+    assert_eq!(w.aspect(j, east), Some(Aspect::Amber));
+    let save = w.save_string();
+    let mut entered = vec![None; 2];
+    let ids = [car_of(&w, main), car_of(&w, ann)];
+    while entered.iter().any(Option::is_none) {
+        assert!(w.tick < line + 120);
+        let t = w.tick + 1;
+        run_checked(&mut w, t);
+        one_at_a_time(&w, j);
+        for (k, id) in ids.iter().enumerate() {
+            let m = w.traffic.mover(*id).unwrap();
+            if entered[k].is_none()
+                && m.controls[..m.next as usize]
+                    .iter()
+                    .any(|c| c.junction == j)
+            {
+                entered[k] = Some(w.tick - 1);
+            }
+        }
+    }
+    let mark_in = line + lights::AMBER + lights::RED_AMBER;
+    assert_eq!(entered[0], Some(mark_in), "Mark goes on his green");
+    assert_eq!(
+        entered[1],
+        Some(mark_in + lights::MIN_GREEN + lights::AMBER + lights::RED_AMBER),
+        "Ann waits for Mark's green to end, then has hers"
+    );
+    let got = run_home_free(&mut w, &[main, ann], region);
+    // Saved with the lights on amber, loaded: the same from there on.
+    let mut back = World::load_string(&save).unwrap();
+    run_checked(&mut back, w.tick);
+    assert_eq!(back.state_hash(), w.state_hash());
+    assert!(got.iter().all(|t| *t > line));
+    assert!(w
+        .junction_traffic_lines(j)
+        .iter()
+        .any(|l| l.starts_with("  Traffic lights: green")));
+    healthy(&w);
+}
+
+#[test]
+fn on_green_a_queue_follows_through_one_after_another() {
+    let Tee {
+        mut w,
+        j,
+        side,
+        region,
+        ..
+    } = tee(67);
+    lights_on(&mut w, j);
+    let t = w.tick + 60;
+    run_checked(&mut w, t);
+    let who: Vec<(ResidentId, Tick)> = side.iter().zip([0, 1, 2]).map(|(r, o)| (*r, o)).collect();
+    converge(&mut w, j, region, &who);
+    let line = line_tick(&w, side[0], j);
+    let ids: Vec<MoverId> = side.iter().map(|r| car_of(&w, *r)).collect();
+    let mut entered = vec![None; 3];
+    while entered.iter().any(Option::is_none) {
+        assert!(w.tick < line + 120);
+        let t = w.tick + 1;
+        run_checked(&mut w, t);
+        one_at_a_time(&w, j);
+        for (k, id) in ids.iter().enumerate() {
+            let m = w.traffic.mover(*id).unwrap();
+            if entered[k].is_none()
+                && m.controls[..m.next as usize]
+                    .iter()
+                    .any(|c| c.junction == j)
+            {
+                entered[k] = Some(w.tick - 1);
+            }
+        }
+    }
+    let green = line + lights::AMBER + lights::RED_AMBER;
+    assert_eq!(
+        entered,
+        vec![
+            Some(green),
+            Some(green + HEADWAY),
+            Some(green + 2 * HEADWAY)
+        ]
+    );
+    run_home_free(&mut w, &side, region);
+    healthy(&w);
+}
+
+#[test]
+fn lights_switched_off_hand_back_to_the_signs() {
+    let Tee {
+        mut w,
+        j,
+        side,
+        region,
+        ..
+    } = tee(71);
+    let ann = side[0];
+    lights_on(&mut w, j);
+    let t = w.tick + 60;
+    run_checked(&mut w, t);
+    // A road north from the junction makes it a crossroads: the lights
+    // take in the new arm.
+    w.submit(Command::BuildRoad {
+        a: m(-100, 0),
+        b: m(-100, 60),
+        kind: EdgeKind::Street,
+        bend: None,
+        raised: false,
+    })
+    .unwrap();
+    assert_eq!(w.traffic.lights(j).unwrap().order.len(), 4);
+    let t = w.tick + 60;
+    run_checked(&mut w, t);
+    w.drive_now(ann, region).unwrap();
+    let line = line_tick(&w, ann, j);
+    run_checked(&mut w, line + 1);
+    assert!(w.traffic.mover(car_of(&w, ann)).unwrap().queued);
+    // Lights off while Ann waits at red: the Give Way sign applies and the
+    // road is clear, so she goes.
+    w.submit(Command::SetJunctionLights {
+        junction: j,
+        on: false,
+    })
+    .unwrap();
+    assert!(w.traffic.lights(j).is_none());
+    let t = w.tick + 3;
+    run_checked(&mut w, t);
+    let mv = w.traffic.mover(car_of(&w, ann)).unwrap();
+    assert!(
+        !mv.queued
+            && mv.controls[..mv.next as usize]
+                .iter()
+                .any(|c| c.junction == j)
+    );
+    // Reset puts the junction back to signs and takes lights away.
+    lights_on(&mut w, j);
+    w.submit(Command::ResetJunction { junction: j }).unwrap();
+    assert!(w.traffic.lights(j).is_none());
+    run_home_free(&mut w, &[ann], region);
+    healthy(&w);
+}
+
+#[test]
+fn a_new_signal_plan_while_traffic_waits_takes_effect_safely() {
+    let Tee {
+        mut w,
+        j,
+        main,
+        side,
+        region,
+    } = tee(73);
+    lights_on(&mut w, j);
+    let t = w.tick + 60;
+    run_checked(&mut w, t);
+    // Mark first, from the west; the lane queue just behind him.
+    let mut who = vec![(main, 0)];
+    who.extend(side.iter().zip([1, 2, 3]).map(|(r, o)| (*r, o)));
+    converge(&mut w, j, region, &who);
+    let line = line_tick(&w, main, j);
+    let mark_in = line + lights::AMBER + lights::RED_AMBER;
+    // Mark is crossing on his green and the lane is waiting at red when the
+    // plan changes to longer greens.
+    run_checked(&mut w, mark_in + 1);
+    assert_eq!(w.traffic.at(j).unwrap().inside.len(), 1);
+    assert_eq!(
+        w.traffic.at(j).unwrap().queue(lane_approach(&w, j)).len(),
+        3
+    );
+    w.submit(Command::SetSignalPlan {
+        junction: j,
+        min_green: 10,
+        max_green: 20,
+    })
+    .unwrap();
+    assert!(w
+        .submit(Command::SetSignalPlan {
+            junction: j,
+            min_green: 20,
+            max_green: 10,
+        })
+        .is_err());
+    let ids: Vec<MoverId> = side.iter().map(|r| car_of(&w, *r)).collect();
+    let mut entered = vec![None; 3];
+    while entered.iter().any(Option::is_none) {
+        assert!(w.tick < line + 120);
+        let t = w.tick + 1;
+        run_checked(&mut w, t);
+        one_at_a_time(&w, j);
+        for (k, id) in ids.iter().enumerate() {
+            let m = w.traffic.mover(*id).unwrap();
+            if entered[k].is_none()
+                && m.controls[..m.next as usize]
+                    .iter()
+                    .any(|c| c.junction == j)
+            {
+                entered[k] = Some(w.tick - 1);
+            }
+        }
+    }
+    // Mark's green now lasts the new shortest green before the lane's turn.
+    let lane_green = mark_in + 10 + lights::AMBER + lights::RED_AMBER;
+    assert_eq!(
+        entered,
+        vec![
+            Some(lane_green),
+            Some(lane_green + HEADWAY),
+            Some(lane_green + 2 * HEADWAY)
+        ]
+    );
+    let mut all = side.clone();
+    all.push(main);
+    run_home_free(&mut w, &all, region);
     healthy(&w);
 }
