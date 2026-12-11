@@ -148,7 +148,7 @@ fn nearest_on_edges(
 }
 
 /// Node at `q` on edge `e`: an existing end if close enough, else a split.
-fn join_at(g: &mut Graph, e: EdgeId, q: PosMm, label: &str) -> Result<NodeId, String> {
+pub(crate) fn join_at(g: &mut Graph, e: EdgeId, q: PosMm, label: &str) -> Result<NodeId, String> {
     let ed = g.edge(e).clone();
     if ed.closed_by.is_some() {
         return Err(format!(
@@ -405,6 +405,12 @@ impl World {
                     self.buildings[f.building.index()].name
                 ));
             }
+            // A farm's field keeps its land (SYS-12); a footpath may cross it.
+            if kind != EdgeKind::Footpath {
+                if let Some(why) = self.field_in_way(w[0], w[1]) {
+                    return Err(why);
+                }
+            }
             // A road laid along an existing one would look joined but not be.
             if w[0].z == 0 && w[1].z == 0 {
                 if let Some(e) = g.edges.iter().find(|e| {
@@ -602,6 +608,9 @@ impl World {
         }
         if let Some(b) = self.brook_under(&fp) {
             return Err(format!("would stand in {b}"));
+        }
+        if let Some(f) = self.field_under(min, max) {
+            return Err(format!("would stand in {f}"));
         }
         g.footprints.push(fp);
         let mut nodes = Vec::new();
@@ -835,6 +844,7 @@ impl World {
                     PlaceKind::Pub => BusinessKind::Pub,
                     PlaceKind::Workshop => BusinessKind::Workshop,
                     PlaceKind::Depot => BusinessKind::Carrier,
+                    PlaceKind::Farm => BusinessKind::Farm,
                     _ => continue,
                 };
                 let shop = self.shops.iter().find(|s| s.place == place).map(|s| s.id);
@@ -1035,7 +1045,9 @@ impl World {
             return broken;
         };
         t.arrive = arrive;
-        if to != t.to {
+        // Farm workers stay on farm work wherever they end up (SYS-12):
+        // the farm sends them on again from there.
+        if to != t.to && t.purpose != Purpose::FarmWork {
             t.purpose = match back {
                 Some(p) => p,
                 None if to == home => Purpose::Home,

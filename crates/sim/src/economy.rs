@@ -111,7 +111,7 @@ impl World {
             Account::External => i64::MAX,
             Account::Household(h) => self.households[h.index()].cash_p,
             Account::ShopTill(s) => self.shops[s.index()].till_p,
-            Account::Business(b) => self.business(b).cash_p,
+            Account::Business(b) => self.business(b).cash_p + self.credit_p(b),
             Account::Parish => self.finance.parish.cash_p,
             _ => 0,
         }
@@ -224,7 +224,7 @@ impl World {
         let Some(job) = self.resident(rid).job else {
             return;
         };
-        if self.jobs[job.index()].place != place {
+        if self.jobs[job.index()].place != self.work_site(place) {
             return;
         }
         let t = self.tick;
@@ -266,8 +266,9 @@ impl World {
             return;
         };
         let (job, since) = v[i].1;
+        let site = self.work_site(place);
         let j = &self.jobs[job.index()];
-        if j.place != place {
+        if j.place != site {
             return;
         }
         self.finance.on_shift.remove(i);
@@ -366,9 +367,22 @@ impl World {
         hours * content::wage_rate_p(&j.title) / HOUR as i64
     }
 
-    /// Money a business keeps back from wages: a shop's next restock.
+    /// Money a business keeps back from wages: a shop's next restock (a
+    /// farm's next sowing).
     fn wage_reserve(&self, b: BusinessId) -> i64 {
-        self.restock_cost(b).min(FLOAT_MAX_P)
+        match self.business(b).kind {
+            BusinessKind::Farm => self.sowing_bill_p(self.business(b).place),
+            _ => self.restock_cost(b).min(FLOAT_MAX_P),
+        }
+    }
+
+    /// What a business may overdraw at the bank: a farm runs on its
+    /// overdraft between harvests (SYS-12).
+    pub fn credit_p(&self, b: BusinessId) -> i64 {
+        match self.business(b).kind {
+            BusinessKind::Farm => crate::farm::OVERDRAFT_P,
+            _ => 0,
+        }
     }
 
     /// Is this vacancy open? Proprietors' and public jobs always are; a
@@ -1002,9 +1016,13 @@ impl World {
             self.car_running_costs();
         }
 
-        // Business rates.
+        // Business rates (farms are exempt: agricultural land and buildings
+        // pay none).
         for i in 0..self.finance.businesses.len() {
             let b = BusinessId(i as u32);
+            if self.business(b).kind == BusinessKind::Farm {
+                continue;
+            }
             let from = self.business_account(b);
             let paid = self.move_money(
                 from,
@@ -1026,9 +1044,10 @@ impl World {
             let w = &self.finance.businesses[i].week;
             let float = FLOAT_MIN_P
                 .max(w.wages_p + w.stock_p + w.carriage_p)
-                .max(self.restock_cost(b).min(FLOAT_MAX_P));
+                .max(self.wage_reserve(b));
             let from = self.business_account(b);
-            let surplus = self.balance(from) - float;
+            // Never from the bank's money.
+            let surplus = self.balance(from) - self.credit_p(b) - float;
             if surplus > 0 {
                 let paid = self.move_money(
                     from,

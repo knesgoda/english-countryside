@@ -8,6 +8,7 @@
 //!   (or management). The session record goes to out/playtest_<preset>_<time>.md
 //!   whenever a task is reached, and on F10.
 
+use crate::field_view;
 use crate::folk_ui;
 use crate::sky;
 use crate::water_view;
@@ -40,6 +41,8 @@ enum Tool {
     Road(usize),
     Building(usize),
     Bulldoze,
+    /// Drawing a field: click its corners (SYS-12).
+    Field,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -50,6 +53,8 @@ enum Inspect {
     Junction(u32),
     /// A crate on its way: the shipment.
     Delivery(u32),
+    /// A farm's field.
+    Field(u32),
 }
 
 /// What the camera follows (F).
@@ -99,6 +104,8 @@ struct PreviewKey {
     road: Option<RoadId>,
     /// Only the bulldozer's preview depends on who is walking where.
     tick: Tick,
+    /// The field tool's corners so far (changes count up).
+    field_gen: u32,
 }
 
 #[derive(Resource)]
@@ -117,6 +124,9 @@ struct Village {
     road_bend: Option<PosMm>,
     /// Road tool builds on a bridge over whatever it crosses.
     raised: bool,
+    /// Field tool: the corners clicked so far, and a count of changes.
+    field_corners: Vec<PosMm>,
+    field_gen: u32,
     /// Road under the cursor for the bulldozer.
     hover_road: Option<RoadId>,
     cursor: Option<PosMm>,
@@ -160,6 +170,14 @@ struct BrookVis {
     /// What the mesh and colour show now (mm from the middle; shade step).
     reach_mm: i64,
     shade: i64,
+}
+/// A field's crop in the view (or the squares worked so far), and the
+/// colour step (or count of squares) it shows.
+#[derive(Component)]
+struct FieldVis {
+    field: usize,
+    worked: bool,
+    shade: u32,
 }
 #[derive(Component)]
 struct ClockText;
@@ -267,6 +285,13 @@ pub fn run(out_dir: PathBuf, start: Start) {
         // QA: open the delivery panel for shipment `d`.
         inspect = Inspect::Delivery(d);
     }
+    if let Some(f) = std::env::var("EC_INSPECT_FIELD")
+        .ok()
+        .and_then(|f| f.parse().ok())
+    {
+        // QA: open the field panel for field `f`.
+        inspect = Inspect::Field(f);
+    }
     if let Some(j) = std::env::var("EC_INSPECT_JUNCTION")
         .ok()
         .and_then(|j| j.parse().ok())
@@ -319,6 +344,8 @@ pub fn run(out_dir: PathBuf, start: Start) {
             curve: false,
             road_bend: None,
             raised: false,
+            field_corners: Vec::new(),
+            field_gen: 0,
             hover_road: None,
             cursor: None,
             preview: None,
@@ -345,6 +372,7 @@ pub fn run(out_dir: PathBuf, start: Start) {
                 record,
                 spawn_new,
                 brook_view,
+                field_vis,
                 sync,
                 draw,
                 camera,
@@ -676,6 +704,23 @@ fn input(
         v.road_start = None;
         v.road_bend = None;
     }
+    if keys.just_pressed(KeyCode::KeyH) {
+        v.tool = Tool::Field;
+        v.road_start = None;
+        v.road_bend = None;
+        v.field_corners.clear();
+        v.field_gen += 1;
+        if field_view::nearest_farm(&v.w, &[PosMm::default()]).is_none() {
+            v.msg("Fields are worked from a farmyard: build one first (B until Farmyard)");
+        } else {
+            v.msg("Field: click its corners, then Enter (or click the first corner)");
+        }
+    }
+    if v.tool == Tool::Field
+        && (keys.just_pressed(KeyCode::Enter) || keys.just_pressed(KeyCode::NumpadEnter))
+    {
+        finish_field(&mut v);
+    }
     if keys.just_pressed(KeyCode::Backspace) || keys.just_pressed(KeyCode::Delete) {
         v.tool = Tool::Bulldoze;
         v.road_start = None;
@@ -689,6 +734,10 @@ fn input(
             v.road_bend = None;
         } else if v.road_start.is_some() {
             v.road_start = None;
+        } else if v.tool == Tool::Field && !v.field_corners.is_empty() {
+            // Back one corner.
+            v.field_corners.pop();
+            v.field_gen += 1;
         } else {
             v.tool = Tool::None;
         }
@@ -853,6 +902,7 @@ fn input(
         } else {
             0
         },
+        field_gen: v.field_gen,
     });
     if key != v.preview_key {
         v.preview_key = key;
@@ -875,6 +925,18 @@ fn input(
                     })
                 } else {
                     Err(p.reason.unwrap_or_default())
+                })
+            }
+            (Tool::Field, Some(c)) if v.field_corners.len() >= 2 => {
+                let mut corners = v.field_corners.clone();
+                if !closes_field(&corners, c) {
+                    corners.push(c);
+                }
+                Some(match field_view::nearest_farm(&v.w, &corners) {
+                    Some(farm) => {
+                        v.w.preview_field(&field_view::next_name(&v.w), &corners, farm)
+                    }
+                    None => Err("fields are worked from a farmyard: build one first".into()),
                 })
             }
             _ => None,
@@ -927,7 +989,49 @@ fn input(
             let m = r.unwrap_or_else(|e| format!("Not built: {e}"));
             v.msg(m);
         }
+        Tool::Field => {
+            if closes_field(&v.field_corners, c) {
+                finish_field(&mut v);
+            } else if v.field_corners.len() >= 12 {
+                v.msg("A field has at most 12 corners: Enter to finish it");
+            } else {
+                v.field_corners.push(c);
+                v.field_gen += 1;
+            }
+        }
         Tool::None => pick(&mut v, c),
+    }
+}
+
+/// A click this close to the first corner closes the field.
+fn closes_field(corners: &[PosMm], c: PosMm) -> bool {
+    corners.len() >= 3 && corners[0].dist_mm(c) < 4_000
+}
+
+/// Adds the field drawn so far, worked from the nearest farmyard.
+fn finish_field(v: &mut Village) {
+    if v.field_corners.len() < 3 {
+        v.msg("A field needs at least 3 corners");
+        return;
+    }
+    let corners = v.field_corners.clone();
+    let Some(farm) = field_view::nearest_farm(&v.w, &corners) else {
+        v.msg("Fields are worked from a farmyard: build one first (B until Farmyard)");
+        return;
+    };
+    let name = field_view::next_name(&v.w);
+    match v.w.submit(Command::AddField {
+        name,
+        corners,
+        farm,
+    }) {
+        Ok(m) => {
+            v.msg(m);
+            v.field_corners.clear();
+            v.field_gen += 1;
+            v.inspect = Inspect::Field(v.w.farm.fields.len() as u32 - 1);
+        }
+        Err(e) => v.msg(format!("No field: {e}")),
     }
 }
 
@@ -982,6 +1086,15 @@ fn pick(v: &mut Village, c: PosMm) {
             let wall = rec.wall();
             rec.session.inspected(&v.w, wall, b);
         }
+        return;
+    }
+    let field = w
+        .farm
+        .fields
+        .iter()
+        .position(|f| ec_sim::farm::inside(&f.corners, c));
+    if let Some(i) = field {
+        v.inspect = Inspect::Field(i as u32);
         return;
     }
     v.inspect = Inspect::Village;
@@ -1574,6 +1687,14 @@ fn sync(v: Res<Village>, mut people: Query<(&ResidentVis, &mut Transform, &mut V
             t.translation = to_bevy(r.pos) + Vec3::Y * 1.5;
             t.rotation = Quat::IDENTITY;
         }
+        // At work in a field: drawn where the work has got to.
+        if !r.look.shown() {
+            if let Some(p) = field_view::worker_pos(&v.w, ResidentId(rv.0 as u32)) {
+                t.translation = mm3(p, 1.5);
+                *vis = Visibility::Visible;
+                continue;
+            }
+        }
         // Indoors, in a car, in the towns, died or moved away: not drawn.
         *vis = if r.look.shown() {
             Visibility::Visible
@@ -1801,6 +1922,7 @@ fn draw(v: Res<Village>, mut gizmos: Gizmos) {
     }
     draw_junctions(&v, &mut gizmos);
     water_view::draw(&v.w, &mut gizmos);
+    field_view::draw(&v.w, &mut gizmos);
     // Carts, and crates on their way (placeholder boxes).
     let f = frame(&v.w, v.acc as f32);
     for (_, p) in &f.carts {
@@ -1951,6 +2073,30 @@ fn draw(v: Res<Village>, mut gizmos: Gizmos) {
     };
     let Some(c) = v.cursor else { return };
     match v.tool {
+        Tool::Field => {
+            let k = &v.field_corners;
+            gizmos.sphere(
+                Isometry3d::from_translation(mm3(c, 0.4)),
+                1.0,
+                Color::srgb(1.0, 1.0, 0.3),
+            );
+            for w in k.windows(2) {
+                gizmos.line(mm3(w[0], 0.4), mm3(w[1], 0.4), colour);
+            }
+            for p in k {
+                gizmos.line(mm3(*p, 0.0), mm3(*p, 1.5), colour);
+            }
+            if let (Some(first), Some(last)) = (k.first(), k.last()) {
+                if closes_field(k, c) {
+                    gizmos.line(mm3(*last, 0.4), mm3(*first, 0.4), colour);
+                } else {
+                    gizmos.line(mm3(*last, 0.4), mm3(c, 0.4), colour);
+                    if k.len() >= 2 {
+                        gizmos.line(mm3(c, 0.4), mm3(*first, 0.4), colour.with_alpha(0.4));
+                    }
+                }
+            }
+        }
         Tool::Road(_) => {
             let snapped = v.w.road_snap(c);
             gizmos.sphere(
@@ -2232,6 +2378,90 @@ fn brook_view(
     }
 }
 
+/// Keeps each field's crop in the view: a flat patch of its shape,
+/// coloured by where the crop is (see `field_view::crop_colour`).
+fn field_vis(
+    mut commands: Commands,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut mats: ResMut<Assets<StandardMaterial>>,
+    v: Res<Village>,
+    mut shown: Query<(
+        Entity,
+        &mut FieldVis,
+        &Mesh3d,
+        &MeshMaterial3d<StandardMaterial>,
+    )>,
+) {
+    let fields = &v.w.farm.fields;
+    if shown.iter().count() != fields.len() * 2 {
+        // A new field or a loaded world: start again.
+        for (e, ..) in &shown {
+            commands.entity(e).despawn();
+        }
+        for (i, f) in fields.iter().enumerate() {
+            let (colour, shade) = field_view::crop_colour(f);
+            commands.spawn((
+                Mesh3d(meshes.add(field_view::field_mesh(&f.corners, field_view::FIELD_Y))),
+                MeshMaterial3d(mats.add(StandardMaterial {
+                    base_color: colour,
+                    perceptual_roughness: 0.95,
+                    ..default()
+                })),
+                Transform::default(),
+                FieldVis {
+                    field: i,
+                    worked: false,
+                    shade,
+                },
+                SceneryVis,
+            ));
+            // The squares sown or cut so far in the work under way.
+            let done = field_view::worked(f);
+            commands.spawn((
+                Mesh3d(meshes.add(field_view::squares_mesh(&done, field_view::FIELD_Y + 0.005))),
+                MeshMaterial3d(mats.add(StandardMaterial {
+                    base_color: field_view::worked_colour(f),
+                    perceptual_roughness: 0.95,
+                    ..default()
+                })),
+                Transform::default(),
+                FieldVis {
+                    field: i,
+                    worked: true,
+                    shade: done.len() as u32,
+                },
+                SceneryVis,
+            ));
+        }
+        return;
+    }
+    for (_, mut fv, mesh, mat) in &mut shown {
+        let Some(f) = fields.get(fv.field) else {
+            continue;
+        };
+        if fv.worked {
+            let done = field_view::worked(f);
+            if done.len() as u32 != fv.shade {
+                if let Some(mut m) = meshes.get_mut(&mesh.0) {
+                    *m = field_view::squares_mesh(&done, field_view::FIELD_Y + 0.005);
+                }
+                if let Some(mut m) = mats.get_mut(&mat.0) {
+                    m.base_color = field_view::worked_colour(f);
+                }
+                fv.shade = done.len() as u32;
+            }
+            continue;
+        }
+        let (colour, shade) = field_view::crop_colour(f);
+        if shade != fv.shade {
+            if let Some(mut m) = mats.get_mut(&mat.0) {
+                m.base_color = colour;
+            }
+            fv.shade = shade;
+        }
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn weather_view(
     time: Res<Time>,
@@ -2346,6 +2576,7 @@ fn village_text(w: &SimWorld) -> String {
         .weather_lines()
         .into_iter()
         .chain(w.water_lines())
+        .chain(w.farm_lines())
         .chain(w.transport_lines())
         .chain(w.bus_lines())
         .chain(w.contact_lines())
@@ -2575,6 +2806,15 @@ fn ui(
                 }
             ),
             Tool::Bulldoze => "TOOL: bulldozer (click a road you built to remove it)".to_string(),
+            Tool::Field => format!(
+                "TOOL: field, {} corners ({})",
+                v.field_corners.len(),
+                if v.field_corners.len() < 3 {
+                    "click its corners"
+                } else {
+                    "click the next corner; Enter or the first corner to finish"
+                }
+            ),
             Tool::Building(i) => format!(
                 "TOOL: {} ({}x{} m, turned {})",
                 v.defs[i].name,
@@ -2627,6 +2867,7 @@ fn ui(
             }
             Inspect::Junction(j) => junction_text(w, j, v.arm, v.turn),
             Inspect::Delivery(sid) => delivery_text(w, sid),
+            Inspect::Field(i) => field_view::field_text(w, i as usize),
         };
         s.push_str("\nMessages:\n");
         for m in &v.messages {
@@ -2639,6 +2880,6 @@ fn ui(
         t.0 = s;
     }
     if let Ok(mut t) = help.single_mut() {
-        t.0 = "BUILD A VILLAGE\nR road tool (again: street,\n  footpath, service lane)\nC curved road on/off\nV bridge on/off\nB building tool (again: next type)\nX turn building   Esc/right-click stop\nBackspace bulldozer (remove a road)\nN welcome newcomers on/off\nClick (no tool) inspect a building,\n  person, handcart or junction\nP people in a building / family\nF follow the person or handcart\nI the delivery for a shop or yard\nJunction: Tab arm, G sign,\n  Z crossing, T automatic,\n  L lights, K plan, M turn,\n  Y ban/allow turn\nO sky preview (look only)\nShift+O hold the weather / let go\nSpace pause   1-4 speed\nWASD pan  Q/E rotate  wheel zoom\nF5 save   F9 load\n\nHow it works: the white ball in the\neast is the road to the region. New\nhouseholds arrive there and walk to\nan empty home they can reach.\nFront doors need a street within\n25 m. A shop's goods-in (orange)\nneeds a cart way behind it.".into();
+        t.0 = "BUILD A VILLAGE\nR road tool (again: street,\n  footpath, service lane)\nC curved road on/off\nV bridge on/off\nB building tool (again: next type)\nX turn building   Esc/right-click stop\nBackspace bulldozer (remove a road)\nH field: click its corners near a\n  farmyard, Enter to finish\nN welcome newcomers on/off\nClick (no tool) inspect a building,\n  person, handcart or junction\nP people in a building / family\nF follow the person or handcart\nI the delivery for a shop or yard\nJunction: Tab arm, G sign,\n  Z crossing, T automatic,\n  L lights, K plan, M turn,\n  Y ban/allow turn\nO sky preview (look only)\nShift+O hold the weather / let go\nSpace pause   1-4 speed\nWASD pan  Q/E rotate  wheel zoom\nF5 save   F9 load\n\nHow it works: the white ball in the\neast is the road to the region. New\nhouseholds arrive there and walk to\nan empty home they can reach.\nFront doors need a street within\n25 m. A shop's goods-in (orange)\nneeds a cart way behind it.".into();
     }
 }

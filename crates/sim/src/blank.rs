@@ -59,6 +59,7 @@ impl World {
             weather: Default::default(),
             water: Default::default(),
             water_ways: Vec::new(),
+            farm: Default::default(),
             trace: vec![],
             trace_enabled: false,
             rejected_motion: 0,

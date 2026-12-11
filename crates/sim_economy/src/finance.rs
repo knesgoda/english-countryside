@@ -12,12 +12,15 @@ pub enum BusinessKind {
     Pub,
     Workshop,
     Carrier,
+    /// A farm: sells its grain to the towns (SYS-12).
+    Farm,
 }
 persist_unit_enum!(BusinessKind {
     Shop = 0,
     Pub = 1,
     Workshop = 2,
-    Carrier = 3
+    Carrier = 3,
+    Farm = 4
 });
 
 impl BusinessKind {
@@ -27,6 +30,7 @@ impl BusinessKind {
             BusinessKind::Pub => "pub",
             BusinessKind::Workshop => "workshop",
             BusinessKind::Carrier => "carrier",
+            BusinessKind::Farm => "farm",
         }
     }
 }
