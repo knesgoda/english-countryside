@@ -1,0 +1,85 @@
+ECSAVE 2 15
+meta 29 20ef7fa8a208b142
+geography 841 7e5f7437098bd93a
+built 173 2a33acf2ab51d373
+economy 4 f71241fa09908095
+folk 6 5b920ea7ab80d86f
+logistics 6 5b920ea7ab80d86f
+journal 1049 3caf015488fc2dcd
+events 106 8e305e3aac75d91a
+construction 36 5c5955008f850fbf
+network 282 15fc08864cb009ea
+finance 87 4e95198d2f6761c3
+life 53 30dfe038623e4590
+transport 23 f7c22e4eae4d667a
+weather 126 f1992f754873daad
+water 281 6a3c82fe66827db1
+259484745793537 29400 0 0 66
+graph2 12 0 400000 0 0 "county%20boundary 1 300000 0 0 "end%20of%20the%20regional%20road 2 150000 0 0 "junction 3 0 0 0 "junction 4 75000 0 0 "junction 5 80000 -10000 0 "junction 6 120000 -10000 0 "junction 7 88000 -10000 2000 "bridge 8 96000 -10000 4000 "bridge 9 104000 -10000 4000 "bridge 10 112000 -10000 2000 "bridge 11 125000 0 0 "junction
+14 0 0 1 0 100000 "Regional%20road - 0 - 1 1 2 0 150000 "Road%201 - 0 + 0 2 2 3 0 150000 "Road%202 - 1 + 1 3 2 4 0 75000 "Road%202 - 1 + 1 4 4 3 0 75000 "Road%202 - 0 + 1 5 4 5 1 11180 "Footpath%201 - 0 + 2 6 5 7 1 8246 "Footpath%202 - 0 + 3 7 7 8 1 8246 "Footpath%202 - 0 + 3 8 8 9 1 8000 "Footpath%202 - 0 + 3 9 9 10 1 8246 "Footpath%202 - 0 + 3 10 10 6 1 8246 "Footpath%202 - 0 + 3 11 2 11 0 25000 "Road%202 - 0 + 1 12 11 4 0 50000 "Road%202 - 0 + 1 13 6 11 1 11180 "Footpath%203 - 0 + 4
+0 0
+1 Building 0 "The%20wider%20region 1 0 1 0
+
+1 Unit 0 0 0 2 "Road%20to%20the%20region
+
+1 AccessPoint 0 0 0 0 0 "regional%20road
+
+1 Place 0 "The%20wider%20region 8 0 0 0 0
+
+0
+0
+0
+0
+0
+0
+0
+0
+0
+10 JournalEntry 0 0 road2 300000 0 0 150000 0 0 0 - 0 1 "built%20Road%201:%20150%20m
+JournalEntry 1 0 road2 150000 0 0 0 0 0 0 - 0 1 "built%20Road%202:%20150%20m
+JournalEntry 2 0 road2 75000 0 0 80000 -10000 0 1 - 0 1 "built%20Footpath%201:%2011%20m
+JournalEntry 3 0 road2 80000 -10000 0 120000 -10000 0 1 - 1 1 "built%20Footpath%202:%2040%20m,%20on%20a%20bridge
+JournalEntry 4 0 road2 120000 -10000 0 125000 0 0 1 - 0 1 "built%20Footpath%203:%2011%20m
+JournalEntry 5 0 brook "Hazel%20Brook 2 100000 400000 0 100000 -400000 0 2500 600 20000 1200 2000 1 "Hazel%20Brook%20added:%20800%20m%20long,%2012.0%20km²%20of%20land,%20running%200.12%20m%20deep
+JournalEntry 6 0 floodharm 1 1 "Flood%20harm%20is%20on:%20ways%20under%20water%20close
+JournalEntry 7 0 weather 1 1 "The%20weather%20is%20on:%20Overcast,%207.5°C,%20wind%2012%20km/h;%20ground%20moist
+JournalEntry 8 0 wxhold + 6 1 "The%20sky%20is%20held:%20heavy%20rain
+JournalEntry 9 21600 wxhold - 1 "The%20weather%20carries%20on:%20Overcast,%206.5°C,%20wind%2012%20km/h;%20ground%20waterlogged
+
+6
+30000 66 settle
+30600 64 water 17
+30600 65 wx 17
+72000 3 econday 1
+93600 20 lifeday 2
+410400 4 payday 5
+1 "ec.gateway
+Settlement 0 0 1 0 -
+
+5 Road 0 0 "Road%201 300000 0 0 150000 0 0 - 0 0
+Road 1 0 "Road%202 150000 0 0 0 0 0 - 0 0
+Road 2 1 "Footpath%201 75000 0 0 80000 -10000 0 - 0 0
+Road 3 1 "Footpath%202 80000 -10000 0 120000 -10000 0 - 1 0
+Road 4 1 "Footpath%203 120000 -10000 0 125000 0 0 - 0 0
+
+Junctions 0 0 0 0 0
+Finance 1 0 0 Parish 0 ParishBook 0 0 0 0 0 0 0 0
+ParishBook 0 0 0 0 0 0 0 0
+
+0 0 0 0
+
+Lifecycle 1 0 0 0 0 0 0 1 YearBook 1 0 0 0 0 0 0 0
+
+
+Transport 1 - 0 0 0 0
+
+Weather 1 2 1 46800 14 12 - 28800 Now 2 58 12 85 0
+38374 0 1 DayWx 1 56 75 24000 8 0 0 4 0 0 0 12 0 38374 0 66 11560 0
+0 0 0
+
+Water 1 Brook "Hazel%20Brook 2 100000 400000 0 100000 -400000 0 2500 600 20000 1200 2000 16062626671 77275267290 92767453643 1812 655 138720000000 30590652396 77976000000
+1 1 11560 28800 1 12 3 2 Closure 12 1 0 7200 - 600
+Closure 12 2 0 12600 - 600
+1 WaterDay 1 0 65 2391 700 7
+0
+

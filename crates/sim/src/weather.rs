@@ -925,7 +925,8 @@ impl World {
                     .range((t, 0)..=(t, u64::MAX))
                     .any(|(_, e)| matches!(e, Event::WeatherStep { step } if *step * STEP == t))
             };
-            let pending = at(due) || (w.last % STEP == 0 && w.last == self.tick && at(w.last));
+            let pending =
+                at(due) || (w.last.is_multiple_of(STEP) && w.last == self.tick && at(w.last));
             if !pending {
                 v.push("weather: on, with no half-hourly step to come".into());
             }

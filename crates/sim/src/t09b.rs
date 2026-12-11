@@ -348,8 +348,8 @@ pub fn run() -> T09bReport {
     // The lag from the heaviest half hour of rain to the brook's peak, on
     // the wettest days.
     let mut lags = Vec::new();
-    for d in first..days {
-        if day_rain[d] < 10_000 {
+    for (d, &rain) in day_rain.iter().enumerate().take(days).skip(first) {
+        if rain < 10_000 {
             continue;
         }
         let i0 = settled
@@ -853,9 +853,8 @@ pub fn run() -> T09bReport {
     rep.checks.push(check(
         "Flood harm off: the water rises just the same and stops nobody",
         same_water && nothing_closed && same_folk && differs,
-        format!(
-            "The big flood again with flood harm turned off (a journaled command): the brook rose and fell exactly as with it on (every store, flow and depth the same), no way was closed, and everyone's day to noon the next day, every household and every car, was the same as in Brookside built without a brook at all. With harm on, it was not (people went round)."
-        ),
+        "The big flood again with flood harm turned off (a journaled command): the brook rose and fell exactly as with it on (every store, flow and depth the same), no way was closed, and everyone's day to noon the next day, every household and every car, was the same as in Brookside built without a brook at all. With harm on, it was not (people went round)."
+            .to_string(),
     ));
 
     // 12. However the run is split.

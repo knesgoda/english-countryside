@@ -933,8 +933,8 @@ impl World {
                     .range((t, 0)..=(t, u64::MAX))
                     .any(|(_, e)| matches!(e, Event::WaterStep { step } if *step * STEP == t))
             };
-            let pending =
-                at((last / STEP + 1) * STEP) || (last % STEP == 0 && last == self.tick && at(last));
+            let pending = at((last / STEP + 1) * STEP)
+                || (last.is_multiple_of(STEP) && last == self.tick && at(last));
             if !pending {
                 v.push("no water step to come".into());
             }
