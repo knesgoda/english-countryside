@@ -1,6 +1,29 @@
 # Status
 
-## T-11 G1: the first-session playtest, ready for players: in review
+## Section 12: real travel between districts, with exact resident state (T-28 G1): in review
+
+Branch `g1/t28-districts`. Design, numbers, G1 notes and evidence: `docs/sections/t28_districts.md`.
+
+1. `SetDistricts { metres }` (journaled) splits the map into square districts 50 m to 5 km across, plus
+   the region beyond the map. Off by default; a world without districts saves exactly as before.
+2. Everyone belongs to the district they are in. On the second they cross, the district they leave packs
+   their record and the next unpacks it; the two are compared field for field and the world runs on the
+   copy. Handoffs are numbered per person, so one delivered twice is applied once.
+3. Crossings are found by looking at each person only when they could first reach a district edge: 515
+   looks per person-day instead of 86,400.
+4. Saves carry each district's checkpoint; loading names the district whose people do not match.
+5. `ec_headless t28`: 37 of 37 across the village, the dense district and the ten-year village (15,195
+   handoffs, none wrong, none late, no record changed). The day comes out the same with no districts or
+   districts 100 m, 250 m or 1 km across, second by second or in one go, and through a save made on a
+   crossing. 6 new tests. All earlier reports are unchanged.
+6. Fixed on the way: after loading, people were looked at from the next event rather than the save, so
+   handoffs in between were logged late.
+
+Not yet: districts on their own threads, vehicles and stock handed over in their own right, reconciled
+transfers and recovery after an interrupted handoff (T-28 G2). Districts cost about 5 times the day's
+wall time in the dense district; the looks need the route, not a straight line, before scale work.
+
+## T-11 G1: the first-session playtest, ready for players: merged to main (PR #12)
 
 Branch `g1/t11-playtest`. Facilitator kit and record sheet: `docs/playtest/T-11_G1_kit.md`.
 Evidence: `evidence/t11/`.
@@ -46,7 +69,7 @@ Branch `g1/prep`. Design, numbers, G1 notes and evidence: `docs/sections/g1_stru
    house. Acceptance 23 of 23, hash 9dbdd319df11ba21 -> c0ff95a6546aab60. T-05 15 of 15, T-07 14 of 14
    (hashes moved: stairs), T-30 and T-31 unchanged. 7 new tests.
 
-Not yet: T-28 G1 (needs partitions), lifts.
+Not yet: lifts. (T-28 G1: Section 12.)
 
 ## Section 10: people, dogs and vehicles take up real space (SYS-27 COL-01, T-31 G1): merged to main (PR #10)
 

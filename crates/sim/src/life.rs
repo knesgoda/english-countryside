@@ -357,6 +357,7 @@ impl World {
             r.last_note = format!("died ({cause})");
             (r.name.clone(), r.age)
         };
+        self.part_touch(rid);
         self.dogs_person_gone(rid);
         self.households[h.index()].members.retain(|m| *m != rid);
         self.forget(rid);
@@ -722,6 +723,7 @@ impl World {
             self.place(home).name
         );
         self.residents.push(r);
+        self.part_touch(rid);
         self.households[h.index()].members.push(rid);
         self.schedule(
             arrive,
@@ -904,6 +906,7 @@ impl World {
         r.plan_day = day;
         r.last_note = format!("born at {}", self.place(home).name);
         self.residents.push(r);
+        self.part_touch(rid);
         self.households[h.index()].members.push(rid);
         self.life.born.push((rid, day));
         let mut siblings = Vec::new();
@@ -1457,6 +1460,7 @@ impl World {
             r.last_note = format!("moved away ({reason})");
             (r.name.clone(), r.age)
         };
+        self.part_touch(rid);
         self.dogs_person_gone(rid);
         self.forget(rid);
         self.life.archive.push(Archived {

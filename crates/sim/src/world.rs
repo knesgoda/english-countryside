@@ -414,6 +414,11 @@ pub enum Command {
         minutes: u32,
         label: String,
     },
+    /// Split the map into square districts `metres` across for the
+    /// bookkeeping of who is where (0: none). Changes nothing anyone does.
+    SetDistricts {
+        metres: u32,
+    },
 }
 
 impl Persist for Command {
@@ -534,6 +539,10 @@ impl Persist for Command {
                 e.u32(*minutes);
                 e.str(label)
             }
+            Command::SetDistricts { metres } => {
+                e.tag("districts");
+                e.u32(*metres)
+            }
         }
     }
     fn load(d: &mut Dec) -> Result<Self, DecodeError> {
@@ -607,6 +616,7 @@ impl Persist for Command {
                 minutes: d.u32()?,
                 label: d.str()?,
             },
+            "districts" => Command::SetDistricts { metres: d.u32()? },
             t => return Err(DecodeError(format!("bad command `{t}`"))),
         })
     }
@@ -676,6 +686,9 @@ pub struct World {
     pub contact: Contact,
     /// Household dogs (SYS-08 basic animals).
     pub dogs: Vec<Dog>,
+    /// Districts and who is in each (T-28). Off (no chunk) until a world
+    /// asks for them.
+    pub partitions: crate::partition::Partitions,
     /// Transient human-readable trace. Not part of saved state or the hash.
     pub trace: Vec<String>,
     pub trace_enabled: bool,
@@ -775,8 +788,10 @@ impl World {
     /// Advance exactly one tick: process every event due at the current tick in
     /// insertion order, then move the clock forward.
     pub fn step(&mut self) {
-        // Bodies moved since the last events: check them for contact first.
+        // Bodies moved since the last events: check them for contact first,
+        // and bring the districts up to date.
         self.contact_sweep(self.tick);
+        self.partition_sweep(self.tick);
         loop {
             let key = match self.events.keys().next() {
                 Some(&k) if k.0 <= self.tick => k,
@@ -788,6 +803,7 @@ impl World {
         self.tick += 1;
         // And up to the new tick, as running to it would.
         self.contact_sweep(self.tick);
+        self.partition_sweep(self.tick);
     }
 
     /// Step until (but not including) `target` tick.
@@ -801,6 +817,7 @@ impl World {
             }
         }
         self.contact_sweep(target);
+        self.partition_sweep(target);
     }
 
     fn handle(&mut self, ev: Event) {
@@ -929,6 +946,7 @@ impl World {
                 let label = label.clone();
                 self.cmd_schedule_works(*edge, *minutes, &label)
             }
+            Command::SetDistricts { metres } => self.cmd_set_districts(*metres),
         };
         let (accepted, message) = match &result {
             Ok(m) => (true, m.clone()),
@@ -1030,6 +1048,7 @@ impl World {
             walkers: Default::default(),
             contact: Default::default(),
             dogs: Vec::new(),
+            partitions: Default::default(),
             trace: Vec::new(),
             trace_enabled: false,
             rejected_motion: 0,
@@ -1170,5 +1189,7 @@ pub fn command_label(c: &Command) -> String {
             minutes,
             label,
         } => format!("{label}: close {edge} for {minutes} minutes"),
+        Command::SetDistricts { metres: 0 } => "no districts".into(),
+        Command::SetDistricts { metres } => format!("districts {metres} m across"),
     }
 }

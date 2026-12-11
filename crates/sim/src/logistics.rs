@@ -259,6 +259,7 @@ impl World {
             from: home,
         };
         self.residents[carter.index()].last_note = format!("delivering {sid}");
+        self.part_touch(carter);
         let c = &mut self.carts[cart_id.index()];
         c.shipment = Some(sid);
         c.operator = Some(carter);
@@ -542,6 +543,7 @@ impl World {
             if let Some(r) = sh.carter {
                 self.residents[r.index()].state = ResState::At(home);
                 self.residents[r.index()].last_note = "back at the depot".into();
+                self.part_touch(r);
             }
             self.shipments[sid.index()].phase = Phase::Done;
             self.shipments[sid.index()].blocked = None;
@@ -854,6 +856,7 @@ impl World {
             c.operator = None;
             if let Some(r) = carter {
                 w.residents[r.index()].state = ResState::At(sh.depot);
+                w.part_touch(r);
             }
             let s = &mut w.shipments[sid.index()];
             s.carter = None;

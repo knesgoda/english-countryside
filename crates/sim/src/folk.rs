@@ -295,6 +295,7 @@ impl World {
             t.purpose = Purpose::Home;
             cr.state = ResState::Walking(t);
             cr.last_note = format!("walking to {dest_name} with {leader}");
+            self.part_touch(*c);
             self.schedule(arrive, Event::Arrive { resident: *c, seq });
         }
         let r = &mut self.residents[rid.index()];
@@ -306,6 +307,7 @@ impl World {
         } else {
             format!("walking to {dest_name} with {}", names.join(" and "))
         };
+        self.part_touch(rid);
         self.schedule(arrive, Event::Arrive { resident: rid, seq });
         self.dog_comes(rid, here, purpose);
         // At junction crossings they wait and cross together.
@@ -363,6 +365,7 @@ impl World {
                 .is_some_and(|a| a.dest != trip.to && self.is_region(a.dest));
             if onward {
                 self.residents[rid.index()].state = ResState::At(trip.to);
+                self.part_touch(rid);
                 self.on_depart(rid, gen, idx);
                 return;
             }
@@ -393,6 +396,7 @@ impl World {
                 s.done = Some(tick);
             }
         }
+        self.part_touch(rid);
         self.dog_arrives(rid, to);
         // Leaving the village, or turned back on the way out (a removed
         // road can send a leaver home with a different purpose).

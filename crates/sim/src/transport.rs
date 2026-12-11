@@ -388,6 +388,7 @@ impl World {
         r.trip_seq += 1;
         r.state = ResState::Driving(trip);
         r.last_note = format!("driving to {dest_name}");
+        self.part_touch(rid);
         // Junction controls decide when it gets there.
         self.set_motion(
             MoverId::Car(car),

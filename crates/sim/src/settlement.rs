@@ -291,6 +291,7 @@ impl World {
                 }
             }
             self.residents.push(r);
+            self.part_touch(rid);
             self.schedule(
                 arrive,
                 Event::Arrive {

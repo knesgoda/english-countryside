@@ -595,6 +595,7 @@ impl World {
         r.riders = stay;
         for x in &off {
             self.residents[x.who.index()].state = ResState::At(stop);
+            self.part_touch(x.who);
         }
         let mut moved = off.len() as u64;
         let (boarded, mut left) = self.board_at_stop(run, stop);
@@ -772,6 +773,7 @@ impl World {
                 },
             };
             r.last_note = note.clone();
+            self.part_touch(x.who);
         }
         self.bus.stats.boardings += riders.len() as u64;
         self.bus.run_mut(run).unwrap().riders.extend(riders);
@@ -806,6 +808,9 @@ impl World {
         };
         for x in &r.riders {
             self.residents[x.who.index()].state = ResState::At(region);
+        }
+        for x in &r.riders {
+            self.part_touch(x.who);
         }
         for x in r.riders.iter().filter(|x| x.with.is_none()) {
             self.after_bus(x.who, region);
