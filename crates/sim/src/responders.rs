@@ -446,15 +446,28 @@ impl World {
         let n = &mut self.emergency.cases[ci].needs[job.need as usize];
         n.state = NeedState::Working;
         n.arrived = Some(now);
-        self.emergency.stats.arrivals += 1;
-        self.emergency.stats.response_ticks += now.saturating_sub(reported);
-        self.case_note(
-            ci,
-            format!(
-                "{name} arrived, {} min after the call",
-                now.saturating_sub(reported) / MIN
-            ),
-        );
+        if service == Service::Recovery {
+            // Called by the police later: timed from then, and not an
+            // emergency response.
+            let asked = n.asked;
+            self.case_note(
+                ci,
+                format!(
+                    "{name} arrived, {} min after the police called it",
+                    now.saturating_sub(asked) / MIN
+                ),
+            );
+        } else {
+            self.emergency.stats.arrivals += 1;
+            self.emergency.stats.response_ticks += now.saturating_sub(reported);
+            self.case_note(
+                ci,
+                format!(
+                    "{name} arrived, {} min after the call",
+                    now.saturating_sub(reported) / MIN
+                ),
+            );
+        }
         self.emergency.responders[u.index()].until = now + work;
         self.responder_wake(u, now + work);
     }

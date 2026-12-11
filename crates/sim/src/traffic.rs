@@ -1022,9 +1022,15 @@ impl World {
                 }
             }
             let alive = match m.id {
-                MoverId::Car(c) => {
-                    matches!(self.transport.vehicles[c.index()].state, VehicleState::Driven(r) if matches!(self.resident(r).state, ResState::Driving(_)))
-                }
+                MoverId::Car(c) => match self.transport.vehicles[c.index()].state {
+                    VehicleState::Driven(r) => {
+                        matches!(self.resident(r).state, ResState::Driving(_))
+                    }
+                    // Seized and still where it stopped, waiting for the
+                    // recovery truck.
+                    VehicleState::Held(case) => self.car_held_by(c, case),
+                    _ => false,
+                },
                 MoverId::Bus(b) => self
                     .bus
                     .run_of_bus(b)

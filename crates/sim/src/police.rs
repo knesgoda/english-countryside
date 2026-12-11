@@ -120,6 +120,9 @@ pub enum Finding {
     Open,
     /// Neither speed nor the driver's attention: it could not be avoided.
     Unavoidable,
+    /// Over the limit, but too close to stop even from the limit: the
+    /// speed did not cause it.
+    Speeding,
     /// Too fast: from the limit it would have stopped.
     Speed,
     /// Did not brake when it could have stopped.
@@ -132,7 +135,8 @@ persist_unit_enum!(Finding {
     Unavoidable = 1,
     Speed = 2,
     NotLooking = 3,
-    SpeedNotLooking = 4
+    SpeedNotLooking = 4,
+    Speeding = 5
 });
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -288,13 +292,28 @@ impl World {
     /// Test and fixture hook: `rid` drives to `dest` now at `mm_s` (not the
     /// usual speed).
     #[doc(hidden)]
-    pub fn drive_now_at(&mut self, rid: ResidentId, dest: PlaceId, mm_s: i64) -> Result<(), String> {
+    pub fn drive_now_at(
+        &mut self,
+        rid: ResidentId,
+        dest: PlaceId,
+        mm_s: i64,
+    ) -> Result<(), String> {
         self.drive_now(rid, dest)?;
         let car = self
             .transport
             .driven_by(rid)
             .ok_or_else(|| "no car".to_string())?;
-        let id = MoverId::Car(car);
+        self.speed_up(car, mm_s)
+    }
+
+    /// Test and fixture hook: car `v`, being driven, goes at `mm_s` for the
+    /// rest of this drive.
+    #[doc(hidden)]
+    pub fn speed_up(&mut self, v: VehicleId, mm_s: i64) -> Result<(), String> {
+        let VehicleState::Driven(rid) = self.transport.vehicles[v.index()].state else {
+            return Err("nobody is driving it".into());
+        };
+        let id = MoverId::Car(v);
         let m = self.traffic.mover(id).cloned().ok_or("not on the road")?;
         let ResState::Driving(trip) = self.resident(rid).state.clone() else {
             return Err("not driving".into());
@@ -333,7 +352,9 @@ impl World {
         let braked = m
             .and_then(|m| m.brake.as_ref())
             .is_some_and(|b| b.at <= i.at);
-        let fault = self.fault_of(i.actor, i.at).map(|k| &self.contact.faults[k]);
+        let fault = self
+            .fault_of(i.actor, i.at)
+            .map(|k| &self.contact.faults[k]);
         let gap_mm = fault.and_then(|f| {
             let to_kerb = f.path[0].dist_mm(f.path[1]);
             let seen = f.start + ((to_kerb + f.speed - 1) / f.speed.max(1)) as Tick;
@@ -413,6 +434,7 @@ impl World {
             (true, true) => Finding::SpeedNotLooking,
             (true, false) => Finding::Speed,
             (false, true) => Finding::NotLooking,
+            (false, false) if over => Finding::Speeding,
             (false, false) => Finding::Unavoidable,
         }
     }
@@ -439,6 +461,13 @@ impl World {
                 } else {
                     ""
                 }
+            ),
+            Finding::Speeding => format!(
+                "{driver} was driving at {} mph in a {} limit, but {who} {} {gap}: even at {} mph the car needed {at_limit} m to stop, so the speed did not cause it",
+                mph(ev.speed_mm_s),
+                mph(limit),
+                ev.doing,
+                mph(limit)
             ),
             Finding::NotLooking => format!(
                 "{driver} did not brake for {who}, who {} {gap}; the car could have stopped in {own} m",
@@ -492,8 +521,14 @@ impl World {
         } else {
             "careless"
         };
+        let speeding = format!(
+            "speeding ({} mph in a {} limit)",
+            mph(ev.speed_mm_s),
+            mph(limit)
+        );
         let (outcome, offence) = match finding {
             Finding::Unavoidable | Finding::Open => (Outcome::NoFurtherAction, String::new()),
+            Finding::Speeding => (Outcome::Reported, speeding.clone()),
             _ if killed => (
                 if self.police.rules.arrest_if_killed && v.driver.is_some() {
                     Outcome::Arrested
@@ -506,14 +541,7 @@ impl World {
                 Outcome::Reported,
                 format!("causing serious injury by {manner} driving"),
             ),
-            Finding::Speed => (
-                Outcome::Reported,
-                format!(
-                    "speeding ({} mph in a {} limit)",
-                    mph(ev.speed_mm_s),
-                    mph(limit)
-                ),
-            ),
+            Finding::Speed => (Outcome::Reported, speeding),
             _ => (Outcome::Reported, "careless driving".to_string()),
         };
         let inv = &mut self.police.investigations[k];
@@ -584,7 +612,10 @@ impl World {
                 arrived: None,
                 why: String::new(),
             });
-            self.case_note(ci, format!("{name}'s car seized for examination; the recovery truck called"));
+            self.case_note(
+                ci,
+                format!("{name}'s car seized for examination; the recovery truck called"),
+            );
         }
         // The driver goes in the police car.
         let pos = self.emergency.cases[ci].scene.pos;
@@ -604,7 +635,10 @@ impl World {
         r.exception(now, format!("arrested on suspicion of {offence}"));
         self.tell_family(
             Actor::Resident(d),
-            &format!("was arrested after a collision on {}", self.emergency.cases[ci].scene.road),
+            &format!(
+                "was arrested after a collision on {}",
+                self.emergency.cases[ci].scene.road
+            ),
             30,
         );
         let unit = self.emergency.responders[u.index()].name.clone();
@@ -628,7 +662,7 @@ impl World {
 
     /// An arrested person handed over at custody in the towns: held for
     /// some hours (the case's casualty `x`).
-    pub(crate) fn into_custody(&mut self, ci: usize, k: usize) -> Tick {
+    pub(crate) fn hold_in_custody(&mut self, ci: usize, k: usize) -> Tick {
         let now = self.tick;
         let case = self.emergency.cases[ci].id;
         let (lo, hi) = self.police.rules.custody_hours;
@@ -644,7 +678,10 @@ impl World {
                 format!("in police custody in the towns until {}", fmt_hm(until));
         }
         let who = self.actor_name(a);
-        self.case_note(ci, format!("{who} in police custody until {}", fmt_hm(until)));
+        self.case_note(
+            ci,
+            format!("{who} in police custody until {}", fmt_hm(until)),
+        );
         until
     }
 
@@ -707,7 +744,10 @@ impl World {
         sz.state = Seized::OnTruck;
         sz.truck = Some(u);
         let name = self.emergency.responders[u.index()].name.clone();
-        self.case_note(ci, format!("{name} loaded the car and is taking it to the police compound"));
+        self.case_note(
+            ci,
+            format!("{name} loaded the car and is taking it to the police compound"),
+        );
     }
 
     /// Truck `u` reached the towns: a car it tows goes into the compound.
@@ -764,7 +804,10 @@ impl World {
         sz.truck = Some(u);
         self.send_truck_home(u, case, s as u32);
         let name = self.emergency.responders[u.index()].name.clone();
-        self.case_note(ci, format!("{name} bringing the car home from the police compound"));
+        self.case_note(
+            ci,
+            format!("{name} bringing the car home from the police compound"),
+        );
     }
 
     /// Where truck `u` is taking a car home, if it is.

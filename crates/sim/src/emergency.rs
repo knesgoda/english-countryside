@@ -1779,7 +1779,7 @@ impl World {
             }
         }
         let gone = if seized {
-            format!("{}'s car was taken away", self.emergency.cases[ci].by)
+            format!("{} was taken away", self.emergency.cases[ci].by)
         } else {
             format!("{} drove on", self.mover_name(vehicle))
         };
@@ -1820,7 +1820,7 @@ impl World {
             };
             let hurt = self.emergency.cases[ci].casualties[k].hurt;
             if self.arrested_in(self.emergency.cases[ci].id, a) {
-                let until = self.into_custody(ci, k);
+                let until = self.hold_in_custody(ci, k);
                 let x = &mut self.emergency.cases[ci].casualties[k];
                 x.state = CasState::Away;
                 x.unit = None;
@@ -1916,7 +1916,8 @@ impl World {
                     let res = &mut self.residents[r.index()];
                     res.state = ResState::At(home);
                     if custody {
-                        res.last_note = "home after police custody (released under investigation)".into();
+                        res.last_note =
+                            "home after police custody (released under investigation)".into();
                         res.exception(now, "came home after police custody");
                     } else {
                         res.last_note = "home from hospital".into();
@@ -2117,7 +2118,9 @@ impl World {
                     .map(|u| self.emergency.responders[u.index()].name.clone())
                     .unwrap_or_else(|| n.service.label().to_string());
                 match (n.arrived, c.reported) {
-                    (Some(a), Some(r)) => format!("{name} after {} min", (a - r) / MIN),
+                    (Some(a), Some(r)) => {
+                        format!("{name} after {} min", (a - r.max(n.asked)) / MIN)
+                    }
                     _ => match n.state {
                         NeedState::Waiting => format!("{name} waiting: {}", n.why),
                         _ => format!("{name} on its way"),

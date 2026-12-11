@@ -212,12 +212,18 @@ pub enum Act {
     Drive(ResidentId, PlaceId),
     /// A section of road closed for works for so many minutes.
     Works(EdgeId, u32),
+    /// A car's driver goes at this speed (mm/s) for the rest of the drive.
+    Speed(VehicleId, i64),
+    /// A car's driver stops looking at the road.
+    NotLooking(VehicleId),
 }
 
-fn apply(w: &mut World, a: &Act) {
+pub(crate) fn apply_act(w: &mut World, a: &Act) {
     match a {
         Act::StepOut(who) => step_out_all(who.clone())(w),
         Act::Drive(r, p) => w.drive_now(*r, *p).expect("the drive"),
+        Act::Speed(v, s) => w.speed_up(*v, *s).expect("faster"),
+        Act::NotLooking(v) => w.stop_looking(*v),
         Act::Works(e, m) => {
             w.submit(Command::ScheduleWorks {
                 edge: *e,
@@ -295,7 +301,7 @@ pub fn play(g: &G2, p: &Plan, split: &Split) -> Run {
     let (mut i, mut j) = (0, 0);
     loop {
         while i < p.acts.len() && p.acts[i].0 <= w.tick {
-            apply(&mut w, &p.acts[i].1);
+            apply_act(&mut w, &p.acts[i].1);
             i += 1;
         }
         while j < saves.len() && saves[j] <= w.tick {
@@ -389,7 +395,7 @@ fn sample(run: &mut Run, w: &World, fine: bool) {
 
 // ------------------------------------------------------------ helpers
 
-fn note_at(w: &World, ci: usize, needle: &str) -> Option<Tick> {
+pub(crate) fn note_at(w: &World, ci: usize, needle: &str) -> Option<Tick> {
     w.emergency
         .cases
         .get(ci)?
@@ -443,7 +449,7 @@ fn drives_smoothly(tr: &[(Tick, PosMm)]) -> Result<(), String> {
     Ok(())
 }
 
-fn check(name: &str, pass: bool, detail: String) -> Check {
+pub(crate) fn check(name: &str, pass: bool, detail: String) -> Check {
     Check {
         name: name.into(),
         pass,
@@ -471,7 +477,7 @@ pub struct G2Report {
     pub notes: Vec<String>,
 }
 
-fn timeline(w: &World) -> Vec<String> {
+pub(crate) fn timeline(w: &World) -> Vec<String> {
     let mut v = Vec::new();
     for c in &w.emergency.cases {
         v.push(w.case_line(c));
@@ -482,7 +488,7 @@ fn timeline(w: &World) -> Vec<String> {
     v
 }
 
-fn keep(rep: &mut G2Report, bad: &mut Vec<String>, name: &str, what: &str, run: &Run) {
+pub(crate) fn keep(rep: &mut G2Report, bad: &mut Vec<String>, name: &str, what: &str, run: &Run) {
     rep.timelines
         .push((name.to_string(), what.to_string(), timeline(&run.w)));
     if let Some((t, s)) = &run.snap {
@@ -1180,10 +1186,26 @@ pub fn report(seed: u64) -> G2Report {
 }
 
 pub fn markdown(rep: &G2Report, build: &str, wall: &str) -> String {
+    markdown_titled(
+        rep,
+        build,
+        wall,
+        "T-31 G2 part 1: injuries and the emergency response",
+        "the drawn outcome is checked against the curves separately",
+    )
+}
+
+pub(crate) fn markdown_titled(
+    rep: &G2Report,
+    build: &str,
+    wall: &str,
+    title: &str,
+    outcomes: &str,
+) -> String {
     let mut md = String::new();
-    md.push_str("# T-31 G2 part 1: injuries and the emergency response\n\n");
+    md.push_str(&format!("# {title}\n\n"));
     md.push_str(&format!(
-        "- Fixture: the T-31 street ({}), with a family of three, a neighbour's car and a section of road that can be closed\n- Seed: 0x{:X}\n- Build: {}\n- Wall time: {}\n- Outcomes are scripted per scenario (fixture hook); the drawn outcome is checked against the curves separately\n\n",
+        "- Fixture: the T-31 street ({}), with a family of three, a neighbour's car and a section of road that can be closed\n- Seed: 0x{:X}\n- Build: {}\n- Wall time: {}\n- Outcomes are scripted per scenario (fixture hook); {outcomes}\n\n",
         t31::T31_NAME,
         rep.seed,
         build,
@@ -1206,15 +1228,17 @@ pub fn markdown(rep: &G2Report, build: &str, wall: &str) -> String {
             c.detail.replace('|', "/")
         ));
     }
-    md.push_str("\n## Odds by impact speed (per cent)\n\n| Impact speed | Serious or worse, age 30 | Killed, age 30 | Serious or worse, age 70 | Killed, age 70 |\n|---|---|---|---|---|\n");
-    for (mph, y, o) in &rep.odds {
-        md.push_str(&format!(
-            "| {mph} mph | {} | {} | {} | {} |\n",
-            y.0 / 10,
-            y.1 / 10,
-            o.0 / 10,
-            o.1 / 10
-        ));
+    if !rep.odds.is_empty() {
+        md.push_str("\n## Odds by impact speed (per cent)\n\n| Impact speed | Serious or worse, age 30 | Killed, age 30 | Serious or worse, age 70 | Killed, age 70 |\n|---|---|---|---|---|\n");
+        for (mph, y, o) in &rep.odds {
+            md.push_str(&format!(
+                "| {mph} mph | {} | {} | {} | {} |\n",
+                y.0 / 10,
+                y.1 / 10,
+                o.0 / 10,
+                o.1 / 10
+            ));
+        }
     }
     md.push_str("\n## What happened in each scenario\n");
     for (name, what, lines) in &rep.timelines {

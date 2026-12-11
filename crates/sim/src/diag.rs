@@ -613,7 +613,10 @@ impl World {
                 }
                 VehicleState::Held(case) => {
                     if !self.car_held_by(c.id, case) {
-                        v.push(format!("{} is held by {case}, which does not hold it", c.id));
+                        v.push(format!(
+                            "{} is held by {case}, which does not hold it",
+                            c.id
+                        ));
                     }
                 }
             }
