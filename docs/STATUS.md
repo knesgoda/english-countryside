@@ -1,8 +1,8 @@
 # Status
 
-## Section 23: giving up waiting to cross, and walking round to the junction (G1 decision 8): in review
+## Section 23: giving up waiting to cross, and walking round to the junction (G1 decision 8): merged
 
-Branch `walk/crossing-replan`. Design, results, limits: `docs/sections/sys27_walk_round.md`.
+Merged as PR #25 (8e220ca) after one review finding (the one-minute check now counts waits given up). Design, results, limits: `docs/sections/sys27_walk_round.md`.
 
 1. Someone who has waited 60 s to cross a street between junctions looks once along that road for
    the nearest junction (up to 250 m each way) and walks round to cross there, if it adds at most

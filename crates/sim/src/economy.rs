@@ -1158,6 +1158,7 @@ impl World {
         }
         let p = &mut self.finance.parish;
         p.last_week = std::mem::take(&mut p.week);
+        self.works_roll_week();
         for bg in &mut self.finance.budgets {
             bg.last_week = std::mem::take(&mut bg.week);
         }
@@ -1459,6 +1460,7 @@ impl World {
         } else {
             out.push("First payday is Friday at 18:00".into());
         }
+        out.extend(self.works_lines());
         out
     }
 
