@@ -68,6 +68,7 @@ pub fn person_text(w: &SimWorld, rid: ResidentId) -> String {
             fmt_clock(t.arrive)
         ),
         ResState::WithCart { .. } => "working with a cart".into(),
+        ResState::Gone => "no longer in the village".into(),
     };
     let role = r
         .job
@@ -92,14 +93,23 @@ pub fn person_text(w: &SimWorld, rid: ResidentId) -> String {
         hh.name,
         w.place(r.home).name,
     );
-    // Wellbeing and the reasons for it, biggest first.
-    s.push_str(&format!("Wellbeing {}/100", r.wellbeing / 10));
-    if r.factors.is_empty() {
-        s.push_str(" (settling in)\n");
-    } else {
+    // Birthday, a baby on the way, waiting for a home, or how they left.
+    for l in w.life_story(rid) {
+        s.push_str(&l);
         s.push('\n');
-        for f in r.factors.iter().take(4) {
-            s.push_str(&format!("  {:+} {}\n", f.score / 10, factor_words(r, f)));
+    }
+    let gone = r.state == ResState::Gone;
+    // Wellbeing and the reasons for it, biggest first. (Someone who died or
+    // moved away shows their story and family only.)
+    if !gone {
+        s.push_str(&format!("Wellbeing {}/100", r.wellbeing / 10));
+        if r.factors.is_empty() {
+            s.push_str(" (settling in)\n");
+        } else {
+            s.push('\n');
+            for f in r.factors.iter().take(4) {
+                s.push_str(&format!("  {:+} {}\n", f.score / 10, factor_words(r, f)));
+            }
         }
     }
     // Family, in and beyond the household.
@@ -109,15 +119,19 @@ pub fn person_text(w: &SimWorld, rid: ResidentId) -> String {
             .iter()
             .map(|k| {
                 let o = w.resident(k.who);
-                let away = if o.household != r.household {
-                    ", lives elsewhere"
-                } else {
-                    ""
+                let away = match w.life.archived(k.who).map(|a| a.how) {
+                    Some(ec_sim::life::Departure::Died) => ", died",
+                    Some(ec_sim::life::Departure::MovedAway) => ", moved away",
+                    None if o.household != r.household => ", lives elsewhere",
+                    None => "",
                 };
                 format!("{} ({}{away})", o.name, k.rel.inverse().label())
             })
             .collect();
         s.push_str(&format!("Family: {}\n", fam.join(", ")));
+    }
+    if gone {
+        return s;
     }
     // Today, planned against what happened.
     let today = day_of(w.tick);
@@ -159,7 +173,11 @@ pub fn person_text(w: &SimWorld, rid: ResidentId) -> String {
 pub fn household_lines(w: &SimWorld, b: BuildingId) -> Vec<String> {
     let mut v = Vec::new();
     for p in w.places.iter().filter(|p| p.building == b) {
-        for hh in w.households.iter().filter(|h| h.home == p.id) {
+        for hh in w
+            .households
+            .iter()
+            .filter(|h| h.home == p.id && !h.members.is_empty())
+        {
             let avg = hh
                 .members
                 .iter()
@@ -179,6 +197,12 @@ pub fn household_lines(w: &SimWorld, b: BuildingId) -> Vec<String> {
             for l in w.budget_lines(hh.id) {
                 v.push(format!("   {l}"));
             }
+            if let Some(e) = w.life.expecting.iter().find(|e| e.household == hh.id) {
+                v.push(format!(
+                    "   Expecting a baby ({})",
+                    ec_sim::life::birthday_label(ec_sim::life::day_of_year(e.due_day))
+                ));
+            }
         }
     }
     v
@@ -189,6 +213,7 @@ pub fn people_here(w: &SimWorld, b: BuildingId) -> Vec<ResidentId> {
     let mut v: Vec<ResidentId> = w
         .residents
         .iter()
+        .filter(|r| r.state != ResState::Gone)
         .filter(|r| {
             w.place(r.home).building == b
                 || matches!(r.state, ResState::At(p) if w.place(p).building == b)
@@ -211,7 +236,8 @@ pub fn village_folk_lines(w: &SimWorld) -> Vec<String> {
     let mut school = 0;
     let mut out = 0;
     let mut walking = 0;
-    for r in &w.residents {
+    let here = || w.residents.iter().filter(|r| r.state != ResState::Gone);
+    for r in here() {
         match &r.state {
             ResState::At(p) => {
                 let pl = w.place(*p);
@@ -228,10 +254,10 @@ pub fn village_folk_lines(w: &SimWorld) -> Vec<String> {
             _ => walking += 1,
         }
     }
-    let n = w.residents.len() as i64;
-    let avg = w.residents.iter().map(|r| r.wellbeing).sum::<i64>() / n;
+    let n = (w.population() as i64).max(1);
+    let avg = here().map(|r| r.wellbeing).sum::<i64>() / n;
     let mut worries: std::collections::BTreeMap<&'static str, u32> = Default::default();
-    for r in &w.residents {
+    for r in here() {
         if let Some(f) = r
             .factors
             .iter()

@@ -650,7 +650,7 @@ fn eight_villager_years_keep_people_and_books_real() {
                 ec_sim_core::time::fmt_tick(w.tick)
             );
         }
-        if day % YEAR_DAYS == 0 {
+        if day.is_multiple_of(YEAR_DAYS) {
             healthy(&w);
         }
         day += 1;

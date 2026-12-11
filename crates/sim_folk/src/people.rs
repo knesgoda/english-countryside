@@ -194,7 +194,7 @@ impl Purpose {
             Purpose::Escort => format!("taking the children to {dest}"),
             Purpose::Collect => format!("collecting the children from {dest}"),
             Purpose::Visit => format!("visiting {dest}"),
-            Purpose::Leaving => format!("leaving the village by {dest}"),
+            Purpose::Leaving => "leaving the village by the regional road".to_string(),
         }
     }
 }

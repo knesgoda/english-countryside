@@ -18,7 +18,7 @@ use crate::world::{Event, World};
 use ec_sim_core::ids::*;
 use ec_sim_core::time::{TICKS_PER_DAY, TICKS_PER_HOUR};
 use ec_sim_core::{SimRng, Tick};
-use ec_sim_folk::life::*;
+pub use ec_sim_folk::life::*;
 
 /// When the nightly round runs: everyone is at home, and it is well before
 /// households plan their day (04:00 to 05:00).
@@ -34,9 +34,13 @@ pub const COURTING_AGES: std::ops::RangeInclusive<u32> = 18..=60;
 pub const LEAVING_HOME_AGES: std::ops::RangeInclusive<u32> = 19..=40;
 /// Largest age gap for a new couple.
 pub const MAX_AGE_GAP: u32 = 10;
+/// Young adults with no work in the village, living with a parent, may
+/// move away to find it.
+pub const WORK_AWAY_AGES: std::ops::RangeInclusive<u32> = 19..=30;
 /// Chance per villager year, percent.
 pub const COUPLE_PCT: u64 = 12;
 pub const LEAVE_HOME_PCT: u64 = 25;
+pub const WORK_AWAY_PCT: u64 = 30;
 
 /// Chance per villager year that a couple has a baby, by children so far.
 pub fn birth_pct(children: usize) -> u64 {
@@ -1088,7 +1092,35 @@ impl World {
 
     fn leaving_home(&mut self, day: u64) {
         let mut want: Vec<ResidentId> = Vec::new();
+        let mut for_work: Vec<ResidentId> = Vec::new();
         for r in &self.residents {
+            let with_parent = || {
+                r.kin.iter().any(|k| {
+                    k.rel == Rel::Child && {
+                        let p = self.resident(k.who);
+                        p.state != ResState::Gone && p.household == r.household
+                    }
+                })
+            };
+            // No work here: some go to find it in the towns.
+            if WORK_AWAY_AGES.contains(&r.age)
+                && r.job.is_none()
+                && r.seeking_work
+                && r.state == ResState::At(r.home)
+                && !self.life.is_leaving(r.id)
+                && self.partner_of(r.id).is_none()
+                && self.unit_of(r.id).len() == 1
+                && with_parent()
+                && yearly(
+                    self.seed,
+                    "workaway",
+                    (day << 32) | r.id.0 as u64,
+                    WORK_AWAY_PCT,
+                )
+            {
+                for_work.push(r.id);
+                continue;
+            }
             if !LEAVING_HOME_AGES.contains(&r.age)
                 || r.job.is_none()
                 || r.state != ResState::At(r.home)
@@ -1101,13 +1133,7 @@ impl World {
             {
                 continue;
             }
-            let with_parent = r.kin.iter().any(|k| {
-                k.rel == Rel::Child && {
-                    let p = self.resident(k.who);
-                    p.state != ResState::Gone && p.household == r.household
-                }
-            });
-            if !with_parent || self.partner_of(r.id).is_some() || self.unit_of(r.id).len() > 1 {
+            if !with_parent() || self.partner_of(r.id).is_some() || self.unit_of(r.id).len() > 1 {
                 continue;
             }
             if yearly(
@@ -1118,6 +1144,10 @@ impl World {
             ) {
                 want.push(r.id);
             }
+        }
+        for rid in for_work {
+            self.life.waiting.retain(|w| w.who != rid);
+            self.begin_leaving(rid, "no work in the village");
         }
         for rid in want {
             self.want_own_home(rid);
@@ -1394,10 +1424,24 @@ impl World {
             self.live_households()
         ));
         let book = |y: &YearBook| {
-            format!(
-                "{} born, {} died, {} new couples, {} new homes, {} moved away, {} retired",
-                y.births, y.deaths, y.couples, y.new_households, y.moved_away, y.retirements
-            )
+            let parts: Vec<String> = [
+                (y.births, "born"),
+                (y.deaths, "died"),
+                (y.couples, "new couple(s)"),
+                (y.new_households, "new home(s) set up"),
+                (y.moved_away, "moved away"),
+                (y.came_of_age, "left school"),
+                (y.retirements, "retired"),
+            ]
+            .iter()
+            .filter(|(n, _)| *n > 0)
+            .map(|(n, what)| format!("{n} {what}"))
+            .collect();
+            if parts.is_empty() {
+                "quiet".to_string()
+            } else {
+                parts.join(", ")
+            }
         };
         let year = year_of(day);
         if let Some(y) = self.life.years.iter().rev().find(|y| y.year == year) {
@@ -1408,7 +1452,7 @@ impl World {
         }
         for e in self.life.expecting.iter().take(3) {
             out.push(format!(
-                "{} expecting a baby ({})",
+                "{} expecting a baby (due {})",
                 self.households[e.household.index()].name,
                 birthday_label(day_of_year(e.due_day))
             ));

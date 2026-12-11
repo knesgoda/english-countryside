@@ -381,6 +381,15 @@ impl World {
         if holders.len() != n {
             v.push("a resident holds more than one job".into());
         }
+        // Ledger entries about each shipment, counted by reason in one pass.
+        let mut refs: std::collections::BTreeMap<(ShipmentId, &str), usize> = Default::default();
+        for e in &self.ledger {
+            if let Some(sid) = e.reference {
+                *refs.entry((sid, e.reason.as_str())).or_default() += 1;
+            }
+        }
+        let count_of =
+            |sid: ShipmentId, reason: &str| refs.get(&(sid, reason)).copied().unwrap_or(0);
         // Each order that arrived is one crate: bought, carried and paid once.
         for o in &self.finance.orders {
             let Some(sid) = o.shipment else { continue };
@@ -388,13 +397,9 @@ impl World {
             if sh.shop != o.shop || self.payloads[sh.payload.index()].units != o.bought {
                 v.push(format!("{} does not match {sid}", o.id));
             }
-            let count = |reason: &str| {
-                self.ledger
-                    .iter()
-                    .filter(|e| e.reference == Some(sid) && e.reason == reason)
-                    .count()
-            };
-            if count("wholesale purchase") != 1 || count("regional wholesale delivery") != 1 {
+            if count_of(sid, "wholesale purchase") != 1
+                || count_of(sid, "regional wholesale delivery") != 1
+            {
                 v.push(format!("{sid} was not bought exactly once"));
             }
         }
@@ -409,11 +414,7 @@ impl World {
         v.extend(self.care_violations());
         // Exactly one commit per committed shipment; none otherwise.
         for s in &self.shipments {
-            let n = self
-                .ledger
-                .iter()
-                .filter(|e| e.reference == Some(s.id) && e.reason == "delivery")
-                .count();
+            let n = count_of(s.id, "delivery");
             let want = usize::from(s.committed_at.is_some());
             if n != want {
                 v.push(format!(

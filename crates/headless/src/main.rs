@@ -5,6 +5,7 @@
 //!   ec-headless ladder [--sizes 100,1000,10000] [--out DIR]
 //!   ec-headless t05 [--out DIR]
 //!   ec-headless t07 [--out DIR]
+//!   ec-headless life [--years N] [--out DIR]
 
 use ec_sim::acceptance;
 use ec_sim::fixture::{build, ACCEPTANCE_SEED, FIXTURE_NAME, FIXTURE_VERSION};
@@ -57,6 +58,12 @@ fn main() -> ExitCode {
         Some("acceptance") => acceptance_cmd(&out),
         Some("t05") => t05_cmd(&out),
         Some("t07") => t07_cmd(&out),
+        Some("life") => {
+            let years: u64 = arg(&args, "--years")
+                .and_then(|d| d.parse().ok())
+                .unwrap_or(10);
+            life_cmd(&out, years)
+        }
         Some("bench") => {
             let days: u64 = arg(&args, "--days")
                 .and_then(|d| d.parse().ok())
@@ -72,7 +79,7 @@ fn main() -> ExitCode {
             ladder_cmd(&out, &sizes)
         }
         _ => {
-            eprintln!("usage: ec-headless acceptance | t05 | t07 | bench [--days N] | ladder [--sizes A,B] [--out DIR]");
+            eprintln!("usage: ec-headless acceptance | t05 | t07 | life [--years N] | bench [--days N] | ladder [--sizes A,B] [--out DIR]");
             ExitCode::from(2)
         }
     }
@@ -449,6 +456,162 @@ RSS is the whole process after the rung (rungs run in order in one process).\n\n
     fs::write(&file, &txt).unwrap();
     print!("{txt}");
     println!("Wrote {}", file.display());
+    if ok {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
+}
+
+/// Villagers' lifecycle evidence: a filled village run for `years` villager
+/// years (28 game days each), year by year, with the books, the care rule
+/// and determinism checked along the way.
+fn life_cmd(out: &Path, years: u64) -> ExitCode {
+    use ec_sim::life::{year_of, Departure, YEAR_DAYS};
+    use ec_sim::model::ResState;
+    use ec_sim::town::{build_town, Mix};
+    const SEED: u64 = 0x00EC_11FE;
+    const HOMES: usize = 150;
+    let t0 = Instant::now();
+    let run =
+        |years: u64, rows: &mut Vec<String>, notes: &mut Vec<String>| {
+            let (mut w, b) = build_town(SEED, HOMES, Mix::Village, 10);
+            let start_day = w.tick / TICKS_PER_DAY + 1;
+            notes.push(format!(
+                "Village of {HOMES} homes filled in {} days: {} people in {} households",
+                b.days_to_fill,
+                w.population(),
+                w.live_households()
+            ));
+            let mut care_checks = 0u64;
+            let mut care_bad = 0u64;
+            let mut mid_hash = None;
+            let first_year = year_of(start_day);
+            for y in 0..years {
+                let end = (first_year + y) * YEAR_DAYS + 1;
+                while w.tick < at(end, 0, 0) {
+                    let next = w.tick + 3600;
+                    w.run_until(next);
+                    care_checks += 1;
+                    care_bad += w.care_violations().len() as u64;
+                }
+                if y == years / 2 {
+                    // Save, load and carry on: both copies must agree a year on.
+                    let saved = w.save_string();
+                    let mut b = ec_sim::World::load_string(&saved).expect("load");
+                    let t = at(end + YEAR_DAYS, 0, 0);
+                    let mut a = w.clone();
+                    a.run_until(t);
+                    b.run_until(t);
+                    mid_hash = Some((a.state_hash() == b.state_hash(), a.state_hash()));
+                }
+                let year = first_year + y;
+                let yb = w
+                    .life
+                    .years
+                    .iter()
+                    .find(|x| x.year == year)
+                    .cloned()
+                    .unwrap_or_default();
+                let live = || w.residents.iter().filter(|r| r.state != ResState::Gone);
+                let band = |lo: u32, hi: u32| live().filter(|r| (lo..=hi).contains(&r.age)).count();
+                let inv = w.check_invariants();
+                rows.push(format!(
+                "| {year} | {} | {} | {} / {} / {} / {} | {} | {} | {} | {} | {} | {} | {} | {} |",
+                w.population(),
+                w.live_households(),
+                band(0, 2),
+                band(3, 16),
+                band(17, 66),
+                band(67, 200),
+                yb.births,
+                yb.deaths,
+                yb.couples,
+                yb.new_households,
+                yb.moved_away,
+                yb.came_of_age,
+                yb.retirements,
+                if inv.is_empty() { "pass".to_string() } else { inv.join("; ") }
+            ));
+            }
+            notes.push(format!(
+                "Hourly care checks: {care_checks}, children found without an adult: {care_bad}"
+            ));
+            (w, mid_hash)
+        };
+    let mut rows = Vec::new();
+    let mut notes = Vec::new();
+    let (w, mid) = run(years, &mut rows, &mut notes);
+    let wall = t0.elapsed();
+    let (w2, _) = run(years, &mut Vec::new(), &mut Vec::new());
+    let same = w.state_hash() == w2.state_hash();
+    let mut md = String::new();
+    md.push_str("# Villagers' lifecycle (SYS-08): ten villager years\n\n");
+    md.push_str(&format!(
+        "- Seed: 0x{SEED:X}\n- Build: {}\n- A villager year is {YEAR_DAYS} game days (founder decision 2026-12-11)\n- {years} villager years after the village fills; final state hash {:016x}\n- Run twice from scratch: {}\n- Saved mid-run, loaded and run on a year: {}\n- Wall time (one run): {:.2?}\n",
+        build_id(),
+        w.state_hash(),
+        if same { "identical hashes" } else { "HASHES DIFFER" },
+        match mid {
+            Some((true, h)) => format!("identical ({h:016x})"),
+            Some((false, _)) => "DIFFERENT".into(),
+            None => "not run".into(),
+        },
+        wall
+    ));
+    for n in &notes {
+        md.push_str(&format!("- {n}\n"));
+    }
+    md.push_str("\n## Year by year\n\nPeople by age: babies (0-2) / children (3-16) / adults (17-66) / retired (67+).\n\n");
+    md.push_str("| Year | People | Households | By age | Born | Died | Couples | New homes | Moved away | Left school | Retired | Invariants |\n|---|---|---|---|---|---|---|---|---|---|---|---|\n");
+    for r in &rows {
+        md.push_str(r);
+        md.push('\n');
+    }
+    md.push_str("\n## Remembered (first twelve who died or moved away)\n\n");
+    for a in w.life.archive.iter().take(12) {
+        let day = a.at / TICKS_PER_DAY + 1;
+        md.push_str(&format!(
+            "- {}, aged {}: {} ({}), {}\n",
+            a.name,
+            a.age,
+            match a.how {
+                Departure::Died => "died",
+                Departure::MovedAway => "moved away",
+            },
+            a.reason,
+            ec_sim::life::season_label(day)
+        ));
+    }
+    if let Some((baby, _)) = w.life.born.first() {
+        let r = w.resident(*baby);
+        md.push_str(&format!(
+            "\n## The first baby born in the village: {}\n\n",
+            r.name
+        ));
+        for l in w.life_story(*baby) {
+            md.push_str(&format!("- {l}\n"));
+        }
+        let fam: Vec<String> = r
+            .kin
+            .iter()
+            .map(|k| format!("{} ({})", w.resident(k.who).name, k.rel.inverse().label()))
+            .collect();
+        md.push_str(&format!("- Family: {}\n", fam.join(", ")));
+    }
+    md.push_str("\n## Village panel at the end\n\n```\n");
+    for l in w.life_lines() {
+        md.push_str(&l);
+        md.push('\n');
+    }
+    md.push_str("```\n");
+    let path = out.join("life_report.md");
+    fs::write(&path, md).expect("write report");
+    println!("Wrote {}", path.display());
+    let ok = same
+        && matches!(mid, Some((true, _)))
+        && rows.iter().all(|r| r.ends_with("| pass |"))
+        && notes.iter().any(|n| n.ends_with("without an adult: 0"));
     if ok {
         ExitCode::SUCCESS
     } else {
