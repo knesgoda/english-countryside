@@ -83,13 +83,16 @@ pause at the kerb and vehicles to yield to them, which is its own set of rules a
 - `evidence/sys10_junctions/t30_crossroads_*.txt` and the matching `.ecsave` files (written by
   `ec_headless t30`): the busiest second at the crossroads, with each waiting driver and why. Open one in
   the builder with `EC_LOAD=evidence/sys10_junctions/t30_crossroads_lights.ecsave cargo run --release -p ec_game`.
-- `crates/sim/tests/traffic.rs` (15 tests): the lane gives way and the main road does not wait; a Stop
+- `crates/sim/tests/traffic.rs` (17 tests): the lane gives way and the main road does not wait; a Stop
   sign holds each car 3 s and the queue goes one at a time; a save mid-queue continues identically; a
   junction built ahead of a driver is obeyed; the bus at a Stop sign; the lights give each arm green in
   turn and a save on amber continues; a green queue follows at headway; lights off hands back to the
   signs and a new arm joins the cycle; a plan change while vehicles are inside; a banned turn is driven
   around and kept through save and load; a driver on the way reroutes while one at the line with no other
-  way makes the ban refused; a ban that would cut off a home is refused.
+  way makes the ban refused; a ban that would cut off a home is refused. Two more from the review: a ban
+  that sends the car at the head of a queue another way keeps its place and the car behind still gets
+  through (it used to wait for ever), and a Stop sign at a junction built after a car's last junction
+  holds it up the full 3 s (it used to arrive on its old time).
 - `crates/sim/tests/t30.rs`: every T-30 check passes and two runs give the same hashes.
 - Screenshots (the T-30 crossroads saves): `evidence/sys10_junction_lights.png` (lights at 04:01:05,
   queues on three arms, the junction panel), `evidence/sys10_waiting_driver.png` (Sam Cotton's panel:

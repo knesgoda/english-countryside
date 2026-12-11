@@ -15,7 +15,7 @@ Branch `sys10/junctions`. Design, numbers and evidence: `docs/sections/sys10_jun
    queues per arm; "stopped at ... waiting at the lights" in the person panel. New optional save chunk
    `traffic`.
 5. T-30 (`ec_headless t30`): 33 of 33 checks across signs, Stop, lights, a plan change and a ban, at a rural
-   T and a busy crossroads, deterministic through a save. 15 new tests. T-05 15 of 15, T-07 14 of 14,
+   T and a busy crossroads, deterministic through a save. 17 new tests. T-05 15 of 15, T-07 14 of 14,
    frozen G0 fixture unchanged (9dbdd319df11ba21). Ladder hashes unchanged.
 
 Not yet: pedestrian crossings acting on walkers and vehicles (next section), acceleration and lanes,

@@ -142,14 +142,18 @@ impl World {
             None => m.mm_at(now),
         };
         m.controls = self.route_controls(route, here);
-        // Still waiting at the same stop line for the same movement: keep
-        // its place in the queue.
+        // The old motion had passed its last control, so its end is already
+        // scheduled: call that off, the new motion schedules its own.
+        if old.as_ref().is_some_and(|o| o.control().is_none()) {
+            self.cancel_motion_done(id);
+        }
+        // Still waiting at the same stop line: keep its place in the queue,
+        // even if it now means to turn another way (a turn ban).
         let keep = old.as_ref().is_some_and(|o| {
             o.queued
-                && m.controls
-                    .first()
-                    .zip(o.control())
-                    .is_some_and(|(a, b)| a.movement == b.movement && a.stop_mm == here)
+                && m.controls.first().zip(o.control()).is_some_and(|(a, b)| {
+                    a.junction == b.junction && a.approach == b.approach && a.stop_mm == here
+                })
         });
         self.forget_mover(id, keep);
         if keep {
@@ -183,12 +187,45 @@ impl World {
     }
 
     /// Take a vehicle off every junction list (queues too, unless `keep`).
+    /// A vehicle behind it that is now at the head of its queue is woken:
+    /// followers have no retry of their own.
     fn forget_mover(&mut self, id: MoverId, keep_queue: bool) {
+        let mut wake = Vec::new();
         for jt in &mut self.traffic.junctions {
             jt.coming.retain(|c| c.who != id);
             if !keep_queue {
                 for q in &mut jt.queues {
+                    let was_head = q.waiting.first() == Some(&id);
                     q.waiting.retain(|w| *w != id);
+                    if was_head {
+                        wake.extend(q.waiting.first().copied());
+                    }
+                }
+            }
+        }
+        let now = self.tick;
+        for w in wake {
+            self.traffic_step_at(w, now);
+        }
+    }
+
+    /// Call off the scheduled end of a vehicle's motion: the driver's
+    /// arrival, or the end of the bus's leg.
+    fn cancel_motion_done(&mut self, id: MoverId) {
+        match id {
+            MoverId::Car(v) => {
+                if let VehicleState::Driven(rid) = self.transport.vehicles[v.index()].state {
+                    let r = &mut self.residents[rid.index()];
+                    if matches!(r.state, ResState::Driving(_)) {
+                        r.trip_seq += 1;
+                    }
+                }
+            }
+            MoverId::Bus(b) => {
+                if let Some(run) = self.bus.run_of_bus(b).map(|r| r.id) {
+                    if let Some(r) = self.bus.run_mut(run) {
+                        r.step += 1;
+                    }
                 }
             }
         }

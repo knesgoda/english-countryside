@@ -1107,3 +1107,168 @@ fn a_ban_that_would_cut_a_home_off_is_refused() {
     assert!(e.contains("last way out"), "{e}");
     healthy(&w);
 }
+
+/// The arm of `j` pointing west (Main Street from the west).
+fn approach_west(w: &World, j: JunctionId) -> ApproachId {
+    *w.junctions.junctions[j.index()]
+        .approaches
+        .iter()
+        .find(|a| w.junctions.approach(**a).dir.0 < -900)
+        .unwrap()
+}
+
+/// Ticks from setting off for `dest` now until reaching the stop line at
+/// `j`, worked out on a copy of the world.
+fn to_line_for(w: &World, r: ResidentId, j: JunctionId, dest: PlaceId) -> Tick {
+    let mut c = w.clone();
+    c.drive_now(r, dest).unwrap();
+    let mv = c.traffic.mover(car_of(&c, r)).unwrap();
+    let ctl = mv.controls.iter().find(|x| x.junction == j).unwrap();
+    mv.time_to(ctl.stop_mm) - c.tick
+}
+
+/// Review finding: when a turn ban sends the car at the head of a queue
+/// another way from the same stop line, it keeps its place, and the car
+/// behind it still gets its turn (it used to wait for ever).
+#[test]
+fn a_ban_on_the_car_at_the_head_of_a_queue_keeps_the_queue_moving() {
+    let Tee {
+        mut w,
+        side,
+        region,
+        ..
+    } = tee(101);
+    // A lane cutting across from Main Street at x = -60 to Brook Lane
+    // between Ann's and Bea's houses: Cal's way home from the towns turns
+    // into it, Ann's still goes on to Brook Lane.
+    for (a, b) in [((-60, 0), (-70, -60)), ((-70, -60), (-100, -60))] {
+        w.submit(Command::BuildRoad {
+            a: m(a.0, a.1),
+            b: m(b.0, b.1),
+            kind: EdgeKind::Street,
+            bend: None,
+            raised: false,
+        })
+        .expect("the cut-through");
+    }
+    let node = w
+        .graph
+        .nodes
+        .iter()
+        .find(|n| n.pos == m(-60, 0))
+        .unwrap()
+        .id;
+    let k = w
+        .junctions
+        .junction_at(node)
+        .expect("a T-junction at -60")
+        .id;
+    let (ann, cal) = (side[0], side[2]);
+    w.drive_now(ann, region).unwrap();
+    w.drive_now(cal, region).unwrap();
+    run_home_free(&mut w, &[ann, cal], region);
+    // Main Street from the east has to stop at the cut-through.
+    let east = approach_east(&w, k);
+    w.submit(Command::SetApproachSign {
+        approach: east,
+        sign: Sign::Stop,
+    })
+    .unwrap();
+    let straight = movement(&w, k, east, approach_west(&w, k));
+    let left = w
+        .junctions
+        .live_movements(k)
+        .find(|m| m.from == east && m.turn == Turn::Left)
+        .unwrap()
+        .id;
+    // Both come home, Ann first (straight on, then down Brook Lane), Cal a
+    // second behind (left into the cut-through).
+    let (ha, hc) = (w.resident(ann).home, w.resident(cal).home);
+    let (la, lc) = (to_line_for(&w, ann, k, ha), to_line_for(&w, cal, k, hc));
+    let t = w.tick;
+    let (sa, sc) = (t + lc.saturating_sub(la), t + 1 + la.saturating_sub(lc));
+    for (s, r, d) in [(sa, ann, ha), (sc, cal, hc)] {
+        let s = s.max(w.tick);
+        run_checked(&mut w, s);
+        w.drive_now(r, d).unwrap();
+    }
+    assert!(makes_turn(&w, ann, straight) && makes_turn(&w, cal, left));
+    // Cal is a second or two behind (he follows Ann through the junction by
+    // the shop); Ann's full stop lasts until line + 3.
+    let line = line_tick(&w, ann, k);
+    run_checked(&mut w, line + STOP_DWELL);
+    let (ca, cc) = (car_of(&w, ann), car_of(&w, cal));
+    assert_eq!(w.traffic.at(k).unwrap().queue(east), &[ca, cc][..]);
+    // No straight on from the east: Ann takes the cut-through too.
+    w.submit(Command::SetTurnAllowed {
+        movement: straight,
+        allowed: false,
+    })
+    .unwrap();
+    assert!(makes_turn(&w, ann, left), "Ann goes by the cut-through");
+    assert_eq!(
+        w.traffic.at(k).unwrap().queue(east),
+        &[ca, cc][..],
+        "she keeps her place at the head of the queue"
+    );
+    // Both go through in turn and get home.
+    let limit = w.tick + 10 * MIN;
+    run_until_that(&mut w, limit, |w| {
+        w.resident(ann).state == ResState::At(ha) && w.resident(cal).state == ResState::At(hc)
+    });
+    healthy(&w);
+}
+
+/// Review finding: a Stop sign at a junction built ahead of a car that has
+/// passed its last junction holds it up, and it arrives that much later
+/// (it used to arrive on its old time).
+#[test]
+fn a_stop_built_after_the_last_junction_on_the_way_holds_the_car_up() {
+    let Tee {
+        mut w,
+        main,
+        region,
+        ..
+    } = tee(97);
+    let alone = alone_times(&w, &[main], region)[0];
+    let t0 = w.tick;
+    w.drive_now(main, region).unwrap();
+    let car = car_of(&w, main);
+    // Past the last junction on Main Street (the service lane at x = 102).
+    run_until_that(&mut w, t0 + 10 * MIN, |w| {
+        w.traffic.mover(car).is_some_and(|m| m.control().is_none())
+    });
+    let x = w.resident_pos_at(main, w.tick).x;
+    assert!(x < 180_000, "Mark is at x = {x} mm");
+    w.submit(Command::BuildRoad {
+        a: m(200, 0),
+        b: m(200, 60),
+        kind: EdgeKind::Street,
+        bend: None,
+        raised: false,
+    })
+    .expect("a new lane");
+    let node = w
+        .graph
+        .nodes
+        .iter()
+        .find(|n| n.pos == m(200, 0))
+        .unwrap()
+        .id;
+    let k = w.junctions.junction_at(node).expect("a new T-junction").id;
+    w.submit(Command::SetApproachSign {
+        approach: approach_west(&w, k),
+        sign: Sign::Stop,
+    })
+    .unwrap();
+    assert!(w
+        .traffic
+        .mover(car)
+        .unwrap()
+        .controls
+        .iter()
+        .any(|c| c.junction == k));
+    let got = run_home_free(&mut w, &[main], region);
+    assert_eq!(got[0], t0 + alone + STOP_DWELL, "a full stop on the way");
+    healthy(&w);
+}
