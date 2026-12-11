@@ -600,6 +600,7 @@ impl World {
         self.water.last = t;
         self.note_water_day();
         self.water_closures();
+        self.damage_step(t);
     }
 
     fn note_water_day(&mut self) {

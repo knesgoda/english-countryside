@@ -1,6 +1,26 @@
 # Status
 
-## Section 21: pasture and sheep (SYS-12 part 2, T-09 part 4): in review
+## Section 22: flood water into buildings (SYS-13 part 3, T-09 part 5): merged to main (PR #23)
+
+Branch `water/buildings`. Design, numbers, sources, limits and evidence: `docs/sections/sys13_flood_harm.md`.
+
+1. With flood harm on, water standing at a building gets in once it is deeper than the floor
+   stands above the ground (150 mm); only ground floors flood.
+2. Damage by depth and floor area (a cottage at 60 cm is the ABI's average £30,000 claim); owners
+   pay the excess (£250 a home, Flood Re), a shop's stock is spoiled; all through the ledgers.
+3. Drying out and repairs take three months and more (13 real days to the village's day); water in
+   again starts them over, one claim. Saved as an optional `damage` chunk.
+4. Families stay upstairs, then live in a caravan on the drive; nobody moves into a home under
+   repair. Shops, workplaces, schools and surgeries shut: nobody plans to go, whoever is in goes
+   home, anyone arriving is turned away. People kept from home by flood water wait and go as soon as
+   the way clears, instead of staying out overnight.
+5. `ec_headless t09e`: 14 of 14. 10 new tests (two from review: a school flooding with pupils in
+   it, a surgery flooding with appointments booked). Game: flooded buildings muddy, pale while repaired,
+   caravans on the drives, building and village panel lines. Every earlier report and save unchanged.
+
+Not yet: flood banks and defences, harm to roads and crops beyond closures, weather on the roads.
+
+## Section 21: pasture and sheep (SYS-12 part 2, T-09 part 4): merged to main (PR #22)
 
 Branch `farms/sheep`. Design, numbers, sources, limits and evidence: `docs/sections/sys12_sheep.md`.
 

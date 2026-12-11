@@ -4,7 +4,7 @@ Source: PRD v0.18 SYS-12 (grazing paddocks with capacity, pasture growth, shelte
 needs, movement and farmer duties; individual animals, no multiplying from nothing) and T-09 G2
 ("Crop/stock changes by season", plausible sheep grazing; "disabled flood harm respected").
 
-Status: branch `farms/sheep`, in review. Evidence: `evidence/sys12_sheep/t09d_report.md` (16 of 16)
+Status: merged to main (PR #22). Evidence: `evidence/sys12_sheep/t09d_report.md` (16 of 16)
 and its saves, `evidence/sys12_sheep_on_the_road.png`, `evidence/sys12_sheep_lambing.png`,
 `evidence/sys12_sheep_flood_move.png`. Tests: `crates/sim/tests/sheep.rs` (5),
 `crates/sim/src/sheep_tests.rs` (3) and one in `crates/game/src/sheep_view.rs`. Run it:

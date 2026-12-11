@@ -951,6 +951,9 @@ pub struct World {
     /// Pastures and sheep (SYS-12). None until a field is put down to
     /// grass (no `sheep` chunk).
     pub sheep: crate::sheep::Sheepfold,
+    /// Buildings flood water got into, and their repairs (SYS-13). None
+    /// until water gets into one (no `damage` chunk).
+    pub damage: crate::damage::Damage,
     /// Transient human-readable trace. Not part of saved state or the hash.
     pub trace: Vec<String>,
     pub trace_enabled: bool,
@@ -1376,6 +1379,7 @@ impl World {
             water_ways: Vec::new(),
             farm: Default::default(),
             sheep: Default::default(),
+            damage: Default::default(),
             trace: Vec::new(),
             trace_enabled: false,
             rejected_motion: 0,
