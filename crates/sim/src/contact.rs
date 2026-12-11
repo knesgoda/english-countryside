@@ -354,7 +354,6 @@ impl World {
         }
         self.contact.swept_to = to;
         let c = &mut self.contact;
-        c.exposures.retain(|e| e.until >= from);
         if c.exposures.is_empty() && c.watch.is_empty() {
             return;
         }
@@ -398,6 +397,10 @@ impl World {
         for h in found.hits {
             self.record_hit(h);
         }
+        // Someone out of the road before `to` has been checked all the way:
+        // forget them now, so what is kept does not depend on how the run
+        // was split up.
+        self.contact.exposures.retain(|e| e.until >= to);
     }
 
     /// Every body and vehicle in a watched area.
@@ -413,15 +416,18 @@ impl World {
                 dx * dx + dy * dy <= r * r
             })
         };
+        // Anywhere in the area at any tick of the stretch (the margin covers
+        // the ground between ticks), not just at its ends: a car can pass
+        // right through the area between two events.
         let movers: Vec<MoverId> = self
             .traffic
             .movers
             .iter()
             .map(|m| m.id)
             .filter(|id| {
-                [from, to].iter().any(|t| {
-                    self.vehicle_body_at(*id, *t)
-                        .is_some_and(|(f, _, _)| inside(f))
+                (from..=to).any(|t| {
+                    self.vehicle_body_at(*id, t)
+                        .is_some_and(|(f, r, _)| inside(f) || inside(r))
                 })
             })
             .collect();
@@ -445,9 +451,7 @@ impl World {
         actors.dedup();
         let mut out = Vec::new();
         for a in actors {
-            let near = [from, to]
-                .iter()
-                .any(|t| self.actor_body_at(a, *t).is_some_and(inside));
+            let near = (from..=to).any(|t| self.actor_body_at(a, t).is_some_and(inside));
             if !near {
                 continue;
             }

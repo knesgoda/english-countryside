@@ -96,12 +96,15 @@ on how the run is split up or saved.
 - `evidence/sys10_junctions/t30_report.md`: 60 of 60 checks (four new: at each crossroads set-up with
   people on foot, nobody and no dog touched a vehicle and no driver had to brake). The driver-only rows are
   unchanged from Section 9. The people-on-foot rows changed; see below.
-- `crates/sim/tests/contact.rs` (8 tests): T-31 passes; walkers keep to their door's side (an underpass
+- `crates/sim/tests/contact.rs` (11 tests): T-31 passes; walkers keep to their door's side (an underpass
   walk crosses the little streets twice between junctions and stays at ground level; the footbridge walk
   is at least 4.5 m up); a car waiting at the stop line stands 6 m back in its lane; a driver waits for
   someone else still in the road; a dog goes out with its person and stays home without them; a contact
   survives a save; a Section 9 save loads with people still waiting at the kerb; nothing is kept until
-  vehicles matter. `crates/sim/tests/crossings.rs` (11) still passes, with one expectation updated for
+  vehicles matter. Three more from the review, each comparing one jump with a tick at a time: a walk over
+  the footbridge keeps nothing once it is past the road; stepping the world (as the game does) checks as
+  far as running to the next tick; a watched area finds a car that passes right through it between two
+  events. A unit test in `sim_logistics` holds a braking car on its curve until it has really stopped. `crates/sim/tests/crossings.rs` (11) still passes, with one expectation updated for
   door sides.
 - `evidence/sys08/life_report.md`: every year's line is unchanged; 48 dogs came with their households; people
   stepped into a road 121,238 times (68,645 of them between junctions), and there were no contacts and no

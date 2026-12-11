@@ -19,7 +19,7 @@ Branch `sys27/contact`. Design, numbers, G1 notes and evidence: `docs/sections/s
    the dog in the household panel. New optional save chunks `contact` and `dogs`; Section 9 saves load
    with people still waiting at the kerb.
 6. T-31: 12 of 12 checks. T-30: 60 of 60 (people now start from their doors, so they cross more roads;
-   two checks reworded, see the section doc). 8 new tests. T-05 15 of 15, T-07 14 of 14 (hashes moved:
+   two checks reworded, see the section doc). 12 new tests. T-05 15 of 15, T-07 14 of 14 (hashes moved:
    dogs), frozen G0 fixture unchanged (9dbdd319df11ba21). Ten-year town 3.8% more work than main.
 
 Not yet: re-planning a walk to cross at the lights, what a contact does to someone (G2), parking,

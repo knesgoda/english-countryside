@@ -762,6 +762,8 @@ impl World {
             self.handle(ev);
         }
         self.tick += 1;
+        // And up to the new tick, as running to it would.
+        self.contact_sweep(self.tick);
     }
 
     /// Step until (but not including) `target` tick.

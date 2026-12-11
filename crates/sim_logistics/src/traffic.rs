@@ -202,11 +202,14 @@ impl Mover {
         if let Some(b) = &self.brake {
             if t > b.at {
                 let dt = (t - b.at) as i64;
-                let stop_t = self.speed / b.decel.max(1);
+                // It comes to rest during tick `stop_t` (rounded up): until
+                // then it is still on its braking curve.
+                let decel = b.decel.max(1);
+                let stop_t = (self.speed + decel - 1) / decel;
                 let d = if dt >= stop_t {
                     b.stop_mm
                 } else {
-                    b.from_mm + self.speed * dt - b.decel * dt * dt / 2
+                    (b.from_mm + self.speed * dt - decel * dt * dt / 2).min(b.stop_mm)
                 };
                 return d.min(self.cap_mm());
             }
@@ -506,5 +509,50 @@ impl Traffic {
                 .resize_with(a.index() + 1, ApproachStats::default);
         }
         &mut self.stats[a.index()]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ec_sim_core::ids::VehicleId;
+
+    #[test]
+    fn braking_follows_its_curve_until_it_has_really_stopped() {
+        // 30 mph, firm braking: 3.7 s to stop, 24.1 m.
+        let (v, a) = (13_000, 3_500);
+        let stop_mm = v * v / (2 * a);
+        let m = Mover {
+            id: MoverId::Car(VehicleId(0)),
+            speed: v,
+            length_mm: 6_000,
+            route_mm: 1_000_000,
+            start: 0,
+            controls: vec![],
+            next: 0,
+            queued: false,
+            line_at: 0,
+            waited: 0,
+            step: 0,
+            why: String::new(),
+            brake: Some(Brake {
+                at: 0,
+                from_mm: 0,
+                decel: a,
+                stop_mm,
+                until: 100,
+            }),
+            lag_mm: 0,
+        };
+        // Still moving after 3 s (13 - 3 x 3.5 = 2.5 m/s), at rest by 4 s.
+        assert_eq!(m.mm_at(3), 3 * v - a * 9 / 2);
+        assert!(m.mm_at(3) < stop_mm);
+        assert_eq!(m.mm_at(4), stop_mm);
+        let mut last = 0;
+        for t in 0..10 {
+            let d = m.mm_at(t);
+            assert!(d >= last && d <= stop_mm, "t {t}: {d}");
+            last = d;
+        }
     }
 }

@@ -236,3 +236,74 @@ fn nothing_is_kept_until_vehicles_matter() {
     assert_eq!(w.contact, Contact::default());
     assert!(!w.save_string().contains("contact"));
 }
+
+/// The same world advanced `span` ticks in one jump and a tick at a time.
+fn both_ways(w: &World, span: Tick) -> (World, World) {
+    let end = w.tick + span;
+    let mut jump = w.clone();
+    jump.run_until(end);
+    let mut ticks = w.clone();
+    while ticks.tick < end {
+        let t = ticks.tick + 1;
+        ticks.run_until(t);
+    }
+    (jump, ticks)
+}
+
+#[test]
+fn a_walk_over_the_footbridge_ends_the_same_however_the_run_is_split() {
+    // Someone crossing over the road on the footbridge goes into and out of
+    // the road's reach; once they are past it nothing of it is kept,
+    // whether the run was one jump or a tick at a time.
+    let f = fixture();
+    let mut w = f.w.clone();
+    w.drive_now(f.driver, f.dest).unwrap();
+    w.walk_now(f.over.0, f.over.1, &[]).unwrap();
+    let (jump, ticks) = both_ways(&w, 80);
+    assert_eq!(jump.contact, ticks.contact);
+    assert_eq!(jump.state_hash(), ticks.state_hash());
+}
+
+#[test]
+fn a_step_checks_for_contact_as_far_as_running_to_the_next_tick() {
+    // The game steps a tick at a time; the headless runs jump. Both end
+    // with the same checks done and the same world.
+    let f = fixture();
+    let mut w = f.w.clone();
+    w.drive_now(f.driver, f.dest).unwrap();
+    let end = w.tick + 2;
+    let mut stepped = w.clone();
+    stepped.step();
+    stepped.step();
+    let mut ran = w.clone();
+    ran.run_until(end);
+    assert_eq!(stepped.tick, ran.tick);
+    assert_eq!(stepped.contact, ran.contact);
+    assert_eq!(stepped.state_hash(), ran.state_hash());
+}
+
+#[test]
+fn a_watched_area_finds_a_vehicle_that_passes_through_between_events() {
+    // Someone stands in the road in a watched area while the car comes
+    // along the street: the contact is found whether the run jumps over
+    // the quiet seconds or goes a tick at a time.
+    let f = fixture();
+    let mut w = f.w.clone();
+    let (x, who) = f.north[6];
+    w.watch_area(ec_sim_core::PosMm::new(x * 1000, 0, 0), 10_000);
+    w.fault_into_road(
+        Actor::Resident(who),
+        ec_sim::bodies::LANE_MM,
+        t31::STEP_SPEED,
+        300,
+    )
+    .unwrap();
+    w.drive_now(f.driver, f.dest).unwrap();
+    let (jump, ticks) = both_ways(&w, 200);
+    assert_eq!(
+        jump.incident_lines(),
+        ticks.incident_lines(),
+        "one jump against a tick at a time"
+    );
+    assert_eq!(jump.state_hash(), ticks.state_hash());
+}
