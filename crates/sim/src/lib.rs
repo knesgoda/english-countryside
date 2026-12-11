@@ -38,6 +38,7 @@ pub mod t22;
 pub mod t28;
 pub mod t30;
 pub mod t31;
+pub mod t31g2;
 pub mod town;
 pub mod traffic;
 pub mod transport;

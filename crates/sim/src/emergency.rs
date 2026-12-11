@@ -283,6 +283,8 @@ persist_struct!(Note { at, text });
 pub struct Case {
     pub id: CaseId,
     pub vehicle: MoverId,
+    /// The vehicle as it was named then ("Jo Driver's car").
+    pub by: String,
     pub at: Tick,
     pub reported: Option<Tick>,
     pub scene: Scene,
@@ -295,6 +297,7 @@ pub struct Case {
 persist_struct!(Case {
     id,
     vehicle,
+    by,
     at,
     reported,
     scene,
@@ -668,9 +671,11 @@ impl World {
                     return;
                 };
                 let id = CaseId(self.emergency.cases.len() as u32);
+                let by = self.mover_name(i.vehicle);
                 self.emergency.cases.push(Case {
                     id,
                     vehicle: i.vehicle,
+                    by,
                     at: i.at,
                     reported: None,
                     scene,
@@ -1824,7 +1829,7 @@ impl World {
             "{} {} {} on {}: {}; {}{}",
             c.id,
             fmt_clock(c.at),
-            self.mover_name(c.vehicle),
+            c.by,
             c.scene.road,
             hit.join(", "),
             if resp.is_empty() {

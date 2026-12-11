@@ -312,6 +312,11 @@ impl World {
             CAR_MM_PER_TICK,
             spacing(u),
         );
+        // Not off into someone still in the road in front of it.
+        let id = MoverId::Service(u);
+        if self.traffic.mover(id).is_some_and(|m| m.brake.is_none()) {
+            self.hold_for_anyone_ahead(id);
+        }
     }
 
     /// Its motion along the route ends at `end`.
@@ -575,27 +580,30 @@ impl World {
 
     /// "On its way to CASE-0001 (blue lights)" and the like.
     pub fn responder_doing(&self, r: &Responder) -> String {
-        let what = match &r.job {
+        // The job as a task ("a call to CASE-0001", "bringing Robin home")
+        // and who it is for.
+        let (task, who) = match &r.job {
             Some(j) if j.home => {
                 let x = &self.emergency.cases[j.case.index()].casualties[j.who as usize];
-                format!("bringing {} home", self.actor_name(x.actor))
+                let n = self.actor_name(x.actor);
+                (format!("bringing {n} home"), n)
             }
-            Some(j) => format!("{}", j.case),
-            None => String::new(),
+            Some(j) => (format!("a call to {}", j.case), format!("{}", j.case)),
+            None => (String::new(), String::new()),
         };
         let blue = if r.blue { " on blue lights" } else { "" };
         match r.phase {
             Stage::Base => "at base in the towns".into(),
-            Stage::Mobilising => format!("getting going for {what}"),
-            Stage::ToBoundary => format!("on the county road{blue}, for {what}"),
+            Stage::Mobilising => format!("getting ready to go out ({task})"),
+            Stage::ToBoundary => format!("on the county road{blue} ({task})"),
             Stage::Driving => match r.leg.as_ref().map(|l| l.dest) {
-                Some(Dest::Scene) => format!("on its way to {what}{blue}"),
-                Some(Dest::Home(p)) => format!("taking {what} to {}", self.place(p).name),
+                Some(Dest::Scene) => format!("on its way to {who}{blue}"),
+                Some(Dest::Home(p)) => format!("taking {who} home to {}", self.place(p).name),
                 _ => format!("leaving the village{blue}"),
             },
             Stage::Held => r.note.clone(),
-            Stage::OnScene => format!("at the scene of {what}"),
-            Stage::AtHome => format!("handing over at home ({what})"),
+            Stage::OnScene => format!("at the scene of {who}"),
+            Stage::AtHome => format!("handing over at home ({who})"),
             Stage::ToTowns => format!("on the county road back to the towns{blue}"),
             Stage::Handover => "handing over in the towns".into(),
         }

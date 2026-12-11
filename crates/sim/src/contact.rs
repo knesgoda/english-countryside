@@ -941,6 +941,24 @@ impl World {
                 until = Some(until.unwrap_or(0).max(end + 2));
             }
         }
+        // With harm on (G2), drivers also wait for anyone else crossing
+        // in front of them as they move off (someone hurt walking on to the
+        // kerb once the crew are done).
+        if self.emergency.harm {
+            for e in &self.contact.exposures {
+                if e.until < now || self.contact.faults.iter().any(|f| f.actor == e.actor) {
+                    continue;
+                }
+                if let Actor::Resident(r) = e.actor {
+                    if self.walker_is_down(r) {
+                        continue;
+                    }
+                }
+                if self.first_touch(e.actor, id, now, e.until + 1).is_some() {
+                    until = Some(until.unwrap_or(0).max(e.until + 2));
+                }
+            }
+        }
         let Some(until) = until else {
             return;
         };
