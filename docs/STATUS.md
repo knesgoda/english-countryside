@@ -1,6 +1,6 @@
 # Status
 
-## Section 17: red lights, zebras and people crossing as police evidence (SYS-27 COL-04, T-31 G2 part 4): in review
+## Section 17: red lights, zebras and people crossing as police evidence (SYS-27 COL-04, T-31 G2 part 4): merged to main (PR #18)
 
 Branch `sys27/controls`. Design, numbers, limits and evidence: `docs/sections/sys27_controls.md`.
 

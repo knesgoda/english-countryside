@@ -50,6 +50,7 @@ pub mod town;
 pub mod traffic;
 pub mod transport;
 pub mod turns;
+pub mod weather;
 pub mod world;
 
 pub use diag::{DeliveryState, Diagnosis};
