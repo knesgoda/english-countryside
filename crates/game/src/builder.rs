@@ -1211,6 +1211,19 @@ fn draw(v: Res<Village>, mut gizmos: Gizmos) {
             colour,
         );
     }
+    // The county bus (placeholder box, a long green single-decker).
+    for bus in &f.buses {
+        let c = to_bevy(bus.pos) + Vec3::new(0.0, 1.6, 0.0);
+        // Map (x east, y north) is Bevy (x, -z): turning about Y by
+        // atan2(north, east) points the box's length along the heading.
+        let turn = Quat::from_rotation_y(bus.heading.1.atan2(bus.heading.0));
+        gizmos.cube(
+            Transform::from_translation(c)
+                .with_rotation(turn)
+                .with_scale(Vec3::new(10.0, 3.0, 2.5)),
+            Color::srgb(0.1, 0.5, 0.25),
+        );
+    }
     for pl in f.payloads.iter().filter(|pl| !pl.committed) {
         let off = match pl.owner {
             Support::Cart(_) => Vec3::new(1.5, 1.6, 0.0),
@@ -1424,7 +1437,7 @@ fn village_text(w: &SimWorld) -> String {
             s.push('\n');
         }
     }
-    for l in w.transport_lines() {
+    for l in w.transport_lines().into_iter().chain(w.bus_lines()) {
         s.push_str(&l);
         s.push('\n');
     }
@@ -1461,6 +1474,7 @@ fn building_text(w: &SimWorld, b: u32) -> String {
             match (p.kind, hh) {
                 (PlaceKind::Home, Some(h)) => format!("{} ({} people)", h.name, h.members.len()),
                 (PlaceKind::Home, None) => "empty".into(),
+                (PlaceKind::BusStop, _) => format!("\n  {}", w.stop_lines(p.id).join("\n  ")),
                 _ => {
                     let jobs: Vec<String> = w
                         .jobs

@@ -89,6 +89,22 @@ pub enum Event {
     LifeHomes {
         day: u64,
     },
+    /// The county bus leaves the towns on its timetabled run (hour 6 to 19).
+    BusLeave {
+        day: u64,
+        hour: u64,
+    },
+    /// A bus run reaches its next point (the boundary, a stop, the towns).
+    BusStep {
+        run: u32,
+        step: u64,
+    },
+    /// Someone waiting at a village stop since `since` decides whether to
+    /// keep waiting.
+    BusWait {
+        resident: ResidentId,
+        since: Tick,
+    },
 }
 
 impl Persist for Event {
@@ -170,6 +186,21 @@ impl Persist for Event {
                 e.tag("lifehomes");
                 e.u64(*day)
             }
+            Event::BusLeave { day, hour } => {
+                e.tag("busleave");
+                e.u64(*day);
+                e.u64(*hour)
+            }
+            Event::BusStep { run, step } => {
+                e.tag("busstep");
+                e.u32(*run);
+                e.u64(*step)
+            }
+            Event::BusWait { resident, since } => {
+                e.tag("buswait");
+                e.put(resident);
+                e.u64(*since)
+            }
         }
     }
     fn load(d: &mut Dec) -> Result<Self, DecodeError> {
@@ -209,6 +240,18 @@ impl Persist for Event {
             "consign" => Event::ConsignmentDue { order: d.get()? },
             "lifeday" => Event::LifeDay { day: d.u64()? },
             "lifehomes" => Event::LifeHomes { day: d.u64()? },
+            "busleave" => Event::BusLeave {
+                day: d.u64()?,
+                hour: d.u64()?,
+            },
+            "busstep" => Event::BusStep {
+                run: d.u32()?,
+                step: d.u64()?,
+            },
+            "buswait" => Event::BusWait {
+                resident: d.get()?,
+                since: d.u64()?,
+            },
             t => return Err(DecodeError(format!("bad event `{t}`"))),
         })
     }
@@ -488,6 +531,8 @@ pub struct World {
     pub life: ec_sim_folk::life::Lifecycle,
     /// Cars and work in the wider region (SYS-10). Off in the frozen fixture.
     pub transport: Transport,
+    /// The county bus (SYS-10 part 2): runs once the village has a bus stop.
+    pub bus: BusService,
     /// Transient human-readable trace. Not part of saved state or the hash.
     pub trace: Vec<String>,
     pub trace_enabled: bool,
@@ -508,6 +553,9 @@ pub struct World {
     /// Transient index: job ids by workplace. Cleared on every network change
     /// (jobs only appear when buildings are placed).
     pub(crate) jobs_at: std::sync::OnceLock<std::sync::Arc<BTreeMap<PlaceId, Vec<JobId>>>>,
+    /// Transient: the bus timetable's shape (stops in calling order and their
+    /// times after leaving the towns). Cleared on every network change.
+    pub(crate) bus_times: std::sync::OnceLock<std::sync::Arc<crate::bus::BusTimes>>,
 }
 
 /// Which graph nodes can be reached on foot from one place. Index it by
@@ -624,6 +672,9 @@ impl World {
             Event::ConsignmentDue { order } => self.on_consignment_due(order),
             Event::LifeDay { day } => self.on_life_day(day),
             Event::LifeHomes { day } => self.on_life_homes(day),
+            Event::BusLeave { day, hour } => self.on_bus_leave(day, hour),
+            Event::BusStep { run, step } => self.on_bus_step(run, step),
+            Event::BusWait { resident, since } => self.on_bus_wait(resident, since),
         }
     }
 
@@ -775,6 +826,7 @@ impl World {
             finance: Default::default(),
             life: Default::default(),
             transport: Default::default(),
+            bus: Default::default(),
             trace: Vec::new(),
             trace_enabled: false,
             rejected_motion: 0,
@@ -783,6 +835,7 @@ impl World {
             places_by_kind: Default::default(),
             school_roll: None,
             jobs_at: Default::default(),
+            bus_times: Default::default(),
         };
         w.refresh_junctions();
         Ok(w)

@@ -44,6 +44,7 @@ impl World {
             finance: Default::default(),
             life: Default::default(),
             transport: Default::default(),
+            bus: Default::default(),
             trace: vec![],
             trace_enabled: false,
             rejected_motion: 0,
@@ -52,6 +53,7 @@ impl World {
             places_by_kind: Default::default(),
             school_roll: None,
             jobs_at: Default::default(),
+            bus_times: Default::default(),
         }
     }
 

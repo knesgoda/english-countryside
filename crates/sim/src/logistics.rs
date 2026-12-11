@@ -575,6 +575,7 @@ impl World {
         self.walk_routes.clear();
         self.places_by_kind = Default::default();
         self.jobs_at = Default::default();
+        self.bus_times = Default::default();
         self.refresh_junctions();
         let ids: Vec<ShipmentId> = self.shipments.iter().map(|s| s.id).collect();
         for sid in ids {

@@ -66,6 +66,7 @@ placement, recovery time and rejected attempts.
 - `evidence/sys09/t07_report.md`: T-07 village economy (14 checks), and `evidence/sys09_economy_*.png`.
 - `evidence/sys08/life_report.md`: ten villager years (births, deaths, couples, moving away), and `evidence/sys08_lifecycle_*.png`.
 - Cars and work in the towns (SYS-10 part 1): the "Cars and work in the towns" table in `evidence/sys08/life_report.md`, `crates/sim/tests/transport.rs`, and `evidence/sys10_*.png`.
+- The county bus (SYS-10 part 2a): "The county bus" table in `evidence/sys08/life_report.md`, `crates/sim/tests/bus.rs`, and `evidence/sys10_bus_*.png`.
 
 See `docs/STATUS.md` for what is done, what is not and the open questions.
 
@@ -78,13 +79,14 @@ Starts on open country with one road to the wider region (white ball, east).
 - `V` bridge: the road rises 5 m on 20 m ramps and passes over what it crosses instead of making junctions.
 - `Backspace` bulldozer: point at a road you built to see what removing it would do (places cut off, deliveries lost, walkers rerouted or turned back), click to remove. Refused if anyone walking on it would be stranded.
 - Click a junction (no tool) to inspect it: `Tab` picks an arm, `G` cycles priority / Give Way / Stop, `Z` cycles unmarked / zebra / signal crossing, `T` puts it back on automatic controls. Controls are stored now; traffic will obey them once vehicles use them (SYS-10).
-- `B` building tool. Press again for the next type (cottage, terrace pair, village shop with flat, pub, workshop, school, flats, corner shop, carrier's yard). `X` turns it. Green outline fits, red explains why not.
+- `B` building tool. Press again for the next type (cottage, terrace pair, village shop with flat, pub, workshop, school, flats, corner shop, carrier's yard, bus stop). `X` turns it. Green outline fits, red explains why not.
 - `N` welcomes newcomers. Every 20 game minutes one household arrives at the regional road and walks to an empty home it can reach.
 - Front doors need a street within 25 m. A shop's goods-in (orange) needs a cart way (street, service lane) that does not run through the building.
 - Click with no tool to inspect the village, a building, a person or a junction. F5/F9 save and load `out/village.ecsave`.
 - Money: click a shop, pub, workshop or carrier's yard to see its account, stock, price and why, who is on shift, and last week's books. Homes show each household's income and spending. The village panel shows the parish. A shop restocks only through a carrier's yard: the carter fetches crates from the regional road at 06:00.
 - People: the inspector shows who they are, their family, today's plan (planned and actual times), their wellbeing and why, and anything that went wrong. `P` steps through the people in a building, or through a person's household.
 - Life: a villager year passes every 28 game days (the clock shows the season). People have birthdays, leave school at 17 and retire at 67. Couples meet and set up home, babies are born, young adults leave home or move away to find work, and the old die. The person panel shows birthdays and family history; the village panel shows the year so far and who has gone. Nobody vanishes: those who leave walk out by the regional road.
+- Transport: villagers with no work in the village take posts in the towns beyond the map if they have a car (or the savings for one) or a bus stop near home. Build a bus stop beside a street and the county bus calls every hour, Monday to Saturday; click the stop to see the next buses and who is waiting. A full bus leaves people waiting and a second bus follows. Removing a road the bus or its passengers need is refused with the reason.
 
 ## A village with families (`--families`)
 

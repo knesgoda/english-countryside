@@ -11,8 +11,10 @@ pub enum UnitUse {
     Dwelling,
     Retail,
     Workplace,
+    /// A shelter people wait in (a bus stop).
+    Shelter,
 }
-persist_unit_enum!(UnitUse { Dwelling = 0, Retail = 1, Workplace = 2 });
+persist_unit_enum!(UnitUse { Dwelling = 0, Retail = 1, Workplace = 2, Shelter = 3 });
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AccessKind {
@@ -99,8 +101,15 @@ pub enum PlaceKind {
     Workshop,
     /// Workplaces in the towns beyond the map, reached by the regional road.
     Region,
+    /// Where the county bus calls.
+    BusStop,
 }
-persist_unit_enum!(PlaceKind { Home = 0, Shop = 1, Depot = 2, Pub = 3, PostOffice = 4, School = 5, Farm = 6, Church = 7, Gateway = 8, Workshop = 9, Region = 10 });
+persist_unit_enum!(PlaceKind { Home = 0, Shop = 1, Depot = 2, Pub = 3, PostOffice = 4, School = 5, Farm = 6, Church = 7, Gateway = 8, Workshop = 9, Region = 10, BusStop = 11 });
+
+impl PlaceKind {
+    /// How many kinds there are (for tables indexed by kind).
+    pub const COUNT: usize = PlaceKind::BusStop as usize + 1;
+}
 
 /// A destination residents can travel to: one unit entered through one access.
 #[derive(Clone, Debug, PartialEq, Eq)]

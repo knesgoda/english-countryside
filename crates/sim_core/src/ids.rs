@@ -53,3 +53,4 @@ id_type!(CrossingId, "XNG");
 id_type!(BusinessId, "BIZ");
 id_type!(OrderId, "ORD");
 id_type!(VehicleId, "VEH");
+id_type!(BusId, "BUS");

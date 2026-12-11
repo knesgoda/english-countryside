@@ -61,7 +61,10 @@ pub fn person_text(w: &SimWorld, rid: ResidentId) -> String {
     };
     let hh = &w.households[r.household.index()];
     let now = match &r.state {
-        ResState::At(p) => format!("at {}", w.place(*p).name),
+        ResState::At(p) => match w.bus.waiter(rid) {
+            Some(_) => r.last_note.clone(),
+            None => format!("at {}", w.place(*p).name),
+        },
         ResState::Walking(t) => format!(
             "{} (arrives {})",
             t.purpose.towards(&w.place(t.to).name),
@@ -71,6 +74,11 @@ pub fn person_text(w: &SimWorld, rid: ResidentId) -> String {
             "driving to {} (arrives {})",
             w.place(t.to).name,
             fmt_clock(t.arrive)
+        ),
+        ResState::Riding { bus, to, .. } => format!(
+            "on the county bus ({bus}) to {} (due {})",
+            w.place(*to).name,
+            fmt_clock(w.ride_due(*bus, *to))
         ),
         ResState::WithCart { .. } => "working with a cart".into(),
         ResState::Gone => "no longer in the village".into(),
@@ -155,7 +163,8 @@ pub fn person_text(w: &SimWorld, rid: ResidentId) -> String {
             .map(|x| format!(" with {}", w.resident(x).name))
             .unwrap_or_default();
         // Late: well after the time the planner allowed for the way there.
-        let due = st.at + w.walk_est(from, st.dest);
+        let by_bus = w.is_bus_leg(from, st.dest) && w.rides_bus(rid);
+        let due = w.reach_at(from, st.dest, r.home, by_bus, st.at);
         let how = if !st.note.is_empty() {
             format!(": {}", st.note)
         } else {
@@ -165,10 +174,16 @@ pub fn person_text(w: &SimWorld, rid: ResidentId) -> String {
                 None => String::new(),
             }
         };
+        let mode = if by_bus { "taking the bus" } else { "driving" };
         let what = if w.is_region(st.dest) && st.purpose == Purpose::Work {
-            format!("driving to work in {}", w.place(st.dest).name)
+            format!("{mode} to work in {}", w.place(st.dest).name)
         } else if w.is_region(from) && st.dest == r.home {
-            format!("driving home to {}", w.place(st.dest).name)
+            format!("{mode} home to {}", w.place(st.dest).name)
+        } else if w.is_region(from) && by_bus {
+            format!(
+                "taking the bus back, then {}",
+                st.purpose.towards(&w.place(st.dest).name)
+            )
         } else {
             st.purpose.towards(&w.place(st.dest).name)
         };
@@ -255,6 +270,7 @@ pub fn village_folk_lines(w: &SimWorld) -> Vec<String> {
     let mut out = 0;
     let mut walking = 0;
     let mut driving = 0;
+    let mut on_bus = 0;
     let here = || w.residents.iter().filter(|r| r.state != ResState::Gone);
     for r in here() {
         match &r.state {
@@ -271,6 +287,7 @@ pub fn village_folk_lines(w: &SimWorld) -> Vec<String> {
                 }
             }
             ResState::Driving(_) => driving += 1,
+            ResState::Riding { .. } => on_bus += 1,
             _ => walking += 1,
         }
     }
@@ -301,8 +318,8 @@ pub fn village_folk_lines(w: &SimWorld) -> Vec<String> {
         .filter(|e| day_of(e.0) == today)
         .count();
     vec![
-        if driving > 0 {
-            format!("People: {home} at home, {work} at work, {school} at school, {out} out, {walking} walking, {driving} driving")
+        if driving > 0 || on_bus > 0 {
+            format!("People: {home} at home, {work} at work, {school} at school, {out} out, {walking} walking, {driving} driving, {on_bus} on the bus")
         } else {
             format!("People: {home} at home, {work} at work, {school} at school, {out} out, {walking} walking")
         },

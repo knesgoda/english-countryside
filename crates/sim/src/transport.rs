@@ -168,17 +168,29 @@ impl World {
         // A car they can use, or the savings for one (checked first: it is
         // cheap, and most people looking for work have neither).
         let car = self.free_car_for(rid);
-        if car.is_none() && self.households[h.index()].cash_p < CAR_PRICE_P + CAR_BUFFER_P {
+        let cash = self.households[h.index()].cash_p;
+        let by_car = car.is_some() || cash >= CAR_PRICE_P + CAR_BUFFER_P;
+        // Otherwise the bus, from a stop within walking distance, with a
+        // week of fares in hand.
+        let by_bus = !by_car
+            && self.bus.enabled
+            && cash >= 10 * self.bus.fare_p
+            && self.stop_near(home).is_some();
+        if !by_car && !by_bus {
             return None;
         }
-        // There must be a road out for a car.
-        let gw = self.gateway_place()?;
-        if self.drive_route(home, gw).is_err() {
-            return None;
-        }
-        let car = match car {
-            Some(v) => v,
-            None => self.buy_car(h, home),
+        let car = if by_car {
+            // There must be a road out for a car.
+            let gw = self.gateway_place()?;
+            if self.drive_route(home, gw).is_err() {
+                return None;
+            }
+            Some(match car {
+                Some(v) => v,
+                None => self.buy_car(h, home),
+            })
+        } else {
+            None
         };
         let region = self.region_place()?;
         let job = match self
@@ -207,12 +219,19 @@ impl World {
             }
         };
         self.jobs[job.index()].holder = Some(rid);
-        self.transport.vehicles[car.index()].commuter = Some(rid);
+        if let Some(car) = car {
+            self.transport.vehicles[car.index()].commuter = Some(rid);
+        }
         let title = self.jobs[job.index()].title.clone();
+        let how = if car.is_some() {
+            "driving there"
+        } else {
+            "going by bus"
+        };
         let r = &mut self.residents[rid.index()];
         r.job = Some(job);
         r.seeking_work = false;
-        r.last_note = format!("started work as {title} in the towns, driving there");
+        r.last_note = format!("started work as {title} in the towns, {how}");
         Some(job)
     }
 
@@ -460,7 +479,14 @@ impl World {
             .filter(|j| self.jobs[j.index()].holder.is_some())
             .count();
         if cars == 0 && held == 0 {
-            return vec!["Work in the region: none yet (villagers need a car)".into()];
+            let need = if self.bus.enabled {
+                "a car, or the bus"
+            } else {
+                "a car, or a bus stop for the county bus"
+            };
+            return vec![format!(
+                "Work in the region: none yet (villagers need {need})"
+            )];
         }
         let driving = self
             .residents
@@ -476,7 +502,7 @@ impl World {
 
 /// From a node to the nearest node a car can use, on foot: the doorstep path
 /// to the street. Empty for nodes on the road itself.
-fn kerb_path(g: &Graph, start: NodeId) -> Option<Route> {
+pub(crate) fn kerb_path(g: &Graph, start: NodeId) -> Option<Route> {
     let car_node = |n: NodeId| {
         g.adjacency[n.index()]
             .iter()

@@ -116,6 +116,13 @@ fn chunks(w: &World) -> Vec<(&'static str, String)> {
         e.nl();
         out.push(("transport", e.finish()));
     }
+    // Optional, like finance: only worlds where the county bus has run.
+    if w.bus != Default::default() {
+        let mut e = Enc::new();
+        e.put(&w.bus);
+        e.nl();
+        out.push(("bus", e.finish()));
+    }
     out
 }
 
@@ -263,6 +270,10 @@ impl World {
             Some(body) => Dec::new(body).get()?,
             None => Default::default(),
         };
+        let bus = match bodies.get("bus") {
+            Some(body) => Dec::new(body).get()?,
+            None => Default::default(),
+        };
         let mut w = World {
             seed,
             tick,
@@ -292,6 +303,7 @@ impl World {
             finance,
             life,
             transport,
+            bus,
             trace: Vec::new(),
             trace_enabled: false,
             rejected_motion: 0,
@@ -300,6 +312,7 @@ impl World {
             places_by_kind: Default::default(),
             school_roll: None,
             jobs_at: Default::default(),
+            bus_times: Default::default(),
         };
         if refresh {
             // Saves from before junction records: derive them from the graph.

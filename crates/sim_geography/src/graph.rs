@@ -319,6 +319,12 @@ impl Graph {
         }
     }
 
+    /// A route that may use edges closed for now (a timetable is planned
+    /// for the road as built). Not a path request.
+    pub fn route_through_closures(&self, from: NodeId, to: NodeId, mode: Mode) -> Option<Route> {
+        self.dijkstra(from, to, mode, true)
+    }
+
     /// Every node connected to `from` for a mode, counting edges that are
     /// closed for now (a route that `route` would report as `Closed` rather
     /// than `NoConnection`). Not a path request.
