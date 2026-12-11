@@ -772,6 +772,9 @@ pub struct World {
     pub aid: crate::aid::Aid,
     /// Drivers who went round a collision (SYS-27 COL-03).
     pub detours: crate::detours::Detours,
+    /// Drivers ignoring traffic controls, and what they went through
+    /// (SYS-27 COL-04). Empty unless a fixture hook says so.
+    pub controls: crate::controls::Controls,
     /// Transient human-readable trace. Not part of saved state or the hash.
     pub trace: Vec<String>,
     pub trace_enabled: bool,
@@ -1154,6 +1157,7 @@ impl World {
             police: Default::default(),
             aid: Default::default(),
             detours: Default::default(),
+            controls: Default::default(),
             trace: Vec::new(),
             trace_enabled: false,
             rejected_motion: 0,

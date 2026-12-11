@@ -645,6 +645,8 @@ impl World {
         let line = incident_line(self, &inc);
         self.contact.incidents.push(inc);
         self.log(line);
+        // Did it follow from going through a control (Section 17)?
+        self.controls_impact(id);
         if self.emergency.harm && !harmless {
             self.on_impact(id);
             return true;

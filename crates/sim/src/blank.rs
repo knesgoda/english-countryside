@@ -55,6 +55,7 @@ impl World {
             police: Default::default(),
             aid: Default::default(),
             detours: Default::default(),
+            controls: Default::default(),
             trace: vec![],
             trace_enabled: false,
             rejected_motion: 0,

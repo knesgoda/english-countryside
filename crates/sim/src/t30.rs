@@ -520,6 +520,74 @@ fn south_and_east(w: &World, j: JunctionId) -> (ApproachId, ApproachId) {
     (find(&|d| d.1 < -900), find(&|d| d.0 > 900))
 }
 
+/// Set `control` up at junction `j` (from a fixture at 03:30).
+pub(crate) fn apply_control(w: &mut World, j: JunctionId, control: Control) {
+    let (south, east) = south_and_east(w, j);
+    let set = |w: &mut World, c: Command| {
+        w.submit(c).unwrap_or_else(|e| panic!("{control:?}: {e}"));
+    };
+    match control {
+        Control::Signs => {}
+        Control::StopSign => set(
+            w,
+            Command::SetApproachSign {
+                approach: south,
+                sign: Sign::Stop,
+            },
+        ),
+        Control::Lights | Control::LightsPlanChange => set(
+            w,
+            Command::SetJunctionLights {
+                junction: j,
+                on: true,
+            },
+        ),
+        Control::NoRightTurn => {
+            let mv = w
+                .junctions
+                .live_movements(j)
+                .find(|m| m.from == south && m.to == east)
+                .map(|m| (m.id, m.turn))
+                .unwrap();
+            assert_eq!(mv.1, Turn::Right);
+            set(
+                w,
+                Command::SetTurnAllowed {
+                    movement: mv.0,
+                    allowed: false,
+                },
+            )
+        }
+        Control::OnFootUnmarked => {}
+        Control::OnFootZebras | Control::OnFootSignals | Control::OnFootLights => {
+            if control == Control::OnFootLights {
+                set(
+                    w,
+                    Command::SetJunctionLights {
+                        junction: j,
+                        on: true,
+                    },
+                );
+            }
+            let kind = if control == Control::OnFootZebras {
+                CrossingKind::Zebra
+            } else {
+                CrossingKind::Signal
+            };
+            let xs: Vec<CrossingId> = w
+                .junctions
+                .crossings
+                .iter()
+                .filter(|c| c.junction == j && !c.removed)
+                .map(|c| c.id)
+                .collect();
+            for c in xs {
+                set(w, Command::SetCrossing { crossing: c, kind });
+            }
+        }
+    }
+}
+
 /// Run the fixture's timetable under `control`, from 03:30 (when the
 /// control is set) until everyone is home or in the towns. With `save_at`,
 /// the run is saved then and the rest is run from the loaded save.
@@ -543,70 +611,10 @@ pub fn run_world(
         ..Default::default()
     };
     w.run_until(at(1, 3, 30));
-    let (south, east) = south_and_east(&w, j);
+    apply_control(&mut w, j, control);
     let set = |w: &mut World, c: Command| {
         w.submit(c).unwrap_or_else(|e| panic!("{control:?}: {e}"));
     };
-    match control {
-        Control::Signs => {}
-        Control::StopSign => set(
-            &mut w,
-            Command::SetApproachSign {
-                approach: south,
-                sign: Sign::Stop,
-            },
-        ),
-        Control::Lights | Control::LightsPlanChange => set(
-            &mut w,
-            Command::SetJunctionLights {
-                junction: j,
-                on: true,
-            },
-        ),
-        Control::NoRightTurn => {
-            let mv = w
-                .junctions
-                .live_movements(j)
-                .find(|m| m.from == south && m.to == east)
-                .map(|m| (m.id, m.turn))
-                .unwrap();
-            assert_eq!(mv.1, Turn::Right);
-            set(
-                &mut w,
-                Command::SetTurnAllowed {
-                    movement: mv.0,
-                    allowed: false,
-                },
-            )
-        }
-        Control::OnFootUnmarked => {}
-        Control::OnFootZebras | Control::OnFootSignals | Control::OnFootLights => {
-            if control == Control::OnFootLights {
-                set(
-                    &mut w,
-                    Command::SetJunctionLights {
-                        junction: j,
-                        on: true,
-                    },
-                );
-            }
-            let kind = if control == Control::OnFootZebras {
-                CrossingKind::Zebra
-            } else {
-                CrossingKind::Signal
-            };
-            let xs: Vec<CrossingId> = w
-                .junctions
-                .crossings
-                .iter()
-                .filter(|c| c.junction == j && !c.removed)
-                .map(|c| c.id)
-                .collect();
-            for c in xs {
-                set(&mut w, Command::SetCrossing { crossing: c, kind });
-            }
-        }
-    }
     let peak = at(1, PEAK.0, PEAK.1);
     let start = f.timetable[0]
         .depart

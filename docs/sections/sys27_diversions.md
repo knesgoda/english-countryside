@@ -5,7 +5,7 @@ mutual aid or explain unavailable service when blocked. Responders and damaged/s
 temporarily obstruct lanes; reroute other travelers and preserve safe emergency access"), T-31 at G2
 ("blocked road and unavailable-service recovery"). Builds on Sections 14 and 15.
 
-Status: branch `sys27/diversions`, in review. Evidence: `evidence/sys27_diversions/t31g2c_report.md` (10 of
+Status: merged to main (PR #17). Evidence: `evidence/sys27_diversions/t31g2c_report.md` (10 of
 10) and its saves, `evidence/sys27_diversions_going_round.png`,
 `evidence/sys27_diversions_next_county.png`. Tests: `crates/sim/tests/diversions.rs` (3). Run it:
 `cargo run --release -p ec_headless -- t31g2c`.
