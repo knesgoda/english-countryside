@@ -47,7 +47,9 @@
 //!
 //! **Fitted stays fitted.** Lights switched off, or a crossing set back to
 //! unmarked, keep their poles and markings: putting them back costs
-//! nothing. Removing a road refunds nothing and costs nothing.
+//! nothing. That holds for hardware put in before works were priced too
+//! (it is remembered when works are switched on). Removing a road refunds
+//! nothing and costs nothing.
 
 use crate::content::{self, BuildingDef};
 use crate::geo::{CrossingKind, EdgeKind, Graph};
@@ -176,6 +178,24 @@ persist_struct!(Works {
     lit,
     fitted
 });
+
+impl Works {
+    fn fit_lights(&mut self, j: JunctionId) {
+        if !self.lit.contains(&j) {
+            self.lit.push(j);
+        }
+    }
+
+    fn fit_crossing(&mut self, x: CrossingId, bit: u32) {
+        match self.fitted.iter_mut().find(|f| f.crossing == x) {
+            Some(f) => f.kinds |= bit,
+            None => self.fitted.push(Fitted {
+                crossing: x,
+                kinds: bit,
+            }),
+        }
+    }
+}
 
 /// The price of a command before it is carried out.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -428,6 +448,11 @@ impl World {
                 })
             }
             Command::SetJunctionLights { junction, on: true } => {
+                // Not a junction: no quote, and the command itself says why.
+                self.junctions
+                    .junctions
+                    .get(junction.index())
+                    .filter(|x| !x.removed)?;
                 if self.works.lit.contains(junction) || self.traffic.lights(*junction).is_some() {
                     return None;
                 }
@@ -444,8 +469,11 @@ impl World {
 
     /// "the junction of Road 1 and Road 2"
     pub fn junction_name(&self, j: JunctionId) -> String {
+        let Some(jn) = self.junctions.junctions.get(j.index()) else {
+            return format!("{j}");
+        };
         let mut names: Vec<String> = Vec::new();
-        for a in &self.junctions.junctions[j.index()].approaches {
+        for a in &jn.approaches {
             let n = self.approach_name(*a);
             if !names.contains(&n) {
                 names.push(n);
@@ -576,16 +604,10 @@ impl World {
             b.subsidy_p += sub;
         }
         if let Some(j) = q.lights {
-            self.works.lit.push(j);
+            self.works.fit_lights(j);
         }
         if let Some((x, bit)) = q.crossing {
-            match self.works.fitted.iter_mut().find(|f| f.crossing == x) {
-                Some(f) => f.kinds |= bit,
-                None => self.works.fitted.push(Fitted {
-                    crossing: x,
-                    kinds: bit,
-                }),
-            }
+            self.works.fit_crossing(x, bit);
         }
         self.works.projects.push(Project {
             at: self.tick,
@@ -620,6 +642,9 @@ impl World {
             return Err("a grant cannot be less than nothing".into());
         }
         self.works.mode = mode;
+        if mode != WorksMode::Off {
+            self.works_seed_fitted();
+        }
         let mut msg = format!("public works: {}", mode.label());
         msg.push_str(match mode {
             WorksMode::Off => "; building costs nothing",
@@ -644,6 +669,51 @@ impl World {
             pounds(self.balance(Account::Parish))
         ));
         Ok(msg)
+    }
+
+    /// Hardware fitted before public works were priced stays fitted: lights
+    /// and crossings in place now, and any the journal shows were put in and
+    /// later switched off or set back (they were free then, and their poles
+    /// and markings are still there).
+    fn works_seed_fitted(&mut self) {
+        let mut lit: Vec<JunctionId> = self.traffic.lights.iter().map(|l| l.junction).collect();
+        let mut fitted: Vec<(CrossingId, u32)> = self
+            .junctions
+            .crossings
+            .iter()
+            .enumerate()
+            .filter(|(_, x)| !x.removed && kind_bit(x.kind) != 0)
+            .map(|(i, x)| (CrossingId(i as u32), kind_bit(x.kind)))
+            .collect();
+        for e in self.journal.iter().filter(|e| e.accepted) {
+            match &e.command {
+                Command::SetJunctionLights { junction, on: true } => lit.push(*junction),
+                Command::SetCrossing { crossing, kind } if kind_bit(*kind) != 0 => {
+                    fitted.push((*crossing, kind_bit(*kind)))
+                }
+                _ => {}
+            }
+        }
+        for j in lit {
+            let gone = self
+                .junctions
+                .junctions
+                .get(j.index())
+                .is_none_or(|x| x.removed);
+            if !gone {
+                self.works.fit_lights(j);
+            }
+        }
+        for (x, bit) in fitted {
+            let gone = self
+                .junctions
+                .crossings
+                .get(x.index())
+                .is_none_or(|c| c.removed);
+            if !gone {
+                self.works.fit_crossing(x, bit);
+            }
+        }
     }
 
     /// The week's works book closes with the parish's (Friday payday).

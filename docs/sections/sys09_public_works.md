@@ -9,7 +9,7 @@ within the budget"; private households and businesses make their own choices.
 
 Status: in review. Evidence: `evidence/sys09_public_works/works_report.md` (12 of 12), the save
 `evidence/sys09_public_works/works_management.ecsave`, `evidence/sys09_public_works_panel.png` and
-`evidence/sys09_public_works_junction.png`. Tests: `crates/sim/tests/works.rs` (8). Run it:
+`evidence/sys09_public_works_junction.png`. Tests: `crates/sim/tests/works.rs` (10). Run it:
 `cargo run --release -p ec_headless -- works`.
 
 ## Design
@@ -39,6 +39,10 @@ Status: in review. Evidence: `evidence/sys09_public_works/works_report.md` (12 o
    street, a school, a surgery, a bus stop and a set of lights cost.
 5. **Fitted stays fitted**: lights switched off, or a crossing set back to unmarked, keep their
    poles and markings, so putting them back costs nothing (tuning a junction is not punished).
+   Hardware put in while works were off is remembered when they are switched on (the lights and
+   crossings in place, and any the journal shows were fitted and later switched off), so it is
+   free to put back too. A lights command for a junction that is not there is refused with the
+   usual reason before any price is worked out (both from the PR review).
 6. **Books**: this week, last week and in all (works, Creative subsidy, levy, grants), closed with
    the parish's own books at Friday's payday; every job and levy is kept in order. The village
    panel shows them, the last job, and how much street the parish can afford now. The junction

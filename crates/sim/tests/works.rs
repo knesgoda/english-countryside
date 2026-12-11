@@ -160,6 +160,99 @@ fn lights_and_crossings_once_fitted_are_free_to_put_back() {
 }
 
 #[test]
+fn hardware_fitted_before_works_were_on_stays_free_to_put_back() {
+    // Lights and crossings put in while building was free (works off).
+    let (mut w, steps) = build(None);
+    assert!(steps.iter().all(|s| s.ok));
+    let lights = w
+        .journal
+        .iter()
+        .find_map(|e| match e.command {
+            Command::SetJunctionLights { junction, on: true } => Some(junction),
+            _ => None,
+        })
+        .unwrap();
+    let mut crossings: Vec<(ec_sim_core::ids::CrossingId, ec_sim::geo::CrossingKind)> = vec![];
+    for e in &w.journal {
+        if let Command::SetCrossing { crossing, kind } = e.command {
+            if kind != ec_sim::geo::CrossingKind::Unmarked
+                && !crossings.iter().any(|c| c.0 == crossing)
+            {
+                crossings.push((crossing, kind));
+            }
+        }
+    }
+    assert_eq!(crossings.len(), 2);
+    // Still before works: the lights are switched off and the zebra's
+    // markings left unused.
+    w.submit(Command::SetJunctionLights {
+        junction: lights,
+        on: false,
+    })
+    .unwrap();
+    w.submit(Command::SetCrossing {
+        crossing: crossings[0].0,
+        kind: ec_sim::geo::CrossingKind::Unmarked,
+    })
+    .unwrap();
+    w.submit(Command::SetPublicWorks {
+        mode: WorksMode::Management,
+        grant_p: START_GRANT_P,
+    })
+    .unwrap();
+    assert_eq!(w.works.lit, vec![lights]);
+    assert_eq!(w.works.fitted.len(), 2);
+    let cash = w.finance.parish.cash_p;
+    assert!(w
+        .works_quote(&Command::SetJunctionLights {
+            junction: lights,
+            on: true,
+        })
+        .is_none());
+    w.submit(Command::SetJunctionLights {
+        junction: lights,
+        on: true,
+    })
+    .unwrap();
+    for (x, kind) in &crossings {
+        w.submit(Command::SetCrossing {
+            crossing: *x,
+            kind: ec_sim::geo::CrossingKind::Unmarked,
+        })
+        .unwrap();
+        w.submit(Command::SetCrossing {
+            crossing: *x,
+            kind: *kind,
+        })
+        .unwrap();
+    }
+    assert_eq!(w.finance.parish.cash_p, cash, "putting them back is free");
+    assert_eq!(w.works.total.spent_p, 0);
+}
+
+#[test]
+fn a_junction_that_is_not_there_is_refused_not_a_crash() {
+    for mode in [WorksMode::Management, WorksMode::Creative] {
+        let mut w = fresh(mode, START_GRANT_P);
+        let j = ec_sim_core::ids::JunctionId(999);
+        assert!(w
+            .submit(Command::SetJunctionLights {
+                junction: j,
+                on: true
+            })
+            .is_err());
+        assert!(w
+            .submit(Command::SetCrossing {
+                crossing: ec_sim_core::ids::CrossingId(999),
+                kind: ec_sim::geo::CrossingKind::Zebra,
+            })
+            .is_err());
+        assert_eq!(w.junction_name(j), format!("{j}"));
+        assert_eq!(w.works.total.spent_p, 0);
+    }
+}
+
+#[test]
 fn public_works_survive_a_save_and_a_replay() {
     let (w, _) = build(Some(WorksMode::Management));
     let back = World::load_string(&w.save_string()).expect("load");
