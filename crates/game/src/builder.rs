@@ -9,6 +9,7 @@
 //!   whenever a task is reached, and on F10.
 
 use crate::folk_ui;
+use crate::sky;
 use crate::{cursor_ground, to_bevy, MainCamera, SPEEDS, SPEED_NAMES};
 use bevy::input::mouse::AccumulatedMouseScroll;
 use bevy::prelude::*;
@@ -102,6 +103,8 @@ struct PreviewKey {
 #[derive(Resource)]
 struct Village {
     w: SimWorld,
+    /// A sky shown for its look only (O), not the village's weather.
+    preview_sky: Option<ec_sim::weather::Sky>,
     acc: f64,
     speed: usize,
     paused: bool,
@@ -201,6 +204,8 @@ pub fn run(out_dir: PathBuf, start: Start) {
         // People and dogs can be hurt in collisions, and the county's
         // ambulances, police and animal rescue answer (SYS-27 COL-06).
         let _ = w.submit(Command::SetHarm { on: true });
+        // The weather and the seasons' daylight (SYS-13).
+        let _ = w.submit(Command::SetWeather { on: true });
     }
     if !loaded && recording.is_none() {
         w.run_until(w.tick.max(at(1, 7, 0)));
@@ -276,6 +281,11 @@ pub fn run(out_dir: PathBuf, start: Start) {
         .insert_resource(ClearColor(Color::srgb(0.62, 0.72, 0.80)))
         .insert_resource(Village {
             w,
+            // QA: EC_PREVIEW_SKY=n shows sky n (0 clear .. 7 snow) for its look.
+            preview_sky: std::env::var("EC_PREVIEW_SKY")
+                .ok()
+                .and_then(|x| x.parse::<usize>().ok())
+                .and_then(|i| ec_sim::weather::Sky::ALL.get(i).copied()),
             acc: 0.0,
             // QA: EC_SPEED picks a speed key (0 to 3).
             speed: std::env::var("EC_SPEED")
@@ -313,7 +323,18 @@ pub fn run(out_dir: PathBuf, start: Start) {
         .add_systems(Startup, (crate::use_ui_font, setup))
         .add_systems(
             Update,
-            (input, advance, record, spawn_new, sync, draw, camera, ui).chain(),
+            (
+                input,
+                advance,
+                record,
+                spawn_new,
+                sync,
+                draw,
+                camera,
+                weather_view,
+                ui,
+            )
+                .chain(),
         )
         .run();
 }
@@ -473,6 +494,7 @@ fn setup(
             ..default()
         },
         Transform::from_xyz(60.0, 120.0, 40.0).looking_at(Vec3::ZERO, Vec3::Y),
+        Sun,
     ));
     let (hx, hy) = (
         ec_sim::blank::MAP_HALF_X as f32 / 1000.0,
@@ -486,6 +508,7 @@ fn setup(
             ..default()
         })),
         Transform::from_xyz(0.0, -0.15, 0.0),
+        Ground,
     ));
     let text = |size: f32, top: f32, left: Option<f32>, right: Option<f32>, width: f32| {
         (
@@ -715,6 +738,26 @@ fn input(
         if let Some(rec) = v.recording.as_mut() {
             write_record(rec, &v.w);
             let m = format!("Playtest record written to {}", rec.path.display());
+            v.msg(m);
+        }
+    }
+    if keys.just_pressed(KeyCode::KeyO) {
+        let shift = keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight);
+        if shift {
+            // Hold the village's weather as it is, or let it carry on.
+            let sky = match v.w.weather.hold {
+                Some(_) => None,
+                None => v.w.weather_now().map(|n| n.sky),
+            };
+            let r = v.w.submit(Command::HoldWeather { sky });
+            let m = r.unwrap_or_else(|e| format!("Cannot hold the weather: {e}"));
+            v.msg(m);
+        } else {
+            v.preview_sky = sky::next_preview(v.preview_sky);
+            let m = match v.preview_sky {
+                Some(p) => format!("Sky preview: {} (look only)", p.label()),
+                None => "Sky preview off: the village's own weather".to_string(),
+            };
             v.msg(m);
         }
     }
@@ -2040,6 +2083,70 @@ fn camera(
     *t = Transform::from_translation(eye).looking_at(cam.focus, Vec3::Y);
 }
 
+/// The sun by the time of day and the sky by the weather (look only).
+#[derive(Component)]
+struct Sun;
+
+/// The grass the village stands on.
+#[derive(Component)]
+struct Ground;
+
+#[allow(clippy::too_many_arguments)]
+fn weather_view(
+    time: Res<Time>,
+    v: Res<Village>,
+    mut clear: ResMut<ClearColor>,
+    mut ambient: ResMut<GlobalAmbientLight>,
+    mut suns: Query<&mut DirectionalLight, With<Sun>>,
+    ground: Query<&MeshMaterial3d<StandardMaterial>, With<Ground>>,
+    mut mats: ResMut<Assets<StandardMaterial>>,
+    mut cams: Query<(Entity, &MainCamera)>,
+    mut commands: Commands,
+    mut gizmos: Gizmos,
+) {
+    let look = sky::look(&v.w, v.preview_sky);
+    clear.0 = look.clear;
+    ambient.brightness = look.ambient;
+    for mut s in &mut suns {
+        s.illuminance = look.sun_lux;
+    }
+    for m in &ground {
+        // Only when it changes (a change sends the material to the GPU).
+        if mats
+            .get(&m.0)
+            .is_some_and(|mat| mat.base_color != look.ground)
+        {
+            if let Some(mut mat) = mats.get_mut(&m.0) {
+                mat.base_color = look.ground;
+            }
+        }
+    }
+    if let Ok((cam, mc)) = cams.single_mut() {
+        match look.fog {
+            Some((a, b)) => {
+                commands.entity(cam).insert(DistanceFog {
+                    color: look.clear,
+                    falloff: FogFalloff::Linear {
+                        start: mc.dist * a,
+                        end: mc.dist * b,
+                    },
+                    ..default()
+                });
+            }
+            None => {
+                commands.entity(cam).remove::<DistanceFog>();
+            }
+        }
+        let secs = if v.paused {
+            // A still frame keeps its rain where it is.
+            (v.w.tick % 600) as f32
+        } else {
+            time.elapsed_secs()
+        };
+        sky::draw_fall(&mut gizmos, mc.focus, mc.dist, secs, look.sky);
+    }
+}
+
 fn village_text(w: &SimWorld) -> String {
     let homes = w
         .places
@@ -2095,8 +2202,9 @@ fn village_text(w: &SimWorld) -> String {
         }
     }
     for l in w
-        .transport_lines()
+        .weather_lines()
         .into_iter()
+        .chain(w.transport_lines())
         .chain(w.bus_lines())
         .chain(w.contact_lines())
         .chain(w.emergency_lines())
@@ -2356,8 +2464,9 @@ fn ui(
                 )
             })
             .unwrap_or_default();
+        let wx = sky::clock_line(w, v.preview_sky);
         t.0 = format!(
-            "{}{season}   speed {speed}{playtest}\n{PLACEHOLDER_BANNER}\n{tool}{pv}",
+            "{}{season}{wx}   speed {speed}{playtest}\n{PLACEHOLDER_BANNER}\n{tool}{pv}",
             fmt_tick(w.tick)
         );
     }
@@ -2388,6 +2497,6 @@ fn ui(
         t.0 = s;
     }
     if let Ok(mut t) = help.single_mut() {
-        t.0 = "BUILD A VILLAGE\nR road tool (again: street,\n  footpath, service lane)\nC curved road on/off\nV bridge on/off\nB building tool (again: next type)\nX turn building   Esc/right-click stop\nBackspace bulldozer (remove a road)\nN welcome newcomers on/off\nClick (no tool) inspect a building,\n  person, handcart or junction\nP people in a building / family\nF follow the person or handcart\nI the delivery for a shop or yard\nJunction: Tab arm, G sign,\n  Z crossing, T automatic,\n  L lights, K plan, M turn,\n  Y ban/allow turn\nSpace pause   1-4 speed\nWASD pan  Q/E rotate  wheel zoom\nF5 save   F9 load\n\nHow it works: the white ball in the\neast is the road to the region. New\nhouseholds arrive there and walk to\nan empty home they can reach.\nFront doors need a street within\n25 m. A shop's goods-in (orange)\nneeds a cart way behind it.".into();
+        t.0 = "BUILD A VILLAGE\nR road tool (again: street,\n  footpath, service lane)\nC curved road on/off\nV bridge on/off\nB building tool (again: next type)\nX turn building   Esc/right-click stop\nBackspace bulldozer (remove a road)\nN welcome newcomers on/off\nClick (no tool) inspect a building,\n  person, handcart or junction\nP people in a building / family\nF follow the person or handcart\nI the delivery for a shop or yard\nJunction: Tab arm, G sign,\n  Z crossing, T automatic,\n  L lights, K plan, M turn,\n  Y ban/allow turn\nO sky preview (look only)\nShift+O hold the weather / let go\nSpace pause   1-4 speed\nWASD pan  Q/E rotate  wheel zoom\nF5 save   F9 load\n\nHow it works: the white ball in the\neast is the road to the region. New\nhouseholds arrive there and walk to\nan empty home they can reach.\nFront doors need a street within\n25 m. A shop's goods-in (orange)\nneeds a cart way behind it.".into();
     }
 }

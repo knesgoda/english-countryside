@@ -1,5 +1,24 @@
 # Status
 
+## Section 18: weather, seasons and the ground (SYS-13 part 1, T-09 part 1): in review
+
+Branch `weather/seasons`. Design, numbers, limits and evidence: `docs/sections/sys13_weather.md`.
+
+1. The weather is worked out every half hour from the seed and what came before: spells by season,
+   temperatures from Oxford's averages through the day, snow at 1 °C or below, mist on calm damp
+   nights, sunrise and sunset for each day with the clock changes.
+2. The top of the ground holds water: rain soaks in, sun and wind dry it, the surplus drains (kept for
+   the brooks), snow lies and melts. Every drop is accounted for.
+3. Deciding at the door: heavy rain or snow keeps people in from the pub, church or an afternoon with
+   family (rain only those who would rather be at home); nothing they must do waits for the weather.
+4. `SetWeather` (on in a new game village, off in older worlds: every earlier report and save
+   unchanged) and `HoldWeather` (creative); the game shows night, the sky, mist, rain and snow, with a
+   look-only preview (O).
+5. `ec_headless t09`: 16 of 16 (20 villager years of climate, the paired village's year, one evening
+   under five skies). 7 new tests.
+
+Not yet: weather on the roads, heating, brooks and floods, crops and grazing.
+
 ## Section 17: red lights, zebras and people crossing as police evidence (SYS-27 COL-04, T-31 G2 part 4): merged to main (PR #18)
 
 Branch `sys27/controls`. Design, numbers, limits and evidence: `docs/sections/sys27_controls.md`.

@@ -113,11 +113,11 @@ impl Sky {
     }
 
     /// Water falling in half an hour while this spell holds, µm (1,000 is
-    /// a millimetre): drizzle 0.2 mm an hour, rain 1, heavy rain 4.
+    /// a millimetre): drizzle 0.2 mm an hour, rain 0.8, heavy rain 4.
     fn fall_um(self) -> i64 {
         match self {
             Sky::Drizzle => 100,
-            Sky::Rain | Sky::Snow => 500,
+            Sky::Rain | Sky::Snow => 400,
             Sky::HeavyRain => 2_000,
             _ => 0,
         }
@@ -192,8 +192,8 @@ const PEAK_MIN: u64 = 14 * 60 + 30;
 /// How the spells follow one another, by season: from each spell (row:
 /// clear, cloudy, overcast, mist, drizzle, rain, heavy rain) the weights of
 /// what comes next. Tuned so that rain or drizzle falls about 9% of the
-/// time in spring, 7% in summer (heavier, in showers) and 12% in autumn
-/// and winter, about 2.5 mm a day over the year (see the section notes).
+/// time in spring, 6% in summer (heavier, in showers) and 12% in autumn
+/// and winter: some 800 mm a year (see the section notes).
 pub const TRANSITIONS: [[[u32; 7]; 7]; 4] = [
     // Spring
     [
@@ -238,11 +238,20 @@ pub const TRANSITIONS: [[[u32; 7]; 7]; 4] = [
 ];
 
 /// How long each kind of spell lasts, in half hours (shortest, longest).
-pub const SPELL_STEPS: [(u64, u64); 7] = [(6, 24), (4, 16), (6, 24), (3, 8), (2, 8), (2, 8), (2, 4)];
+pub const SPELL_STEPS: [(u64, u64); 7] =
+    [(6, 24), (4, 16), (6, 24), (3, 8), (2, 8), (2, 8), (2, 4)];
 
 /// Wind while each kind of spell holds, km/h (lightest, strongest); four
 /// more in autumn and winter.
-const SPELL_WIND: [(i64, i64); 7] = [(4, 14), (8, 20), (10, 24), (0, 6), (8, 20), (14, 32), (20, 48)];
+const SPELL_WIND: [(i64, i64); 7] = [
+    (4, 14),
+    (8, 20),
+    (10, 24),
+    (0, 6),
+    (8, 20),
+    (14, 32),
+    (20, 48),
+];
 
 /// Chance (percent) that a winter or summer spell brings much colder or
 /// warmer air.
@@ -258,6 +267,8 @@ pub const WATERLOGGED_UM: i64 = 36_000;
 const DRAIN_PER_STEP: i64 = 24;
 /// Snow lies deep enough to keep people in: 30 mm (as water).
 pub const DEEP_SNOW_UM: i64 = 3_000;
+/// Mist forms on calm clear nights over ground at least this damp.
+const MISTY_GROUND_UM: i64 = 20_000;
 /// Rain falls as snow at or below this, tenths of a degree.
 pub const SNOW_AT_DC: i64 = 10;
 
@@ -520,10 +531,10 @@ impl Weather {
             Sky::Snow
         } else if self.hold.is_none()
             && matches!(base, Sky::Clear | Sky::Cloudy)
-            && wind <= 6
+            && wind <= 10
             && night
             && season_of(day) >= AUTUMN
-            && self.soil_um >= 50_000
+            && self.soil_um >= MISTY_GROUND_UM
         {
             Sky::Mist
         } else {
@@ -624,7 +635,11 @@ impl Weather {
                 ..DayWx::default()
             });
         }
-        let i = self.days.iter().rposition(|d| d.day == day).unwrap_or(self.days.len() - 1);
+        let i = self
+            .days
+            .iter()
+            .rposition(|d| d.day == day)
+            .unwrap_or(self.days.len() - 1);
         &mut self.days[i]
     }
 
@@ -743,8 +758,7 @@ impl World {
         }
         let t = self.tick;
         self.weather.start(self.seed, t);
-        let next = (t / STEP + 1) * STEP;
-        self.schedule(next, Event::WeatherStep { step: next / STEP });
+        self.schedule_weather_step((t / STEP + 1) * STEP);
         Ok(format!("The weather is on: {}", self.weather.line()))
     }
 
@@ -771,15 +785,20 @@ impl World {
         if !self.weather.on || step * STEP != t {
             return;
         }
-        // (Already worked out at this tick by a command.)
+        // (Already worked out at this tick if a command came first.)
         self.weather.advance(self.seed, t);
-        let next = t + STEP;
+        self.schedule_weather_step(t + STEP);
+    }
+
+    /// The next half-hourly step at `next`, unless it is already to come
+    /// (the weather turned off and on again within a half hour).
+    fn schedule_weather_step(&mut self, next: Tick) {
         let scheduled = self
             .events
             .range((next, 0)..=(next, u64::MAX))
             .any(|(_, e)| matches!(e, Event::WeatherStep { .. }));
         if !scheduled {
-            self.schedule(next, Event::WeatherStep { step: step + 1 });
+            self.schedule(next, Event::WeatherStep { step: next / STEP });
         }
     }
 
@@ -878,7 +897,10 @@ impl World {
         let w = &self.weather;
         let mut v = vec![];
         if !(0..=SOIL_MAX_UM).contains(&w.soil_um) {
-            v.push(format!("weather: ground water {} µm out of range", w.soil_um));
+            v.push(format!(
+                "weather: ground water {} µm out of range",
+                w.soil_um
+            ));
         }
         if w.snow_um < 0 {
             v.push(format!("weather: snow lying {} µm", w.snow_um));

@@ -197,9 +197,7 @@ fn outings(w: &World) -> (u32, u32) {
         for s in &r.itinerary {
             if s.note.starts_with("stayed in") {
                 stayed += 1;
-            } else if s.done.is_some()
-                && s.with.is_none()
-                && matches!(s.purpose, Purpose::Leisure)
+            } else if s.done.is_some() && s.with.is_none() && matches!(s.purpose, Purpose::Leisure)
             {
                 went += 1;
             }
@@ -252,9 +250,7 @@ pub fn run() -> T09Report {
     let rows = &rep.seasons;
 
     // 1. The seasons' temperatures.
-    let near = rows
-        .iter()
-        .all(|r| (r.mean_dc - r.usual_dc).abs() <= 15);
+    let near = rows.iter().all(|r| (r.mean_dc - r.usual_dc).abs() <= 15);
     let order = rows[SUMMER].mean_dc > rows[SPRING].mean_dc
         && rows[SUMMER].mean_dc > rows[AUTUMN].mean_dc
         && rows[SPRING].mean_dc > rows[WINTER].mean_dc
@@ -333,12 +329,12 @@ pub fn run() -> T09Report {
         .iter()
         .zip(bands)
         .all(|(r, (lo, hi))| r.wet_pct10 >= lo && r.wet_pct10 <= hi);
-    let year_ok = (700..=1_100).contains(&rep.year_mm);
+    let year_ok = (650..=1_000).contains(&rep.year_mm);
     rep.checks.push(check(
         "Rain comes in spells, never at random from one moment to the next",
         shortest >= 2 * STEP && bad_change.is_empty() && wet_ok && year_ok,
         format!(
-            "{} spells, the shortest {} minutes; every change of spell is one the season's table allows ({}). The sky changed {} times in {} half hours. Rain, drizzle or snow falling: {}. About {} mm a year (the Cotswolds get 750 to 900).",
+            "{} spells, the shortest {} minutes; every change of spell is one the season's table allows ({}). The sky changed {} times in {} half hours (spells, plus rain turning to snow and mist forming and lifting). Rain, drizzle or snow falling: {}. About {} mm a year (Oxford averages about 660 mm; the Cotswold hills are wetter).",
             cw.spell,
             shortest / MIN,
             if bad_change.is_empty() {
@@ -445,12 +441,19 @@ pub fn run() -> T09Report {
                 })
                 .collect();
             let (tmin, _) = *temps.iter().min_by_key(|x| (x.1, x.0)).expect("a day");
-            let (tmax, _) = *temps.iter().max_by_key(|x| (x.1, u64::MAX - x.0)).expect("a day");
+            let (tmax, _) = *temps
+                .iter()
+                .max_by_key(|x| (x.1, u64::MAX - x.0))
+                .expect("a day");
             let rise = sun_times(day).0;
             let lo_ok = time_of_day(tmin).abs_diff(rise) <= 60 * MIN;
             let hi_ok = (13 * 60 + 30..=15 * 60 + 30).contains(&(time_of_day(tmax) / MIN));
             if !lo_ok || !hi_ok {
-                curve_bad.push(format!("{} {}", lbl(((day - 1) % 28) as usize), kind.label()));
+                curve_bad.push(format!(
+                    "{} {}",
+                    lbl(((day - 1) % 28) as usize),
+                    kind.label()
+                ));
             }
         }
     }
@@ -497,7 +500,7 @@ pub fn run() -> T09Report {
         "Every drop of rain is accounted for",
         unbalanced.is_empty() && out_of_range == 0,
         format!(
-            "Each of {} days: the water in the ground and lying snow changed by exactly what fell, less what the sun and wind took and what drained away{}. Over the {YEARS} years: {} fell, {} dried off, {} drained to the brooks. The ground held between 0 and 100 mm throughout.",
+            "Each of {} days: the water in the ground and lying snow changed by exactly what fell, less what the sun and wind took and what drained away{}. Over the {YEARS} years: {} fell, {} dried off, {} drained to the brooks. The top of the ground held between 0 and 40 mm throughout.",
             cw.days.len(),
             if unbalanced.is_empty() { String::new() } else { format!(" except {}", unbalanced.iter().take(5).cloned().collect::<Vec<_>>().join(", ")) },
             mm(total_fall),
@@ -582,8 +585,16 @@ pub fn run() -> T09Report {
     let (base, d0) = village_base();
     let mut w = base.clone();
     let mut bad_days = vec![];
+    let mut misty = false;
     for i in 0..YEAR_DAYS {
         let day = d0 + i;
+        // (A morning look out for the game: the first misty one.)
+        w.run_until(at(day, 8, 30));
+        if !misty && w.weather.now.sky == Sky::Mist && !dark_at(w.tick) {
+            misty = true;
+            rep.snaps
+                .push(("morning_mist".into(), w.tick, w.save_string()));
+        }
         w.run_until(at(day, 23, 59));
         let (went, stayed) = outings(&w);
         let v = w.check_invariants();
@@ -605,13 +616,18 @@ pub fn run() -> T09Report {
             violations: v.len(),
         });
         if i == 18 {
-            // An autumn evening for the game.
+            // A wet autumn dusk for the game: heavy rain from just before
+            // sunset.
             let mut s = w.clone();
-            s.run_until(at(day + 1, 19, 0));
-            s.submit(Command::HoldWeather { sky: Some(Sky::HeavyRain) })
-                .expect("hold");
-            s.run_until(at(day + 1, 19, 45));
-            rep.snaps.push(("heavy_rain_dusk".into(), s.tick, s.save_string()));
+            let set = sun_times(day + 1).1;
+            s.run_until(at(day + 1, 0, 0) + set - 30 * MIN);
+            s.submit(Command::HoldWeather {
+                sky: Some(Sky::HeavyRain),
+            })
+            .expect("hold");
+            s.run_until(at(day + 1, 0, 0) + set + 10 * MIN);
+            rep.snaps
+                .push(("heavy_rain_dusk".into(), s.tick, s.save_string()));
         }
     }
     let stayed_total: u32 = rep.village.iter().map(|d| d.stayed_in).sum();
@@ -657,7 +673,13 @@ pub fn run() -> T09Report {
     let evening = at(d0, 17, 0);
     let mut e0 = base.clone();
     e0.run_until(evening);
-    let skies = [Sky::Clear, Sky::Drizzle, Sky::Rain, Sky::HeavyRain, Sky::Snow];
+    let skies = [
+        Sky::Clear,
+        Sky::Drizzle,
+        Sky::Rain,
+        Sky::HeavyRain,
+        Sky::Snow,
+    ];
     let mut runs: Vec<(Sky, World)> = vec![];
     for sky in skies {
         let mut w = e0.clone();
@@ -667,10 +689,7 @@ pub fn run() -> T09Report {
         runs.push((sky, w));
     }
     let doors = door_table(&runs);
-    let clear_went: Vec<&Door> = doors
-        .iter()
-        .filter(|d| d.under[0].1 == "went")
-        .collect();
+    let clear_went: Vec<&Door> = doors.iter().filter(|d| d.under[0].1 == "went").collect();
     let rule_ok = doors.iter().all(|d| {
         d.under.iter().all(|(sky, what)| {
             let expect_stay = match sky {
@@ -724,8 +743,10 @@ pub fn run() -> T09Report {
     let mut h = base.clone();
     h.run_until(at(d0 + 9, 12, 0)); // a summer afternoon
     let held_at = h.tick;
-    h.submit(Command::HoldWeather { sky: Some(Sky::Snow) })
-        .expect("hold snow");
+    h.submit(Command::HoldWeather {
+        sky: Some(Sky::Snow),
+    })
+    .expect("hold snow");
     // (The spell in hand when the sky was taken over.)
     let before = (h.weather.spell, h.weather.spell_until);
     let mut all_snow = true;
@@ -736,7 +757,8 @@ pub fn run() -> T09Report {
         all_snow &= h.weather.now.sky == Sky::Snow;
         peak_snow = peak_snow.max(h.weather.snow_um);
     }
-    rep.snaps.push(("held_snow".into(), h.tick, h.save_string()));
+    rep.snaps
+        .push(("held_snow".into(), h.tick, h.save_string()));
     h.submit(Command::HoldWeather { sky: None })
         .expect("let go");
     let held_spells = h.weather.spell == before.0;
@@ -753,7 +775,10 @@ pub fn run() -> T09Report {
     let resumed = h.weather.spell > before.0;
     let off_rejected = {
         let mut o = paired::village().w;
-        o.submit(Command::HoldWeather { sky: Some(Sky::Rain) }).is_err()
+        o.submit(Command::HoldWeather {
+            sky: Some(Sky::Rain),
+        })
+        .is_err()
     };
     rep.checks.push(check(
         "Holding the sky (creative), and letting go",
@@ -902,7 +927,10 @@ fn family_visits(base: &World, d0: u64) -> (bool, String) {
         let wet = run(Sky::HeavyRain);
         let stayed = visits.iter().all(|(id, t, dest)| {
             wet.resident(*id).itinerary.iter().any(|s| {
-                s.at == *t && s.dest == *dest && s.done.is_none() && s.note == "stayed in: heavy rain"
+                s.at == *t
+                    && s.dest == *dest
+                    && s.done.is_none()
+                    && s.note == "stayed in: heavy rain"
             })
         });
         let same = obligations(&clear) == obligations(&wet);
@@ -910,10 +938,10 @@ fn family_visits(base: &World, d0: u64) -> (bool, String) {
             .iter()
             .map(|(id, t, dest)| {
                 format!(
-                    "{} (to {} at {})",
+                    "{} (setting off at {} for {})",
                     clear.resident(*id).name,
-                    clear.place(*dest).name,
-                    ec_sim_core::time::fmt_clock(*t)
+                    ec_sim_core::time::fmt_clock(*t),
+                    clear.place(*dest).name
                 )
             })
             .collect();
@@ -921,7 +949,7 @@ fn family_visits(base: &World, d0: u64) -> (bool, String) {
         return (
             ok,
             format!(
-                "On {} (day {day}) under a clear sky, retired people spent the afternoon with family: {}. The same day in heavy rain they all stayed in, noted \"stayed in: heavy rain\"{}, and everything else they and everyone else had to do that day was the same{}.",
+                "On day {day} ({}) under a clear sky, retired people spent the afternoon with family: {}. The same day in heavy rain they all stayed in, noted \"stayed in: heavy rain\"{}, and everything else they and everyone else had to do that day was the same{}.",
                 season_label(day),
                 names.join(", "),
                 if stayed { "" } else { " (NOT all)" },
@@ -929,7 +957,10 @@ fn family_visits(base: &World, d0: u64) -> (bool, String) {
             ),
         );
     }
-    (false, "No retired person visited family in the first fortnight.".into())
+    (
+        false,
+        "No retired person visited family in the first fortnight.".into(),
+    )
 }
 
 pub fn markdown(rep: &T09Report, build: &str, wall: &str) -> String {
@@ -941,7 +972,7 @@ pub fn markdown(rep: &T09Report, build: &str, wall: &str) -> String {
         paired::VILLAGE_SEED,
         rep.checks.len()
     );
-    md.push_str("The weather is worked out every half hour from the seed and what came before it: spells of one to twelve hours, each drawn from what usually follows the last in that season; temperatures from the season's usual highs and lows through the day, with each spell's air a little warmer or colder; rain falls as snow at 1 °C or below; mist on calm, damp autumn and winter nights; sunrise and sunset for each of the villager year's 28 days (each standing for about 13 days of the real year, spring day 1 in early March, summer time from spring day 3 to autumn day 4). The ground holds up to 100 mm of water: rain soaks in, the sun and wind dry it in daylight, the surplus drains away to the brooks. Someone setting off from home for an outing for pleasure decides at the door whether the weather puts them off; nothing they must do waits for the weather.\n\n");
+    md.push_str("The weather is worked out every half hour from the seed and what came before it: spells of one to twelve hours, each drawn from what usually follows the last in that season; temperatures from the season's usual highs and lows through the day, with each spell's air a little warmer or colder; rain falls as snow at 1 °C or below; mist on calm, damp autumn and winter nights; sunrise and sunset for each of the villager year's 28 days (each standing for about 13 days of the real year, spring day 1 in early March, summer time from spring day 3 to autumn day 4). The top of the ground holds up to 40 mm of water: rain soaks in, the sun and wind dry it in daylight, the surplus drains away to the brooks. Someone setting off from home for an outing for pleasure decides at the door whether the weather puts them off; nothing they must do waits for the weather.\n\n");
     md.push_str("| Result | Check | Detail |\n|---|---|---|\n");
     for c in &rep.checks {
         md.push_str(&format!(
@@ -981,14 +1012,13 @@ pub fn markdown(rep: &T09Report, build: &str, wall: &str) -> String {
         rep.year_mm
     ));
     for d in &rep.village {
-        let mostly = d
-            .wx
-            .skies
-            .iter()
-            .enumerate()
-            .max_by_key(|(i, n)| (**n, usize::MAX - i))
-            .map(|(i, _)| Sky::ALL[i].label())
-            .unwrap_or("");
+        let mostly =
+            d.wx.skies
+                .iter()
+                .enumerate()
+                .max_by_key(|(i, n)| (**n, usize::MAX - i))
+                .map(|(i, _)| Sky::ALL[i].label())
+                .unwrap_or("");
         md.push_str(&format!(
             "| {} | {} | {} | {} | {} | {} | {} | {} | {} |\n",
             d.day,
