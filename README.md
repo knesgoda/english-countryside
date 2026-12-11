@@ -14,7 +14,7 @@ service access, and the same pending shipment is replanned and delivered.
 | `crates/sim_core` | Ticks, typed stable IDs, seeded RNG, text codec, state hashing | none (std only) |
 | `crates/sim` | Authoritative world: graph and routing, folk, shop, deliveries, repairs, commands, journal, save/load, diagnostics, invariants, frozen fixture, acceptance run | none (std only) |
 | `crates/placeholder_view` | PLACEHOLDER view adapter (read-only) and the art seam map | none |
-| `crates/headless` | `ec_headless acceptance`, `t04`, `t05`, `t07`, `t11`, `t22`, `t28`, `gp`, `t30`, `t31`, `life`, `bench` and `ladder` | none |
+| `crates/headless` | `ec_headless acceptance`, `t04`, `t05`, `t07`, `t11`, `t22`, `t28`, `gp`, `t30`, `t31`, `t31g2`, `life`, `bench` and `ladder` | none |
 | `crates/game` | Bevy app: placeholder 3D view, inspector, temporary-access tool, frame benchmark | Bevy 0.20.1 |
 
 The simulation never reads the wall clock, scene nodes or animation names. Bevy reads
@@ -36,6 +36,7 @@ cargo run --release -p ec_headless -- t07          # T-07 village economy report
 cargo run --release -p ec_headless -- t22          # T-22 shops with homes above, stairs and crossings (out/t22_report.md)
 cargo run --release -p ec_headless -- t30          # T-30 junction controls and people on foot (out/t30_report.md)
 cargo run --release -p ec_headless -- t31          # T-31 people, dogs and vehicles in the same space (out/t31_report.md, saves)
+cargo run --release -p ec_headless -- t31g2        # T-31 G2 injuries and the emergency services (out/t31g2_report.md, saves)
 cargo run --release -p ec_headless -- life         # ten villager years in a 150-home village (out/life_report.md, out/life_town.ecsave)
 cargo run --release -p ec_game -- --blank          # build a village from a blank map
 cargo run --release -p ec_game -- --families       # start in a small village where four families live
@@ -90,6 +91,7 @@ placement, recovery time and rejected attempts.
 
 - Real travel between districts (Section 12, T-28 G1): `evidence/t28/t28_report.md` (37 checks), `crates/sim/tests/districts.rs`, `docs/sections/t28_districts.md`.
 - A village GP surgery (Section 13, SYS-11 part 1): `evidence/sys11/gp_report.md` (22 checks), `crates/sim/tests/health.rs`, `docs/sections/sys11_surgery.md`, `evidence/sys11_surgery_panel.png`, `evidence/sys11_patient_waiting.png`.
+- What a collision does, and the emergency services (Section 14, SYS-27 COL-02/03): `evidence/sys27_emergency/t31g2_report.md` (T-31 G2 part 1, 23 checks) and its saves, `crates/sim/tests/emergency.rs`, `docs/sections/sys27_emergency.md`, `evidence/sys27_emergency_person_down.png`, `sys27_emergency_village_panel.png`, `sys27_emergency_dog_van.png`.
 - First-session playtest (T-11 G1): `evidence/t11/` (rehearsal report, 23 checks; the session records both presets would write; `playtest_start.png`, `playtest_delivery_held.png`, `playtest_follow_cart.png`), `crates/sim/tests/playtest.rs`.
 
 See `docs/STATUS.md` for what is done, what is not and the open questions.
