@@ -379,6 +379,9 @@ fn closed_for_repair_he_waits_in_the_towns_then_drives_home() {
     );
     run_checked(&mut w, at(2, 21, 0));
     assert_eq!(w.resident(mark).state, ResState::At(home));
+    // One wait, counted once however often he tried the road (the life
+    // report counts these).
+    assert_eq!(w.transport.failed_drives, 1);
 }
 
 #[test]
@@ -508,4 +511,51 @@ fn a_month_of_commuting_keeps_cars_people_and_books_real() {
     assert!(km >= 36 * 15, "{km} km");
     assert!(w.households[h.index()].cash_p > 0);
     let _ = TICKS_PER_DAY;
+}
+
+/// Review finding: a commuting single parent on a 10:00-18:00 shift leaves
+/// work early to collect from the after-school club, and the plan allows for
+/// driving home first and walking to the school from there.
+#[test]
+fn a_commuting_parent_who_leaves_early_reaches_the_club_in_time() {
+    let (mut w, _) = full_village(42);
+    let home = cottage(&mut w, -30);
+    let first = w.residents.len() as u32;
+    w.submit(Command::InviteHousehold {
+        home,
+        surname: "Lane".into(),
+        members: vec![one("Mark", 35, None), one("Poppy", 7, None)],
+        kin: None,
+    })
+    .unwrap();
+    let (mark, poppy) = (ResidentId(first), ResidentId(first + 1));
+    let h = w.resident(mark).household;
+    savings(&mut w, h, 400_000);
+    run_checked(&mut w, at(1, 12, 0));
+    let job = w.resident(mark).job.expect("a post in the towns");
+    assert!(w.is_regional_job(job));
+    // A late shift, every weekday, from tomorrow's plans on.
+    let j = &mut w.jobs[job.index()];
+    j.start_tod = 10 * 60 * MIN;
+    j.end_tod = 18 * 60 * MIN;
+    j.days = 0b001_1111;
+    let day = (2..9).find(|d| ec_sim::daily::weekday(*d) < 5).unwrap();
+    run_checked(&mut w, at(day, 15, 0));
+    let school = w.resident(poppy).school.expect("at school");
+    let mut reached = None;
+    while w.tick < at(day, 19, 0) {
+        let t = w.tick + 1;
+        w.run_until(t);
+        if reached.is_none() && w.resident(mark).state == ResState::At(school) {
+            reached = Some(w.tick);
+        }
+    }
+    let reached = reached.expect("he collects her");
+    assert!(
+        reached <= at(day, 17, 30),
+        "reached the club at {}",
+        fmt_tick(reached)
+    );
+    assert_eq!(w.resident(poppy).state, ResState::At(home));
+    healthy(&w);
 }

@@ -494,7 +494,7 @@ fn life_cmd(out: &Path, years: u64) -> ExitCode {
             let mut mid_hash = None;
             let first_year = year_of(start_day);
             let mut km_before = 0i64;
-            let mut drives_failed = 0usize;
+            let mut drives_failed = 0u64;
             let mut spent_before = 0i64;
             for y in 0..years {
                 let end = (first_year + y) * YEAR_DAYS + 1;
@@ -538,15 +538,7 @@ fn life_cmd(out: &Path, years: u64) -> ExitCode {
                     })
                     .map(|e| e.amount)
                     .sum();
-                let failed = w
-                    .residents
-                    .iter()
-                    .flat_map(|r| r.exceptions.iter())
-                    .filter(|e| {
-                        e.1.starts_with("could not go to the towns")
-                            || e.1.starts_with("waiting in the towns")
-                    })
-                    .count();
+                let failed = w.transport.failed_drives;
                 let held = w
                     .transport
                     .posts
@@ -623,7 +615,7 @@ fn life_cmd(out: &Path, years: u64) -> ExitCode {
         md.push('\n');
     }
     md.push_str("\n## Cars and work in the towns (SYS-10 part 1)\n\nVillagers with no work in the village drive to posts in the towns (one post for every four homes). Cars are never removed: sold ones stay on the books.\n\n");
-    md.push_str("| Year | Posts held | Cars | Sold | Km driven | Spent on cars | Drives that could not go |\n|---|---|---|---|---|---|---|\n");
+    md.push_str("| Year | Posts held | Cars | Sold | Km driven | Spent on cars | Drives that could not set off |\n|---|---|---|---|---|---|---|\n");
     for r in &cars {
         md.push_str(r);
         md.push('\n');

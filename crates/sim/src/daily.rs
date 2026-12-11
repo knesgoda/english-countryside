@@ -23,6 +23,9 @@ pub const GATE_DROP: Tick = 8 * HOUR + 30 * MIN;
 pub const SCHOOL_START: Tick = 8 * HOUR + 45 * MIN;
 pub const SCHOOL_END: Tick = 15 * HOUR + 15 * MIN;
 pub const CLUB_END: Tick = 17 * HOUR + 30 * MIN;
+/// A commuter's stop at home between the drive and the walk (the shortest
+/// stay anywhere before setting off again).
+pub const HOME_STOP: Tick = 5 * MIN;
 /// Staff wait with a child collected late, but not beyond this.
 pub const LATE_CARE_END: Tick = 18 * HOUR + 30 * MIN;
 /// Households plan between 04:00 and 05:00.
@@ -98,10 +101,10 @@ impl Tl {
             let home = self.home;
             if w.is_region(self.at) {
                 self.go(w, home, Purpose::Home, not_before, vec![]);
-                self.go(w, dest, purpose, self.t, carry);
+                self.go(w, dest, purpose, self.t + HOME_STOP, carry);
             } else {
                 self.go(w, home, Purpose::Home, not_before, carry);
-                self.go(w, dest, purpose, self.t, vec![]);
+                self.go(w, dest, purpose, self.t + HOME_STOP, vec![]);
             }
             return;
         }
@@ -117,7 +120,7 @@ impl Tl {
         self.t = arr;
     }
     fn via_home(&self, w: &World, dest: PlaceId) -> bool {
-        w.drives(self.at, dest) && self.at != self.home && dest != self.home
+        w.via_home(self.at, dest, self.home)
     }
     fn arrive_by(
         &mut self,
@@ -127,11 +130,7 @@ impl Tl {
         by: Tick,
         carry: Vec<ResidentId>,
     ) {
-        let est = if self.via_home(w, dest) {
-            w.walk_est(self.at, self.home) + w.walk_est(self.home, dest)
-        } else {
-            w.walk_est(self.at, dest)
-        };
+        let est = w.trip_est(self.at, dest, self.home);
         self.go(w, dest, purpose, by.saturating_sub(est), carry);
     }
     fn stay(&mut self, until: Tick) {
@@ -218,6 +217,24 @@ impl World {
                 std::sync::Arc::new(v)
             })
             .clone()
+    }
+
+    /// Does a trip from `a` to `b` by someone living at `home` go by way of
+    /// home? Drives to and from the towns start and end there (the car is
+    /// kept at home); the rest of the way is walked.
+    pub fn via_home(&self, a: PlaceId, b: PlaceId, home: PlaceId) -> bool {
+        self.drives(a, b) && a != home && b != home
+    }
+
+    /// Planning estimate for getting from `a` to `b` for someone living at
+    /// `home`, including the stop at home for the car. Care duties and the
+    /// day plan both use it, so a commuter's school run is timed as driven.
+    pub fn trip_est(&self, a: PlaceId, b: PlaceId, home: PlaceId) -> Tick {
+        if self.via_home(a, b, home) {
+            self.walk_est(a, home) + HOME_STOP + self.walk_est(home, b)
+        } else {
+            self.walk_est(a, b)
+        }
     }
 
     /// Planning estimate for a leg: a walk, or a drive to or from the region.
@@ -738,7 +755,9 @@ impl World {
                 let mut going: Vec<ResidentId> = at_school.clone();
                 if !at_home.is_empty() {
                     let est_sw = |a: &ResidentId| {
-                        work.get(a).map(|w| self.walk_est(school, w.0)).unwrap_or(0)
+                        work.get(a)
+                            .map(|w| self.trip_est(school, w.0, home))
+                            .unwrap_or(0)
                     };
                     let home_adults: Vec<ResidentId> = adults
                         .iter()
@@ -824,7 +843,7 @@ impl World {
                     |a: &ResidentId, t: Tick, duties: &BTreeMap<ResidentId, Vec<Duty>>| {
                         free(a, duties)
                             || work.get(a).is_some_and(|w| {
-                                w.2 + self.walk_est(w.0, school) <= t
+                                w.2 + self.trip_est(w.0, school, home) <= t
                                     || t + 10 * MIN
                                         + self.walk_est(school, home)
                                         + self.walk_est(home, w.0)
@@ -879,7 +898,7 @@ impl World {
                     {
                         let at = work
                             .get(&a)
-                            .map(|w| w.2 + self.walk_est(w.0, school))
+                            .map(|w| w.2 + self.trip_est(w.0, school, home))
                             .unwrap_or(end)
                             .max(end);
                         duties.entry(a).or_default().push(Duty::Collect {
@@ -901,7 +920,7 @@ impl World {
                         let club = tod(CLUB_END);
                         let leave = work
                             .get(&a)
-                            .map(|w| club.saturating_sub(self.walk_est(w.0, school)))
+                            .map(|w| club.saturating_sub(self.trip_est(w.0, school, home)))
                             .unwrap_or(club);
                         let d = duties.entry(a).or_default();
                         d.push(Duty::LeaveAt(leave));

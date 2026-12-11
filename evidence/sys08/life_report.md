@@ -1,12 +1,12 @@
 # Villagers' lifecycle (SYS-08): ten villager years
 
 - Seed: 0xEC11FE
-- Build: ec_headless 0.1.0 (26cc474, release, linux x86_64)
+- Build: ec_headless 0.1.0 (6ee19b6, release, linux x86_64)
 - A villager year is 28 game days (founder decision 2026-12-11)
-- 10 villager years after the village fills; final state hash 57c63bf17da26645
+- 10 villager years after the village fills; final state hash 8eefdf882eb138f4
 - Run twice from scratch: identical hashes
-- Saved mid-run, loaded and run on a year: identical (a743fba267a45872)
-- Wall time (one run): 2.95s
+- Saved mid-run, loaded and run on a year: identical (41bc8d618694e803)
+- Wall time (one run): 3.05s
 - Village of 150 homes filled in 1 days: 337 people in 150 households
 - Hourly care checks: 6696, children found without an adult: 0
 
@@ -31,7 +31,7 @@ People by age: babies (0-2) / children (3-16) / adults (17-66) / retired (67+).
 
 Villagers with no work in the village drive to posts in the towns (one post for every four homes). Cars are never removed: sold ones stay on the books.
 
-| Year | Posts held | Cars | Sold | Km driven | Spent on cars | Drives that could not go |
+| Year | Posts held | Cars | Sold | Km driven | Spent on cars | Drives that could not set off |
 |---|---|---|---|---|---|---|
 | 1 | 0 | 0 | 0 | 0 | £0.00 | 0 |
 | 2 | 1 | 1 | 0 | 577 | £3134.64 | 0 |

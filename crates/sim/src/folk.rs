@@ -179,6 +179,7 @@ impl World {
                     // the road home reopens.
                     let note = format!("waiting in the towns: {why}");
                     if self.residents[rid.index()].last_note != note {
+                        self.transport.failed_drives += 1;
                         self.log(format!("{rid} {note}"));
                         let tick = self.tick;
                         let r = &mut self.residents[rid.index()];
@@ -196,6 +197,7 @@ impl World {
                     );
                     return;
                 }
+                self.transport.failed_drives += 1;
                 let note = format!(
                     "could not go to {}: {why}",
                     self.places[act.dest.index()].name

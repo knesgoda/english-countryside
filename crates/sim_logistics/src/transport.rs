@@ -91,13 +91,17 @@ pub struct Transport {
     pub posts: Vec<JobId>,
     /// Car spending by household, sorted by household.
     pub books: Vec<CarBook>,
+    /// Drives that could not set off (no car, the road closed or gone), and
+    /// waits in the towns for the road home to reopen, since the start.
+    pub failed_drives: u64,
 }
 persist_struct!(Transport {
     enabled,
     region,
     vehicles,
     posts,
-    books
+    books,
+    failed_drives
 });
 
 impl Transport {
