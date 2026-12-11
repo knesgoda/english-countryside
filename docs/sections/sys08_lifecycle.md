@@ -69,13 +69,16 @@ Section 4 (household money). Pace decided by Kevin on 2026-12-11: a villager yea
   the regional road, then ten villager years. 337 people became 407: 53 born, 27 died, 26 couples, 20
   moved away. Run twice from scratch with identical hashes; saved mid-run and continued to the same hash;
   6,696 hourly care checks with no child left without an adult; invariants pass every year.
-- `crates/sim/tests/life.rs` (14 tests): everyone ages once a year; leaving school at 17 and retiring at
+- `crates/sim/tests/life.rs` (16 tests): everyone ages once a year; leaving school at 17 and retiring at
   67; a death with the estate passed to family; an orphan fetched by grandparents; a relative arriving
   from the region; a birth and a parent staying home; a couple moving in together; a couple waiting for a
   home then moving; a young adult moving away; leaving home into an empty home; an estate to the Crown;
   saves mid-life; the frozen fixture untouched; eight villager years in a 120-home town (nobody appears
   except as a baby at home or a walker from the regional road, care checked through every night and day,
-  and everyone who moved away had a reason that fits their age, including some who left to find work).
+  and everyone who moved away had a reason that fits their age, including some who left to find work);
+  and from the PR review: a leaver turned back by a removed road stays and rejoins the household, and a
+  baby on the way moves with a widowed parent who moves in with a new partner (the parent who died stays
+  in the baby's family).
 - `sim_folk` unit tests: the calendar, the mortality table and the birthday cache.
 - T-05 (`evidence/sys08/t05_report.md`) still 15 of 15; T-07 (`evidence/sys09/t07_report.md`) still 14 of
   14. The frozen G0 fixture has no lifecycle: hash `9dbdd319df11ba21`, 23 of 23.
