@@ -7,6 +7,8 @@
 //! Run:   cargo run --release -p ec_game
 //! Bench: cargo run --release -p ec_game -- --bench-frames
 //! Village from scratch: cargo run --release -p ec_game -- --blank
+//!   (Management: the parish pays for public works; add --creative to build
+//!   free, paid by an explicit subsidy)
 //! First-session playtest (T-11): cargo run --release -p ec_game -- --playtest management
 //!   (or creative); the session record is written to out/playtest_*.md
 

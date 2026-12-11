@@ -557,6 +557,14 @@ pub enum Command {
         farm: PlaceId,
         to: u32,
     },
+    /// Who pays for public works (SYS-09/SYS-16, G1 decision 3): off,
+    /// Creative (an explicit subsidy pays) or Management (the parish pays,
+    /// or the work is refused). `grant_p`: the county's one-off start-up
+    /// grant, paid the first time the parish goes over to Management.
+    SetPublicWorks {
+        mode: crate::works::WorksMode,
+        grant_p: i64,
+    },
 }
 
 impl Persist for Command {
@@ -744,6 +752,11 @@ impl Persist for Command {
                 e.put(farm);
                 e.u32(*to)
             }
+            Command::SetPublicWorks { mode, grant_p } => {
+                e.tag("publicworks");
+                e.put(mode);
+                e.i64(*grant_p)
+            }
         }
     }
     fn load(d: &mut Dec) -> Result<Self, DecodeError> {
@@ -848,6 +861,10 @@ impl Persist for Command {
             "moveflock" => Command::MoveFlock {
                 farm: d.get()?,
                 to: d.u32()?,
+            },
+            "publicworks" => Command::SetPublicWorks {
+                mode: d.get()?,
+                grant_p: d.i64()?,
             },
             t => return Err(DecodeError(format!("bad command `{t}`"))),
         })
@@ -954,6 +971,9 @@ pub struct World {
     /// Buildings flood water got into, and their repairs (SYS-13). None
     /// until water gets into one (no `damage` chunk).
     pub damage: crate::damage::Damage,
+    /// Public works and what they cost the parish (SYS-09/SYS-16). Off (no
+    /// `works` chunk) until a world turns it on.
+    pub works: crate::works::Works,
     /// Transient human-readable trace. Not part of saved state or the hash.
     pub trace: Vec<String>,
     pub trace_enabled: bool,
@@ -1147,7 +1167,39 @@ impl World {
         // Any command may change roads or junctions.
         self.walk_kerb_cache.clear();
         let id = CommandId(self.journal.len() as u32);
-        let result = match &command {
+        // Public works are priced first and refused whole if the parish
+        // cannot pay (G1 decision 3): then nothing is built and no money
+        // moves.
+        let quote = self.works_quote(&command);
+        let result = match self.works_refusal(&quote) {
+            Some(why) => Err(why),
+            None => self.run_command(&command),
+        };
+        let result = result.map(|m| {
+            let note = self.works_settle(&command, quote);
+            m + &note
+        });
+        let (accepted, message) = match &result {
+            Ok(m) => (true, m.clone()),
+            Err(m) => (false, m.clone()),
+        };
+        self.log(format!(
+            "{id} {} -> {}",
+            command_label(&command),
+            if accepted { "accepted" } else { "rejected" }
+        ));
+        self.journal.push(JournalEntry {
+            id,
+            tick: self.tick,
+            command,
+            accepted,
+            message,
+        });
+        result
+    }
+
+    fn run_command(&mut self, command: &Command) -> Result<String, String> {
+        match command {
             Command::PlaceTemporaryAccess { a, b } => self.cmd_place_temp_access(*a, *b),
             Command::RemoveTemporaryAccess { edge } => self.cmd_remove_temp_access(*edge),
             Command::CancelDeliveryAttempt { shipment } => self.cmd_cancel(*shipment),
@@ -1266,24 +1318,8 @@ impl World {
             Command::SetFieldUse { field, pasture } => self.cmd_set_field_use(*field, *pasture),
             Command::BuyFlock { farm, ewes } => self.cmd_buy_flock(*farm, *ewes),
             Command::MoveFlock { farm, to } => self.cmd_move_flock(*farm, *to),
-        };
-        let (accepted, message) = match &result {
-            Ok(m) => (true, m.clone()),
-            Err(m) => (false, m.clone()),
-        };
-        self.log(format!(
-            "{id} {} -> {}",
-            command_label(&command),
-            if accepted { "accepted" } else { "rejected" }
-        ));
-        self.journal.push(JournalEntry {
-            id,
-            tick: self.tick,
-            command,
-            accepted,
-            message,
-        });
-        result
+            Command::SetPublicWorks { mode, grant_p } => self.cmd_set_public_works(*mode, *grant_p),
+        }
     }
 
     // ------------------------------------------------------------ persistence
@@ -1380,6 +1416,7 @@ impl World {
             farm: Default::default(),
             sheep: Default::default(),
             damage: Default::default(),
+            works: Default::default(),
             trace: Vec::new(),
             trace_enabled: false,
             rejected_motion: 0,
@@ -1544,5 +1581,6 @@ pub fn command_label(c: &Command) -> String {
         } => format!("plough up field {field}"),
         Command::BuyFlock { ewes, .. } => format!("buy {ewes} ewes"),
         Command::MoveFlock { to, .. } => format!("move the flock to field {to}"),
+        Command::SetPublicWorks { mode, .. } => format!("public works: {}", mode.label()),
     }
 }

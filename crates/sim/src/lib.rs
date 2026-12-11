@@ -61,6 +61,8 @@ pub mod transport;
 pub mod turns;
 pub mod water;
 pub mod weather;
+pub mod works;
+pub mod works_report;
 pub mod world;
 
 pub use diag::{DeliveryState, Diagnosis};

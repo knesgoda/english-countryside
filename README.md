@@ -45,8 +45,10 @@ cargo run --release -p ec_headless -- t09b         # T-09 brooks and floods: 20 
 cargo run --release -p ec_headless -- t09c         # T-09 farms and winter wheat: a farmyard's two fields through a year, a wet autumn and a spring flood (out/t09c_report.md, saves)
 cargo run --release -p ec_headless -- t09d         # T-09 pasture and sheep: two pastures and a flock of 30 ewes through a year and on five, lambing, sales and a winter flood (out/t09d_report.md, saves)
 cargo run --release -p ec_headless -- t09e         # T-09 flood water into buildings: Water Lane on the meadow through a winter storm, damage, caravans, shut shop (out/t09e_report.md, saves)
+cargo run --release -p ec_headless -- works        # Section 24 public works: a new village built in Management, Creative and with works off; the parish's books (out/works_report.md, a save)
 cargo run --release -p ec_headless -- life         # ten villager years in a 150-home village (out/life_report.md, out/life_town.ecsave)
-cargo run --release -p ec_game -- --blank          # build a village from a blank map
+cargo run --release -p ec_game -- --blank          # build a village from a blank map (Management: the parish pays for public works)
+cargo run --release -p ec_game -- --blank --creative  # the same, building free (an explicit subsidy pays)
 cargo run --release -p ec_game -- --families       # start in a small village where four families live
 cargo run --release -p ec_game -- --playtest management   # T-11 first-session playtest (or: creative); see docs/playtest/T-11_G1_kit.md
 cargo run --release -p ec_headless -- t11          # T-11 scripted rehearsal of both presets (out/t11_report.md, records, saves)
@@ -108,6 +110,7 @@ placement, recovery time and rejected attempts.
 - Farms, fields and winter wheat (Section 20, SYS-12 part 1): `evidence/sys12_farms/t09c_report.md` (T-09 part 3, 12 checks) and its saves, `crates/sim/tests/farm.rs`, `docs/sections/sys12_farms.md`, `evidence/sys12_farms_sowing.png`, `sys12_farms_spring_flood.png`, `sys12_farms_harvest.png`.
 - Pasture and sheep (Section 21, SYS-12 part 2): `evidence/sys12_sheep/t09d_report.md` (T-09 part 4, 16 checks) and its saves, `crates/sim/tests/sheep.rs`, `docs/sections/sys12_sheep.md`, `evidence/sys12_sheep_on_the_road.png`, `sys12_sheep_lambing.png`, `sys12_sheep_flood_move.png`.
 - Walking round to cross at the junction (Section 23, G1 decision 8): `evidence/sys27_walk_round/t30_report.md` (T-30, 64 checks), `evidence/sys27_walk_round/t30_walk_round.ecsave`, `crates/sim/tests/replan.rs`, `docs/sections/sys27_walk_round.md`, `evidence/sys27_walk_round_panel.png`.
+- Public works and the parish's budget (Section 24, G1 decision 3): `evidence/sys09_public_works/works_report.md` (12 checks), `evidence/sys09_public_works/works_management.ecsave`, `crates/sim/tests/works.rs`, `docs/sections/sys09_public_works.md`, `evidence/sys09_public_works_panel.png`, `sys09_public_works_junction.png`.
 - Flood water into buildings (Section 22, SYS-13 part 3): `evidence/sys13_flood_harm/t09e_report.md` (T-09 part 5, 14 checks) and its saves, `crates/sim/tests/damage.rs`, `docs/sections/sys13_flood_harm.md`, `evidence/sys13_flood_harm_water_in.png`, `sys13_flood_harm_caravans.png`, `sys13_flood_harm_shop_shut.png`.
 - First-session playtest (T-11 G1): `evidence/t11/` (rehearsal report, 23 checks; the session records both presets would write; `playtest_start.png`, `playtest_delivery_held.png`, `playtest_follow_cart.png`), `crates/sim/tests/playtest.rs`.
 
@@ -116,6 +119,8 @@ See `docs/STATUS.md` for what is done, what is not and the open questions.
 ## Build a village from scratch (`--blank`)
 
 Starts on open country with one road to the wider region (white ball, east).
+
+- Money: in Management the parish pays for roads, bridges, crossings, lights, the school, the surgery and bus stops from its account (a £3,000,000 county start-up grant, then the levy builders pay on new homes and shops). The road and building previews show the price and what the parish has; a work it cannot afford is refused with the reason. The village panel shows the books; the junction panel shows what crossings and lights cost. `--creative` builds free.
 
 - `R` road tool. Press again to switch street / footpath / service lane. Click to start, click to finish a section; drawing continues from the end. Right-click or Esc stops.
 - `C` curved roads: click the start, then where the road should bend, then the end.

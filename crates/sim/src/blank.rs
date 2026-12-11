@@ -62,6 +62,7 @@ impl World {
             farm: Default::default(),
             sheep: Default::default(),
             damage: Default::default(),
+            works: Default::default(),
             trace: vec![],
             trace_enabled: false,
             rejected_motion: 0,

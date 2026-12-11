@@ -5,7 +5,7 @@ the nearest crossing after about 60 s of waiting at the kerb." It closes the fir
 `docs/sections/sys27_contact.md` ("People never re-plan to the lights"), where one person waited 222 s
 to cross Road 2 behind the queue at the T-30 lights, 15 m from the junction.
 
-Status: in review. Evidence: `evidence/sys27_walk_round/t30_report.md` (T-30, 64 of 64), the save
+Status: merged as PR #25 (8e220ca). Evidence: `evidence/sys27_walk_round/t30_report.md` (T-30, 64 of 64), the save
 `evidence/sys27_walk_round/t30_walk_round.ecsave` with its note, and
 `evidence/sys27_walk_round_panel.png`. Tests: `crates/sim/tests/replan.rs` (4). Run it:
 `cargo run --release -p ec_headless -- t30`.

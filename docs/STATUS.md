@@ -1,8 +1,29 @@
 # Status
 
-## Section 23: giving up waiting to cross, and walking round to the junction (G1 decision 8): in review
+## Section 24: public works and the parish's budget (SYS-09, SYS-16; G1 decision 3): in review
 
-Branch `walk/crossing-replan`. Design, results, limits: `docs/sections/sys27_walk_round.md`.
+Branch `parish/works`. Design, prices with sources, results, questions and limits: `docs/sections/sys09_public_works.md`.
+
+1. Building costs money once a parish keeps a budget. In Management the parish pays for its public
+   works (roads by kind and length, bridges by deck area, zebra and signal crossings, traffic lights,
+   the school, the surgery, bus stops) from its own account; a work it cannot afford is refused whole,
+   with the reason, in the preview too. No debt yet.
+2. Homes, shops and other private buildings cost the parish nothing; their builders pay it an
+   infrastructure levy (Cotswold District's 2025 CIL rates). A new game village starts in Management
+   with a £3,000,000 county start-up grant; `--creative` keeps building free through an explicit,
+   tagged subsidy. Lights and crossings once fitted are free to put back.
+3. Prices from published 2024 to 2026 UK figures (Glasgow road bond rates, Cambridgeshire crossings,
+   a Wigan signal scheme, school and health centre benchmarks); the bridge deck price and the grant
+   are provisional.
+4. `ec_headless works`: 12 of 12. 8 new tests. Every earlier report and save unchanged with works off
+   (only the T-07 report's parish lines print money with thousands separators). Village and junction
+   panels show the books and prices.
+5. G2 balance question: a village's own surplus would take 42 years to pay for a school; the
+   recommendation is county and government grants for named projects with the regional economy.
+
+## Section 23: giving up waiting to cross, and walking round to the junction (G1 decision 8): merged
+
+Merged as PR #25 (8e220ca) after one review finding (the one-minute check now counts waits given up). Design, results, limits: `docs/sections/sys27_walk_round.md`.
 
 1. Someone who has waited 60 s to cross a street between junctions looks once along that road for
    the nearest junction (up to 250 m each way) and walks round to cross there, if it adds at most

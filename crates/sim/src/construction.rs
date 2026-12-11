@@ -8,7 +8,7 @@ use crate::geo::{
     bbox_overlaps, closest_on_segment, segment_crossing, EdgeKind, Footprint, Graph, Road,
 };
 use crate::model::*;
-use crate::world::World;
+use crate::world::{Command, World};
 use ec_sim_core::ids::*;
 use ec_sim_core::PosMm;
 use ec_sim_economy::finance::BusinessKind;
@@ -242,6 +242,11 @@ pub struct BuildingPreview {
     pub ok: bool,
     pub reason: Option<String>,
     pub warnings: Vec<String>,
+    /// With public works on: what the parish would pay for it (a public
+    /// building), and the levy its builder would pay the parish (a home or
+    /// shop), in pence.
+    pub cost_p: i64,
+    pub levy_p: i64,
 }
 
 impl World {
@@ -268,7 +273,21 @@ impl World {
     ) -> Result<String, String> {
         let mut g = self.graph.clone();
         let rid = RoadId(self.roads.len() as u32);
-        self.plan_road(&mut g, a, b, kind, bend, raised, rid)
+        let msg = self.plan_road(&mut g, a, b, kind, bend, raised, rid)?;
+        let q = self.works_quote(&Command::BuildRoad {
+            a,
+            b,
+            kind,
+            bend,
+            raised,
+        });
+        if let Some(why) = self.works_refusal(&q) {
+            return Err(why);
+        }
+        Ok(match q {
+            Some(q) => format!("{msg}; {}", self.works_price_note(q.p)),
+            None => msg,
+        })
     }
 
     pub(crate) fn cmd_build_road(
@@ -339,7 +358,7 @@ impl World {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn plan_road(
+    pub(crate) fn plan_road(
         &self,
         g: &mut Graph,
         a: PosMm,
@@ -530,7 +549,7 @@ impl World {
     }
 
     /// Name the next road of a kind: "Road 3", "Footpath 1", ...
-    fn road_name(&self, kind: EdgeKind) -> String {
+    pub(crate) fn road_name(&self, kind: EdgeKind) -> String {
         let n = self.roads.iter().filter(|r| r.kind == kind).count();
         format!("{} {}", kind_name(kind), n + 1)
     }
@@ -545,17 +564,38 @@ impl World {
                 ok: false,
                 reason: Some(format!("unknown building `{def_id}`")),
                 warnings: vec![],
+                cost_p: 0,
+                levy_p: 0,
             },
             Some(def) => {
                 let (min, max) = footprint_of(&def, front, rot);
                 let mut g = self.graph.clone();
-                match self.plan_building(&mut g, &def, front, rot) {
-                    Ok((_, warnings)) => BuildingPreview {
+                let q = self.works_quote(&Command::PlaceBuilding {
+                    def: def_id.to_string(),
+                    front,
+                    rot,
+                });
+                let cost_p = q.as_ref().map_or(0, |q| q.p);
+                let levy_p = if self.works.mode == crate::works::WorksMode::Off {
+                    0
+                } else {
+                    crate::works::building_levy(&def)
+                };
+                let planned = self.plan_building(&mut g, &def, front, rot).and_then(
+                    |(_, warnings)| match self.works_refusal(&q) {
+                        Some(why) => Err(why),
+                        None => Ok(warnings),
+                    },
+                );
+                match planned {
+                    Ok(warnings) => BuildingPreview {
                         min,
                         max,
                         ok: true,
                         reason: None,
                         warnings,
+                        cost_p,
+                        levy_p,
                     },
                     Err(r) => BuildingPreview {
                         min,
@@ -563,6 +603,8 @@ impl World {
                         ok: false,
                         reason: Some(r),
                         warnings: vec![],
+                        cost_p,
+                        levy_p,
                     },
                 }
             }
