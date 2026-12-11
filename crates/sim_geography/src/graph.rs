@@ -315,6 +315,28 @@ impl Graph {
         }
     }
 
+    /// Every node connected to `from` for a mode, counting edges that are
+    /// closed for now (a route that `route` would report as `Closed` rather
+    /// than `NoConnection`). Not a path request.
+    pub fn connected_from(&self, from: NodeId, mode: Mode) -> Vec<bool> {
+        let mut seen = vec![false; self.nodes.len()];
+        let mut stack = vec![from];
+        seen[from.index()] = true;
+        while let Some(u) = stack.pop() {
+            for &eid in &self.adjacency[u.index()] {
+                let e = &self.edges[eid.index()];
+                if !e.removed && e.kind.allows(mode) {
+                    let v = e.other(u);
+                    if !seen[v.index()] {
+                        seen[v.index()] = true;
+                        stack.push(v);
+                    }
+                }
+            }
+        }
+        seen
+    }
+
     /// Every node reachable from `from` for a mode over open edges (diagnostics
     /// and settlement; not a path request).
     pub fn reachable_from(&self, from: NodeId, mode: Mode) -> Vec<bool> {

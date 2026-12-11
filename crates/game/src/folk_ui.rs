@@ -176,6 +176,9 @@ pub fn household_lines(w: &SimWorld, b: BuildingId) -> Vec<String> {
                 hh.cash_p / 100,
                 hh.cash_p % 100
             ));
+            for l in w.budget_lines(hh.id) {
+                v.push(format!("   {l}"));
+            }
         }
     }
     v

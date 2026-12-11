@@ -266,8 +266,9 @@ fn later_lane_can_reach_an_unconnected_goods_in() {
     let gw = w.place(w.gateway_place().unwrap()).node;
     let svc = w.access(w.shops[0].service_access).node;
     assert!(!w.graph.reachable(gw, svc, Mode::Cart));
-    road(&mut w, (215, 0), (215, 18), EdgeKind::ServiceLane).unwrap();
-    road(&mut w, (215, 18), (200, 18), EdgeKind::ServiceLane).unwrap();
+    // A lane that comes within reach joins the stranded goods-in door.
+    let msg = road(&mut w, (215, 0), (215, 18), EdgeKind::ServiceLane).unwrap();
+    assert!(msg.contains("goods-in can now take deliveries"), "{msg}");
     assert!(
         w.graph.reachable(gw, svc, Mode::Cart),
         "lane joined the goods-in"

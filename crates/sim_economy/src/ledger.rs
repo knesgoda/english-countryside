@@ -46,6 +46,10 @@ pub enum Account {
     Payload(PayloadId),
     Shelf(ShopId),
     Pantry(HouseholdId),
+    /// A non-retail business's own account (a shop's account is its till).
+    Business(BusinessId),
+    /// The parish council: the village's municipal ledger.
+    Parish,
 }
 
 impl Persist for Account {
@@ -73,6 +77,11 @@ impl Persist for Account {
                 e.tag("pantry");
                 e.put(h)
             }
+            Account::Business(b) => {
+                e.tag("biz");
+                e.put(b)
+            }
+            Account::Parish => e.tag("parish"),
         }
     }
     fn load(d: &mut Dec) -> Result<Self, DecodeError> {
@@ -84,6 +93,8 @@ impl Persist for Account {
             "pay" => Account::Payload(d.get()?),
             "shelf" => Account::Shelf(d.get()?),
             "pantry" => Account::Pantry(d.get()?),
+            "biz" => Account::Business(d.get()?),
+            "parish" => Account::Parish,
             t => return Err(DecodeError(format!("bad account `{t}`"))),
         })
     }

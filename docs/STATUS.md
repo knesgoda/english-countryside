@@ -1,6 +1,27 @@
 # Status
 
-## Section 3: SYS-08 folk, households and daily life: in review
+## Section 4: SYS-09 village economy: in review
+
+Branch `sys09/economy`. Design, calibration and evidence: `docs/sections/sys09_economy.md`.
+
+1. Businesses separate from premises (shop, pub, workshop, carrier's yard), each with an account, a
+   proprietor who takes drawings, and employees. The parish runs the school.
+2. Wages for time actually worked, paid Fridays at 18:00. Hiring only when affordable; layoffs with a reason.
+3. Shop stock only by delivery: nightly stock review, crates reserved with the regional wholesaler, left at
+   the county road at 06:00, fetched by a real carter with a real cart. A closed road holds the crate with
+   the reason; it is delivered exactly once when the road reopens.
+4. Shops sell only while staffed; empty shelves and turned-away customers explain why.
+5. Prices adapt weekly in small bounded steps. Households: wages, pensions, drawings, state support, rent,
+   council tax, food, the pub; cutting back and arrears instead of hunger. Parish books.
+6. T-07 (`ec_headless t07`): 14 of 14 checks. Frozen G0 acceptance fixture unchanged (hash 9dbdd319df11ba21).
+7. Builder: business, household and parish money in the panels; carts and crates drawn; carrier's yard in
+   the build menu; a UI font with a pound sign (JetBrains Mono, bundled with its licence).
+8. Ladder towns now include carriers' yards. Three scaling hotspots found and fixed (see
+   `evidence/bench_cloud_container/ladder_sys09.md`).
+
+Decided by Kevin (2026-12-11): a villager year passes every 28 game days. Ageing, births and deaths are next.
+
+## Section 3: SYS-08 folk, households and daily life: merged to main (PR #3)
 
 Branch `sys08/folk`. Design and evidence: `docs/sections/sys08_folk.md`.
 
@@ -15,8 +36,8 @@ Branch `sys08/folk`. Design and evidence: `docs/sections/sys08_folk.md`.
 6. `InviteHousehold` command and the T-05 fixture (`ec_headless t05`, 15 of 15 checks).
 7. Builder: person inspector, village wellbeing summary, `P` to step through people, `--families` start.
 
-Not yet: births, ageing and deaths (needs a decision on calendar pace), staffing and restocking (SYS-09),
-rail in T-05 (SYS-10).
+Not yet: births, ageing and deaths (pace now decided: a year every 28 game days), rail in T-05 (SYS-10).
+Staffing and restocking arrived with SYS-09.
 
 ## Section 2: geography and road networks (SYS-01/02): merged to main (PR #2)
 

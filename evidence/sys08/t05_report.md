@@ -1,11 +1,11 @@
 # T-05 daily routine
 
-- Fixture: t05-daily-routine v1
+- Fixture: t05-daily-routine v2
 - Seed: 0xEC0005DA11E5
-- Build: ec_headless 0.1.0 (27150ea, release, linux x86_64)
+- Build: ec_headless 0.1.0 (ce86dcc, release, linux x86_64)
 - Village built from a blank map with player commands; households invited, not scripted
-- Final state hash: ca2c366d459db03c
-- Wall time: 1.09ms
+- Final state hash: 2c935ea8f2609187
+- Wall time: 1.65ms
 
 | Result | Check | Detail |
 |---|---|---|
@@ -27,8 +27,8 @@
 
 ## Player actions
 
-- Day 2 14:00 remove Mill Lane: Ok("removed Road 4; 1 place(s) can no longer be reached on foot")
-- Day 2 21:00 rebuild Mill Lane: Ok("built Road 6: 180 m")
+- Day 2 14:00 remove Mill Lane: Ok("removed Road 5; 1 place(s) can no longer be reached on foot")
+- Day 2 21:00 rebuild Mill Lane: Ok("built Road 7: 180 m")
 
 ## Day 1, Monday
 
@@ -75,14 +75,10 @@ Arthur Pryor (71)
   00:10 at Cottage 3
 Priya Shah (44)
   00:05 at Village shop 1, flat above the shop
-  07:09 left Village shop 1, flat above the shop: going to work at Village shop 1
-  07:10 at Village shop 1
-  18:16 left Village shop 1: going home to Village shop 1, flat above the shop
-  18:16 at Village shop 1, flat above the shop
-  19:54 left Village shop 1, flat above the shop: going out to Pub 1
-  19:55 at Pub 1
-  22:09 left Pub 1: going home to Village shop 1, flat above the shop
-  22:10 at Village shop 1, flat above the shop
+  06:54 left Village shop 1, flat above the shop: going to work at Village shop 1
+  06:55 at Village shop 1
+  19:01 left Village shop 1: going home to Village shop 1, flat above the shop
+  19:01 at Village shop 1, flat above the shop
 Dev Shah (46)
   00:05 at Village shop 1, flat above the shop
   07:53 left Village shop 1, flat above the shop: going to work at Village school 1
@@ -97,10 +93,36 @@ Asha Shah (14)
   15:17 at Village shop 1, flat above the shop
 Frank Dawes (58)
   00:04 at Cottage 2
+  09:43 left Cottage 2: going shopping at Village shop 1
+  09:44 at Village shop 1
+  10:00 left Village shop 1: going home to Cottage 2
+  10:01 at Cottage 2
   10:54 left Cottage 2: going to work at Pub 1
   10:54 at Pub 1
   23:01 left Pub 1: going home to Cottage 2
   23:01 at Cottage 2
+Sam Webb (45)
+  00:07 at Cottage 4
+  06:19 left Cottage 4: going to work at Carrier's yard 1
+  06:24 at Carrier's yard 1
+  15:31 left Carrier's yard 1: going shopping at Village shop 1
+  15:32 at Village shop 1
+  15:49 left Village shop 1: going home to Cottage 4
+  15:51 at Cottage 4
+  19:31 left Cottage 4: going out to Pub 1
+  19:34 at Pub 1
+  22:06 left Pub 1: going home to Cottage 4
+  22:09 at Cottage 4
+Ruth Webb (19)
+  00:07 at Cottage 4
+  07:49 left Cottage 4: going to work at Joiner's workshop 1
+  07:54 at Joiner's workshop 1
+  16:31 left Joiner's workshop 1: going home to Cottage 4
+  16:35 at Cottage 4
+  19:34 left Cottage 4: going out to Pub 1
+  19:37 at Pub 1
+  21:34 left Pub 1: going home to Cottage 4
+  21:37 at Cottage 4
 ```
 
 ## Day 2, Tuesday
@@ -133,14 +155,10 @@ Joan Pryor (68)
   15:09 ! could not go to Village school 1: there is no walking route
 Arthur Pryor (71)
 Priya Shah (44)
-  07:09 left Village shop 1, flat above the shop: going to work at Village shop 1
-  07:10 at Village shop 1
-  18:16 left Village shop 1: going home to Village shop 1, flat above the shop
-  18:16 at Village shop 1, flat above the shop
-  19:52 left Village shop 1, flat above the shop: going out to Pub 1
-  19:53 at Pub 1
-  21:45 left Pub 1: going home to Village shop 1, flat above the shop
-  21:46 at Village shop 1, flat above the shop
+  06:54 left Village shop 1, flat above the shop: going to work at Village shop 1
+  06:55 at Village shop 1
+  19:01 left Village shop 1: going home to Village shop 1, flat above the shop
+  19:01 at Village shop 1, flat above the shop
 Dev Shah (46)
   07:53 left Village shop 1, flat above the shop: going to work at Village school 1
   07:54 at Village school 1
@@ -152,10 +170,30 @@ Asha Shah (14)
   15:16 left Village school 1: going home to Village shop 1, flat above the shop
   15:17 at Village shop 1, flat above the shop
 Frank Dawes (58)
+  09:36 left Cottage 2: going shopping at Village shop 1
+  09:37 at Village shop 1
+  09:53 left Village shop 1: going home to Cottage 2
+  09:54 at Cottage 2
   10:54 left Cottage 2: going to work at Pub 1
   10:54 at Pub 1
   23:01 left Pub 1: going home to Cottage 2
   23:01 at Cottage 2
+Sam Webb (45)
+  06:19 left Cottage 4: going to work at Carrier's yard 1
+  06:46 at Carrier's yard 1
+  15:31 left Carrier's yard 1: going shopping at Village shop 1
+  15:32 at Village shop 1
+  15:49 left Village shop 1: going home to Cottage 4
+  15:51 at Cottage 4
+Ruth Webb (19)
+  07:49 left Cottage 4: going to work at Joiner's workshop 1
+  07:54 at Joiner's workshop 1
+  16:31 left Joiner's workshop 1: going home to Cottage 4
+  16:35 at Cottage 4
+  19:32 left Cottage 4: going out to Pub 1
+  19:35 at Pub 1
+  22:02 left Pub 1: going home to Cottage 4
+  22:05 at Cottage 4
 ```
 
 ## Day 3, Wednesday
@@ -194,14 +232,10 @@ Joan Pryor (68)
   15:25 at Cottage 3
 Arthur Pryor (71)
 Priya Shah (44)
-  07:09 left Village shop 1, flat above the shop: going to work at Village shop 1
-  07:10 at Village shop 1
-  18:16 left Village shop 1: going home to Village shop 1, flat above the shop
-  18:16 at Village shop 1, flat above the shop
-  19:43 left Village shop 1, flat above the shop: going out to Pub 1
-  19:44 at Pub 1
-  21:36 left Pub 1: going home to Village shop 1, flat above the shop
-  21:37 at Village shop 1, flat above the shop
+  06:54 left Village shop 1, flat above the shop: going to work at Village shop 1
+  06:55 at Village shop 1
+  19:01 left Village shop 1: going home to Village shop 1, flat above the shop
+  19:01 at Village shop 1, flat above the shop
 Dev Shah (46)
   07:53 left Village shop 1, flat above the shop: going to work at Village school 1
   07:54 at Village school 1
@@ -217,10 +251,24 @@ Asha Shah (14)
   15:16 left Village school 1: going home to Village shop 1, flat above the shop
   15:17 at Village shop 1, flat above the shop
 Frank Dawes (58)
-  10:54 left Cottage 2: going to work at Pub 1
+  09:49 left Cottage 2: going shopping at Village shop 1
+  09:50 at Village shop 1
+  10:53 left Village shop 1: going to work at Pub 1
   10:54 at Pub 1
   23:01 left Pub 1: going home to Cottage 2
   23:01 at Cottage 2
+Sam Webb (45)
+  06:19 left Cottage 4: going to work at Carrier's yard 1
+  06:35 at Carrier's yard 1
+  15:31 left Carrier's yard 1: going shopping at Village shop 1
+  15:32 at Village shop 1
+  15:49 left Village shop 1: going home to Cottage 4
+  15:51 at Cottage 4
+Ruth Webb (19)
+  07:49 left Cottage 4: going to work at Joiner's workshop 1
+  07:54 at Joiner's workshop 1
+  16:31 left Joiner's workshop 1: going home to Cottage 4
+  16:35 at Cottage 4
 ```
 
 ## Day 4, Thursday
@@ -236,7 +284,6 @@ Tom Hartwell (34)
   17:48 left Pub 1: collecting the children from Cottage 3
   17:55 at Cottage 3
   18:00 left Cottage 3: walking to Village shop 1 with Lily Hartwell
-  18:05 ! left Village shop 1 empty-handed: shelf empty
   18:06 at Village shop 1
   18:17 left Village shop 1: walking to Cottage 1 with Lily Hartwell
   18:22 at Cottage 1
@@ -251,7 +298,6 @@ Lily Hartwell (7)
   18:22 at Cottage 1
 Joan Pryor (68)
   10:21 left Cottage 3: going shopping at Village shop 1
-  10:26 ! left Village shop 1 empty-handed: shelf empty
   10:27 at Village shop 1
   10:42 left Village shop 1: going home to Cottage 3
   10:48 at Cottage 3
@@ -261,14 +307,10 @@ Joan Pryor (68)
   15:25 at Cottage 3
 Arthur Pryor (71)
 Priya Shah (44)
-  07:09 left Village shop 1, flat above the shop: going to work at Village shop 1
-  07:10 at Village shop 1
-  18:16 left Village shop 1: going home to Village shop 1, flat above the shop
-  18:16 at Village shop 1, flat above the shop
-  19:36 left Village shop 1, flat above the shop: going out to Pub 1
-  19:37 at Pub 1
-  22:15 left Pub 1: going home to Village shop 1, flat above the shop
-  22:16 at Village shop 1, flat above the shop
+  06:54 left Village shop 1, flat above the shop: going to work at Village shop 1
+  06:55 at Village shop 1
+  19:01 left Village shop 1: going home to Village shop 1, flat above the shop
+  19:01 at Village shop 1, flat above the shop
 Dev Shah (46)
   07:53 left Village shop 1, flat above the shop: going to work at Village school 1
   07:54 at Village school 1
@@ -278,15 +320,36 @@ Asha Shah (14)
   08:38 left Village shop 1, flat above the shop: going to school at Village school 1
   08:39 at Village school 1
   15:16 left Village school 1: going shopping at Village shop 1
-  15:16 ! left Village shop 1 empty-handed: shelf empty
   15:17 at Village shop 1
   15:28 left Village shop 1: going home to Village shop 1, flat above the shop
   15:28 at Village shop 1, flat above the shop
 Frank Dawes (58)
-  10:54 left Cottage 2: going to work at Pub 1
+  10:00 left Cottage 2: going shopping at Village shop 1
+  10:01 at Village shop 1
+  10:53 left Village shop 1: going to work at Pub 1
   10:54 at Pub 1
   23:01 left Pub 1: going home to Cottage 2
   23:01 at Cottage 2
+Sam Webb (45)
+  06:19 left Cottage 4: going to work at Carrier's yard 1
+  06:24 at Carrier's yard 1
+  15:31 left Carrier's yard 1: going shopping at Village shop 1
+  15:32 at Village shop 1
+  15:49 left Village shop 1: going home to Cottage 4
+  15:51 at Cottage 4
+  19:52 left Cottage 4: going out to Pub 1
+  19:55 at Pub 1
+  21:55 left Pub 1: going home to Cottage 4
+  21:58 at Cottage 4
+Ruth Webb (19)
+  07:49 left Cottage 4: going to work at Joiner's workshop 1
+  07:54 at Joiner's workshop 1
+  16:31 left Joiner's workshop 1: going home to Cottage 4
+  16:35 at Cottage 4
+  19:33 left Cottage 4: going out to Pub 1
+  19:36 at Pub 1
+  22:12 left Pub 1: going home to Cottage 4
+  22:15 at Cottage 4
 ```
 
 ## Day 5, Friday
@@ -302,7 +365,6 @@ Tom Hartwell (34)
   17:48 left Pub 1: collecting the children from Cottage 3
   17:55 at Cottage 3
   18:00 left Cottage 3: walking to Village shop 1 with Lily Hartwell
-  18:05 ! left Village shop 1 empty-handed: shelf empty
   18:06 at Village shop 1
   18:17 left Village shop 1: walking to Cottage 1 with Lily Hartwell
   18:22 at Cottage 1
@@ -317,7 +379,6 @@ Lily Hartwell (7)
   18:22 at Cottage 1
 Joan Pryor (68)
   10:37 left Cottage 3: going shopping at Village shop 1
-  10:42 ! left Village shop 1 empty-handed: shelf empty
   10:43 at Village shop 1
   10:58 left Village shop 1: going home to Cottage 3
   11:04 at Cottage 3
@@ -339,10 +400,10 @@ Arthur Pryor (71)
   22:02 left Pub 1: going home to Cottage 3
   22:08 at Cottage 3
 Priya Shah (44)
-  07:09 left Village shop 1, flat above the shop: going to work at Village shop 1
-  07:10 at Village shop 1
-  18:16 left Village shop 1: going home to Village shop 1, flat above the shop
-  18:16 at Village shop 1, flat above the shop
+  06:54 left Village shop 1, flat above the shop: going to work at Village shop 1
+  06:55 at Village shop 1
+  19:01 left Village shop 1: going home to Village shop 1, flat above the shop
+  19:01 at Village shop 1, flat above the shop
 Dev Shah (46)
   07:53 left Village shop 1, flat above the shop: going to work at Village school 1
   07:54 at Village school 1
@@ -352,15 +413,34 @@ Asha Shah (14)
   08:38 left Village shop 1, flat above the shop: going to school at Village school 1
   08:39 at Village school 1
   15:16 left Village school 1: going shopping at Village shop 1
-  15:16 ! left Village shop 1 empty-handed: shelf empty
   15:17 at Village shop 1
   15:28 left Village shop 1: going home to Village shop 1, flat above the shop
   15:28 at Village shop 1, flat above the shop
 Frank Dawes (58)
+  09:37 left Cottage 2: going shopping at Village shop 1
+  09:38 at Village shop 1
+  09:54 left Village shop 1: going home to Cottage 2
+  09:55 at Cottage 2
   10:54 left Cottage 2: going to work at Pub 1
   10:54 at Pub 1
   23:01 left Pub 1: going home to Cottage 2
   23:01 at Cottage 2
+Sam Webb (45)
+  06:19 left Cottage 4: going to work at Carrier's yard 1
+  06:46 at Carrier's yard 1
+  15:31 left Carrier's yard 1: going shopping at Village shop 1
+  15:32 at Village shop 1
+  15:49 left Village shop 1: going home to Cottage 4
+  15:51 at Cottage 4
+Ruth Webb (19)
+  07:49 left Cottage 4: going to work at Joiner's workshop 1
+  07:54 at Joiner's workshop 1
+  16:31 left Joiner's workshop 1: going home to Cottage 4
+  16:35 at Cottage 4
+  19:48 left Cottage 4: going out to Pub 1
+  19:51 at Pub 1
+  21:41 left Pub 1: going home to Cottage 4
+  21:44 at Cottage 4
 ```
 
 ## Day 6, Saturday
@@ -371,7 +451,6 @@ Tom Hartwell (34)
 Lily Hartwell (7)
 Joan Pryor (68)
   10:16 left Cottage 3: going shopping at Village shop 1
-  10:21 ! left Village shop 1 empty-handed: shelf empty
   10:22 at Village shop 1
   10:37 left Village shop 1: going home to Cottage 3
   10:43 at Cottage 3
@@ -389,17 +468,12 @@ Arthur Pryor (71)
   21:52 left Pub 1: going home to Cottage 3
   21:58 at Cottage 3
 Priya Shah (44)
-  07:09 left Village shop 1, flat above the shop: going to work at Village shop 1
-  07:10 at Village shop 1
-  18:01 left Village shop 1: going home to Village shop 1, flat above the shop
-  18:01 at Village shop 1, flat above the shop
-  19:33 left Village shop 1, flat above the shop: going out to Pub 1
-  19:34 at Pub 1
-  21:45 left Pub 1: going home to Village shop 1, flat above the shop
-  21:46 at Village shop 1, flat above the shop
+  06:54 left Village shop 1, flat above the shop: going to work at Village shop 1
+  06:55 at Village shop 1
+  19:01 left Village shop 1: going home to Village shop 1, flat above the shop
+  19:01 at Village shop 1, flat above the shop
 Dev Shah (46)
-  09:42 ! left Village shop 1 empty-handed: shelf empty
-  09:43 left Village shop 1, flat above the shop: left Village shop 1 empty-handed: shelf empty
+  09:43 left Village shop 1, flat above the shop: bought 1 at Village shop 1
   09:43 at Village shop 1
   09:59 left Village shop 1: going home to Village shop 1, flat above the shop
   09:59 at Village shop 1, flat above the shop
@@ -409,8 +483,20 @@ Dev Shah (46)
   22:16 at Village shop 1, flat above the shop
 Asha Shah (14)
 Frank Dawes (58)
-  10:54 left Cottage 2: going to work at Pub 1
+  09:47 left Cottage 2: going shopping at Village shop 1
+  09:48 at Village shop 1
+  10:53 left Village shop 1: going to work at Pub 1
   10:54 at Pub 1
   23:01 left Pub 1: going home to Cottage 2
   23:01 at Cottage 2
+Sam Webb (45)
+  06:19 left Cottage 4: going to work at Carrier's yard 1
+  06:24 at Carrier's yard 1
+  15:31 left Carrier's yard 1: going home to Cottage 4
+  15:35 at Cottage 4
+Ruth Webb (19)
+  10:57 left Cottage 4: going shopping at Village shop 1
+  10:59 at Village shop 1
+  11:15 left Village shop 1: going home to Cottage 4
+  11:18 at Cottage 4
 ```

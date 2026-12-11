@@ -37,6 +37,55 @@ impl World {
     fn depot_node(&self, sid: ShipmentId) -> NodeId {
         self.places[self.shipments[sid.index()].depot.index()].node
     }
+    /// The yard the shipment's cart lives at and returns to.
+    fn cart_home(&self, sid: ShipmentId) -> PlaceId {
+        self.carts[self.shipments[sid.index()].cart.index()].depot
+    }
+    fn home_node(&self, sid: ShipmentId) -> NodeId {
+        self.places[self.cart_home(sid).index()].node
+    }
+    /// A regional consignment: the cart must first fetch the crate from
+    /// somewhere other than its own yard.
+    fn is_fetch(&self, sid: ShipmentId) -> bool {
+        self.shipments[sid.index()].depot != self.cart_home(sid)
+    }
+
+    /// When to look again for a carter who is not at the yard: half an hour
+    /// into their next shift, or in half an hour if they are due now. This
+    /// is only a fallback: the carter's arrival at the yard wakes the crates
+    /// (see `clock_on`).
+    fn next_carter_check(&self, home: PlaceId) -> ec_sim_core::Tick {
+        let soon = self.tick + 30 * TICKS_PER_MINUTE;
+        let day_len = ec_sim_core::TICKS_PER_DAY;
+        let mut best: Option<ec_sim_core::Tick> = None;
+        for j in self
+            .jobs
+            .iter()
+            .filter(|j| j.place == home && j.title == "Carter")
+        {
+            if j.holder.is_none() {
+                continue;
+            }
+            let today = self.tick / day_len;
+            for d in 0..8 {
+                let day = today + d;
+                if j.days & (1 << ((day % 7) as u32)) == 0 {
+                    continue;
+                }
+                let (s, e) = (day * day_len + j.start_tod, day * day_len + j.end_tod);
+                if self.tick < e {
+                    let t = if self.tick >= s {
+                        soon
+                    } else {
+                        s + 30 * TICKS_PER_MINUTE
+                    };
+                    best = Some(best.map_or(t, |b| b.min(t)));
+                    break;
+                }
+            }
+        }
+        best.unwrap_or(self.tick + 30 * TICKS_PER_MINUTE)
+    }
 
     /// Plain-language explanation of a cart routing failure.
     pub fn explain_cart_block(&self, fail: &RouteFail, dest_label: &str) -> String {
@@ -76,47 +125,136 @@ impl World {
         if sh.phase != Phase::Scheduled || sh.on_hold || self.tick < sh.dispatch_at {
             return;
         }
-        let cart_id = sh.cart;
-        let depot = sh.depot;
-        let (from, to) = (self.depot_node(sid), self.shop_service_node(sid));
-        let dest_label = self.access(self.shop(sh.shop).service_access).label.clone();
-        // Never lift a crate that cannot be delivered.
-        if let Err(f) = self.graph.route(from, to, Mode::Cart) {
-            let why = self.explain_cart_block(&f, &dest_label);
-            if self.shipments[sid.index()].blocked.as_deref() != Some(why.as_str()) {
-                self.note(sid, format!("Held at depot. {why}"));
-            }
-            self.shipments[sid.index()].blocked = Some(why);
+        if self.is_fetch(sid) {
+            self.try_fetch(sid);
+            return;
+        }
+        // Depot delivery (the G0 fixture): routes, then cart, then carter.
+        if !self.dispatch_routes_ok(sid, false) {
             return; // re-checked when the network changes
         }
-        let cart = &self.carts[cart_id.index()];
-        if cart.shipment.is_some() || cart.node != from {
+        if !self.cart_ready(sid, false) {
+            return;
+        }
+        let Some(carter) = self.carter_at_home(sid, false) else {
+            return;
+        };
+        self.set_out(sid, carter, false);
+    }
+
+    /// A regional consignment. The cheap checks come first (is the cart in
+    /// the yard, is the carter there), so a morning's crates waiting at the
+    /// county road cost almost nothing; the routes are checked only when
+    /// the cart is about to set out.
+    fn try_fetch(&mut self, sid: ShipmentId) {
+        let cart_id = self.shipments[sid.index()].cart;
+        if self.carts[cart_id.index()].shipment.is_some() {
+            // Out on another job. Its return wakes this crate (see
+            // cart_arrived), so there is nothing to poll.
             self.shipments[sid.index()].blocked =
-                Some("Waiting for the depot handcart to come back.".into());
+                Some("Waiting for the carrier's handcart to come back.".into());
+            return;
+        }
+        if !self.cart_ready(sid, true) {
+            return;
+        }
+        let Some(carter) = self.carter_at_home(sid, true) else {
+            return;
+        };
+        if !self.dispatch_routes_ok(sid, true) {
+            return; // re-checked when the network changes
+        }
+        self.set_out(sid, carter, true);
+    }
+
+    /// Never set out for a crate that cannot be delivered. On failure the
+    /// shipment is held with the reason, until the network changes.
+    fn dispatch_routes_ok(&mut self, sid: ShipmentId, fetch: bool) -> bool {
+        let sh = &self.shipments[sid.index()];
+        let (from, to) = (self.depot_node(sid), self.shop_service_node(sid));
+        let dest_label = self.access(self.shop(sh.shop).service_access).label.clone();
+        let mut check = vec![(from, to, dest_label)];
+        if fetch {
+            check.insert(
+                0,
+                (self.home_node(sid), from, self.place(sh.depot).name.clone()),
+            );
+        }
+        for (a, b, label) in check {
+            if let Err(f) = self.graph.route(a, b, Mode::Cart) {
+                let why = self.explain_cart_block(&f, &label);
+                if self.shipments[sid.index()].blocked.as_deref() != Some(why.as_str()) {
+                    let at = if fetch {
+                        "at the county road"
+                    } else {
+                        "at depot"
+                    };
+                    self.note(sid, format!("Held {at}. {why}"));
+                }
+                self.shipments[sid.index()].blocked = Some(why);
+                return false;
+            }
+        }
+        true
+    }
+
+    /// The cart is free and in its yard; otherwise look again in 5 minutes.
+    fn cart_ready(&mut self, sid: ShipmentId, fetch: bool) -> bool {
+        let cart = &self.carts[self.shipments[sid.index()].cart.index()];
+        if cart.shipment.is_some() || cart.node != self.home_node(sid) {
+            let what = if fetch { "carrier's" } else { "depot" };
+            self.shipments[sid.index()].blocked =
+                Some(format!("Waiting for the {what} handcart to come back."));
             self.schedule(
                 self.tick + 5 * TICKS_PER_MINUTE,
                 Event::ShipmentDue { shipment: sid },
             );
-            return;
+            return false;
         }
+        true
+    }
+
+    /// A carter who is at the cart's home now; otherwise look again later.
+    fn carter_at_home(&mut self, sid: ShipmentId, fetch: bool) -> Option<ResidentId> {
+        let home = self.cart_home(sid);
         let carter = self
             .jobs
             .iter()
-            .filter(|j| j.place == depot && j.title == "Carter")
+            .filter(|j| j.place == home && j.title == "Carter")
             .filter_map(|j| j.holder)
-            .find(|r| matches!(self.residents[r.index()].state, ResState::At(p) if p == depot));
-        let Some(carter) = carter else {
-            self.shipments[sid.index()].blocked =
-                Some("Waiting for a carter to be at the depot.".into());
-            self.schedule(
-                self.tick + 5 * TICKS_PER_MINUTE,
-                Event::ShipmentDue { shipment: sid },
-            );
-            return;
+            .find(|r| matches!(self.residents[r.index()].state, ResState::At(p) if p == home));
+        if carter.is_some() {
+            return carter;
+        }
+        let msg = if fetch {
+            if self
+                .jobs
+                .iter()
+                .any(|j| j.place == home && j.title == "Carter" && j.holder.is_some())
+            {
+                "Waiting for the carter to be at the yard.".to_string()
+            } else {
+                "No carter: the yard's carter job is vacant.".to_string()
+            }
+        } else {
+            "Waiting for a carter to be at the depot.".to_string()
         };
+        self.shipments[sid.index()].blocked = Some(msg);
+        let t = if fetch {
+            self.next_carter_check(home)
+        } else {
+            self.tick + 5 * TICKS_PER_MINUTE
+        };
+        self.schedule(t, Event::ShipmentDue { shipment: sid });
+        None
+    }
+
+    fn set_out(&mut self, sid: ShipmentId, carter: ResidentId, fetch: bool) {
+        let cart_id = self.shipments[sid.index()].cart;
+        let home = self.cart_home(sid);
         self.residents[carter.index()].state = ResState::WithCart {
             cart: cart_id,
-            from: depot,
+            from: home,
         };
         self.residents[carter.index()].last_note = format!("delivering {sid}");
         let c = &mut self.carts[cart_id.index()];
@@ -130,7 +268,12 @@ impl World {
             sid,
             format!("Dispatched (attempt {attempt}) with {carter} and {cart_id}"),
         );
-        self.enter_phase(sid, Phase::Approach);
+        if fetch {
+            self.shipments[sid.index()].phase = Phase::Fetching;
+            self.start_cart_travel(sid);
+        } else {
+            self.enter_phase(sid, Phase::Approach);
+        }
     }
 
     fn enter_phase(&mut self, sid: ShipmentId, phase: Phase) {
@@ -273,10 +416,10 @@ impl World {
     // ------------------------------------------------------------ cart travel
 
     fn cart_goal(&self, sid: ShipmentId) -> NodeId {
-        if self.shipments[sid.index()].phase == Phase::Returning {
-            self.depot_node(sid)
-        } else {
-            self.shop_service_node(sid)
+        match self.shipments[sid.index()].phase {
+            Phase::Returning => self.home_node(sid),
+            Phase::Fetching => self.depot_node(sid),
+            _ => self.shop_service_node(sid),
         }
     }
 
@@ -311,17 +454,22 @@ impl World {
     }
 
     fn pause_cart(&mut self, sid: ShipmentId, f: RouteFail) {
-        let dest_label = if self.shipments[sid.index()].phase == Phase::Returning {
-            "the depot".to_string()
-        } else {
-            self.access(self.shop(self.shipments[sid.index()].shop).service_access)
+        let phase = self.shipments[sid.index()].phase;
+        let dest_label = match phase {
+            Phase::Returning if self.cart_home(sid) == self.shipments[sid.index()].depot => {
+                "the depot".to_string()
+            }
+            Phase::Returning => self.place(self.cart_home(sid)).name.clone(),
+            Phase::Fetching => self.place(self.shipments[sid.index()].depot).name.clone(),
+            _ => self
+                .access(self.shop(self.shipments[sid.index()].shop).service_access)
                 .label
-                .clone()
+                .clone(),
         };
         let why = self.explain_cart_block(&f, &dest_label);
         let cid = self.shipments[sid.index()].cart;
         self.carts[cid.index()].leg = None;
-        if self.shipments[sid.index()].phase != Phase::Returning {
+        if !matches!(phase, Phase::Returning | Phase::Fetching) {
             self.shipments[sid.index()].phase = Phase::WaitingForAccess;
         }
         let here = self.graph.node(self.carts[cid.index()].node).label.clone();
@@ -376,24 +524,39 @@ impl World {
 
     fn cart_arrived(&mut self, sid: ShipmentId) {
         let sh = self.shipments[sid.index()].clone();
+        if sh.phase == Phase::Fetching {
+            self.shipments[sid.index()].blocked = None;
+            let at = self.place(sh.depot).name.clone();
+            self.note(sid, format!("Cart reached {at}"));
+            self.enter_phase(sid, Phase::Approach);
+            return;
+        }
         if sh.phase == Phase::Returning {
             let cid = sh.cart;
+            let home = self.cart_home(sid);
             let c = &mut self.carts[cid.index()];
             c.shipment = None;
             c.operator = None;
             if let Some(r) = sh.carter {
-                self.residents[r.index()].state = ResState::At(sh.depot);
+                self.residents[r.index()].state = ResState::At(home);
                 self.residents[r.index()].last_note = "back at the depot".into();
             }
             self.shipments[sid.index()].phase = Phase::Done;
             self.shipments[sid.index()].blocked = None;
-            self.note(sid, "Cart back at the depot".into());
-            // Anything else waiting for the cart can go now.
+            if home == sh.depot {
+                self.note(sid, "Cart back at the depot".into());
+            } else {
+                let name = self.place(home).name.clone();
+                self.note(sid, format!("Cart back at {name}"));
+            }
+            // Anything else waiting for the cart can go now. Regional
+            // consignments wait only for their own carrier's cart.
             let waiting: Vec<ShipmentId> = self
                 .shipments
                 .iter()
                 .filter(|s| s.phase == Phase::Scheduled && !s.on_hold && self.tick >= s.dispatch_at)
                 .map(|s| s.id)
+                .filter(|w| !self.is_fetch(*w) || self.shipments[w.index()].cart == cid)
                 .collect();
             for w in waiting {
                 self.try_dispatch(w);
@@ -411,6 +574,7 @@ impl World {
         self.walk_comp = Default::default();
         self.walk_routes.clear();
         self.places_by_kind = Default::default();
+        self.jobs_at = Default::default();
         self.refresh_junctions();
         let ids: Vec<ShipmentId> = self.shipments.iter().map(|s| s.id).collect();
         for sid in ids {
@@ -445,7 +609,7 @@ impl World {
                         Err(f) => self.pause_cart(sid, f),
                     }
                 }
-                Phase::Returning if paused => self.start_cart_travel(sid),
+                Phase::Returning | Phase::Fetching if paused => self.start_cart_travel(sid),
                 Phase::Scheduled if !sh.on_hold && self.tick >= sh.dispatch_at => {
                     self.try_dispatch(sid)
                 }
@@ -600,6 +764,9 @@ impl World {
             return Err("No such shipment.".into());
         }
         let sh = self.shipments[sid.index()].clone();
+        if sh.depot != self.cart_home(sid) {
+            return Err("Regional consignments can't be cancelled: the carter brings the crate in as soon as the way is open.".into());
+        }
         let carter = sh.carter;
         let release = |w: &mut World| {
             let c = &mut w.carts[sh.cart.index()];
@@ -647,6 +814,7 @@ impl World {
                 Err("The cart is out on the road. Deliveries in transit continue or wait for access; they cannot be cancelled mid-route.".into())
             }
             Phase::Scheduled => Err("Nothing to cancel: the shipment has not started.".into()),
+            Phase::Fetching => Err("The cart is on its way to collect the crate.".into()),
             Phase::HoldingAtDestination => Err("Already holding.".into()),
             Phase::HandsRelease | Phase::Returning | Phase::Done => Err("Already delivered.".into()),
         }

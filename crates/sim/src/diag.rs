@@ -265,6 +265,13 @@ impl World {
     pub fn money_total(&self) -> i64 {
         self.shops.iter().map(|s| s.till_p).sum::<i64>()
             + self.households.iter().map(|h| h.cash_p).sum::<i64>()
+            + self
+                .finance
+                .businesses
+                .iter()
+                .map(|b| b.cash_p)
+                .sum::<i64>()
+            + self.finance.parish.cash_p
     }
 
     /// Returns every violated invariant (empty = healthy).
@@ -323,6 +330,44 @@ impl World {
         }
         if bal.get(&Account::DepotStock).copied().unwrap_or(0) != self.depot_stock {
             v.push("depot stock disagrees with ledger".into());
+        }
+        for b in &self.finance.businesses {
+            if bal.get(&Account::Business(b.id)).copied().unwrap_or(0) != b.cash_p {
+                v.push(format!("{} account disagrees with ledger", b.id));
+            }
+        }
+        if bal.get(&Account::Parish).copied().unwrap_or(0) != self.finance.parish.cash_p {
+            v.push("parish account disagrees with ledger".into());
+        }
+        for s in &self.shops {
+            if bal.get(&Account::ShopTill(s.id)).copied().unwrap_or(0) != s.till_p {
+                v.push(format!("{} till disagrees with ledger", s.id));
+            }
+        }
+        // Nobody holds two jobs.
+        let mut holders: Vec<ResidentId> = self.jobs.iter().filter_map(|j| j.holder).collect();
+        let n = holders.len();
+        holders.sort();
+        holders.dedup();
+        if holders.len() != n {
+            v.push("a resident holds more than one job".into());
+        }
+        // Each order that arrived is one crate: bought, carried and paid once.
+        for o in &self.finance.orders {
+            let Some(sid) = o.shipment else { continue };
+            let sh = &self.shipments[sid.index()];
+            if sh.shop != o.shop || self.payloads[sh.payload.index()].units != o.bought {
+                v.push(format!("{} does not match {sid}", o.id));
+            }
+            let count = |reason: &str| {
+                self.ledger
+                    .iter()
+                    .filter(|e| e.reference == Some(sid) && e.reason == reason)
+                    .count()
+            };
+            if count("wholesale purchase") != 1 || count("regional wholesale delivery") != 1 {
+                v.push(format!("{sid} was not bought exactly once"));
+            }
         }
         for h in &self.households {
             if bal.get(&Account::Household(h.id)).copied().unwrap_or(0) != h.cash_p {

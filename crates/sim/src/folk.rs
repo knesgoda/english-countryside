@@ -175,6 +175,7 @@ impl World {
         let to = self.places[act.dest.index()].node;
         match self.walk_route(from, to) {
             Ok(route) => {
+                self.clock_off(rid, here);
                 let dur = (route.length_mm + WALK_MM_PER_TICK - 1) / WALK_MM_PER_TICK;
                 let trip = Trip {
                     from: here,
@@ -288,6 +289,7 @@ impl World {
         }
         let place = self.place(trip.to).clone();
         let tod = time_of_day(tick);
+        self.clock_on(rid, trip.to);
         match trip.purpose {
             Purpose::Work => {
                 let r = &self.residents[rid.index()];
@@ -332,6 +334,18 @@ impl World {
         }
         if trip.purpose == Purpose::Shopping {
             self.purchase(rid, trip.to, seq);
+        } else if self.finance.enabled
+            && trip.purpose == Purpose::Work
+            && place.kind == PlaceKind::Shop
+            && self.households[self.resident(rid).household.index()].shop_list > 0
+        {
+            // Shop staff take the household's groceries from their own shop.
+            self.purchase(rid, trip.to, seq);
+        }
+        if trip.purpose == Purpose::Leisure && place.kind == PlaceKind::Pub {
+            if let Some(note) = self.pub_round(rid, trip.to) {
+                self.residents[rid.index()].last_note = note;
+            }
         }
         if self.residents[rid.index()].plan_day == 0 {
             // Just moved in: the household plans the rest of today.
@@ -359,14 +373,30 @@ impl World {
         };
         let tod = time_of_day(self.tick);
         let shop = &self.shops[si];
-        let fail = if tod < shop.opens || tod >= shop.closes {
+        let econ = self.finance.enabled;
+        // Staff can serve themselves outside opening hours.
+        let staff = econ
+            && self
+                .resident(rid)
+                .job
+                .is_some_and(|j| self.jobs[j.index()].place == place);
+        let fail = if !staff && (tod < shop.opens || tod >= shop.closes) {
             Some("shop closed".to_string())
+        } else if econ && !staff && !self.jobs_at(place).is_empty() && !self.staffed_now(place) {
+            Some("no one behind the counter".to_string())
         } else if shop.shelf_units == 0 {
-            Some("shelf empty".to_string())
+            Some(if econ {
+                format!("shelf empty: {}", self.shortage_reason(sid))
+            } else {
+                "shelf empty".to_string()
+            })
         } else {
             None
         };
         if let Some(reason) = fail {
+            if econ {
+                self.book_turned_away(place);
+            }
             let s = &mut self.shops[si];
             s.unmet_visits += 1;
             s.last_unmet = Some((self.tick, reason.clone()));
@@ -416,6 +446,7 @@ impl World {
             "retail sale",
             None,
         );
+        self.book_sale(sid, hid, qty, price);
         let note = format!("bought {qty} at {}", self.shops[si].name);
         self.log(format!("{rid} {note}"));
         self.residents[rid.index()].last_note = note;

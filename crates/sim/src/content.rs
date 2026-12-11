@@ -160,8 +160,8 @@ pub fn catalogue() -> Vec<BuildingDef> {
                 JobDef {
                     unit: 0,
                     title: "Shopkeeper",
-                    start: hm(7, 15),
-                    end: hm(18, 0),
+                    start: hm(7, 0),
+                    end: hm(19, 0),
                     days: MON_SAT,
                 },
                 JobDef {
@@ -172,7 +172,7 @@ pub fn catalogue() -> Vec<BuildingDef> {
                     days: MON_SAT,
                 },
             ],
-            opening_stock: 20,
+            opening_stock: 40,
         },
         BuildingDef {
             id: "ec.pub",
@@ -392,15 +392,72 @@ pub fn catalogue() -> Vec<BuildingDef> {
             jobs: vec![JobDef {
                 unit: 0,
                 title: "Shopkeeper",
-                start: hm(7, 15),
-                end: hm(18, 0),
+                start: hm(7, 0),
+                end: hm(19, 0),
                 days: MON_SAT,
             }],
-            opening_stock: 20,
+            opening_stock: 40,
+        },
+        BuildingDef {
+            id: "ec.yard",
+            name: "Carrier's yard",
+            width_mm: 12_000,
+            depth_mm: 14_000,
+            units: vec![UnitDef {
+                floor: 0,
+                usage: UnitUse::Workplace,
+                label: "Carrier's yard",
+                place: PlaceKind::Depot,
+                capacity: 0,
+            }],
+            // One wide gate that carts and people both use.
+            accesses: vec![AccessDef {
+                kind: AccessKind::Service,
+                unit: 0,
+                x: 0,
+                y: 0,
+                floor: 0,
+                label: "yard gate",
+            }],
+            jobs: vec![JobDef {
+                unit: 0,
+                title: "Carter",
+                start: hm(6, 30),
+                end: hm(15, 30),
+                days: MON_SAT,
+            }],
+            opening_stock: 0,
         },
     ]
 }
 
+/// Hourly wage for an employed (not proprietor) job, in pence. Provisional
+/// calibration: UK National Living Wage 2026 for most work, an apprentice
+/// rate, and a teacher's salary spread over the hours in school.
+pub fn wage_rate_p(title: &str) -> i64 {
+    match title {
+        "Apprentice joiner" => 800,
+        "Teacher" => 1_900,
+        _ => 1_271,
+    }
+}
+
+/// Weekly rent for a dwelling of this household size limit, in pence.
+pub fn rent_p(capacity: u32) -> i64 {
+    3_000 + 1_500 * capacity as i64
+}
+
+/// The catalogue, built once. Content is fixed for the life of the program.
+pub fn catalogue_ref() -> &'static [BuildingDef] {
+    static CAT: std::sync::OnceLock<Vec<BuildingDef>> = std::sync::OnceLock::new();
+    CAT.get_or_init(catalogue)
+}
+
+/// A building definition by id, without copying it.
+pub fn find_ref(id: &str) -> Option<&'static BuildingDef> {
+    catalogue_ref().iter().find(|d| d.id == id)
+}
+
 pub fn find(id: &str) -> Option<BuildingDef> {
-    catalogue().into_iter().find(|d| d.id == id)
+    find_ref(id).cloned()
 }

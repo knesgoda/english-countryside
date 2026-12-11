@@ -119,6 +119,9 @@ pub enum Phase {
     HoldingAtDestination,
     Returning,
     Done,
+    /// The empty cart is on its way from its yard to collect the crate where
+    /// it waits (a regional consignment at the county road).
+    Fetching,
 }
 persist_unit_enum!(Phase {
     Scheduled = 0,
@@ -135,6 +138,7 @@ persist_unit_enum!(Phase {
     HoldingAtDestination = 11,
     Returning = 12,
     Done = 13,
+    Fetching = 14,
 });
 
 impl Phase {
@@ -181,6 +185,7 @@ impl Phase {
             Phase::HoldingAtDestination => "holding at destination",
             Phase::Returning => "returning",
             Phase::Done => "done",
+            Phase::Fetching => "fetching from the regional road",
         }
     }
 }
@@ -189,6 +194,8 @@ impl Phase {
 pub struct Shipment {
     pub id: ShipmentId,
     pub shop: ShopId,
+    /// Where the crate waits to be collected. Usually the cart's own depot;
+    /// for regional consignments, the county road.
     pub depot: PlaceId,
     pub payload: PayloadId,
     pub cart: CartId,

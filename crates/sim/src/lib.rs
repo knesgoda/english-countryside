@@ -7,6 +7,7 @@ pub mod construction;
 pub mod content;
 pub mod daily;
 pub mod diag;
+pub mod economy;
 pub mod fixture;
 pub mod folk;
 pub mod geo;
@@ -15,6 +16,7 @@ pub mod model;
 pub mod persist;
 pub mod settlement;
 pub mod t05;
+pub mod t07;
 pub mod town;
 pub mod world;
 
