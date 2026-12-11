@@ -19,7 +19,7 @@ use crate::t09c::{farm_world, FarmWorld};
 use crate::weather::Sky;
 use crate::world::{Command, World};
 use ec_sim_core::ids::*;
-use ec_sim_core::time::{at, day_of, fmt_clock, TICKS_PER_DAY, TICKS_PER_HOUR, TICKS_PER_MINUTE};
+use ec_sim_core::time::{at, day_of, TICKS_PER_DAY, TICKS_PER_HOUR, TICKS_PER_MINUTE};
 use ec_sim_core::{PosMm, Tick};
 use ec_sim_folk::life::{birthday_label, day_of_year, YEAR_DAYS};
 use std::collections::BTreeMap;
@@ -66,11 +66,7 @@ fn money(p: i64) -> String {
 
 /// "Autumn day 2 07:04"
 pub fn day_time(t: Tick) -> String {
-    format!(
-        "{} {}",
-        birthday_label(day_of_year(day_of(t))),
-        fmt_clock(t)
-    )
+    crate::farm::when(t)
 }
 
 /// Brookside's farm with Home Close; Brook Piece and Home Close put down
@@ -1416,7 +1412,7 @@ pub fn markdown(rep: &T09dReport, build: &str, wall: &str) -> String {
         md.push_str(x);
         md.push('\n');
     }
-    md.push_str("\n## The flock's money\n\n| What | Pence in (out) |\n|---|---|\n");
+    md.push_str("\n## The flock's money\n\n| What | In (out) |\n|---|---|\n");
     for x in &rep.money {
         md.push_str(x);
         md.push('\n');
