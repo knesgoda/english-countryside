@@ -2,8 +2,8 @@
 
 - Fixture: the T-31 street (t31-vehicle-contact), with a family of three, a neighbour's car and a section of road that can be closed
 - Seed: 0xEC0000310001
-- Build: ec_headless 0.1.0 (630b348, release, linux x86_64)
-- Wall time: 1.02s
+- Build: ec_headless 0.1.0 (4251e7f, release, linux x86_64)
+- Wall time: 1.12s
 - Outcomes are scripted per scenario (fixture hook); the drawn outcome is checked against the curves separately
 
 Set-ups: the driver sets off at Day 1 04:30:00; Robin steps out at the cottage at -240 m at Day 1 04:30:31 (the car reaches their door at Day 1 04:30:34); the family at -100 m step out at Day 1 04:30:42; the dog at Day 1 04:30:38; the road at 200 m is closed for 30 min in the works scenario.
@@ -28,8 +28,8 @@ Set-ups: the driver sets off at Day 1 04:30:00; Robin steps out at the cottage a
 | PASS | A dog killed: the police come, its people are told, and the dog is gone | asked for [Police]; police at the scene 30 min; the household was told |
 | PASS | Three hurt at once: three ambulances asked for, two in the county; the third waits, says why, and is sent when one comes free | 3 ambulance(s) asked; sent at Day 1 04:31:44, Day 1 04:31:44, Day 1 05:42:06; there after 16:40, 16:39, 87:02 min; 3 admitted, 3 home again |
 | PASS | Road closed: the ambulance waits at the edge of the village, says why, and comes in once the road opens | held Day 1 04:47:33; road open again Day 1 05:01:01; arrived Day 1 05:01:52 |
-| PASS | A second at a time or one jump per stage: the same world (serious injury, 12 days) | a39a955b5045955b / a39a955b5045955b |
-| PASS | Saved and loaded while the ambulance is on its way and again in hospital: the same world | a39a955b5045955b / a39a955b5045955b |
+| PASS | A second at a time or one jump per stage: the same world (serious injury, 12 days) | 9ab4356f71e2046c / 9ab4356f71e2046c |
+| PASS | Saved and loaded while the ambulance is on its way and again in hospital: the same world | 9ab4356f71e2046c / 9ab4356f71e2046c |
 | PASS | Harm off: the same contact is recorded as at G1, and nothing more happens | 1 contact(s), 0 case(s), no emergency record in the save |
 | PASS | The odds of serious injury and of death follow the published curves (Tefft 2011, AAA Foundation) | serious 16 mph 9%, serious 23 mph 24%, serious 31 mph 49%, serious 39 mph 74%, serious 46 mph 89%, killed 23 mph 9%, killed 32 mph 24%, killed 42 mph 49%, killed 50 mph 75%, killed 58 mph 89% (at most 4 per thousand off) |
 | PASS | Age raises the odds: hit at 25 mph at 70 is like 35 mph at 30 | 70 at 25 mph: serious 62%, killed 32%; 30 at 35 mph: serious 62%, killed 32% |
@@ -72,7 +72,7 @@ CASE-0000 04:30 Jo Driver's car on Road 1: Robin North 2 (minor injury); Ambulan
 The same step-out and a serious injury: ambulance and police, hospital, home again.
 
 ```
-CASE-0000 04:30 Jo Driver's car on Road 1: Robin North 2 (serious injury); Ambulance 1 after 16 min, Police car after 15 min; cleared 05:32
+CASE-0000 04:30 Jo Driver's car on Road 1: Robin North 2 (serious injury); Ambulance 1 after 16 min, Police car after 15 min; cleared 05:32; police: no further action
   Day 1 04:30:34 Jo Driver's car stopped after the collision
   Day 1 04:30:34 Robin North 2 hit by Jo Driver's car at 29 mph: serious injury
   Day 1 04:31:33 999 call by Jo Driver, asking for an ambulance and the police
@@ -82,6 +82,8 @@ CASE-0000 04:30 Jo Driver's car on Road 1: Robin North 2 (serious injury); Ambul
   Day 1 04:48:24 Ambulance 1 arrived, 16 min after the call
   Day 1 05:13:24 Ambulance 1 took Robin North 2 to hospital in the towns
   Day 1 05:27:16 Robin North 2 admitted to hospital until Day 11 10:00
+  Day 1 05:32:24 the police found: Robin North 2 stepped into the road without looking 7 m ahead; Jo Driver was within the limit (29 mph) and needed 26 m to stop: it could not be avoided
+  Day 1 05:32:24 no further action against Jo Driver
   Day 1 05:32:24 the police finished at the scene
   Day 1 05:32:24 scene cleared; Jo Driver's car drove on
   Day 11 10:00:00 Robin North 2 is ready to come home
@@ -94,7 +96,7 @@ CASE-0000 04:30 Jo Driver's car on Road 1: Robin North 2 (serious injury); Ambul
 A parent steps out with no time to stop and is killed.
 
 ```
-CASE-0000 04:30 Jo Driver's car on Road 1: Sam Fairley (killed); Ambulance 1 after 16 min, Police car after 15 min; cleared 06:17
+CASE-0000 04:30 Jo Driver's car on Road 1: Sam Fairley (killed); Ambulance 1 after 16 min, Police car after 15 min; cleared 06:17; police: no further action
   Day 1 04:30:45 Jo Driver's car stopped after the collision
   Day 1 04:30:45 Sam Fairley hit by Jo Driver's car at 29 mph: killed
   Day 1 04:31:44 999 call by Jo Driver, asking for an ambulance and the police
@@ -103,6 +105,8 @@ CASE-0000 04:30 Jo Driver's car on Road 1: Sam Fairley (killed); Ambulance 1 aft
   Day 1 04:47:25 Police car arrived, 15 min after the call
   Day 1 04:48:24 Ambulance 1 arrived, 16 min after the call
   Day 1 04:58:24 Ambulance 1's crew confirmed that Sam Fairley had died
+  Day 1 06:17:25 the police found: Sam Fairley stepped into the road without looking 4 m ahead; Jo Driver was within the limit (29 mph) and needed 26 m to stop: it could not be avoided
+  Day 1 06:17:25 no further action against Jo Driver
   Day 1 06:17:25 the police finished at the scene
   Day 1 06:17:25 scene cleared; Jo Driver's car drove on
 ```
@@ -131,12 +135,14 @@ CASE-0000 04:30 Jo Driver's car on Road 1: Nell the dog (serious injury); Animal
 The same, and the dog is killed.
 
 ```
-CASE-0000 04:30 Jo Driver's car on Road 1: Nell the dog (killed); Police car after 15 min; cleared 05:17
+CASE-0000 04:30 Jo Driver's car on Road 1: Nell the dog (killed); Police car after 15 min; cleared 05:17; police: no further action
   Day 1 04:30:40 Jo Driver's car stopped after the collision
   Day 1 04:30:40 Nell the dog hit by Jo Driver's car at 29 mph: killed
   Day 1 04:31:39 999 call by Jo Driver, asking for the police
   Day 1 04:31:39 Police car sent from the towns
   Day 1 04:47:24 Police car arrived, 15 min after the call
+  Day 1 05:17:24 the police found: Nell the dog got out into the road 9 m ahead; Jo Driver was within the limit (29 mph) and needed 26 m to stop: it could not be avoided
+  Day 1 05:17:24 no further action against Jo Driver
   Day 1 05:17:24 the police finished at the scene
   Day 1 05:17:24 scene cleared; Jo Driver's car drove on
 ```
@@ -146,7 +152,7 @@ CASE-0000 04:30 Jo Driver's car on Road 1: Nell the dog (killed); Police car aft
 The family of three step out together and all three are badly hurt; the county has two ambulances.
 
 ```
-CASE-0000 04:30 Jo Driver's car on Road 1: Sam Fairley (serious injury), Alex Fairley (serious injury), Poppy Fairley (serious injury); Ambulance 1 after 16 min, Ambulance 2 after 16 min, Ambulance 2 after 87 min, Police car after 15 min; cleared 06:24
+CASE-0000 04:30 Jo Driver's car on Road 1: Sam Fairley (serious injury), Alex Fairley (serious injury), Poppy Fairley (serious injury); Ambulance 1 after 16 min, Ambulance 2 after 16 min, Ambulance 2 after 87 min, Police car after 15 min; cleared 06:24; police: no further action
   Day 1 04:30:45 Jo Driver's car stopped after the collision
   Day 1 04:30:45 Sam Fairley hit by Jo Driver's car at 29 mph: serious injury
   Day 1 04:30:45 Alex Fairley hit by Jo Driver's car at 29 mph: serious injury
@@ -167,6 +173,8 @@ CASE-0000 04:30 Jo Driver's car on Road 1: Sam Fairley (serious injury), Alex Fa
   Day 1 05:42:06 Ambulance 2 sent from the towns
   Day 1 05:58:46 Ambulance 2 arrived, 87 min after the call
   Day 1 06:23:46 Ambulance 2 took Poppy Fairley to hospital in the towns
+  Day 1 06:24:25 the police found: Poppy Fairley stepped into the road without looking 3 m ahead; Jo Driver was within the limit (29 mph) and needed 26 m to stop: it could not be avoided
+  Day 1 06:24:25 no further action against Jo Driver
   Day 1 06:24:25 the police finished at the scene
   Day 1 06:24:25 scene cleared; Jo Driver's car drove on
   Day 1 06:37:28 Poppy Fairley admitted to hospital until Day 5 10:00

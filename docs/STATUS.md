@@ -1,5 +1,25 @@
 # Status
 
+## Section 15: who was at fault, arrest and the seized car (SYS-27 COL-04, T-31 G2 part 2): in review
+
+Branch `sys27/accountability`. Design, numbers, limits and evidence: `docs/sections/sys27_accountability.md`.
+
+1. Evidence is taken at the moment of impact: the car's speed and the limit, braking, and how far away
+   it was when the person or dog stepped out.
+2. The police decide when they finish at the scene: too fast (and from the limit it would have
+   stopped), not looking (no braking with room to stop), speeding that did not cause it, or
+   unavoidable. Rules are fictional data in the save.
+3. A driver at fault when someone is killed is arrested, held in custody in the towns for 8 to 20 hours,
+   released under investigation and driven home. Their car is seized: a recovery truck takes it to the
+   police compound and brings it back 7 to 14 days later; meanwhile nobody can drive it.
+4. A serious injury or a dog killed by a driver at fault, or speeding that did not cause it: reported,
+   not arrested. Unavoidable: no further action.
+5. `ec_headless t31g2b`: 14 of 14 across five scenarios plus splits and saves. 3 new tests. Part 1 still
+   23 of 23; every report with harm off is unchanged.
+
+Not yet: red-light and zebra faults (drivers always obey them), courts, rerouting round a scene, mutual
+aid, buses or taxis home from custody.
+
 ## Section 14: what a collision does, and the emergency services (SYS-27 COL-02/03, T-31 G2 part 1): merged to main (PR #15)
 
 Branch `sys27/emergency`. Design, numbers, limits and evidence: `docs/sections/sys27_emergency.md`.
