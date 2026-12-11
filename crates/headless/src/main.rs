@@ -58,6 +58,7 @@ fn main() -> ExitCode {
         Some("acceptance") => acceptance_cmd(&out),
         Some("t05") => t05_cmd(&out),
         Some("t07") => t07_cmd(&out),
+        Some("t30") => t30_cmd(&out),
         Some("life") => {
             let years: u64 = arg(&args, "--years")
                 .and_then(|d| d.parse().ok())
@@ -79,7 +80,7 @@ fn main() -> ExitCode {
             ladder_cmd(&out, &sizes)
         }
         _ => {
-            eprintln!("usage: ec-headless acceptance | t05 | t07 | life [--years N] | bench [--days N] | ladder [--sizes A,B] [--out DIR]");
+            eprintln!("usage: ec-headless acceptance | t05 | t07 | t30 | life [--years N] | bench [--days N] | ladder [--sizes A,B] [--out DIR]");
             ExitCode::from(2)
         }
     }
@@ -173,6 +174,27 @@ fn t05_cmd(out: &Path) -> ExitCode {
     print!("{md}");
     println!("\nWrote {}/t05_report.md", out.display());
     if rep.all_pass() {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
+}
+
+fn t30_cmd(out: &Path) -> ExitCode {
+    use ec_sim::t30;
+    let t0 = Instant::now();
+    let rep = t30::report(t30::T30_SEED);
+    let wall = format!("{:.2?}", t0.elapsed());
+    let md = t30::markdown(&rep, &build_id(), &wall);
+    let path = out.join("t30_report.md");
+    fs::write(&path, &md).expect("write T-30 report");
+    let pass = rep.checks.iter().filter(|c| c.pass).count();
+    println!(
+        "T-30 G2: {pass} of {} checks pass\nWrote {}",
+        rep.checks.len(),
+        path.display()
+    );
+    if pass == rep.checks.len() {
         ExitCode::SUCCESS
     } else {
         ExitCode::FAILURE

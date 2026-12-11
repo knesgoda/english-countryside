@@ -20,6 +20,7 @@ pub mod persist;
 pub mod settlement;
 pub mod t05;
 pub mod t07;
+pub mod t30;
 pub mod town;
 pub mod traffic;
 pub mod transport;

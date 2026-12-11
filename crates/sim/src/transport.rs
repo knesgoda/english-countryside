@@ -236,7 +236,7 @@ impl World {
     }
 
     /// A household buys a used car from savings; it is parked at home.
-    fn buy_car(&mut self, h: HouseholdId, home: PlaceId) -> VehicleId {
+    pub(crate) fn buy_car(&mut self, h: HouseholdId, home: PlaceId) -> VehicleId {
         let id = VehicleId(self.transport.vehicles.len() as u32);
         let day = self.tick / TICKS_PER_DAY + 1;
         self.move_money(
