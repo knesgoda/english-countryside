@@ -1,6 +1,6 @@
 # Status
 
-## Section 5: villagers' lifecycle (SYS-08 continued): in review
+## Section 5: villagers' lifecycle (SYS-08 continued): merged to main (PR #5)
 
 Branch `sys08/lifecycle`. Design, rates and evidence: `docs/sections/sys08_lifecycle.md`.
 
