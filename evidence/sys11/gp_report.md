@@ -1,8 +1,8 @@
 # SYS-11: a doctors' surgery, four weeks watched minute by minute
 
 - Fixture: sys11-gp-surgery v1 on g1-paired-worlds v1 (village seed 0xEC0000220001, dense district seed 0xEC0000220002)
-- Build: ec_headless 0.1.0 (c4d9420, release, linux x86_64)
-- Wall time: 5.08s
+- Build: ec_headless 0.1.0 (a2a2f42, release, linux x86_64)
+- Wall time: 4.69s
 - Checks: 22 of 22 pass
 
 GP visits are turned on and a surgery placed on the street by the bus stop at midnight before an ordinary weekday (both journaled commands). People need to see a GP now and then (a chance each day by age, about 3 to 9 times a year). The receptionist books each request at 08:05 on weekdays into the first ten-minute slot from the next day that fits the patient's day; the appointment goes into the household's plan; at the slot the patient must be in the surgery, and so must the GP. The report reads the world itself every minute and compares.
@@ -36,10 +36,10 @@ GP visits are turned on and a surgery placed on the street by the bus stop at mi
 
 | Run | People | Asked | Seen here | Seen in the towns | Missed | Given up | Median wait | Wall |
 |---|---|---|---|---|---|---|---|---|
-| Village with a surgery | 88 | 24 | 22 | 0 | 0 | 0 | 1.2 days | 79 ms |
-| Village without a surgery | 88 | 24 | 0 | 19 | 1 | 1 | 1.3 days | 26 ms |
-| Village surgery with no staff for a week | 88 | 24 | 22 | 0 | 0 | 0 | 1.6 days | 30 ms |
-| Dense district with one surgery | 3241 | 919 | 523 | 0 | 0 | 0 | 5.3 days | 4518 ms |
+| Village with a surgery | 88 | 24 | 22 | 0 | 0 | 0 | 1.2 days | 89 ms |
+| Village without a surgery | 88 | 24 | 0 | 19 | 1 | 1 | 1.3 days | 28 ms |
+| Village surgery with no staff for a week | 88 | 24 | 22 | 0 | 0 | 0 | 1.6 days | 29 ms |
+| Dense district with one surgery | 3241 | 919 | 523 | 0 | 0 | 0 | 5.3 days | 4119 ms |
 
 ## One patient's day, as the report saw it
 

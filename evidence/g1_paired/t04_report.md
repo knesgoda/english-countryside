@@ -1,8 +1,8 @@
 # T-04 G1: save, reload and replay with real people part way through a trip
 
 - Fixture: t04-mid-trip-replay v1 on g1-paired-worlds v1 (village seed 0xEC0000220001, dense district seed 0xEC0000220002)
-- Build: ec_headless 0.1.0 (c4d9420, release, linux x86_64)
-- Wall time: 6.00s
+- Build: ec_headless 0.1.0 (a2a2f42, release, linux x86_64)
+- Wall time: 5.88s
 - Checks: 7 of 7 pass
 
 In each of the paired worlds (the village and the dense district, see the T-22 report), the first person caught on the stairs, walking along the street and riding the bus to the towns; and, since nobody in a young town can afford a car, the first commuter driving to the towns in the lifecycle village (150 homes, the `life` run) once a household there has bought one. At that second the world is saved and the save loaded, and the command journal is replayed on a blank map to the same second. The three copies run on side by side: the person must stand in the same place every second until they arrive, and at the end of the day the three worlds, every event since the save and the person's record (plan, itinerary, notes) must match.
