@@ -345,6 +345,9 @@ pub enum Stage {
     ToTowns,
     /// Handing over at the hospital or the vet.
     Handover,
+    /// One of the next county's, on its way back there when it has
+    /// finished (`crate::aid`).
+    ToBase,
 }
 persist_unit_enum!(Stage {
     Base = 0,
@@ -355,7 +358,8 @@ persist_unit_enum!(Stage {
     OnScene = 5,
     AtHome = 6,
     ToTowns = 7,
-    Handover = 8
+    Handover = 8,
+    ToBase = 9
 });
 
 /// Where a responder's current leg on the village roads goes.
@@ -1133,7 +1137,8 @@ impl World {
         let movers: Vec<MoverId> = self.traffic.movers.iter().map(|m| m.id).collect();
         let vehicle = self.emergency.cases[id.index()].vehicle;
         for m in movers {
-            if m != vehicle {
+            // Another way round if there is one, else stop short.
+            if m != vehicle && !self.scene_detour(m) {
                 self.scene_brake(m);
             }
         }
@@ -1261,6 +1266,14 @@ impl World {
         }
         if c.needs.iter().any(|n| n.state == NeedState::Waiting) {
             at(now + RETRY);
+        }
+        // The next county is asked on the minute.
+        for (k, n) in c.needs.iter().enumerate() {
+            if n.state == NeedState::Waiting {
+                if let Some(t) = self.aid_due(ci, k).filter(|t| *t > now) {
+                    at(t);
+                }
+            }
         }
         for x in &c.casualties {
             match x.state {
@@ -1401,7 +1414,17 @@ impl World {
                         self.send_responder(u, ci, k);
                         continue;
                     }
-                    None => self.busy_reason(service),
+                    // Every county vehicle busy: the next county, in time.
+                    None => match self.mutual_aid(ci, k) {
+                        Some(u) => {
+                            self.send_responder(u, ci, k);
+                            continue;
+                        }
+                        None => {
+                            let (why, detail) = self.busy_reason(service);
+                            (why, format!("{detail}{}", self.aid_detail(ci, k)))
+                        }
+                    },
                 },
             };
             let n = &mut self.emergency.cases[ci].needs[k];
@@ -1494,11 +1517,13 @@ impl World {
         });
     }
 
+    /// A county vehicle of service `s` free at base (never the next
+    /// county's: they are asked for only when a call has waited).
     pub(crate) fn free_responder(&self, s: Service) -> Option<ResponderId> {
         self.emergency
             .responders
             .iter()
-            .find(|r| r.service == s && r.phase == Stage::Base)
+            .find(|r| r.service == s && r.phase == Stage::Base && !self.is_aid(r.id))
             .map(|r| r.id)
     }
 
@@ -1507,7 +1532,7 @@ impl World {
             .emergency
             .responders
             .iter()
-            .filter(|r| r.service == s)
+            .filter(|r| r.service == s && !self.is_aid(r.id))
             .map(|r| format!("{} {}", r.name, self.responder_doing(r)))
             .collect();
         let n = busy.len();
@@ -2134,8 +2159,12 @@ impl World {
             .filter(|v| v.outcome != crate::police::Outcome::Open)
             .map(|v| format!("; police: {}", v.outcome.label()))
             .unwrap_or_default();
+        let round = self
+            .detour_line(c.id.index())
+            .map(|l| format!("; {l}"))
+            .unwrap_or_default();
         format!(
-            "{} {} {} on {}: {}; {}{}{police}",
+            "{} {} {} on {}: {}; {}{}{round}{police}",
             c.id,
             fmt_clock(c.at),
             c.by,
@@ -2190,6 +2219,9 @@ impl World {
             }
         }
         v.extend(self.police_lines());
+        if let Some(l) = self.aid_line() {
+            v.push(l);
+        }
         v
     }
 
@@ -2302,6 +2334,8 @@ impl World {
             ));
         }
         v.extend(self.police_violations());
+        v.extend(self.aid_violations());
+        v.extend(self.detour_violations());
         v
     }
 }

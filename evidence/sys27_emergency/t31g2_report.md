@@ -2,8 +2,8 @@
 
 - Fixture: the T-31 street (t31-vehicle-contact), with a family of three, a neighbour's car and a section of road that can be closed
 - Seed: 0xEC0000310001
-- Build: ec_headless 0.1.0 (4251e7f, release, linux x86_64)
-- Wall time: 1.12s
+- Build: ec_headless 0.1.0 (63aa00b, release, linux x86_64)
+- Wall time: 1.21s
 - Outcomes are scripted per scenario (fixture hook); the drawn outcome is checked against the curves separately
 
 Set-ups: the driver sets off at Day 1 04:30:00; Robin steps out at the cottage at -240 m at Day 1 04:30:31 (the car reaches their door at Day 1 04:30:34); the family at -100 m step out at Day 1 04:30:42; the dog at Day 1 04:30:38; the road at 200 m is closed for 30 min in the works scenario.
@@ -26,7 +26,7 @@ Set-ups: the driver sets off at Day 1 04:30:00; Robin steps out at the cottage a
 | PASS | The ambulance confirms the death and takes nobody to hospital; the police stay 90 minutes; then the scene clears | police at the scene 90 min; cleared Day 1 06:17:25; no body left in the road |
 | PASS | A dog hurt: the animal rescue van takes it to the vet, its people are told, and it comes home | asked for [AnimalRescue]; at Day 1 16:30:38: At the vet in the towns until Day 4 10:00 (serious injury, hit on Road 1); at the end at home |
 | PASS | A dog killed: the police come, its people are told, and the dog is gone | asked for [Police]; police at the scene 30 min; the household was told |
-| PASS | Three hurt at once: three ambulances asked for, two in the county; the third waits, says why, and is sent when one comes free | 3 ambulance(s) asked; sent at Day 1 04:31:44, Day 1 04:31:44, Day 1 05:42:06; there after 16:40, 16:39, 87:02 min; 3 admitted, 3 home again |
+| PASS | Three hurt at once: three ambulances asked for, two in the county; the third waits and says why, and after 10 minutes the next county sends one | 3 ambulance(s) asked; sent at Day 1 04:31:44, Day 1 04:31:44, Day 1 04:41:44; there after 16:40, 16:39, 38:39 min; 3 admitted, 3 home again |
 | PASS | Road closed: the ambulance waits at the edge of the village, says why, and comes in once the road opens | held Day 1 04:47:33; road open again Day 1 05:01:01; arrived Day 1 05:01:52 |
 | PASS | A second at a time or one jump per stage: the same world (serious injury, 12 days) | 9ab4356f71e2046c / 9ab4356f71e2046c |
 | PASS | Saved and loaded while the ambulance is on its way and again in hospital: the same world | 9ab4356f71e2046c / 9ab4356f71e2046c |
@@ -152,7 +152,7 @@ CASE-0000 04:30 Jo Driver's car on Road 1: Nell the dog (killed); Police car aft
 The family of three step out together and all three are badly hurt; the county has two ambulances.
 
 ```
-CASE-0000 04:30 Jo Driver's car on Road 1: Sam Fairley (serious injury), Alex Fairley (serious injury), Poppy Fairley (serious injury); Ambulance 1 after 16 min, Ambulance 2 after 16 min, Ambulance 2 after 87 min, Police car after 15 min; cleared 06:24; police: no further action
+CASE-0000 04:30 Jo Driver's car on Road 1: Sam Fairley (serious injury), Alex Fairley (serious injury), Poppy Fairley (serious injury); Ambulance 1 after 16 min, Ambulance 2 after 16 min, Ambulance 3 (next county) after 38 min, Police car after 15 min; cleared 05:35; police: no further action
   Day 1 04:30:45 Jo Driver's car stopped after the collision
   Day 1 04:30:45 Sam Fairley hit by Jo Driver's car at 29 mph: serious injury
   Day 1 04:30:45 Alex Fairley hit by Jo Driver's car at 29 mph: serious injury
@@ -160,24 +160,25 @@ CASE-0000 04:30 Jo Driver's car on Road 1: Sam Fairley (serious injury), Alex Fa
   Day 1 04:31:44 999 call by Jo Driver, asking for 3 ambulances and the police
   Day 1 04:31:44 Ambulance 1 sent from the towns
   Day 1 04:31:44 Ambulance 2 sent from the towns
-  Day 1 04:31:44 an ambulance must wait: both in the county are busy (Ambulance 1 getting ready to go out (a call to CASE-0000); Ambulance 2 getting ready to go out (a call to CASE-0000))
+  Day 1 04:31:44 an ambulance must wait: both in the county are busy (Ambulance 1 getting ready to go out (a call to CASE-0000); Ambulance 2 getting ready to go out (a call to CASE-0000)); the next county is asked at Day 1 04:41 if none is free
   Day 1 04:31:44 Police car sent from the towns
+  Day 1 04:41:44 no ambulance free in the county: the next county asked for help
+  Day 1 04:41:44 Ambulance 3 (next county) sent from the next county
   Day 1 04:47:25 Police car arrived, 15 min after the call
   Day 1 04:48:23 Ambulance 2 arrived, 16 min after the call
   Day 1 04:48:24 Ambulance 1 arrived, 16 min after the call
+  Day 1 05:10:23 Ambulance 3 (next county) arrived, 38 min after the call
   Day 1 05:13:23 Ambulance 2 took Alex Fairley to hospital in the towns
   Day 1 05:13:24 Ambulance 1 took Sam Fairley to hospital in the towns
   Day 1 05:27:06 Alex Fairley admitted to hospital until Day 7 10:00
   Day 1 05:27:06 Sam Fairley admitted to hospital until Day 11 10:00
   Day 1 05:32:25 the police stay with Poppy Fairley until an ambulance comes
-  Day 1 05:42:06 Ambulance 2 sent from the towns
-  Day 1 05:58:46 Ambulance 2 arrived, 87 min after the call
-  Day 1 06:23:46 Ambulance 2 took Poppy Fairley to hospital in the towns
-  Day 1 06:24:25 the police found: Poppy Fairley stepped into the road without looking 3 m ahead; Jo Driver was within the limit (29 mph) and needed 26 m to stop: it could not be avoided
-  Day 1 06:24:25 no further action against Jo Driver
-  Day 1 06:24:25 the police finished at the scene
-  Day 1 06:24:25 scene cleared; Jo Driver's car drove on
-  Day 1 06:37:28 Poppy Fairley admitted to hospital until Day 5 10:00
+  Day 1 05:35:23 Ambulance 3 (next county) took Poppy Fairley to hospital in the towns
+  Day 1 05:35:25 the police found: Poppy Fairley stepped into the road without looking 3 m ahead; Jo Driver was within the limit (29 mph) and needed 26 m to stop: it could not be avoided
+  Day 1 05:35:25 no further action against Jo Driver
+  Day 1 05:35:25 the police finished at the scene
+  Day 1 05:35:25 scene cleared; Jo Driver's car drove on
+  Day 1 05:49:07 Poppy Fairley admitted to hospital until Day 5 10:00
   Day 5 10:00:00 Poppy Fairley is ready to come home
   Day 5 10:00:00 Ambulance 1 collecting Poppy Fairley to bring them home
   Day 5 10:45:39 Poppy Fairley brought home

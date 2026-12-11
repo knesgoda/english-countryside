@@ -48,7 +48,7 @@ fn m(x: i64, y: i64) -> PosMm {
     PosMm::new(x * 1000, y * 1000, 0)
 }
 
-fn road(w: &mut World, a: (i64, i64), b: (i64, i64), kind: EdgeKind, raised: bool) {
+pub(crate) fn road(w: &mut World, a: (i64, i64), b: (i64, i64), kind: EdgeKind, raised: bool) {
     w.submit(Command::BuildRoad {
         a: m(a.0, a.1),
         b: m(b.0, b.1),

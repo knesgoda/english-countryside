@@ -67,6 +67,7 @@ fn main() -> ExitCode {
         Some("t31") => t31_cmd(&out),
         Some("t31g2") => t31g2_cmd(&out),
         Some("t31g2b") => t31g2b_cmd(&out),
+        Some("t31g2c") => t31g2c_cmd(&out),
         Some("t22") => t22_cmd(&out),
         Some("t11") => t11_cmd(&out),
         Some("t28") => t28_cmd(&out),
@@ -93,7 +94,7 @@ fn main() -> ExitCode {
             ladder_cmd(&out, &sizes)
         }
         _ => {
-            eprintln!("usage: ec-headless acceptance | t04 | t05 | t07 | t11 | t22 | t28 | gp | t30 | t31 | t31g2 | t31g2b | life [--years N] | bench [--days N] | ladder [--sizes A,B] [--out DIR]");
+            eprintln!("usage: ec-headless acceptance | t04 | t05 | t07 | t11 | t22 | t28 | gp | t30 | t31 | t31g2 | t31g2b | t31g2c | life [--years N] | bench [--days N] | ladder [--sizes A,B] [--out DIR]");
             ExitCode::from(2)
         }
     }
@@ -389,6 +390,29 @@ fn t31g2b_cmd(out: &Path) -> ExitCode {
     for (slug, _, save) in &rep.snaps {
         let p = out.join(format!("t31g2b_{slug}.ecsave"));
         fs::write(&p, save).expect("write T-31 G2 part 2 save");
+    }
+    for c in &rep.checks {
+        println!("{} {}", if c.pass { "PASS" } else { "FAIL" }, c.name);
+    }
+    if rep.checks.iter().all(|c| c.pass) {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
+}
+
+fn t31g2c_cmd(out: &Path) -> ExitCode {
+    use ec_sim::{t31g2, t31g2c};
+    let t0 = Instant::now();
+    let rep = t31g2c::report(t31g2::SEED);
+    let wall = format!("{:.2?}", t0.elapsed());
+    let md = t31g2c::markdown(&rep, &build_id(), &wall);
+    let path = out.join("t31g2c_report.md");
+    fs::write(&path, &md).expect("write T-31 G2 part 3 report");
+    println!("Wrote {}", path.display());
+    for (slug, _, save) in &rep.snaps {
+        let p = out.join(format!("t31g2c_{slug}.ecsave"));
+        fs::write(&p, save).expect("write T-31 G2 part 3 save");
     }
     for c in &rep.checks {
         println!("{} {}", if c.pass { "PASS" } else { "FAIL" }, c.name);

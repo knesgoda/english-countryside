@@ -6,7 +6,7 @@ household changes, unavailable-service recovery, save during an active dispatch,
 Section 10 (bodies, contact and the incident record), Section 5 (deaths in the lifecycle) and Section 13
 (the GP surgery's request, booking and reason model).
 
-Status: branch `sys27/emergency`, in review. Evidence: `evidence/sys27_emergency/t31g2_report.md` (23 of
+Status: merged to main (PR #15). Evidence: `evidence/sys27_emergency/t31g2_report.md` (23 of
 23) and its seven saves, `evidence/sys27_emergency_person_down.png`, `sys27_emergency_village_panel.png`,
 `sys27_emergency_dog_van.png`. Tests: `crates/sim/tests/emergency.rs` (7). Run it:
 `cargo run --release -p ec_headless -- t31g2`.
@@ -115,8 +115,9 @@ under blue lights; treatment 20 min (minor), 25 min (serious), 10 min (confirmin
 ## Limits (next sections)
 
 - Responders pass held traffic as if it pulls over; nothing is drawn for that.
-- A held queue may stand across a junction; nobody reroutes round the scene.
-- No mutual aid: when both ambulances are busy the third casualty waits (87 min in the report).
+- A held queue may stand across a junction. Drivers who can go round now do (Section 16).
+- When both ambulances were busy the third casualty waited (87 min). Since Section 16 the next county
+  sends one after 10 minutes (38 min in the report).
 - Children whose adults are in hospital count as looked after; no relative or carer is modelled yet.
 - Someone walking with a person who is hit stays with them, then carries on alone.
 - Responders obey junction controls like other traffic.

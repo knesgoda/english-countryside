@@ -1,6 +1,26 @@
 # Status
 
-## Section 15: who was at fault, arrest and the seized car (SYS-27 COL-04, T-31 G2 part 2): in review
+## Section 16: going round a collision, and help from the next county (SYS-27 COL-03, T-31 G2 part 3): in review
+
+Branch `sys27/diversions`. Design, numbers, limits and evidence: `docs/sections/sys27_diversions.md`.
+
+1. While a scene is open its road is blocked to traffic. Drivers who can still turn off before it, and
+   have another way, go round: when it happens, at each junction while it stays open, and a drive
+   planned meanwhile goes round from the start. Anyone with no other way waits behind the cordon.
+2. The ambulance, police, van and truck are never sent round (emergency access kept); buses keep to
+   their stops.
+3. When a 999 call has waited 10 minutes with every county ambulance (or the police car) busy, the
+   next county sends one: 25 minutes to the village, the scene, the towns, then 30 minutes back to its
+   own county. The county's own vehicles still go first and bring people home.
+4. Bug fixed from Section 14: a change to the roads while a crew was at a scene stopped the scene ever
+   clearing.
+5. `ec_headless t31g2c`: 10 of 10 (going round saves 35 min; the third ambulance 38 min instead of 87;
+   a second police call answered by the next county in 38 min). 3 new tests. Part 1 still 23 of 23,
+   part 2 unchanged, every report with harm off unchanged.
+
+Not yet: police turning back a queue already waiting, buses going round, red-light and zebra faults.
+
+## Section 15: who was at fault, arrest and the seized car (SYS-27 COL-04, T-31 G2 part 2): merged to main (PR #16)
 
 Branch `sys27/accountability`. Design, numbers, limits and evidence: `docs/sections/sys27_accountability.md`.
 
@@ -17,8 +37,8 @@ Branch `sys27/accountability`. Design, numbers, limits and evidence: `docs/secti
 5. `ec_headless t31g2b`: 14 of 14 across five scenarios plus splits and saves. 3 new tests. Part 1 still
    23 of 23; every report with harm off is unchanged.
 
-Not yet: red-light and zebra faults (drivers always obey them), courts, rerouting round a scene, mutual
-aid, buses or taxis home from custody.
+Not yet: red-light and zebra faults (drivers always obey them), courts, buses or taxis home from
+custody.
 
 ## Section 14: what a collision does, and the emergency services (SYS-27 COL-02/03, T-31 G2 part 1): merged to main (PR #15)
 

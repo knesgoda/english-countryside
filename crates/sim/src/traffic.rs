@@ -357,7 +357,11 @@ impl World {
         };
         let queued = m.queued;
         if !queued {
-            // At the stop line.
+            // At the stop line. A collision ahead: another way from here, if
+            // there is one (SYS-27).
+            if self.scene_detour(id) {
+                return;
+            }
             let jt = self.traffic.at_mut(c.junction);
             jt.coming.retain(|x| x.who != id);
             let ahead = jt.queue(c.approach).len();

@@ -768,6 +768,10 @@ pub struct World {
     /// Investigations, arrests and seized cars after collisions (SYS-27
     /// COL-04). Empty until the police attend one.
     pub police: crate::police::Police,
+    /// Help from the next county (SYS-27 COL-03). Empty until asked.
+    pub aid: crate::aid::Aid,
+    /// Drivers who went round a collision (SYS-27 COL-03).
+    pub detours: crate::detours::Detours,
     /// Transient human-readable trace. Not part of saved state or the hash.
     pub trace: Vec<String>,
     pub trace_enabled: bool,
@@ -1148,6 +1152,8 @@ impl World {
             health: Default::default(),
             emergency: Default::default(),
             police: Default::default(),
+            aid: Default::default(),
+            detours: Default::default(),
             trace: Vec::new(),
             trace_enabled: false,
             rejected_motion: 0,

@@ -143,18 +143,7 @@ pub fn build(seed: u64) -> G2 {
             .map(|e| e.id)
             .expect("the main street at 200 m")
     };
-    let hit = no_time_to_stop(&f);
-    let track = t31::free_drive(&f);
-    let tf = t31::reaches(&track, family_x * 1000);
-    let family_t = (1..8)
-        .map(|lead| tf - lead)
-        .find(|&t| {
-            let set = step_out_all(family.iter().map(|r| Actor::Resident(*r)).collect());
-            let (o, _) = t31::run(&f, "", "", t, &set, None, false);
-            o.incidents.len() == 3 && o.incidents.iter().all(|i| i.rel_mm_s > 11_000)
-        })
-        .expect("a moment the family have no time to get out of the way");
-    let dog_t = t31::reaches(&track, f.dog_x * 1000) - 2;
+    let (hit, family_t, dog_t) = moments(&f, &family, family_x);
     G2 {
         f,
         hit,
@@ -167,6 +156,28 @@ pub fn build(seed: u64) -> G2 {
         dog_t,
         works_edge,
     }
+}
+
+/// When Robin, the family and the dog step out on the driver's way (for a
+/// street that changed, work them out again).
+pub fn moments(
+    f: &Fixture,
+    family: &[ResidentId],
+    family_x: i64,
+) -> ((i64, ResidentId, Tick), Tick, Tick) {
+    let hit = no_time_to_stop(f);
+    let track = t31::free_drive(f);
+    let tf = t31::reaches(&track, family_x * 1000);
+    let family_t = (1..8)
+        .map(|lead| tf - lead)
+        .find(|&t| {
+            let set = step_out_all(family.iter().map(|r| Actor::Resident(*r)).collect());
+            let (o, _) = t31::run(f, "", "", t, &set, None, false);
+            o.incidents.len() == 3 && o.incidents.iter().all(|i| i.rel_mm_s > 11_000)
+        })
+        .expect("a moment the family have no time to get out of the way");
+    let dog_t = t31::reaches(&track, f.dog_x * 1000) - 2;
+    (hit, family_t, dog_t)
 }
 
 /// The cottage where the car reaches someone stepping out before the
@@ -405,7 +416,7 @@ pub(crate) fn note_at(w: &World, ci: usize, needle: &str) -> Option<Tick> {
         .map(|n| n.at)
 }
 
-fn mins(t: Tick) -> String {
+pub(crate) fn mins(t: Tick) -> String {
     format!("{}:{:02}", t / MIN, t % MIN)
 }
 
@@ -422,7 +433,7 @@ fn mph_mm_s(mph: i64) -> i64 {
 }
 
 /// The fronts of `id` at watched seconds.
-fn track_of(run: &Run, id: MoverId) -> Vec<(Tick, PosMm)> {
+pub(crate) fn track_of(run: &Run, id: MoverId) -> Vec<(Tick, PosMm)> {
     run.movers
         .iter()
         .filter(|(_, m, _)| *m == id)
@@ -972,15 +983,21 @@ pub fn report(seed: u64) -> G2Report {
             .iter()
             .filter(|n| n.sent.is_some_and(|s| s > call))
             .count();
+        // Sent by the next county once it had waited (Section 16).
+        let helped = amb
+            .iter()
+            .filter(|n| n.unit.is_some_and(|u| w.is_aid(u)))
+            .count();
         let waited_note = note_at(w, 0, "must wait");
         let all_home = g
             .family
             .iter()
             .all(|r| matches!(w.resident(*r).state, ResState::At(_)));
         rep.checks.push(check(
-            "Three hurt at once: three ambulances asked for, two in the county; the third waits, says why, and is sent when one comes free",
+            "Three hurt at once: three ambulances asked for, two in the county; the third waits and says why, and after 10 minutes the next county sends one",
             amb.len() == 3
                 && late == 1
+                && helped == 1
                 && w.emergency.stats.waited >= 1
                 && waited_note.is_some()
                 && w.emergency.stats.admitted == 3
