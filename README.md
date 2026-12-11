@@ -14,7 +14,7 @@ service access, and the same pending shipment is replanned and delivered.
 | `crates/sim_core` | Ticks, typed stable IDs, seeded RNG, text codec, state hashing | none (std only) |
 | `crates/sim` | Authoritative world: graph and routing, folk, shop, deliveries, repairs, commands, journal, save/load, diagnostics, invariants, frozen fixture, acceptance run | none (std only) |
 | `crates/placeholder_view` | PLACEHOLDER view adapter (read-only) and the art seam map | none |
-| `crates/headless` | `ec_headless acceptance`, `t05`, `t07`, `life`, `bench` and `ladder` | none |
+| `crates/headless` | `ec_headless acceptance`, `t05`, `t07`, `t30`, `life`, `bench` and `ladder` | none |
 | `crates/game` | Bevy app: placeholder 3D view, inspector, temporary-access tool, frame benchmark | Bevy 0.20.1 |
 
 The simulation never reads the wall clock, scene nodes or animation names. Bevy reads
@@ -32,6 +32,7 @@ cargo run --release -p ec_headless -- bench        # headless tick + path-reques
 cargo run --release -p ec_game                     # play the placeholder village
 cargo run --release -p ec_headless -- t05          # T-05 daily routine report (out/t05_report.md)
 cargo run --release -p ec_headless -- t07          # T-07 village economy report (out/t07_report.md)
+cargo run --release -p ec_headless -- t30          # T-30 junction controls report (out/t30_report.md)
 cargo run --release -p ec_headless -- life         # ten villager years in a 150-home village (out/life_report.md, out/life_town.ecsave)
 cargo run --release -p ec_game -- --blank          # build a village from a blank map
 cargo run --release -p ec_game -- --families       # start in a small village where four families live
@@ -67,6 +68,7 @@ placement, recovery time and rejected attempts.
 - `evidence/sys08/life_report.md`: ten villager years (births, deaths, couples, moving away), and `evidence/sys08_lifecycle_*.png`.
 - Cars and work in the towns (SYS-10 part 1): the "Cars and work in the towns" table in `evidence/sys08/life_report.md`, `crates/sim/tests/transport.rs`, and `evidence/sys10_*.png`.
 - The county bus (SYS-10 part 2a): "The county bus" table in `evidence/sys08/life_report.md`, `crates/sim/tests/bus.rs`, and `evidence/sys10_bus_*.png`.
+- Junction controls (SYS-10 part 2b): `evidence/sys10_junctions/t30_report.md` (T-30, 33 checks), `crates/sim/tests/traffic.rs`, and `evidence/sys10_junction_lights.png`, `sys10_waiting_driver.png`, `sys10_turn_ban.png`.
 
 See `docs/STATUS.md` for what is done, what is not and the open questions.
 
@@ -78,7 +80,7 @@ Starts on open country with one road to the wider region (white ball, east).
 - `C` curved roads: click the start, then where the road should bend, then the end.
 - `V` bridge: the road rises 5 m on 20 m ramps and passes over what it crosses instead of making junctions.
 - `Backspace` bulldozer: point at a road you built to see what removing it would do (places cut off, deliveries lost, walkers rerouted or turned back), click to remove. Refused if anyone walking on it would be stranded.
-- Click a junction (no tool) to inspect it: `Tab` picks an arm, `G` cycles priority / Give Way / Stop, `Z` cycles unmarked / zebra / signal crossing, `T` puts it back on automatic controls. Controls are stored now; traffic will obey them once vehicles use them (SYS-10).
+- Click a junction (no tool) to inspect it: `Tab` picks an arm, `G` cycles priority / Give Way / Stop, `Z` cycles unmarked / zebra / signal crossing, `T` puts it back on automatic controls. `L` turns traffic lights on or off, `K` steps through signal plans (shortest and longest green), `M` picks a turn from the arm and `Y` bans or allows it. Cars and the bus queue at the stop line and obey the signs, lights and bans; the panel shows how many went through each arm, the waits and who is waiting now. Crossings are stored but do not yet act on walkers (next section).
 - `B` building tool. Press again for the next type (cottage, terrace pair, village shop with flat, pub, workshop, school, flats, corner shop, carrier's yard, bus stop). `X` turns it. Green outline fits, red explains why not.
 - `N` welcomes newcomers. Every 20 game minutes one household arrives at the regional road and walks to an empty home it can reach.
 - Front doors need a street within 25 m. A shop's goods-in (orange) needs a cart way (street, service lane) that does not run through the building.
