@@ -21,14 +21,16 @@
 //!   late sown wheat still gives "respectable yields" in January).
 //! - **It comes up** after 150 °C days (AHDB wheat growth guide).
 //! - **It flowers and ripens** by development time: thermal time weighted
-//!   by daylength (long days hurry wheat on, so a crop sown late catches
-//!   up), set so that a crop sown at the start of October in usual weather
-//!   flowers in mid June and is ripe in early August.
+//!   by the square of daylength over twelve hours (long days hurry wheat
+//!   on, so a crop sown late catches up), set so that a crop sown at the
+//!   start of October in usual weather flowers in mid June and is ripe in
+//!   early August, and one sown in January about a fortnight later.
 //! - **The yield** could be 8.5 t/ha (UK wheat yields 7 to 9 t/ha in recent
 //!   years, DEFRA). It loses (game choices, per mille of that): 3 for every
 //!   half hour the ground is waterlogged while it grows, 1 for every half
-//!   hour the ground is dry while the grain fills, 2 for every half hour of
-//!   rain on it once ripe, and late sowing as above.
+//!   hour the ground is dry while the grain fills (10% at most: the dry
+//!   summers of 2018 and 2025 cost UK wheat 6% and about 10%), 2 for every
+//!   half hour of rain on it once ripe, and late sowing as above.
 //! - **Water standing on it** (with flood harm on) kills the crop where it
 //!   stands after four days, two in warm weather (UMN Extension: wheat can
 //!   probably take three to four days of flooding; heat hastens the
@@ -36,8 +38,9 @@
 //!
 //! **The work.** Every half hour the farm looks at each field: sowing in
 //! the window, harvest once ripe. The ground must allow it: daylight, no
-//! rain or snow falling, no snow lying, the ground not wet or waterlogged
-//! (the weather's own words), and no flood water standing on it. Workers
+//! rain or snow falling, no snow lying, the ground holding no more water
+//! than it can (the surplus drained and the drying begun: Cotswold brash
+//! drains freely), and no flood water standing on it. Workers
 //! on shift in the farmyard with an hour or more of it left walk out to the
 //! field (two at most: a tractor and drill each, or the combine and a
 //! trailer) and work there; when it stops (done, dark, rain) they walk
@@ -85,10 +88,11 @@ pub const SOW_UNTIL: u64 = 27;
 pub const LATE_PML: i64 = 30;
 /// Thermal time from sowing to coming up, °C days.
 pub const EMERGE_CD: i64 = 150;
-/// Development time (thermal time weighted by daylength, 12 hours = 1)
-/// from coming up to flowering, and to ripe, °C days.
-pub const FLOWER_CD: i64 = 2_100;
-pub const RIPE_CD: i64 = 3_300;
+/// Development time (thermal time weighted by the square of daylength
+/// over 12 hours) from coming up to flowering, and to ripe, in the same
+/// units as °C days.
+pub const FLOWER_CD: i64 = 2_250;
+pub const RIPE_CD: i64 = 3_700;
 /// What a field could yield, grams a square metre (8.5 t/ha).
 pub const POTENTIAL_G_M2: i64 = 850;
 /// Losses, per mille of that: each half hour waterlogged while growing,
@@ -98,11 +102,16 @@ pub const WET_PML: i64 = 3;
 pub const DRY_PML: i64 = 1;
 pub const RAIN_PML: i64 = 2;
 pub const LOSS_CAP_PML: i64 = 150;
+/// A dry summer costs at most this (UK wheat in the dry years 2018 and
+/// 2025 gave 6% and about 10% under the five-year average, DEFRA).
+pub const DRY_CAP_PML: i64 = 100;
 /// The ground is too dry for the filling grain below this (the weather's
 /// "dry").
 pub const DRY_SOIL_UM: i64 = 12_000;
-/// The ground is too wet to work from this up (the weather's "wet").
-pub const WET_SOIL_UM: i64 = 29_000;
+/// The ground is too wet to work while it holds more than this: until the
+/// surplus water has drained away and the sun or wind has begun to dry it
+/// (Cotswold brash on limestone drains freely).
+pub const WORK_SOIL_UM: i64 = crate::weather::FIELD_CAPACITY_UM;
 /// Water standing on the crop kills it after this many hours of its life
 /// (tenths) ...
 pub const DROWN_TENTHS_H: i64 = 960;
@@ -625,12 +634,13 @@ impl Field {
             }
             Stage::Growing | Stage::Flowering => {
                 self.tt += warmth;
-                self.dev += warmth * daylight_min(doy) / 720;
+                let d = daylight_min(doy);
+                self.dev += warmth * d * d / (720 * 720);
                 if soil_um >= crate::weather::WATERLOGGED_UM {
                     self.wet_pml = (self.wet_pml + WET_PML).min(LOSS_CAP_PML);
                 }
                 if self.stage == Stage::Flowering && soil_um < DRY_SOIL_UM {
-                    self.dry_pml = (self.dry_pml + DRY_PML).min(LOSS_CAP_PML);
+                    self.dry_pml = (self.dry_pml + DRY_PML).min(DRY_CAP_PML);
                 }
                 if self.stage == Stage::Growing && self.dev >= FLOWER_CD * CD {
                     self.stage = Stage::Flowering;
@@ -673,6 +683,10 @@ impl World {
 
     fn farm_note(&mut self, field: usize, text: String) {
         let t = self.tick;
+        self.farm_note_at(field, t, text);
+    }
+
+    fn farm_note_at(&mut self, field: usize, t: Tick, text: String) {
         self.log(format!("{}: {text}", self.farm.fields[field].name));
         self.farm.notes.push(FarmNote {
             t,
@@ -1057,11 +1071,11 @@ impl World {
             if self.weather.snow_um > 0 {
                 return Some("snow is lying".into());
             }
-            if self.weather.soil_um >= WET_SOIL_UM {
-                return Some(format!(
-                    "the ground is {}",
-                    ground_label(self.weather.soil_um)
-                ));
+            if self.weather.soil_um > WORK_SOIL_UM {
+                return Some(match ground_label(self.weather.soil_um) {
+                    "waterlogged" => "the ground is waterlogged".into(),
+                    _ => "the ground is too wet to work".into(),
+                });
             }
         }
         if self.water.harm && !self.farm.fields[i].under.is_empty() {
@@ -1235,7 +1249,7 @@ impl World {
         };
         let dt = (upto - since) as i64;
         if self.farm.fields[fi].done_m2 == 0 {
-            self.work_begins(fi, task);
+            self.work_begins(fi, task, since);
         }
         let f = &mut self.farm.fields[fi];
         let target = f.target_m2(task);
@@ -1286,13 +1300,13 @@ impl World {
 
     /// The first work on a field: the merchant's bill when sowing starts;
     /// what the crop will give when the harvest does.
-    fn work_begins(&mut self, fi: usize, task: Task) {
+    fn work_begins(&mut self, fi: usize, task: Task, at: Tick) {
         let f = &self.farm.fields[fi];
         let (name, farm) = (f.name.clone(), f.farm);
         match task {
             Task::Sow => {
                 let bill = f.area_m2 * INPUTS_P_PER_HA / 10_000;
-                self.farm_note(fi, "sowing started".into());
+                self.farm_note_at(fi, at, "sowing started".into());
                 if self.finance.enabled {
                     if let Some(b) = self.business_at(farm) {
                         let from = self.business_account(b);
@@ -1311,7 +1325,7 @@ impl World {
                 let f = &mut self.farm.fields[fi];
                 f.crop_m2 = f.live_m2();
                 f.crop_kg = f.expected_kg();
-                self.farm_note(fi, "harvest started".into());
+                self.farm_note_at(fi, at, "harvest started".into());
             }
         }
     }
