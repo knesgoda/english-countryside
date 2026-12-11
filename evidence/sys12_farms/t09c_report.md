@@ -1,8 +1,8 @@
 # T-09 part 3: fields and winter wheat (SYS-12)
 
 - Fixture: t09-farms v1: Brookside (seed 0xEC0000090002) with a farmyard and two fields, watched minute by minute for a villager year and a half
-- Build: ec_headless 0.1.0 (f1a76eb, release, linux x86_64)
-- Wall time: 530.73ms
+- Build: ec_headless 0.1.0 (84beaaa, release, linux x86_64)
+- Wall time: 508.00ms
 - Checks: 12 of 12 pass
 
 Every field grows winter wheat. The villager year's 28 days stand for the real year's 365, so the crop lives about 13 days for each of the village's, by thermal time from the village's own weather. Sowing opens in mid September and runs to the end of February (sown after early November costs 3% of the yield a village day). The wheat comes up after 150 °C days (AHDB), flowers and ripens by thermal time weighted by daylength. The farm's hands walk out to sow and harvest when it is light, dry overhead and the ground is not wet, two to a field, and walk back when it stops. Seed, fertiliser and sprays cost £600/ha (AHDB); the grain sells to the towns at £205/t (AHDB, October 2026). With flood harm on, water standing on the crop for four days of its life (two when warm) kills it where it stands (UMN Extension).
