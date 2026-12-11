@@ -114,7 +114,7 @@ impl Sky {
 
     /// Water falling in half an hour while this spell holds, µm (1,000 is
     /// a millimetre): drizzle 0.2 mm an hour, rain 0.8, heavy rain 4.
-    fn fall_um(self) -> i64 {
+    pub fn fall_um(self) -> i64 {
         match self {
             Sky::Drizzle => 100,
             Sky::Rain | Sky::Snow => 400,
@@ -753,6 +753,8 @@ impl World {
             });
         }
         if !on {
+            // What fell since the last step fell before the weather stopped.
+            self.weather.advance(self.seed, self.tick);
             self.weather.on = false;
             return Ok("The weather is off: the sky stays as it is".into());
         }

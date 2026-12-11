@@ -9,7 +9,7 @@ moisture, daylight and season ... no independent random rain each frame"), the s
 Status: branch `weather/seasons`, in review. Evidence: `evidence/sys13_weather/t09_report.md`
 (16 of 16) and its saves, `evidence/sys13_weather_heavy_rain_dusk.png`,
 `evidence/sys13_weather_morning_mist.png`, `evidence/sys13_weather_held_snow.png`. Tests:
-`crates/sim/tests/weather.rs` (7). Run it: `cargo run --release -p ec_headless -- t09`.
+`crates/sim/tests/weather.rs` (8). Run it: `cargo run --release -p ec_headless -- t09`.
 
 ## Design
 
@@ -49,7 +49,7 @@ Status: branch `weather/seasons`, in review. Evidence: `evidence/sys13_weather/t
 8. **Settings.** `SetWeather { on }` (journaled) is off in worlds made before it and in the frozen
    fixtures: no `weather` chunk, nothing scheduled, every earlier report and save byte for byte the
    same. A new village in the game turns it on (with healthcare and harm). Turned off, the sky stays as
-   it is; turned on again it carries on.
+   it is (what fell since the last half-hour step is counted first); turned on again it carries on.
 9. **Holding the sky (creative).** `HoldWeather { sky }` keeps one sky until let go (`None`). Spells
    wait while it is held and carry on from the same spell. Held snow brings air at 0 °C or below so it
    lies; the ground still takes what falls. The game also has a **preview** (O) that changes only the

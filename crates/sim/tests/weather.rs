@@ -183,3 +183,32 @@ fn obligations_do_not_wait_for_the_weather() {
     // Lily is walked to school and fetched in any weather.
     assert!(clear.iter().any(|s| s.0 == r.child && s.3));
 }
+
+/// Turning the weather off between half-hour steps first accounts for the
+/// rain that fell since the last step (it must not be lost).
+#[test]
+fn turning_off_between_steps_keeps_what_fell() {
+    let (mut w, _) = ec_sim::t05::build(ec_sim::t05::T05_SEED);
+    w.run_until(at(1, 6, 0));
+    w.submit(Command::SetWeather { on: true }).unwrap();
+    w.submit(Command::HoldWeather {
+        sky: Some(Sky::HeavyRain),
+    })
+    .unwrap();
+    let before = w.weather.days.last().unwrap().fall_um;
+    w.run_until(at(1, 6, 15));
+    w.submit(Command::SetWeather { on: false }).unwrap();
+    let d = w.weather.days.last().unwrap();
+    // Heavy rain is 2 mm a half hour: 1 mm in the quarter hour.
+    assert_eq!(d.fall_um - before, Sky::HeavyRain.fall_um() / 2);
+    assert_eq!(w.weather.last, at(1, 6, 15));
+    // Back on later: the time it was off adds nothing.
+    w.run_until(at(1, 7, 0));
+    w.submit(Command::SetWeather { on: true }).unwrap();
+    assert_eq!(
+        w.weather.days.last().unwrap().fall_um,
+        before + Sky::HeavyRain.fall_um() / 2
+    );
+    let v = w.check_invariants();
+    assert!(v.is_empty(), "{v:?}");
+}
