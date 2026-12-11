@@ -132,6 +132,13 @@ pub fn person_text(w: &SimWorld, rid: ResidentId) -> String {
         s.push_str(&l);
         s.push('\n');
     }
+    // Their GP, and any appointment (SYS-11).
+    if r.state != ResState::Gone {
+        for l in w.health_lines(rid) {
+            s.push_str(&l);
+            s.push('\n');
+        }
+    }
     let gone = r.state == ResState::Gone;
     // Wellbeing and the reasons for it, biggest first. (Someone who died or
     // moved away shows their story and family only.)

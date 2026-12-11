@@ -14,7 +14,7 @@ service access, and the same pending shipment is replanned and delivered.
 | `crates/sim_core` | Ticks, typed stable IDs, seeded RNG, text codec, state hashing | none (std only) |
 | `crates/sim` | Authoritative world: graph and routing, folk, shop, deliveries, repairs, commands, journal, save/load, diagnostics, invariants, frozen fixture, acceptance run | none (std only) |
 | `crates/placeholder_view` | PLACEHOLDER view adapter (read-only) and the art seam map | none |
-| `crates/headless` | `ec_headless acceptance`, `t04`, `t05`, `t07`, `t22`, `t30`, `t31`, `life`, `bench` and `ladder` | none |
+| `crates/headless` | `ec_headless acceptance`, `t04`, `t05`, `t07`, `t11`, `t22`, `t28`, `gp`, `t30`, `t31`, `life`, `bench` and `ladder` | none |
 | `crates/game` | Bevy app: placeholder 3D view, inspector, temporary-access tool, frame benchmark | Bevy 0.20.1 |
 
 The simulation never reads the wall clock, scene nodes or animation names. Bevy reads
@@ -42,6 +42,7 @@ cargo run --release -p ec_game -- --families       # start in a small village wh
 cargo run --release -p ec_game -- --playtest management   # T-11 first-session playtest (or: creative); see docs/playtest/T-11_G1_kit.md
 cargo run --release -p ec_headless -- t11          # T-11 scripted rehearsal of both presets (out/t11_report.md, records, saves)
 cargo run --release -p ec_headless -- t28          # T-28 people crossing between districts in the paired worlds (out/t28_report.md)
+cargo run --release -p ec_headless -- gp           # SYS-11 a doctors' surgery, four weeks in four worlds (out/gp_report.md, waiting-room save)
 EC_LOAD=out/life_town.ecsave cargo run --release -p ec_game   # open the ten-year town from the life report
 cargo run --release -p ec_game -- --bench-frames   # fixed camera route, 1920x1080, no vsync
 ```
@@ -88,6 +89,7 @@ placement, recovery time and rejected attempts.
 - Shops with homes above, timed stairs and mid-trip replay (Section 11, T-22 and T-04 G1): `evidence/g1_paired/t22_report.md` (20 checks), `evidence/g1_paired/t04_report.md` (7 checks) and the village saves, `crates/sim/tests/structure.rs`, and `evidence/g1_paired/stairs_inspector.png`.
 
 - Real travel between districts (Section 12, T-28 G1): `evidence/t28/t28_report.md` (37 checks), `crates/sim/tests/districts.rs`, `docs/sections/t28_districts.md`.
+- A village GP surgery (Section 13, SYS-11 part 1): `evidence/sys11/gp_report.md` (22 checks), `crates/sim/tests/health.rs`, `docs/sections/sys11_surgery.md`, `evidence/sys11_surgery_panel.png`, `evidence/sys11_patient_waiting.png`.
 - First-session playtest (T-11 G1): `evidence/t11/` (rehearsal report, 23 checks; the session records both presets would write; `playtest_start.png`, `playtest_delivery_held.png`, `playtest_follow_cart.png`), `crates/sim/tests/playtest.rs`.
 
 See `docs/STATUS.md` for what is done, what is not and the open questions.
@@ -101,13 +103,14 @@ Starts on open country with one road to the wider region (white ball, east).
 - `V` bridge: the road rises 5 m on 20 m ramps and passes over what it crosses instead of making junctions.
 - `Backspace` bulldozer: point at a road you built to see what removing it would do (places cut off, deliveries lost, walkers rerouted or turned back), click to remove. Refused if anyone walking on it would be stranded.
 - Click a junction (no tool) to inspect it: `Tab` picks an arm, `G` cycles priority / Give Way / Stop, `Z` cycles unmarked / zebra / signal crossing, `T` puts it back on automatic controls. `L` turns traffic lights on or off, `K` steps through signal plans (shortest and longest green), `M` picks a turn from the arm and `Y` bans or allows it. Cars and the bus queue at the stop line and obey the signs, lights and bans; the panel shows how many went through each arm, the waits and who is waiting now. People on foot wait at the kerb (amber ring) for a gap, walk straight over a zebra while drivers give way, or press for the green man at a signal crossing; the panel shows the crossings' counts and the pedestrian lights.
-- `B` building tool. Press again for the next type (cottage, terrace pair, village shop with flat, pub, workshop, school, flats, corner shop, carrier's yard, bus stop). `X` turns it. Green outline fits, red explains why not.
+- `B` building tool. Press again for the next type (cottage, terrace pair, village shop with flat, pub, workshop, school, flats, corner shop, carrier's yard, bus stop, doctors' surgery). `X` turns it. Green outline fits, red explains why not.
 - `N` welcomes newcomers. Every 20 game minutes one household arrives at the regional road and walks to an empty home it can reach.
 - Front doors need a street within 25 m. A shop's goods-in (orange) needs a cart way (street, service lane) that does not run through the building.
 - Click with no tool to inspect the village, a building, a person or a junction. F5/F9 save and load `out/village.ecsave`.
 - Money: click a shop, pub, workshop or carrier's yard to see its account, stock, price and why, who is on shift, and last week's books. Homes show each household's income and spending. The village panel shows the parish. A shop restocks only through a carrier's yard: the carter fetches crates from the regional road at 06:00.
 - People: the inspector shows who they are, their family, today's plan (planned and actual times), their wellbeing and why, and anything that went wrong. `P` steps through the people in a building, or through a person's household.
 - Life: a villager year passes every 28 game days (the clock shows the season). People have birthdays, leave school at 17 and retire at 67. Couples meet and set up home, babies are born, young adults leave home or move away to find work, and the old die. The person panel shows birthdays and family history; the village panel shows the year so far and who has gone. Nobody vanishes: those who leave walk out by the regional road.
+- Doctors: in a new game people need a GP now and then. Build a doctors' surgery and villagers take the GP and receptionist posts; the receptionist books each patient a slot that fits their day, and they walk there for it. Click the surgery for today's list and who is waiting; the person panel shows their GP and any appointment. Without a surgery within half an hour's walk, adults go to the practice in the towns by bus or car.
 - Transport: villagers with no work in the village take posts in the towns beyond the map if they have a car (or the savings for one) or a bus stop near home. Build a bus stop beside a street and the county bus calls every hour, Monday to Saturday; click the stop to see the next buses and who is waiting. A full bus leaves people waiting and a second bus follows. Removing a road the bus or its passengers need is refused with the reason.
 
 ## A village with families (`--families`)

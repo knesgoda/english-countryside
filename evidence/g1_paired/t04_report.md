@@ -1,20 +1,20 @@
 # T-04 G1: save, reload and replay with real people part way through a trip
 
 - Fixture: t04-mid-trip-replay v1 on g1-paired-worlds v1 (village seed 0xEC0000220001, dense district seed 0xEC0000220002)
-- Build: ec_headless 0.1.0 (5481966, release, linux x86_64)
-- Wall time: 5.47s
+- Build: ec_headless 0.1.0 (a2a2f42, release, linux x86_64)
+- Wall time: 5.88s
 - Checks: 7 of 7 pass
 
 In each of the paired worlds (the village and the dense district, see the T-22 report), the first person caught on the stairs, walking along the street and riding the bus to the towns; and, since nobody in a young town can afford a car, the first commuter driving to the towns in the lifecycle village (150 homes, the `life` run) once a household there has bought one. At that second the world is saved and the save loaded, and the command journal is replayed on a blank map to the same second. The three copies run on side by side: the person must stand in the same place every second until they arrive, and at the end of the day the three worlds, every event since the save and the person's record (plan, itinerary, notes) must match.
 
 | Result | Who | Detail |
 |---|---|---|
-| PASS | Village: Tom Grocer on the stairs | caught Day 2 06:19:57; saved (86 KB), loaded and replayed: same world; same place every second for 215 s until they arrived at Day 2 06:23:32; same 155 trace lines and end of day 37269ec348d22939 |
+| PASS | Village: Tom Grocer on the stairs | caught Day 2 06:19:57; saved (87 KB), loaded and replayed: same world; same place every second for 215 s until they arrived at Day 2 06:23:32; same 155 trace lines and end of day 37269ec348d22939 |
 | PASS | Village: Ivy Fairbairn walking along the street | caught Day 2 06:51:10; saved (88 KB), loaded and replayed: same world; same place every second for 123 s until they arrived at Day 2 06:53:13; same 136 trace lines and end of day 37269ec348d22939 |
-| PASS | Village: Cyril Fairbairn on the county bus | caught Day 2 06:22:12; saved (86 KB), loaded and replayed: same world; same place every second for 1153 s until they arrived at Day 2 06:41:25; same 155 trace lines and end of day 37269ec348d22939 |
-| PASS | Dense district: Clara Cotter on the stairs | caught Day 3 06:07:54; saved (3165 KB), loaded and replayed: same world; same place every second for 471 s until they arrived at Day 3 06:15:45; same 2967 trace lines and end of day 80f72a33053c8e2d |
-| PASS | Dense district: Thea Kemble walking along the street | caught Day 3 06:11:41; saved (3186 KB), loaded and replayed: same world; same place every second for 234 s until they arrived at Day 3 06:15:35; same 2967 trace lines and end of day 80f72a33053c8e2d |
-| PASS | Dense district: Olive Bramley on the county bus | caught Day 3 06:22:12; saved (3174 KB), loaded and replayed: same world; same place every second for 1213 s until they arrived at Day 3 06:42:25; same 2967 trace lines and end of day 80f72a33053c8e2d |
+| PASS | Village: Cyril Fairbairn on the county bus | caught Day 2 06:22:12; saved (87 KB), loaded and replayed: same world; same place every second for 1153 s until they arrived at Day 2 06:41:25; same 155 trace lines and end of day 37269ec348d22939 |
+| PASS | Dense district: Clara Cotter on the stairs | caught Day 3 06:07:54; saved (3168 KB), loaded and replayed: same world; same place every second for 471 s until they arrived at Day 3 06:15:45; same 2967 trace lines and end of day 80f72a33053c8e2d |
+| PASS | Dense district: Thea Kemble walking along the street | caught Day 3 06:11:41; saved (3189 KB), loaded and replayed: same world; same place every second for 234 s until they arrived at Day 3 06:15:35; same 2967 trace lines and end of day 80f72a33053c8e2d |
+| PASS | Dense district: Olive Bramley on the county bus | caught Day 3 06:22:12; saved (3177 KB), loaded and replayed: same world; same place every second for 1213 s until they arrived at Day 3 06:42:25; same 2967 trace lines and end of day 80f72a33053c8e2d |
 | PASS | Lifecycle village: Jack Nettleton driving to the towns | caught Day 149 07:34:23; saved (7988 KB), loaded and replayed: same world; same place every second for 1171 s until they arrived at Day 149 07:53:54; same 469 trace lines and end of day ae4f69b51ea547d2 |
 
 ## Time and distance

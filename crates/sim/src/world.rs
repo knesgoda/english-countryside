@@ -127,6 +127,15 @@ pub enum Event {
         junction: JunctionId,
         step: u64,
     },
+    /// Each surgery's receptionist works through the requests for
+    /// appointments (08:05; weekdays only). Repeats daily.
+    GpList {
+        day: u64,
+    },
+    /// The start of a booked appointment: is the patient there, and the GP?
+    Consult {
+        request: u32,
+    },
 }
 
 impl Persist for Event {
@@ -243,6 +252,14 @@ impl Persist for Event {
                 e.put(junction);
                 e.u64(*step)
             }
+            Event::GpList { day } => {
+                e.tag("gp_list");
+                e.u64(*day)
+            }
+            Event::Consult { request } => {
+                e.tag("consult");
+                e.u32(*request)
+            }
         }
     }
     fn load(d: &mut Dec) -> Result<Self, DecodeError> {
@@ -310,6 +327,8 @@ impl Persist for Event {
                 junction: d.get()?,
                 step: d.u64()?,
             },
+            "gp_list" => Event::GpList { day: d.u64()? },
+            "consult" => Event::Consult { request: d.u32()? },
             t => return Err(DecodeError(format!("bad event `{t}`"))),
         })
     }
@@ -418,6 +437,11 @@ pub enum Command {
     /// bookkeeping of who is where (0: none). Changes nothing anyone does.
     SetDistricts {
         metres: u32,
+    },
+    /// Turn on (or off) people needing to see a GP (SYS-11). Off in worlds
+    /// made before it existed and in the frozen fixtures.
+    SetHealthcare {
+        on: bool,
     },
 }
 
@@ -543,6 +567,10 @@ impl Persist for Command {
                 e.tag("districts");
                 e.u32(*metres)
             }
+            Command::SetHealthcare { on } => {
+                e.tag("healthcare");
+                e.bool(*on)
+            }
         }
     }
     fn load(d: &mut Dec) -> Result<Self, DecodeError> {
@@ -617,6 +645,7 @@ impl Persist for Command {
                 label: d.str()?,
             },
             "districts" => Command::SetDistricts { metres: d.u32()? },
+            "healthcare" => Command::SetHealthcare { on: d.bool()? },
             t => return Err(DecodeError(format!("bad command `{t}`"))),
         })
     }
@@ -689,6 +718,9 @@ pub struct World {
     /// Districts and who is in each (T-28). Off (no chunk) until a world
     /// asks for them.
     pub partitions: crate::partition::Partitions,
+    /// GP surgeries, requests for appointments and visits (SYS-11). Off (no
+    /// chunk) until a world turns it on.
+    pub health: crate::health::Health,
     /// Transient human-readable trace. Not part of saved state or the hash.
     pub trace: Vec<String>,
     pub trace_enabled: bool,
@@ -855,6 +887,8 @@ impl World {
             Event::LightsStep { junction, step } => self.on_lights_step(junction, step),
             Event::WalkStep { resident, step } => self.on_walk_step(resident, step),
             Event::PelicanStep { junction, step } => self.on_pelican_step(junction, step),
+            Event::GpList { day } => self.on_gp_list(day),
+            Event::Consult { request } => self.on_consult(request),
         }
     }
 
@@ -947,6 +981,7 @@ impl World {
                 self.cmd_schedule_works(*edge, *minutes, &label)
             }
             Command::SetDistricts { metres } => self.cmd_set_districts(*metres),
+            Command::SetHealthcare { on } => self.cmd_set_healthcare(*on),
         };
         let (accepted, message) = match &result {
             Ok(m) => (true, m.clone()),
@@ -1049,6 +1084,7 @@ impl World {
             contact: Default::default(),
             dogs: Vec::new(),
             partitions: Default::default(),
+            health: Default::default(),
             trace: Vec::new(),
             trace_enabled: false,
             rejected_motion: 0,
@@ -1191,5 +1227,7 @@ pub fn command_label(c: &Command) -> String {
         } => format!("{label}: close {edge} for {minutes} minutes"),
         Command::SetDistricts { metres: 0 } => "no districts".into(),
         Command::SetDistricts { metres } => format!("districts {metres} m across"),
+        Command::SetHealthcare { on: true } => "people see a GP".into(),
+        Command::SetHealthcare { on: false } => "no GP visits".into(),
     }
 }

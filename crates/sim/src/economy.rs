@@ -875,6 +875,7 @@ impl World {
         // Work sold to the region, by business, in id order.
         let mut sold: BTreeMap<BusinessId, i64> = BTreeMap::new();
         let mut school_bill = 0i64;
+        let mut practice_bill = 0i64;
         for a in &accruals {
             let place = self.jobs[a.job.index()].place;
             match self.business_at(place) {
@@ -891,7 +892,12 @@ impl World {
                 None if self.is_regional_job(a.job) => {}
                 None => {
                     let rate = content::wage_rate_p(&self.jobs[a.job.index()].title);
-                    school_bill += a.ticks as i64 * rate / HOUR as i64;
+                    let due = a.ticks as i64 * rate / HOUR as i64;
+                    if self.place(place).kind == PlaceKind::Surgery {
+                        practice_bill += due;
+                    } else {
+                        school_bill += due;
+                    }
                 }
             }
         }
@@ -910,6 +916,16 @@ impl World {
                 Account::Parish,
                 school_bill,
                 "county education grant",
+                None,
+            );
+            self.finance.parish.week.grant_p += paid;
+        }
+        if practice_bill > 0 {
+            let paid = self.move_money(
+                Account::External,
+                Account::Parish,
+                practice_bill,
+                "NHS practice funding",
                 None,
             );
             self.finance.parish.week.grant_p += paid;

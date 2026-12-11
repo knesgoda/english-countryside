@@ -17,6 +17,8 @@ pub mod economy;
 pub mod fixture;
 pub mod folk;
 pub mod geo;
+pub mod gp;
+pub mod health;
 pub mod life;
 pub mod lights;
 pub mod logistics;

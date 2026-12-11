@@ -1,6 +1,30 @@
 # Status
 
-## Section 12: real travel between districts, with exact resident state (T-28 G1): in review
+## Section 13: a village GP surgery (SYS-11 part 1): in review
+
+Branch `sys11/surgery`. Design, numbers, notes and evidence: `docs/sections/sys11_surgery.md`.
+
+1. "Doctors' surgery" with a GP and a receptionist; villagers take the posts. The NHS refunds the
+   parish the staff's wages exactly.
+2. `SetHealthcare { on }` (journaled, off by default; new `--blank` and `--families` games turn it on).
+   Every earlier save and hash is unchanged.
+3. People need a GP now and then by age. The receptionist books at 08:05 on weekdays into the first slot
+   that fits the patient's day (after work or school, in the day, during their own shift at the surgery,
+   or a day off) and the GP's hours; the visit is a real trip in the household's plan.
+4. Seen only if patient and GP are both in the room; otherwise missed with a reason and booked again.
+   No surgery within half an hour's walk: adults go to the towns' practice by car or bus; children wait,
+   with that reason.
+5. `ec_headless gp`: 22 of 22 across four 28-day runs, read minute by minute (village 22 of 24 seen,
+   dense district 523 of 919 seen with one GP and the wait shown). 7 new tests. Surgery and person panels
+   in the game.
+6. Fixed on the way: nobody takes a job that would leave a young child alone at home in the day (a GP was
+   hired and never came in); a parent goes straight from the school gate to the surgery with all the
+   children; school places are handed out before jobs.
+
+Not yet: emergencies, the hospital, shared services (T-08), children taken to the towns' practice, a
+second GP or locum, any effect of illness on wellbeing.
+
+## Section 12: real travel between districts, with exact resident state (T-28 G1): merged to main (PR #13)
 
 Branch `g1/t28-districts`. Design, numbers, G1 notes and evidence: `docs/sections/t28_districts.md`.
 

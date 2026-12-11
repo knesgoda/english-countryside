@@ -459,15 +459,55 @@ pub fn catalogue() -> Vec<BuildingDef> {
             jobs: vec![],
             opening_stock: 0,
         },
+        BuildingDef {
+            id: "ec.surgery",
+            name: "Doctors' surgery",
+            width_mm: 14_000,
+            depth_mm: 10_000,
+            units: vec![UnitDef {
+                floor: 0,
+                usage: UnitUse::Workplace,
+                label: "Surgery",
+                place: PlaceKind::Surgery,
+                capacity: 0,
+            }],
+            accesses: vec![AccessDef {
+                kind: AccessKind::Public,
+                unit: 0,
+                x: 0,
+                y: 0,
+                floor: 0,
+                label: "surgery door",
+            }],
+            jobs: vec![
+                JobDef {
+                    unit: 0,
+                    title: "GP",
+                    start: hm(8, 0),
+                    end: hm(18, 30),
+                    days: WEEKDAYS,
+                },
+                JobDef {
+                    unit: 0,
+                    title: "Receptionist",
+                    start: hm(8, 0),
+                    end: hm(18, 30),
+                    days: WEEKDAYS,
+                },
+            ],
+            opening_stock: 0,
+        },
     ]
 }
 
 /// Hourly wage for an employed (not proprietor) job, in pence. Provisional
 /// calibration: UK National Living Wage 2026 for most work, an apprentice
-/// rate, and a teacher's salary spread over the hours in school.
+/// rate, a teacher's salary spread over the hours in school, and a salaried
+/// GP's.
 pub fn wage_rate_p(title: &str) -> i64 {
     match title {
         "Apprentice joiner" => 800,
+        "GP" => 4_500,
         "Teacher" => 1_900,
         _ => 1_271,
     }

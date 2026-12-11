@@ -50,6 +50,7 @@ impl World {
             contact: Default::default(),
             dogs: Vec::new(),
             partitions: Default::default(),
+            health: Default::default(),
             trace: vec![],
             trace_enabled: false,
             rejected_motion: 0,
