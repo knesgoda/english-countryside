@@ -67,6 +67,11 @@ pub fn person_text(w: &SimWorld, rid: ResidentId) -> String {
             t.purpose.towards(&w.place(t.to).name),
             fmt_clock(t.arrive)
         ),
+        ResState::Driving(t) => format!(
+            "driving to {} (arrives {})",
+            w.place(t.to).name,
+            fmt_clock(t.arrive)
+        ),
         ResState::WithCart { .. } => "working with a cart".into(),
         ResState::Gone => "no longer in the village".into(),
     };
@@ -74,7 +79,8 @@ pub fn person_text(w: &SimWorld, rid: ResidentId) -> String {
         .job
         .map(|j| {
             let j = &w.jobs[j.index()];
-            format!("{} at {}", j.title, w.place(j.place).name)
+            let at = if w.is_region(j.place) { "in" } else { "at" };
+            format!("{} {at} {}", j.title, w.place(j.place).name)
         })
         .or_else(|| r.school.map(|s| format!("pupil at {}", w.place(s).name)))
         .unwrap_or_else(|| {
@@ -142,25 +148,32 @@ pub fn person_text(w: &SimWorld, rid: ResidentId) -> String {
     } else {
         s.push_str("Today: not planned yet. Last plan:\n");
     }
+    let mut from = r.home;
     for st in r.itinerary.iter().take(9) {
         let with = st
             .with
             .map(|x| format!(" with {}", w.resident(x).name))
             .unwrap_or_default();
+        // Late: well after the time the planner allowed for the way there.
+        let due = st.at + w.walk_est(from, st.dest);
         let how = if !st.note.is_empty() {
             format!(": {}", st.note)
         } else {
             match st.done {
-                Some(t) if t > st.at + 20 * 60 => format!(" (got there {}, late)", fmt_clock(t)),
+                Some(t) if t > due + 20 * 60 => format!(" (got there {}, late)", fmt_clock(t)),
                 Some(t) => format!(" (got there {})", fmt_clock(t)),
                 None => String::new(),
             }
         };
-        s.push_str(&format!(
-            " {} {}{with}{how}\n",
-            fmt_clock(st.at),
-            st.purpose.towards(&w.place(st.dest).name),
-        ));
+        let what = if w.is_region(st.dest) && st.purpose == Purpose::Work {
+            format!("driving to work in {}", w.place(st.dest).name)
+        } else if w.is_region(from) && st.dest == r.home {
+            format!("driving home to {}", w.place(st.dest).name)
+        } else {
+            st.purpose.towards(&w.place(st.dest).name)
+        };
+        s.push_str(&format!(" {} {what}{with}{how}\n", fmt_clock(st.at)));
+        from = st.dest;
     }
     if !r.exceptions.is_empty() {
         s.push_str("Went wrong lately:\n");
@@ -197,6 +210,9 @@ pub fn household_lines(w: &SimWorld, b: BuildingId) -> Vec<String> {
                 hh.cash_p % 100
             ));
             for l in w.budget_lines(hh.id) {
+                v.push(format!("   {l}"));
+            }
+            for l in w.car_lines(hh.id) {
                 v.push(format!("   {l}"));
             }
             if let Some(e) = w.life.expecting.iter().find(|e| e.household == hh.id) {
@@ -238,6 +254,7 @@ pub fn village_folk_lines(w: &SimWorld) -> Vec<String> {
     let mut school = 0;
     let mut out = 0;
     let mut walking = 0;
+    let mut driving = 0;
     let here = || w.residents.iter().filter(|r| r.state != ResState::Gone);
     for r in here() {
         match &r.state {
@@ -253,6 +270,7 @@ pub fn village_folk_lines(w: &SimWorld) -> Vec<String> {
                     out += 1;
                 }
             }
+            ResState::Driving(_) => driving += 1,
             _ => walking += 1,
         }
     }
@@ -283,7 +301,11 @@ pub fn village_folk_lines(w: &SimWorld) -> Vec<String> {
         .filter(|e| day_of(e.0) == today)
         .count();
     vec![
-        format!("People: {home} at home, {work} at work, {school} at school, {out} out, {walking} walking"),
+        if driving > 0 {
+            format!("People: {home} at home, {work} at work, {school} at school, {out} out, {walking} walking, {driving} driving")
+        } else {
+            format!("People: {home} at home, {work} at work, {school} at school, {out} out, {walking} walking")
+        },
         format!("Wellbeing: average {}/100   main worry: {worry}", avg / 10),
         format!("Went wrong today: {wrong} (click a person to see why)"),
     ]

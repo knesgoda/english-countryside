@@ -68,8 +68,27 @@ pub enum ResidentLook {
     Indoors,
     Walking,
     Working,
+    /// In a car: the car is drawn, not the person.
+    Driving,
+    /// At work in the towns beyond the map: not drawn.
+    Away,
     /// Died or moved away: not drawn.
     Gone,
+}
+
+impl ResidentLook {
+    /// Is the person drawn on the map as a figure?
+    pub fn shown(self) -> bool {
+        matches!(self, ResidentLook::Walking | ResidentLook::Working)
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct CarVisual {
+    pub id: VehicleId,
+    pub pos: P3,
+    /// Being driven (otherwise parked).
+    pub moving: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -103,6 +122,9 @@ pub struct VisualFrame {
     pub residents: Vec<ResidentVisual>,
     pub carts: Vec<(CartId, P3)>,
     pub payloads: Vec<PayloadVisual>,
+    /// Cars on the map: parked at homes, or on the road. Cars in the towns
+    /// are not drawn.
+    pub cars: Vec<CarVisual>,
 }
 
 /// Static scenery: edges, buildings and access points.
@@ -188,8 +210,10 @@ pub fn frame(w: &World, alpha: f32) -> VisualFrame {
                 p3(w.resident_pos_at(r.id, t1)),
             );
             let look = match r.state {
+                ResState::At(p) if w.is_region(p) => ResidentLook::Away,
                 ResState::At(_) => ResidentLook::Indoors,
                 ResState::Walking(_) => ResidentLook::Walking,
+                ResState::Driving(_) => ResidentLook::Driving,
                 ResState::WithCart { .. } => ResidentLook::Working,
                 ResState::Gone => ResidentLook::Gone,
             };
@@ -232,6 +256,35 @@ pub fn frame(w: &World, alpha: f32) -> VisualFrame {
             }
         })
         .collect();
+    let mut cars = Vec::new();
+    for v in &w.transport.vehicles {
+        match v.state {
+            VehicleState::Parked(p) if !w.is_region(p) => {
+                // Parked beside the door, a little to one side.
+                let mut pos = p3(w.graph.node(w.place(p).node).pos);
+                pos.x += 2.5;
+                cars.push(CarVisual {
+                    id: v.id,
+                    pos,
+                    moving: false,
+                });
+            }
+            VehicleState::Driven(d) => {
+                let Some(t) = w.resident(d).state.trip() else {
+                    continue;
+                };
+                let ((a, on_a), (b, on_b)) = (w.drive_pos(t, t0), w.drive_pos(t, t1));
+                if on_a || on_b {
+                    cars.push(CarVisual {
+                        id: v.id,
+                        pos: lerp(p3(a), p3(b)),
+                        moving: true,
+                    });
+                }
+            }
+            _ => {}
+        }
+    }
     VisualFrame {
         banner: PLACEHOLDER_BANNER,
         edges,
@@ -240,5 +293,6 @@ pub fn frame(w: &World, alpha: f32) -> VisualFrame {
         residents,
         carts,
         payloads,
+        cars,
     }
 }

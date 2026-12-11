@@ -97,8 +97,10 @@ pub enum PlaceKind {
     Gateway,
     /// A craft or office workplace.
     Workshop,
+    /// Workplaces in the towns beyond the map, reached by the regional road.
+    Region,
 }
-persist_unit_enum!(PlaceKind { Home = 0, Shop = 1, Depot = 2, Pub = 3, PostOffice = 4, School = 5, Farm = 6, Church = 7, Gateway = 8, Workshop = 9 });
+persist_unit_enum!(PlaceKind { Home = 0, Shop = 1, Depot = 2, Pub = 3, PostOffice = 4, School = 5, Farm = 6, Church = 7, Gateway = 8, Workshop = 9, Region = 10 });
 
 /// A destination residents can travel to: one unit entered through one access.
 #[derive(Clone, Debug, PartialEq, Eq)]

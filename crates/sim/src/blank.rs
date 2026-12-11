@@ -43,6 +43,7 @@ impl World {
             junctions: Default::default(),
             finance: Default::default(),
             life: Default::default(),
+            transport: Default::default(),
             trace: vec![],
             trace_enabled: false,
             rejected_motion: 0,
@@ -103,6 +104,7 @@ impl World {
         w.schedule(0, Event::SettlementTick);
         w.start_economy();
         w.start_lifecycle();
+        w.start_transport();
         w
     }
 }

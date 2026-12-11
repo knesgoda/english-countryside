@@ -486,6 +486,8 @@ pub struct World {
     pub finance: ec_sim_economy::finance::Finance,
     /// Births, partnerships, leaving home, deaths and the archive.
     pub life: ec_sim_folk::life::Lifecycle,
+    /// Cars and work in the wider region (SYS-10). Off in the frozen fixture.
+    pub transport: Transport,
     /// Transient human-readable trace. Not part of saved state or the hash.
     pub trace: Vec<String>,
     pub trace_enabled: bool,
@@ -772,6 +774,7 @@ impl World {
             junctions: Junctions::default(),
             finance: Default::default(),
             life: Default::default(),
+            transport: Default::default(),
             trace: Vec::new(),
             trace_enabled: false,
             rejected_motion: 0,

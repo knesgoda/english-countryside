@@ -16,7 +16,7 @@ mod folk_ui;
 use bevy::input::mouse::AccumulatedMouseScroll;
 use bevy::prelude::*;
 use bevy::window::{PresentMode, PrimaryWindow, WindowResolution};
-use ec_placeholder_view::{frame, scenery, EdgeLook, ResidentLook, P3, PLACEHOLDER_BANNER};
+use ec_placeholder_view::{frame, scenery, EdgeLook, P3, PLACEHOLDER_BANNER};
 use ec_sim::fixture::{build, FixtureRefs, ACCEPTANCE_SEED, FIXTURE_NAME, FIXTURE_VERSION};
 use ec_sim::model::{AccessKind, Phase, ResState, Support};
 use ec_sim::{Command, World as SimWorld};
@@ -699,10 +699,10 @@ fn sync_visuals(
     for (v, mut t, mut vis) in &mut people {
         let r = &f.residents[v.0];
         t.translation = to_bevy(r.pos) + Vec3::Y * 1.5;
-        *vis = if matches!(r.look, ResidentLook::Indoors | ResidentLook::Gone) {
-            Visibility::Hidden
-        } else {
+        *vis = if r.look.shown() {
             Visibility::Visible
+        } else {
+            Visibility::Hidden
         };
     }
     for (v, mut t) in &mut carts {

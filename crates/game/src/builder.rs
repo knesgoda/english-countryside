@@ -10,7 +10,7 @@ use crate::{cursor_ground, to_bevy, MainCamera, SPEEDS, SPEED_NAMES};
 use bevy::input::mouse::AccumulatedMouseScroll;
 use bevy::prelude::*;
 use bevy::window::{PrimaryWindow, WindowResolution};
-use ec_placeholder_view::{frame, scenery, EdgeLook, ResidentLook, PLACEHOLDER_BANNER};
+use ec_placeholder_view::{frame, scenery, EdgeLook, PLACEHOLDER_BANNER};
 use ec_sim::construction::{footprint_of, road_points};
 use ec_sim::content;
 use ec_sim::geo::{closest_on_segment, CrossingKind, EdgeKind, Sign, Turn};
@@ -122,18 +122,29 @@ pub fn run(out_dir: PathBuf, families: bool) {
     } else {
         SimWorld::blank(SEED)
     };
+    if let Ok(path) = std::env::var("EC_LOAD") {
+        // QA: start from a saved world (for example the ten-year town the
+        // headless life report saves).
+        match SimWorld::load_from_path(std::path::Path::new(&path)) {
+            Ok(saved) => {
+                w = saved;
+                inspect = Inspect::Village;
+            }
+            Err(e) => eprintln!("EC_LOAD {path}: {e}"),
+        }
+    }
     w.trace_enabled = false;
-    w.run_until(at(1, 7, 0));
+    w.run_until(w.tick.max(at(1, 7, 0)));
     if let Ok(t) = std::env::var("EC_START_HM") {
         // QA: jump to a time of day, e.g. 15:20, on day 1 or EC_START_DAY.
         let day = std::env::var("EC_START_DAY")
             .ok()
             .and_then(|d| d.parse().ok())
             .unwrap_or(1);
-        if let Some((h, m)) = t.split_once(':') {
-            if let (Ok(h), Ok(m)) = (h.parse(), m.parse()) {
-                w.run_until(at(day, h, m));
-            }
+        // HH:MM or HH:MM:SS.
+        let p: Vec<u64> = t.split(':').filter_map(|x| x.parse().ok()).collect();
+        if p.len() >= 2 {
+            w.run_until(at(day, p[0], p[1]) + p.get(2).copied().unwrap_or(0));
         }
     }
     if let Some(b) = std::env::var("EC_INSPECT_BUILDING")
@@ -169,7 +180,8 @@ pub fn run(out_dir: PathBuf, families: bool) {
             w,
             acc: 0.0,
             speed: 1,
-            paused: false,
+            // QA: start paused for a still screenshot.
+            paused: std::env::var("EC_PAUSED").is_ok(),
             tool: if families { Tool::None } else { Tool::Road(0) },
             rot: 0,
             road_start: None,
@@ -296,10 +308,21 @@ fn setup(
     mut mats: ResMut<Assets<StandardMaterial>>,
     mut v: ResMut<Village>,
 ) {
+    // QA: EC_CAM=x,y,dist looks at (x, y) metres (x east, y north).
+    let qa_cam = std::env::var("EC_CAM").ok().and_then(|c| {
+        let v: Vec<f32> = c.split(',').filter_map(|x| x.trim().parse().ok()).collect();
+        (v.len() == 3).then(|| MainCamera {
+            focus: Vec3::new(v[0], 0.0, -v[1]),
+            dist: v[2],
+            yaw: 0.0,
+        })
+    });
     commands.spawn((
         Camera3d::default(),
         Transform::default(),
-        if v.w.residents.is_empty() {
+        if let Some(c) = qa_cam {
+            c
+        } else if v.w.residents.is_empty() {
             MainCamera {
                 focus: Vec3::new(210.0, 0.0, 0.0),
                 dist: 140.0,
@@ -385,8 +408,12 @@ fn setup(
         v.msg("A blank map. The regional road comes in from the east. Build a street off it, then homes.");
     } else if day_of(v.w.tick) > 1 {
         // QA start later on: the opening story no longer fits.
+        let what = match std::env::var("EC_LOAD") {
+            Ok(path) => format!("Loaded {path}"),
+            Err(_) => "The families' village".to_string(),
+        };
         let m = format!(
-            "The families' village, {} days on ({}).",
+            "{what}, {} days on ({}).",
             day_of(v.w.tick) - 1,
             ec_sim::life::season_label(day_of(v.w.tick))
         );
@@ -750,14 +777,20 @@ fn removal_text(w: &SimWorld, r: RoadId) -> Result<String, String> {
     }
     if !rep.rerouted.is_empty() {
         s.push_str(&format!(
-            "\n{} walker(s) on it would take another way",
+            "\n{} people on it would take another way",
             rep.rerouted.len()
         ));
     }
     if !rep.turned_back.is_empty() {
         s.push_str(&format!(
-            "\n{} walker(s) on it would turn back",
+            "\n{} people on it would turn back",
             rep.turned_back.len()
+        ));
+    }
+    if !rep.commutes_lost.is_empty() {
+        s.push_str(&format!(
+            "\nWARNING: {} people who drive to work in the towns would have no road out and give up those posts",
+            rep.commutes_lost.len()
         ));
     }
     Ok(s)
@@ -1016,11 +1049,11 @@ fn sync(v: Res<Village>, mut people: Query<(&ResidentVis, &mut Transform, &mut V
             continue;
         };
         t.translation = to_bevy(r.pos) + Vec3::Y * 1.5;
-        // Indoors, or died or moved away: not drawn.
-        *vis = if matches!(r.look, ResidentLook::Indoors | ResidentLook::Gone) {
-            Visibility::Hidden
-        } else {
+        // Indoors, in a car, in the towns, died or moved away: not drawn.
+        *vis = if r.look.shown() {
             Visibility::Visible
+        } else {
+            Visibility::Hidden
         };
     }
 }
@@ -1163,6 +1196,19 @@ fn draw(v: Res<Village>, mut gizmos: Gizmos) {
         gizmos.cube(
             Transform::from_translation(c).with_scale(Vec3::new(2.4, 1.0, 1.4)),
             Color::srgb(0.45, 0.28, 0.12),
+        );
+    }
+    // Cars (placeholder boxes): parked by the door, or on the road.
+    for car in &f.cars {
+        let c = to_bevy(car.pos) + Vec3::new(0.0, 0.8, 0.0);
+        let colour = if car.moving {
+            Color::srgb(0.85, 0.15, 0.15)
+        } else {
+            Color::srgb(0.55, 0.2, 0.2)
+        };
+        gizmos.cube(
+            Transform::from_translation(c).with_scale(Vec3::new(4.0, 1.4, 1.8)),
+            colour,
         );
     }
     for pl in f.payloads.iter().filter(|pl| !pl.committed) {
@@ -1331,10 +1377,12 @@ fn village_text(w: &SimWorld) -> String {
         .filter(|p| p.kind == PlaceKind::Home)
         .count();
     let vacant = w.vacant_homes().len();
-    let jobs = w.jobs.len();
-    let filled = w.jobs.iter().filter(|j| j.holder.is_some()).count();
+    // Village jobs only; posts in the towns are on the cars line.
+    let village_jobs = || w.jobs.iter().filter(|j| !w.is_regional_job(j.id));
+    let jobs = village_jobs().count();
+    let filled = village_jobs().filter(|j| j.holder.is_some()).count();
     let mut s = format!(
-        "VILLAGE\nHouseholds {}   residents {}\nHomes {homes} ({vacant} empty)   jobs {filled}/{jobs} filled\nBuildings {}   roads {}   junctions {}\n",
+        "VILLAGE\nHouseholds {}   residents {}\nHomes {homes} ({vacant} empty)   village jobs {filled}/{jobs} filled\nBuildings {}   roads {}   junctions {}\n",
         w.live_households(),
         w.population(),
         w.buildings.len().saturating_sub(1),
@@ -1375,6 +1423,10 @@ fn village_text(w: &SimWorld) -> String {
             s.push_str(l);
             s.push('\n');
         }
+    }
+    for l in w.transport_lines() {
+        s.push_str(&l);
+        s.push('\n');
     }
     let inv = w.check_invariants();
     s.push_str(&format!(

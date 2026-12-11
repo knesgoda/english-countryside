@@ -11,6 +11,8 @@ use std::collections::BinaryHeap;
 pub enum Mode {
     Walk,
     Cart,
+    /// Private cars: public streets (and the regional road) only.
+    Car,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -33,6 +35,7 @@ impl EdgeKind {
     pub fn allows(self, m: Mode) -> bool {
         match (self, m) {
             (EdgeKind::Street, _) => true,
+            (EdgeKind::Yard, Mode::Car) => false,
             (EdgeKind::Yard, _) => true,
             (EdgeKind::Footpath, Mode::Walk) => true,
             (EdgeKind::Footpath, Mode::Cart) => false,
@@ -42,6 +45,7 @@ impl EdgeKind {
             (EdgeKind::TemporaryServiceAccess, Mode::Walk) => false,
             (EdgeKind::Stair, Mode::Walk) => true,
             (EdgeKind::Stair, Mode::Cart) => false,
+            (_, Mode::Car) => false,
         }
     }
     pub fn label(self) -> &'static str {

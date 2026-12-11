@@ -72,6 +72,8 @@ pub const SCHOOL_ROLL: u32 = 120;
 
 /// One person's day as it is being built: where they will be and when.
 struct Tl {
+    /// Their home: drives to and from the towns start or end there.
+    home: PlaceId,
     at: PlaceId,
     t: Tick,
     legs: Vec<Activity>,
@@ -90,6 +92,19 @@ impl Tl {
             self.t = self.t.max(not_before);
             return;
         }
+        // The car is kept at home: a drive to or from the towns goes by way
+        // of home, and the rest of the way is walked.
+        if self.via_home(w, dest) {
+            let home = self.home;
+            if w.is_region(self.at) {
+                self.go(w, home, Purpose::Home, not_before, vec![]);
+                self.go(w, dest, purpose, self.t, carry);
+            } else {
+                self.go(w, home, Purpose::Home, not_before, carry);
+                self.go(w, dest, purpose, self.t, vec![]);
+            }
+            return;
+        }
         let dep = self.t.max(not_before);
         let arr = dep + w.walk_est(self.at, dest);
         self.legs.push(Activity {
@@ -101,6 +116,9 @@ impl Tl {
         self.at = dest;
         self.t = arr;
     }
+    fn via_home(&self, w: &World, dest: PlaceId) -> bool {
+        w.drives(self.at, dest) && self.at != self.home && dest != self.home
+    }
     fn arrive_by(
         &mut self,
         w: &World,
@@ -109,7 +127,11 @@ impl Tl {
         by: Tick,
         carry: Vec<ResidentId>,
     ) {
-        let est = w.walk_est(self.at, dest);
+        let est = if self.via_home(w, dest) {
+            w.walk_est(self.at, self.home) + w.walk_est(self.home, dest)
+        } else {
+            w.walk_est(self.at, dest)
+        };
         self.go(w, dest, purpose, by.saturating_sub(est), carry);
     }
     fn stay(&mut self, until: Tick) {
@@ -189,7 +211,7 @@ impl World {
     pub(crate) fn kind_index(&self) -> std::sync::Arc<Vec<Vec<PlaceId>>> {
         self.places_by_kind
             .get_or_init(|| {
-                let mut v: Vec<Vec<PlaceId>> = vec![Vec::new(); PlaceKind::Workshop as usize + 1];
+                let mut v: Vec<Vec<PlaceId>> = vec![Vec::new(); PlaceKind::Region as usize + 1];
                 for p in &self.places {
                     v[p.kind as usize].push(p.id);
                 }
@@ -198,7 +220,11 @@ impl World {
             .clone()
     }
 
-    pub(crate) fn walk_est(&self, a: PlaceId, b: PlaceId) -> Tick {
+    /// Planning estimate for a leg: a walk, or a drive to or from the region.
+    pub fn walk_est(&self, a: PlaceId, b: PlaceId) -> Tick {
+        if self.drives(a, b) {
+            return self.drive_est(a, b);
+        }
         let pa = self.graph.node(self.place(a).node).pos;
         let pb = self.graph.node(self.place(b).node).pos;
         let d = pa.dist_mm(pb) * 5 / 4;
@@ -215,7 +241,7 @@ impl World {
     fn whereabouts(&self, r: &Resident) -> (PlaceId, Tick) {
         match &r.state {
             ResState::At(p) => (*p, self.tick),
-            ResState::Walking(t) => (t.to, t.arrive.max(self.tick)),
+            ResState::Walking(t) | ResState::Driving(t) => (t.to, t.arrive.max(self.tick)),
             ResState::WithCart { from, .. } => (*from, self.tick + 30 * MIN),
             ResState::Gone => (r.home, self.tick),
         }
@@ -404,7 +430,7 @@ impl World {
                 .jobs
                 .iter()
                 .filter(|j| j.holder.is_none() && reach[self.place(j.place).node.index()])
-                .filter(|j| self.hiring(j.id))
+                .filter(|j| !self.is_regional_job(j.id) && self.hiring(j.id))
                 .min_by_key(|j| {
                     (
                         self.graph.node(self.place(j.place).node).pos.dist_mm(hp),
@@ -412,6 +438,11 @@ impl World {
                     )
                 })
                 .map(|j| j.id);
+            if job.is_none() {
+                // Nothing in the village: work in the region, by car.
+                self.take_regional_post(*m);
+                continue;
+            }
             if let Some(j) = job {
                 self.jobs[j.index()].holder = Some(*m);
                 let title = self.jobs[j.index()].title.clone();
@@ -970,6 +1001,7 @@ impl World {
             let (at, t0) = pos[&m];
             let reach = &reach_of[&r.household];
             let mut tl = Tl {
+                home: r.home,
                 at,
                 t: t0.max(now),
                 legs: vec![],
@@ -1283,13 +1315,13 @@ impl World {
                 }
             }
             steps.sort_by_key(|s| s.at);
-            let walking = matches!(self.resident(m).state, ResState::Walking(_));
+            let walking = self.resident(m).state.trip().is_some();
             let tick = self.tick;
             let r = &mut self.residents[m.index()];
             let mut plan = legs;
             if walking {
-                // The walk in progress is leg 0; its arrival moves on to leg 1.
-                if let ResState::Walking(t) = &r.state {
+                // The trip in progress is leg 0; its arrival moves on to leg 1.
+                if let Some(t) = r.state.trip() {
                     plan.insert(
                         0,
                         Activity {

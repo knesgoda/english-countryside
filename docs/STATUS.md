@@ -1,5 +1,26 @@
 # Status
 
+## Section 6: SYS-10 transport, part 1: cars and work in the wider region: in review
+
+Branch `sys10/vehicles`. Design, numbers and evidence: `docs/sections/sys10_transport.md`.
+
+1. Work in the towns beyond the map: one post for every four village homes, taken by people who find no
+   work in the village and have a car (or the savings for one). Wages come from outside through the ledger.
+2. Cars are real records: bought from savings, parked at home or in the towns, driven by one person,
+   passed on with the household or to an heir, sold (never removed) when a household ends alone.
+3. Drives follow the village roads door to door, leave the map at the county boundary and come back the
+   same way. Fuel per kilometre, tax and insurance weekly, all in the ledger and the house panel.
+4. Road removal reroutes or turns back drivers like walkers; it is refused while someone in the towns would
+   have no road home; commuters with no road out give up their posts. Repairs keep them waiting in the towns.
+5. Builder: cars drawn parked and moving, "driving to ..." in the person panel, cars in the house panel,
+   cars and posts in the village panel. `EC_LOAD` opens a saved town (the life report saves its town).
+6. 12 new tests. T-05 15 of 15, T-07 14 of 14, frozen G0 fixture unchanged (9dbdd319df11ba21). The ten-year
+   run now shows 17 commuters and 18 cars by year 10, every invariant passing. Ladder: `ladder_sys10_cars.md`.
+
+Not yet (part 2 and later): cars and junction controls (queues, give way, signals; T-30 G2), buses and rail
+(T-06), freight vans, vehicle contact checks (T-31). Most unemployed adults in the ten-year village still
+cannot afford a car; buses are the natural fix.
+
 ## Section 5: villagers' lifecycle (SYS-08 continued): merged to main (PR #5)
 
 Branch `sys08/lifecycle`. Design, rates and evidence: `docs/sections/sys08_lifecycle.md`.

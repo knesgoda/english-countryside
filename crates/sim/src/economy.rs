@@ -354,6 +354,7 @@ impl World {
     pub fn employer_account(&self, job: JobId) -> Account {
         match self.business_at(self.jobs[job.index()].place) {
             Some(b) => self.business_account(b),
+            None if self.is_regional_job(job) => Account::External,
             None => Account::Parish,
         }
     }
@@ -887,6 +888,7 @@ impl World {
                         *sold.entry(b).or_default() += a.ticks as i64 * rate / HOUR as i64;
                     }
                 }
+                None if self.is_regional_job(a.job) => {}
                 None => {
                     let rate = content::wage_rate_p(&self.jobs[a.job.index()].title);
                     school_bill += a.ticks as i64 * rate / HOUR as i64;
@@ -938,6 +940,7 @@ impl World {
                     w.wages_p += paid;
                     w.wages_short_p += due - paid;
                 }
+                None if self.is_regional_job(a.job) => {}
                 None => self.finance.parish.week.school_wages_p += paid,
             }
             if paid < due {
@@ -976,6 +979,11 @@ impl World {
                 );
                 self.budget_mut(h).week.pension_p += paid;
             }
+        }
+
+        // Cars: tax and insurance.
+        if self.transport.enabled {
+            self.car_running_costs();
         }
 
         // Business rates.
@@ -1118,6 +1126,7 @@ impl World {
         for bg in &mut self.finance.budgets {
             bg.last_week = std::mem::take(&mut bg.week);
         }
+        self.transport.roll_week();
         self.finance.paydays += 1;
         self.update_hardship();
     }
@@ -1433,6 +1442,13 @@ impl World {
                 } else {
                     String::new()
                 }
+            ));
+        }
+        let car = self.transport.last_week_p(h);
+        if self.finance.paydays > 0 && car > 0 {
+            out.push(format!(
+                "Car last week: {} (fuel, tax and insurance)",
+                money(car)
             ));
         }
         if b.arrears_p > 0 {

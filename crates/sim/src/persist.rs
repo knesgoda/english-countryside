@@ -109,6 +109,13 @@ fn chunks(w: &World) -> Vec<(&'static str, String)> {
         e.nl();
         out.push(("life", e.finish()));
     }
+    // Optional, like finance: only worlds with cars and regional work.
+    if w.transport != Default::default() {
+        let mut e = Enc::new();
+        e.put(&w.transport);
+        e.nl();
+        out.push(("transport", e.finish()));
+    }
     out
 }
 
@@ -252,6 +259,10 @@ impl World {
             Some(body) => Dec::new(body).get()?,
             None => Default::default(),
         };
+        let transport = match bodies.get("transport") {
+            Some(body) => Dec::new(body).get()?,
+            None => Default::default(),
+        };
         let mut w = World {
             seed,
             tick,
@@ -280,6 +291,7 @@ impl World {
             junctions,
             finance,
             life,
+            transport,
             trace: Vec::new(),
             trace_enabled: false,
             rejected_motion: 0,
