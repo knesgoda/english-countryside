@@ -251,7 +251,7 @@ persist_struct!(Trip {
     purpose
 });
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 pub enum ResState {
     At(PlaceId),
     Walking(Trip),
@@ -263,6 +263,49 @@ pub enum ResState {
     /// Died or moved away. The record stays (IDs are never reused); the
     /// lifecycle archive says when and why. Only lifecycle worlds use it.
     Gone,
+    /// Driving the household's car (worlds with transport). The car is the
+    /// one whose driver this resident is.
+    Driving(Trip),
+}
+
+// Written out so the common checks (`state == ResState::At(p)`, `Gone`)
+// stay inline in hot loops; comparing two trips is the rare, slow case.
+impl PartialEq for ResState {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (ResState::At(a), ResState::At(b)) => a == b,
+            (ResState::Gone, ResState::Gone) => true,
+            (ResState::WithCart { cart: a, from: f }, ResState::WithCart { cart: b, from: g }) => {
+                a == b && f == g
+            }
+            (ResState::Walking(a), ResState::Walking(b))
+            | (ResState::Driving(a), ResState::Driving(b)) => trips_eq(a, b),
+            _ => false,
+        }
+    }
+}
+impl Eq for ResState {}
+
+#[inline(never)]
+fn trips_eq(a: &Trip, b: &Trip) -> bool {
+    a == b
+}
+
+impl ResState {
+    /// The trip in progress, on foot or by car.
+    pub fn trip(&self) -> Option<&Trip> {
+        match self {
+            ResState::Walking(t) | ResState::Driving(t) => Some(t),
+            _ => None,
+        }
+    }
+    pub fn trip_mut(&mut self) -> Option<&mut Trip> {
+        match self {
+            ResState::Walking(t) | ResState::Driving(t) => Some(t),
+            _ => None,
+        }
+    }
 }
 
 impl Persist for ResState {
@@ -282,6 +325,10 @@ impl Persist for ResState {
                 e.put(from)
             }
             ResState::Gone => e.tag("gone"),
+            ResState::Driving(t) => {
+                e.tag("drive");
+                e.put(t)
+            }
         }
     }
     fn load(d: &mut Dec) -> Result<Self, DecodeError> {
@@ -293,6 +340,7 @@ impl Persist for ResState {
                 from: d.get()?,
             },
             "gone" => ResState::Gone,
+            "drive" => ResState::Driving(d.get()?),
             t => return Err(DecodeError(format!("bad resident state `{t}`"))),
         })
     }

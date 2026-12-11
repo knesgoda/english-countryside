@@ -869,6 +869,9 @@ pub struct RemovalReport {
     pub rerouted: Vec<ResidentId>,
     /// People walking along it who will turn back.
     pub turned_back: Vec<ResidentId>,
+    /// People who drive to work in the towns and would have no road out for
+    /// the car: they give up those posts.
+    pub commutes_lost: Vec<ResidentId>,
 }
 
 enum WalkFix {
@@ -886,16 +889,25 @@ impl World {
             .collect()
     }
 
-    /// For a walker whose remaining way uses a removed edge, the new route
-    /// (same start, same walked prefix) to the destination or back home.
+    /// For a walker or driver whose remaining way uses a removed edge, the
+    /// new route (same start, same travelled prefix) to the destination or
+    /// back where they came from.
     fn walk_fix(&self, g: &mut Graph, rid: ResidentId) -> Option<Result<WalkFix, ()>> {
-        let ResState::Walking(t) = &self.resident(rid).state else {
-            return None;
+        let (t, drive) = match &self.resident(rid).state {
+            ResState::Walking(t) => (t, false),
+            ResState::Driving(t) => (t, true),
+            _ => return None,
         };
         if t.route.edges.is_empty() {
             return None;
         }
-        let done = (self.tick.saturating_sub(t.depart) as i64) * crate::folk::WALK_MM_PER_TICK;
+        let since = self.tick.saturating_sub(t.depart);
+        let done = if drive {
+            let dt = self.drive_times(t.from, t.to, t.route.length_mm);
+            (since.saturating_sub(dt.before) as i64) * crate::transport::CAR_MM_PER_TICK
+        } else {
+            (since as i64) * crate::folk::WALK_MM_PER_TICK
+        };
         let mut cum = 0;
         let mut i = 0;
         while i + 1 < t.route.edges.len() && cum + g.edge(t.route.edges[i]).length_mm <= done {
@@ -921,10 +933,22 @@ impl World {
                 .collect(),
             length_mm: prefix_len + p.length_mm,
         };
-        if let Ok(p) = g.route(here, self.place(t.to).node, crate::geo::Mode::Walk) {
+        let find = |g: &mut Graph, to: NodeId| {
+            if drive {
+                crate::transport::drive_path(g, here, to)
+            } else {
+                g.route(here, to, crate::geo::Mode::Walk)
+            }
+        };
+        if let Ok(p) = find(g, self.place(t.to).node) {
             return Some(Ok(WalkFix::Reroute(join(p), t.to)));
         }
-        if let Ok(p) = g.route(here, self.place(t.from).node, crate::geo::Mode::Walk) {
+        // A driver coming home from the towns is never sent back there with
+        // no road home.
+        if drive && self.is_region(t.from) {
+            return Some(Err(()));
+        }
+        if let Ok(p) = find(g, self.place(t.from).node) {
             return Some(Ok(WalkFix::TurnBack(join(p), t.from)));
         }
         Some(Err(()))
@@ -987,8 +1011,42 @@ impl World {
         }
         if stranded > 0 {
             return Err(format!(
-                "{stranded} people walking on it would be stranded with no way on or back; wait for them to pass"
+                "{stranded} people travelling on it would be stranded with no way on or back; wait for them to pass"
             ));
+        }
+        // People at work in the towns must still be able to drive home, and
+        // those who drive there from home must still have a road out.
+        if let (Some(gw), Some(region)) = (self.gateway_place(), self.transport.region) {
+            let gw = self.place(gw).node;
+            let mut away = 0;
+            for res in &self.residents {
+                // (Drivers coming home are rerouted or counted as stranded
+                // above; drivers heading out who are turned back are fine.)
+                let in_towns = match &res.state {
+                    ResState::At(p) => *p == region,
+                    ResState::Driving(t) => t.to == region && !rep.turned_back.contains(&res.id),
+                    _ => false,
+                };
+                let home = self.place(res.home).node;
+                if in_towns && crate::transport::drive_path(&mut g, gw, home).is_err() {
+                    away += 1;
+                }
+            }
+            if away > 0 {
+                return Err(format!(
+                    "{away} people driving to or at work in the towns would have no road home for the car; wait until they are back"
+                ));
+            }
+            for &j in &self.transport.posts {
+                let Some(rid) = self.jobs[j.index()].holder else {
+                    continue;
+                };
+                let home = self.place(self.resident(rid).home).node;
+                if crate::transport::drive_path(&mut g, home, gw).is_err() {
+                    rep.commutes_lost.push(rid);
+                }
+            }
+            rep.commutes_lost.sort();
         }
         Ok(rep)
     }
@@ -1018,8 +1076,20 @@ impl World {
             };
             let care = self.on_care_trip(*rid);
             let tick = self.tick;
+            let res = self.resident(*rid);
+            let Some(t) = res.state.trip() else {
+                continue;
+            };
+            let arrive = if matches!(res.state, ResState::Driving(_)) {
+                let dt = self.drive_times(t.from, to, route.length_mm);
+                t.depart + dt.before + dt.driving + dt.after
+            } else {
+                let speed = crate::folk::WALK_MM_PER_TICK;
+                t.depart + ((route.length_mm + speed - 1) / speed) as ec_sim_core::Tick
+            };
             let res = &mut self.residents[rid.index()];
-            let ResState::Walking(t) = &mut res.state else {
+            let home = res.home;
+            let Some(t) = res.state.trip_mut() else {
                 continue;
             };
             if care && to != t.to {
@@ -1027,14 +1097,12 @@ impl World {
                 res.exception(tick, note.clone());
                 care_broken.push(res.household);
             }
-            let res = &mut self.residents[rid.index()];
-            let ResState::Walking(t) = &mut res.state else {
+            let Some(t) = res.state.trip_mut() else {
                 continue;
             };
-            let speed = crate::folk::WALK_MM_PER_TICK;
-            t.arrive = t.depart + ((route.length_mm + speed - 1) / speed) as ec_sim_core::Tick;
+            t.arrive = arrive;
             if to != t.to {
-                t.purpose = if to == res.home {
+                t.purpose = if to == home {
                     Purpose::Home
                 } else {
                     Purpose::Leisure
@@ -1053,6 +1121,22 @@ impl World {
                     seq,
                 },
             );
+        }
+        // Commuters with no road out give up their posts in the towns.
+        for rid in &rep.commutes_lost {
+            if let Some(car) = self.commuter_car(*rid) {
+                self.transport.vehicles[car.index()].commuter = None;
+            }
+            if let Some((title, _)) = self.give_up_job(*rid) {
+                let tick = self.tick;
+                let note = format!(
+                    "gave up work as {title}: {name} was removed and the car has no road out"
+                );
+                let res = &mut self.residents[rid.index()];
+                res.seeking_work = true;
+                res.exception(tick, note.clone());
+                res.last_note = note;
+            }
         }
         self.network_changed();
         care_broken.sort();
@@ -1073,10 +1157,16 @@ impl World {
             msg.push_str(&n(rep.deliveries_cut.len(), "goods-in(s) lost cart access"));
         }
         if !rep.rerouted.is_empty() {
-            msg.push_str(&n(rep.rerouted.len(), "walker(s) took another way"));
+            msg.push_str(&n(rep.rerouted.len(), "on it took another way"));
         }
         if !rep.turned_back.is_empty() {
-            msg.push_str(&n(rep.turned_back.len(), "walker(s) turned back"));
+            msg.push_str(&n(rep.turned_back.len(), "on it turned back"));
+        }
+        if !rep.commutes_lost.is_empty() {
+            msg.push_str(&n(
+                rep.commutes_lost.len(),
+                "gave up work in the towns (no road out for the car)",
+            ));
         }
         Ok(msg)
     }

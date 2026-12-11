@@ -209,6 +209,7 @@ impl World {
             ResState::WithCart { cart, .. } => self.cart_pos_at(*cart, tick),
             // Not in the village; kept at their last home for reference.
             ResState::Gone => self.graph.node(self.place(self.resident(r).home).node).pos,
+            ResState::Driving(t) => self.drive_pos(t, tick).0,
         }
     }
 
@@ -278,7 +279,7 @@ impl World {
 
     /// Returns every violated invariant (empty = healthy).
     pub fn check_invariants(&self) -> Vec<String> {
-        let mut v = Vec::new();
+        let mut v = self.vehicle_violations();
         // Every resident in the village belongs to exactly one household,
         // which lists them and whose home is theirs. People who died or
         // moved away are listed by none, hold nothing, and are archived once.
@@ -444,9 +445,9 @@ impl World {
                 _ => {}
             }
         }
-        // No resident is in two places: walking trips start and end at place nodes.
+        // No resident is in two places: trips start and end at place nodes.
         for r in &self.residents {
-            if let ResState::Walking(t) = &r.state {
+            if let Some(t) = r.state.trip() {
                 if t.route.nodes.first() != Some(&self.place(t.from).node)
                     || t.route.nodes.last() != Some(&self.place(t.to).node)
                 {
@@ -498,13 +499,76 @@ impl World {
                                 && matches!(&a.state, ResState::Walking(x) if x.depart == t.depart && x.to == t.to)
                         })
                 }
-                ResState::WithCart { .. } => false,
+                // Children are not driven anywhere yet.
+                ResState::WithCart { .. } | ResState::Driving(_) => false,
             };
             if !ok {
                 v.push(format!(
                     "{} ({}, {}) is without a responsible adult",
                     c.id, c.name, c.age
                 ));
+            }
+        }
+        v
+    }
+}
+
+impl World {
+    /// Cars are where their records say: a driven car has its driver on the
+    /// road in it, a parked one has nobody driving it, every driver has a
+    /// car, and everyone working in the region has a car to get there.
+    pub fn vehicle_violations(&self) -> Vec<String> {
+        let mut v = Vec::new();
+        for c in &self.transport.vehicles {
+            match c.state {
+                VehicleState::Driven(r) => {
+                    if !matches!(self.resident(r).state, ResState::Driving(_)) {
+                        v.push(format!("{} is driven by {r}, who is not driving", c.id));
+                    }
+                    if self.resident(r).household != c.owner {
+                        v.push(format!("{} is driven by {r} from another household", c.id));
+                    }
+                }
+                VehicleState::Parked(p) => {
+                    let k = self.place(p).kind;
+                    let home = self.households[c.owner.index()].home;
+                    if p != home && k != PlaceKind::Region {
+                        v.push(format!(
+                            "{} is parked at {p}, not its home or the region",
+                            c.id
+                        ));
+                    }
+                }
+                VehicleState::Gone => {
+                    if c.commuter.is_some() {
+                        v.push(format!("{} was sold but still has a commuter", c.id));
+                    }
+                }
+            }
+            if c.state != VehicleState::Gone && self.households[c.owner.index()].members.is_empty()
+            {
+                v.push(format!("{} belongs to {}, which has ended", c.id, c.owner));
+            }
+        }
+        for r in &self.residents {
+            if let ResState::Driving(_) = r.state {
+                let n = self
+                    .transport
+                    .vehicles
+                    .iter()
+                    .filter(|c| c.state == VehicleState::Driven(r.id))
+                    .count();
+                if n != 1 {
+                    v.push(format!("{} is driving {n} cars", r.id));
+                }
+            }
+            if let Some(j) = r.job {
+                if self.is_regional_job(j)
+                    && r.state != ResState::Gone
+                    && self.commuter_car(r.id).is_none()
+                {
+                    v.push(format!("{} works in the region with no car", r.id));
+                }
             }
         }
         v

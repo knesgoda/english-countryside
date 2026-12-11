@@ -85,7 +85,7 @@ impl World {
     pub(crate) fn on_care_trip(&self, rid: ResidentId) -> bool {
         let r = self.resident(rid);
         let ResState::Walking(t) = &r.state else {
-            return false;
+            return false; // a drive is never a school run (yet)
         };
         matches!(t.purpose, Purpose::Escort | Purpose::Collect)
             || needs_escort(r.age)
@@ -112,7 +112,7 @@ impl World {
         }
         let here = match &r.state {
             ResState::At(p) => *p,
-            ResState::Walking(_) | ResState::Gone => return, // arrival will schedule the next leg
+            ResState::Walking(_) | ResState::Driving(_) | ResState::Gone => return, // arrival will schedule the next leg
             ResState::WithCart { .. } => {
                 // Busy with a delivery; try again shortly.
                 let t = self.tick + 5 * MIN;
@@ -168,6 +168,49 @@ impl World {
                     self.schedule(t, Event::Replan { household: hh });
                 }
                 self.skip_to_after(rid, act.dest);
+            }
+            return;
+        }
+        // Trips to and from the region are driven.
+        if self.drives(here, act.dest) {
+            if let Err(why) = self.start_drive(rid, here, &act) {
+                if self.is_region(here) {
+                    // Nobody is left in the towns: they wait there until
+                    // the road home reopens.
+                    let note = format!("waiting in the towns: {why}");
+                    if self.residents[rid.index()].last_note != note {
+                        self.transport.failed_drives += 1;
+                        self.log(format!("{rid} {note}"));
+                        let tick = self.tick;
+                        let r = &mut self.residents[rid.index()];
+                        r.exception(tick, note.clone());
+                        r.last_note = note;
+                    }
+                    let t = self.tick + 15 * MIN;
+                    self.schedule(
+                        t,
+                        Event::Depart {
+                            resident: rid,
+                            stamp,
+                            idx,
+                        },
+                    );
+                    return;
+                }
+                self.transport.failed_drives += 1;
+                let note = format!(
+                    "could not go to {}: {why}",
+                    self.places[act.dest.index()].name
+                );
+                self.log(format!("{rid} {note}"));
+                self.step_note(rid, act.dest, &note);
+                let tick = self.tick;
+                let r = &mut self.residents[rid.index()];
+                r.exception(tick, note.clone());
+                r.last_note = note;
+                r.today.missed += 1;
+                r.plan_idx += 1;
+                self.schedule_next(rid);
             }
             return;
         }
@@ -266,10 +309,14 @@ impl World {
 
     pub(crate) fn on_arrive(&mut self, rid: ResidentId, seq: u64) {
         let r = &self.residents[rid.index()];
-        let trip = match &r.state {
-            ResState::Walking(t) if r.trip_seq == seq => t.clone(),
+        let (trip, drove) = match &r.state {
+            ResState::Walking(t) if r.trip_seq == seq => (t.clone(), false),
+            ResState::Driving(t) if r.trip_seq == seq => (t.clone(), true),
             _ => return,
         };
+        if drove {
+            self.end_drive(rid, &trip);
+        }
         debug_assert_eq!(
             *trip.route.nodes.last().unwrap(),
             self.places[trip.to.index()].node

@@ -2,10 +2,10 @@
 
 - Fixture: t05-daily-routine v2
 - Seed: 0xEC0005DA11E5
-- Build: ec_headless 0.1.0 (e554cf5, release, linux x86_64)
+- Build: ec_headless 0.1.0 (6ee19b6, release, linux x86_64)
 - Village built from a blank map with player commands; households invited, not scripted
-- Final state hash: bba062d18fc356af
-- Wall time: 1.87ms
+- Final state hash: 2dd7bd5f1a9f5039
+- Wall time: 1.72ms
 
 | Result | Check | Detail |
 |---|---|---|

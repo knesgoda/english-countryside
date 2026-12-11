@@ -294,6 +294,10 @@ impl World {
         if self.jobs[j.index()].holder == Some(rid) {
             self.jobs[j.index()].holder = None;
         }
+        // Their car is no longer anyone's commute.
+        if let Some(car) = self.commuter_car(rid) {
+            self.transport.vehicles[car.index()].commuter = None;
+        }
         if let Ok(i) = self.finance.on_shift.binary_search_by_key(&rid, |e| e.0) {
             self.finance.on_shift.remove(i);
         }
@@ -453,6 +457,13 @@ impl World {
             // Whatever the estate cannot cover is written off.
             self.budget_mut(h).arrears_p = 0;
         }
+        // A car goes to the first heir, or is sold when there is no family.
+        if self.transport.cars_of(h).next().is_some() {
+            match self.heirs_of(h).first() {
+                Some(&to) => self.pass_cars(h, to, None),
+                None => self.sell_cars(h),
+            }
+        }
         let cash = self.households[h.index()].cash_p;
         let pantry = self.households[h.index()].pantry_units;
         if cash == 0 && pantry == 0 {
@@ -526,6 +537,7 @@ impl World {
         );
         let pantry = self.households[from.index()].pantry_units;
         self.move_food(from, Some(to), pantry, why);
+        self.pass_cars(from, to, None);
     }
 
     /// A fair share of a household's savings and food for `n` people moving out.
@@ -1121,6 +1133,8 @@ impl World {
                 unit.len(),
                 "moved out with a share of the savings",
             );
+            // Someone who drives to work takes their car.
+            self.pass_cars(from, to, Some(unit));
         }
         let old_home = self.resident(unit[0]).home;
         let new_home = self.households[to.index()].home;

@@ -480,7 +480,7 @@ fn life_cmd(out: &Path, years: u64) -> ExitCode {
     const HOMES: usize = 150;
     let t0 = Instant::now();
     let run =
-        |years: u64, rows: &mut Vec<String>, notes: &mut Vec<String>| {
+        |years: u64, rows: &mut Vec<String>, notes: &mut Vec<String>, cars: &mut Vec<String>| {
             let (mut w, b) = build_town(SEED, HOMES, Mix::Village, 10);
             let start_day = w.tick / TICKS_PER_DAY + 1;
             notes.push(format!(
@@ -493,6 +493,9 @@ fn life_cmd(out: &Path, years: u64) -> ExitCode {
             let mut care_bad = 0u64;
             let mut mid_hash = None;
             let first_year = year_of(start_day);
+            let mut km_before = 0i64;
+            let mut drives_failed = 0u64;
+            let mut spent_before = 0i64;
             for y in 0..years {
                 let end = (first_year + y) * YEAR_DAYS + 1;
                 while w.tick < at(end, 0, 0) {
@@ -522,6 +525,42 @@ fn life_cmd(out: &Path, years: u64) -> ExitCode {
                 let live = || w.residents.iter().filter(|r| r.state != ResState::Gone);
                 let band = |lo: u32, hi: u32| live().filter(|r| (lo..=hi).contains(&r.age)).count();
                 let inv = w.check_invariants();
+                // Cars and work in the towns this year.
+                let km: i64 = w.transport.vehicles.iter().map(|v| v.driven_m).sum::<i64>() / 1000;
+                let spent: i64 = w
+                    .ledger
+                    .iter()
+                    .filter(|e| {
+                        matches!(
+                            e.reason.as_str(),
+                            "fuel" | "car tax and insurance" | "bought a used car"
+                        )
+                    })
+                    .map(|e| e.amount)
+                    .sum();
+                let failed = w.transport.failed_drives;
+                let held = w
+                    .transport
+                    .posts
+                    .iter()
+                    .filter(|j| w.jobs[j.index()].holder.is_some())
+                    .count();
+                let live_cars = w
+                    .transport
+                    .vehicles
+                    .iter()
+                    .filter(|v| v.state != ec_sim::model::VehicleState::Gone)
+                    .count();
+                cars.push(format!(
+                    "| {year} | {held} | {live_cars} | {} | {} | {} | {} |",
+                    w.transport.vehicles.len() - live_cars,
+                    km - km_before,
+                    money_text(spent - spent_before),
+                    failed.saturating_sub(drives_failed)
+                ));
+                km_before = km;
+                spent_before = spent;
+                drives_failed = failed;
                 rows.push(format!(
                 "| {year} | {} | {} | {} / {} / {} / {} | {} | {} | {} | {} | {} | {} | {} | {} |",
                 w.population(),
@@ -547,9 +586,10 @@ fn life_cmd(out: &Path, years: u64) -> ExitCode {
         };
     let mut rows = Vec::new();
     let mut notes = Vec::new();
-    let (w, mid) = run(years, &mut rows, &mut notes);
+    let mut cars = Vec::new();
+    let (w, mid) = run(years, &mut rows, &mut notes, &mut cars);
     let wall = t0.elapsed();
-    let (w2, _) = run(years, &mut Vec::new(), &mut Vec::new());
+    let (w2, _) = run(years, &mut Vec::new(), &mut Vec::new(), &mut Vec::new());
     let same = w.state_hash() == w2.state_hash();
     let mut md = String::new();
     md.push_str("# Villagers' lifecycle (SYS-08): ten villager years\n\n");
@@ -571,6 +611,12 @@ fn life_cmd(out: &Path, years: u64) -> ExitCode {
     md.push_str("\n## Year by year\n\nPeople by age: babies (0-2) / children (3-16) / adults (17-66) / retired (67+).\n\n");
     md.push_str("| Year | People | Households | By age | Born | Died | Couples | New homes | Moved away | Left school | Retired | Invariants |\n|---|---|---|---|---|---|---|---|---|---|---|---|\n");
     for r in &rows {
+        md.push_str(r);
+        md.push('\n');
+    }
+    md.push_str("\n## Cars and work in the towns (SYS-10 part 1)\n\nVillagers with no work in the village drive to posts in the towns (one post for every four homes). Cars are never removed: sold ones stay on the books.\n\n");
+    md.push_str("| Year | Posts held | Cars | Sold | Km driven | Spent on cars | Drives that could not set off |\n|---|---|---|---|---|---|---|\n");
+    for r in &cars {
         md.push_str(r);
         md.push('\n');
     }
@@ -613,6 +659,9 @@ fn life_cmd(out: &Path, years: u64) -> ExitCode {
     md.push_str("```\n");
     let path = out.join("life_report.md");
     fs::write(&path, md).expect("write report");
+    // The town as it ends, for a look in the builder (EC_LOAD).
+    w.save_to_path(&out.join("life_town.ecsave"))
+        .expect("save the town");
     println!("Wrote {}", path.display());
     let ok = same
         && matches!(mid, Some((true, _)))
@@ -623,4 +672,9 @@ fn life_cmd(out: &Path, years: u64) -> ExitCode {
     } else {
         ExitCode::FAILURE
     }
+}
+
+/// Pence as pounds, for reports.
+fn money_text(p: i64) -> String {
+    format!("\u{a3}{}.{:02}", p / 100, p % 100)
 }

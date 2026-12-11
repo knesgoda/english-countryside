@@ -7,3 +7,4 @@ pub use ec_sim_folk::people::*;
 pub use ec_sim_geography::built::*;
 pub use ec_sim_geography::repair::*;
 pub use ec_sim_logistics::delivery::*;
+pub use ec_sim_logistics::transport::*;

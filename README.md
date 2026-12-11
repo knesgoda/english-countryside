@@ -32,9 +32,10 @@ cargo run --release -p ec_headless -- bench        # headless tick + path-reques
 cargo run --release -p ec_game                     # play the placeholder village
 cargo run --release -p ec_headless -- t05          # T-05 daily routine report (out/t05_report.md)
 cargo run --release -p ec_headless -- t07          # T-07 village economy report (out/t07_report.md)
-cargo run --release -p ec_headless -- life         # ten villager years in a 150-home village (out/life_report.md)
+cargo run --release -p ec_headless -- life         # ten villager years in a 150-home village (out/life_report.md, out/life_town.ecsave)
 cargo run --release -p ec_game -- --blank          # build a village from a blank map
 cargo run --release -p ec_game -- --families       # start in a small village where four families live
+EC_LOAD=out/life_town.ecsave cargo run --release -p ec_game   # open the ten-year town from the life report
 cargo run --release -p ec_game -- --bench-frames   # fixed camera route, 1920x1080, no vsync
 ```
 
@@ -64,6 +65,7 @@ placement, recovery time and rejected attempts.
 - `evidence/sys08/t05_report.md`: T-05 daily routine (15 checks), and `evidence/sys08_families_inspector.png`.
 - `evidence/sys09/t07_report.md`: T-07 village economy (14 checks), and `evidence/sys09_economy_*.png`.
 - `evidence/sys08/life_report.md`: ten villager years (births, deaths, couples, moving away), and `evidence/sys08_lifecycle_*.png`.
+- Cars and work in the towns (SYS-10 part 1): the "Cars and work in the towns" table in `evidence/sys08/life_report.md`, `crates/sim/tests/transport.rs`, and `evidence/sys10_*.png`.
 
 See `docs/STATUS.md` for what is done, what is not and the open questions.
 

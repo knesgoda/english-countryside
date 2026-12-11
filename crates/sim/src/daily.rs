@@ -23,6 +23,9 @@ pub const GATE_DROP: Tick = 8 * HOUR + 30 * MIN;
 pub const SCHOOL_START: Tick = 8 * HOUR + 45 * MIN;
 pub const SCHOOL_END: Tick = 15 * HOUR + 15 * MIN;
 pub const CLUB_END: Tick = 17 * HOUR + 30 * MIN;
+/// A commuter's stop at home between the drive and the walk (the shortest
+/// stay anywhere before setting off again).
+pub const HOME_STOP: Tick = 5 * MIN;
 /// Staff wait with a child collected late, but not beyond this.
 pub const LATE_CARE_END: Tick = 18 * HOUR + 30 * MIN;
 /// Households plan between 04:00 and 05:00.
@@ -72,6 +75,8 @@ pub const SCHOOL_ROLL: u32 = 120;
 
 /// One person's day as it is being built: where they will be and when.
 struct Tl {
+    /// Their home: drives to and from the towns start or end there.
+    home: PlaceId,
     at: PlaceId,
     t: Tick,
     legs: Vec<Activity>,
@@ -90,6 +95,19 @@ impl Tl {
             self.t = self.t.max(not_before);
             return;
         }
+        // The car is kept at home: a drive to or from the towns goes by way
+        // of home, and the rest of the way is walked.
+        if self.via_home(w, dest) {
+            let home = self.home;
+            if w.is_region(self.at) {
+                self.go(w, home, Purpose::Home, not_before, vec![]);
+                self.go(w, dest, purpose, self.t + HOME_STOP, carry);
+            } else {
+                self.go(w, home, Purpose::Home, not_before, carry);
+                self.go(w, dest, purpose, self.t + HOME_STOP, vec![]);
+            }
+            return;
+        }
         let dep = self.t.max(not_before);
         let arr = dep + w.walk_est(self.at, dest);
         self.legs.push(Activity {
@@ -101,6 +119,9 @@ impl Tl {
         self.at = dest;
         self.t = arr;
     }
+    fn via_home(&self, w: &World, dest: PlaceId) -> bool {
+        w.via_home(self.at, dest, self.home)
+    }
     fn arrive_by(
         &mut self,
         w: &World,
@@ -109,7 +130,7 @@ impl Tl {
         by: Tick,
         carry: Vec<ResidentId>,
     ) {
-        let est = w.walk_est(self.at, dest);
+        let est = w.trip_est(self.at, dest, self.home);
         self.go(w, dest, purpose, by.saturating_sub(est), carry);
     }
     fn stay(&mut self, until: Tick) {
@@ -189,7 +210,7 @@ impl World {
     pub(crate) fn kind_index(&self) -> std::sync::Arc<Vec<Vec<PlaceId>>> {
         self.places_by_kind
             .get_or_init(|| {
-                let mut v: Vec<Vec<PlaceId>> = vec![Vec::new(); PlaceKind::Workshop as usize + 1];
+                let mut v: Vec<Vec<PlaceId>> = vec![Vec::new(); PlaceKind::Region as usize + 1];
                 for p in &self.places {
                     v[p.kind as usize].push(p.id);
                 }
@@ -198,7 +219,29 @@ impl World {
             .clone()
     }
 
-    pub(crate) fn walk_est(&self, a: PlaceId, b: PlaceId) -> Tick {
+    /// Does a trip from `a` to `b` by someone living at `home` go by way of
+    /// home? Drives to and from the towns start and end there (the car is
+    /// kept at home); the rest of the way is walked.
+    pub fn via_home(&self, a: PlaceId, b: PlaceId, home: PlaceId) -> bool {
+        self.drives(a, b) && a != home && b != home
+    }
+
+    /// Planning estimate for getting from `a` to `b` for someone living at
+    /// `home`, including the stop at home for the car. Care duties and the
+    /// day plan both use it, so a commuter's school run is timed as driven.
+    pub fn trip_est(&self, a: PlaceId, b: PlaceId, home: PlaceId) -> Tick {
+        if self.via_home(a, b, home) {
+            self.walk_est(a, home) + HOME_STOP + self.walk_est(home, b)
+        } else {
+            self.walk_est(a, b)
+        }
+    }
+
+    /// Planning estimate for a leg: a walk, or a drive to or from the region.
+    pub fn walk_est(&self, a: PlaceId, b: PlaceId) -> Tick {
+        if self.drives(a, b) {
+            return self.drive_est(a, b);
+        }
         let pa = self.graph.node(self.place(a).node).pos;
         let pb = self.graph.node(self.place(b).node).pos;
         let d = pa.dist_mm(pb) * 5 / 4;
@@ -215,7 +258,7 @@ impl World {
     fn whereabouts(&self, r: &Resident) -> (PlaceId, Tick) {
         match &r.state {
             ResState::At(p) => (*p, self.tick),
-            ResState::Walking(t) => (t.to, t.arrive.max(self.tick)),
+            ResState::Walking(t) | ResState::Driving(t) => (t.to, t.arrive.max(self.tick)),
             ResState::WithCart { from, .. } => (*from, self.tick + 30 * MIN),
             ResState::Gone => (r.home, self.tick),
         }
@@ -404,7 +447,7 @@ impl World {
                 .jobs
                 .iter()
                 .filter(|j| j.holder.is_none() && reach[self.place(j.place).node.index()])
-                .filter(|j| self.hiring(j.id))
+                .filter(|j| !self.is_regional_job(j.id) && self.hiring(j.id))
                 .min_by_key(|j| {
                     (
                         self.graph.node(self.place(j.place).node).pos.dist_mm(hp),
@@ -412,6 +455,11 @@ impl World {
                     )
                 })
                 .map(|j| j.id);
+            if job.is_none() {
+                // Nothing in the village: work in the region, by car.
+                self.take_regional_post(*m);
+                continue;
+            }
             if let Some(j) = job {
                 self.jobs[j.index()].holder = Some(*m);
                 let title = self.jobs[j.index()].title.clone();
@@ -707,7 +755,9 @@ impl World {
                 let mut going: Vec<ResidentId> = at_school.clone();
                 if !at_home.is_empty() {
                     let est_sw = |a: &ResidentId| {
-                        work.get(a).map(|w| self.walk_est(school, w.0)).unwrap_or(0)
+                        work.get(a)
+                            .map(|w| self.trip_est(school, w.0, home))
+                            .unwrap_or(0)
                     };
                     let home_adults: Vec<ResidentId> = adults
                         .iter()
@@ -793,7 +843,7 @@ impl World {
                     |a: &ResidentId, t: Tick, duties: &BTreeMap<ResidentId, Vec<Duty>>| {
                         free(a, duties)
                             || work.get(a).is_some_and(|w| {
-                                w.2 + self.walk_est(w.0, school) <= t
+                                w.2 + self.trip_est(w.0, school, home) <= t
                                     || t + 10 * MIN
                                         + self.walk_est(school, home)
                                         + self.walk_est(home, w.0)
@@ -848,7 +898,7 @@ impl World {
                     {
                         let at = work
                             .get(&a)
-                            .map(|w| w.2 + self.walk_est(w.0, school))
+                            .map(|w| w.2 + self.trip_est(w.0, school, home))
                             .unwrap_or(end)
                             .max(end);
                         duties.entry(a).or_default().push(Duty::Collect {
@@ -870,7 +920,7 @@ impl World {
                         let club = tod(CLUB_END);
                         let leave = work
                             .get(&a)
-                            .map(|w| club.saturating_sub(self.walk_est(w.0, school)))
+                            .map(|w| club.saturating_sub(self.trip_est(w.0, school, home)))
                             .unwrap_or(club);
                         let d = duties.entry(a).or_default();
                         d.push(Duty::LeaveAt(leave));
@@ -970,6 +1020,7 @@ impl World {
             let (at, t0) = pos[&m];
             let reach = &reach_of[&r.household];
             let mut tl = Tl {
+                home: r.home,
                 at,
                 t: t0.max(now),
                 legs: vec![],
@@ -1283,13 +1334,13 @@ impl World {
                 }
             }
             steps.sort_by_key(|s| s.at);
-            let walking = matches!(self.resident(m).state, ResState::Walking(_));
+            let walking = self.resident(m).state.trip().is_some();
             let tick = self.tick;
             let r = &mut self.residents[m.index()];
             let mut plan = legs;
             if walking {
-                // The walk in progress is leg 0; its arrival moves on to leg 1.
-                if let ResState::Walking(t) = &r.state {
+                // The trip in progress is leg 0; its arrival moves on to leg 1.
+                if let Some(t) = r.state.trip() {
                     plan.insert(
                         0,
                         Activity {
