@@ -1,8 +1,8 @@
 # T-22 G1: shops with homes above them, in both reference worlds
 
 - Fixture: t22-mixed-use v1 on g1-paired-worlds v1 (village seed 0xEC0000220001, dense district seed 0xEC0000220002)
-- Build: ec_headless 0.1.0 (2af9ec7, release, linux x86_64)
-- Wall time: 536.96ms
+- Build: ec_headless 0.1.0 (5481966, release, linux x86_64)
+- Wall time: 684.46ms
 - Checks: 20 of 20 pass
 
 Two towns laid out on a blank map with ordinary build commands and filled by arriving households: a village of cottages and terraces with two village shops (a flat over each), and a dense district of blocks of flats and corner shops (two flats over each). Each world is audited as built, then watched through one weekday. Stairs take 10 s a storey (13 m of level walking each; provisional).

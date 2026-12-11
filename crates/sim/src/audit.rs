@@ -253,13 +253,15 @@ impl World {
             if n.pos.z <= 0 {
                 continue;
             }
-            let mut kinds = g.adjacency[n.id.index()]
+            // A landing is any raised node a stair reaches, whatever order
+            // its edges were added in; it may join nothing but stairs.
+            let kinds: Vec<EdgeKind> = g.adjacency[n.id.index()]
                 .iter()
                 .map(|e| g.edge(*e))
                 .filter(|e| !e.removed)
-                .map(|e| e.kind);
-            let first = kinds.clone().next();
-            if first == Some(EdgeKind::Stair) && !kinds.all(|k| k == EdgeKind::Stair) {
+                .map(|e| e.kind)
+                .collect();
+            if kinds.contains(&EdgeKind::Stair) && kinds.iter().any(|k| *k != EdgeKind::Stair) {
                 out.problems.push(format!(
                     "{} at {} is a landing joined to something other than stairs",
                     n.label,

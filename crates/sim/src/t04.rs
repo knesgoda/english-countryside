@@ -97,6 +97,7 @@ impl Case {
             && self.record_same_replayed
             && self.position_diff.is_none()
             && self.seconds_compared > 0
+            && self.arrived.is_some()
             && self.end_hashes.0 == self.end_hashes.1
             && self.end_hashes.0 == self.end_hashes.2
             && self.trace_same
@@ -133,14 +134,51 @@ fn step_line(w: &World, s: &Step) -> String {
     )
 }
 
+/// The journey a case follows: where from, where to and when it began
+/// (the same trip, or the same bus ride). Not the arrival-event sequence
+/// number, which moves on whenever a walker waits at a crossing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct Journey {
+    from: Option<PlaceId>,
+    to: PlaceId,
+    since: Tick,
+}
+
+fn journey(w: &World, r: ResidentId, kind: Kind) -> Option<Journey> {
+    match (&w.resident(r).state, kind) {
+        (ResState::Walking(t), Kind::Stairs | Kind::Street)
+        | (ResState::Driving(t), Kind::Driving) => Some(Journey {
+            from: Some(t.from),
+            to: t.to,
+            since: t.depart,
+        }),
+        (ResState::Riding { to, since, .. }, Kind::Bus) => Some(Journey {
+            from: None,
+            to: *to,
+            since: *since,
+        }),
+        _ => None,
+    }
+}
+
 /// Same trip as when caught (or the same bus ride).
-fn still_doing(w: &World, r: ResidentId, seq: u64, kind: Kind) -> bool {
+fn still_doing(w: &World, r: ResidentId, j: Journey, kind: Kind) -> bool {
+    journey(w, r, kind) == Some(j)
+}
+
+/// The journey is over and they got where it was taking them: off the bus,
+/// or at the trip's destination (still there, or with the step of their
+/// day marked done there, as a carter who takes the cart out on arrival).
+fn got_there(w: &World, r: ResidentId, j: Journey, kind: Kind) -> bool {
     let res = w.resident(r);
     match (&res.state, kind) {
-        (ResState::Walking(_), Kind::Stairs | Kind::Street) => res.trip_seq == seq,
-        (ResState::Driving(_), Kind::Driving) => res.trip_seq == seq,
-        (ResState::Riding { since, .. }, Kind::Bus) => *since == seq,
-        _ => false,
+        (ResState::Riding { .. }, Kind::Bus) => false,
+        (_, Kind::Bus) => true,
+        (ResState::At(p), _) if *p == j.to => true,
+        _ => res
+            .itinerary
+            .iter()
+            .any(|s| s.dest == j.to && s.done.is_some_and(|d| d >= j.since)),
     }
 }
 
@@ -201,7 +239,7 @@ fn describe(w: &World, r: ResidentId, kind: Kind) -> (String, Option<(i64, Tick)
     }
 }
 
-fn run_case(p: &Paired, w: &World, r: ResidentId, seq: u64, kind: Kind, end: Tick) -> Case {
+fn run_case(p: &Paired, w: &World, r: ResidentId, j: Journey, kind: Kind, end: Tick) -> Case {
     let save = w.save_string();
     let mut b = World::load_string(&save).expect("T-04: the save loads");
     let save_same = b.save_string() == save;
@@ -244,7 +282,7 @@ fn run_case(p: &Paired, w: &World, r: ResidentId, seq: u64, kind: Kind, end: Tic
         x.trace.clear();
     }
     // Side by side, a second at a time, until they get there.
-    while a.tick < end && still_doing(&a, r, seq, kind) {
+    while a.tick < end && still_doing(&a, r, j, kind) {
         let (pa, pb, pc) = (a.resident_pos(r), b.resident_pos(r), c.resident_pos(r));
         if case.position_diff.is_none() && (pa != pb || pa != pc) {
             case.position_diff = Some(format!(
@@ -260,7 +298,7 @@ fn run_case(p: &Paired, w: &World, r: ResidentId, seq: u64, kind: Kind, end: Tic
         b.step();
         c.step();
     }
-    if a.tick < end {
+    if a.tick < end && got_there(&a, r, j, kind) {
         case.arrived = Some(a.tick);
     }
     a.run_until(end);
@@ -297,8 +335,8 @@ fn find_cases(
     w.run_until(start);
     let mut seen: Vec<u64> = w.residents.iter().map(|r| r.trip_seq).collect();
     let mut riding: Vec<bool> = vec![false; w.residents.len()];
-    // (tick, kind, who, trip seq or ride start)
-    let mut pending: Vec<(Tick, Kind, ResidentId, u64)> = vec![];
+    // (tick, kind, who, the journey)
+    let mut pending: Vec<(Tick, Kind, ResidentId, Journey)> = vec![];
     let mut done: Vec<Kind> = KINDS
         .iter()
         .copied()
@@ -312,17 +350,17 @@ fn find_cases(
             w.run_until(t);
             continue;
         }
-        let due: Vec<(Tick, Kind, ResidentId, u64)> =
+        let due: Vec<(Tick, Kind, ResidentId, Journey)> =
             pending.iter().copied().filter(|x| x.0 == w.tick).collect();
         pending.retain(|x| x.0 != w.tick);
-        for (_, kind, r, seq) in due {
-            if done.contains(&kind) || !still_doing(&w, r, seq, kind) {
+        for (_, kind, r, j) in due {
+            if done.contains(&kind) || !still_doing(&w, r, j, kind) {
                 continue;
             }
             done.push(kind);
             // The day the case is in ends at the next midnight.
             let end = at(ec_sim_core::time::day_of(w.tick) + 1, 0, 0);
-            out.push(run_case(p, &w, r, seq, kind, end));
+            out.push(run_case(p, &w, r, j, kind, end));
         }
         if next_ev > w.tick {
             continue;
@@ -335,8 +373,8 @@ fn find_cases(
             let i = r.id.index();
             let on_bus = matches!(r.state, ResState::Riding { .. });
             if on_bus && !riding[i] && !done.contains(&Kind::Bus) {
-                if let ResState::Riding { since, .. } = &r.state {
-                    pending.push((now + 120, Kind::Bus, r.id, *since));
+                if let Some(j) = journey(&w, r.id, Kind::Bus) {
+                    pending.push((now + 120, Kind::Bus, r.id, j));
                 }
             }
             riding[i] = on_bus;
@@ -347,24 +385,29 @@ fn find_cases(
             match &r.state {
                 ResState::Walking(t) if t.depart == now => {
                     let first = t.route.edges.first().map(|e| w.graph.edge(*e).kind);
+                    let j = Journey {
+                        from: Some(t.from),
+                        to: t.to,
+                        since: t.depart,
+                    };
                     if first == Some(EdgeKind::Stair) && !done.contains(&Kind::Stairs) {
-                        pending.push((now + 5, Kind::Stairs, r.id, r.trip_seq));
+                        pending.push((now + 5, Kind::Stairs, r.id, j));
                     } else if first != Some(EdgeKind::Stair)
                         && t.arrive >= t.depart + 120
                         && !done.contains(&Kind::Street)
                     {
-                        pending.push((
-                            now + (t.arrive - t.depart) / 2,
-                            Kind::Street,
-                            r.id,
-                            r.trip_seq,
-                        ));
+                        pending.push((now + (t.arrive - t.depart) / 2, Kind::Street, r.id, j));
                     }
                 }
                 ResState::Driving(t)
                     if t.depart == now && w.is_region(t.to) && !done.contains(&Kind::Driving) =>
                 {
-                    pending.push((now + 90, Kind::Driving, r.id, r.trip_seq));
+                    let j = Journey {
+                        from: Some(t.from),
+                        to: t.to,
+                        since: t.depart,
+                    };
+                    pending.push((now + 90, Kind::Driving, r.id, j));
                 }
                 _ => {}
             }
@@ -544,4 +587,69 @@ pub fn markdown(rep: &T04Report, build: &str, wall: &str) -> String {
     }
     md.push_str("\n## Not in this run\n\n- Partitions: the worlds are not yet split into districts, so nobody crosses from one to another (T-28 G1 comes with partitions).\n- A different machine: the Mac comparison is part of the gate run.\n");
     md
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A walker who stops at a crossing is still on the same journey: the
+    /// wait moves their arrival-event sequence on, not their trip.
+    #[test]
+    fn a_wait_at_a_crossing_is_still_the_same_journey() {
+        // People on foot through the busy crossroads, with the lights on so
+        // they wait for the green man.
+        let f = crate::t30::crossroads_on_foot(crate::t30::T30_SEED);
+        let mut w = f.w.clone();
+        w.run_until(at(1, 3, 30));
+        w.submit(crate::Command::SetJunctionLights {
+            junction: f.j,
+            on: true,
+        })
+        .expect("lights");
+        let mut walks = f.walks.clone();
+        walks.sort_by_key(|x| (x.depart, x.rid));
+        let stop = at(1, 6, 0);
+        let (mut next, mut next_car) = (0, 0);
+        let mut found = None;
+        while w.tick < stop && found.is_none() {
+            // The traffic through the junction, as in T-30.
+            while next_car < f.timetable.len() && f.timetable[next_car].depart <= w.tick {
+                let t = &f.timetable[next_car];
+                next_car += 1;
+                let dest = if t.inbound {
+                    w.resident(t.rid).home
+                } else {
+                    f.region
+                };
+                let _ = w.drive_now(t.rid, dest);
+            }
+            while next < walks.len() && walks[next].depart <= w.tick {
+                let x = &walks[next];
+                next += 1;
+                let r = w.walk_now(x.rid, x.dest, &[]);
+                let _ = r;
+            }
+            let before: Vec<(u64, Option<Journey>)> = w
+                .residents
+                .iter()
+                .map(|r| (r.trip_seq, journey(&w, r.id, Kind::Street)))
+                .collect();
+            w.step();
+            for (i, (seq, j)) in before.into_iter().enumerate() {
+                let r = ResidentId(i as u32);
+                let held = w.walkers.walker(r).is_some_and(|x| x.held);
+                if held && w.resident(r).trip_seq != seq {
+                    let j = j.expect("they were walking before the wait");
+                    // The old test (same arrival-event sequence) would have
+                    // called this the end of the trip.
+                    assert!(still_doing(&w, r, j, Kind::Street));
+                    assert!(!got_there(&w, r, j, Kind::Street));
+                    found = Some(r);
+                    break;
+                }
+            }
+        }
+        assert!(found.is_some(), "nobody waited at a crossing");
+    }
 }

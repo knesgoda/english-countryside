@@ -205,3 +205,44 @@ fn people_caught_mid_trip_save_load_and_replay_the_same() {
         stairs.doing
     );
 }
+
+#[test]
+fn a_way_round_the_stairs_is_caught_whatever_order_it_was_joined() {
+    // The corner shop's first-floor landing, with a footpath straight down
+    // to the street beside its stair. The footpath is listed first at the
+    // landing, so a check that looked only at the first edge would miss it.
+    let p = paired::dense();
+    assert!(p.w.vertical_audit().problems.is_empty());
+    let mut w = p.w.clone();
+    let landing = w
+        .graph
+        .nodes
+        .iter()
+        .find(|n| {
+            n.pos.z == STOREY_MM
+                && w.graph.adjacency[n.id.index()]
+                    .iter()
+                    .any(|e| w.graph.edge(*e).kind == EdgeKind::Stair)
+        })
+        .map(|n| n.id)
+        .expect("a first-floor landing");
+    let at = w.graph.node(landing).pos;
+    let ground = w.graph.add_node(PosMm::new(at.x + 3_000, at.y, 0), "fault");
+    let e = w.graph.add_edge(
+        landing,
+        ground,
+        EdgeKind::Footpath,
+        "a way round the stairs",
+    );
+    let adj = &mut w.graph.adjacency[landing.index()];
+    adj.retain(|x| *x != e);
+    adj.insert(0, e);
+    let v = w.vertical_audit();
+    assert!(
+        v.problems
+            .iter()
+            .any(|p| p.contains("joined to something other than stairs")),
+        "{:?}",
+        v.problems
+    );
+}
