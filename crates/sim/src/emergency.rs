@@ -502,13 +502,17 @@ pub struct Emergency {
     /// vet), sorted.
     pub dogs_away: Vec<DogId>,
     pub stats: EmergencyStats,
+    /// Fixture hook (T-31 scripted injuries): the outcomes of the next
+    /// impacts, in order, instead of the draw. Empty in play.
+    pub scripted: Vec<Hurt>,
 }
 persist_struct!(Emergency {
     harm,
     cases,
     responders,
     dogs_away,
-    stats
+    stats,
+    scripted
 });
 
 /// The vehicles this part of the county can call on (provisional).
@@ -636,7 +640,11 @@ impl World {
     pub(crate) fn on_impact(&mut self, inc: IncidentId) {
         let now = self.tick;
         let i = self.contact.incidents[inc.index()].clone();
-        let hurt = self.draw_hurt(&i);
+        let hurt = if self.emergency.scripted.is_empty() {
+            self.draw_hurt(&i)
+        } else {
+            self.emergency.scripted.remove(0)
+        };
         if hurt == Hurt::Unhurt {
             return;
         }
