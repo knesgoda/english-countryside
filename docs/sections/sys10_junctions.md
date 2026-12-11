@@ -80,8 +80,9 @@ pause at the kerb and vehicles to yield to them, which is its own set of rules a
 
   With the ban, all 40 drivers leaving the south lane go by the back lane (none do without it), a mean
   route of 841 m against 471 m: less waiting at the junction, more driving.
-- `evidence/sys10_junctions/t30_crossroads_*.txt` and the matching saves (written by `ec_headless t30`): the
-  busiest second at the crossroads, with each waiting driver and why.
+- `evidence/sys10_junctions/t30_crossroads_*.txt` and the matching `.ecsave` files (written by
+  `ec_headless t30`): the busiest second at the crossroads, with each waiting driver and why. Open one in
+  the builder with `EC_LOAD=evidence/sys10_junctions/t30_crossroads_lights.ecsave cargo run --release -p ec_game`.
 - `crates/sim/tests/traffic.rs` (15 tests): the lane gives way and the main road does not wait; a Stop
   sign holds each car 3 s and the queue goes one at a time; a save mid-queue continues identically; a
   junction built ahead of a driver is obeyed; the bus at a Stop sign; the lights give each arm green in
