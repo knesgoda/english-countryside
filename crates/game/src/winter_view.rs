@@ -44,14 +44,19 @@ pub fn draw(w: &SimWorld, gizmos: &mut Gizmos) {
     if !w.winter.on {
         return;
     }
-    let salt = if w.salted_now() {
-        Color::srgb(1.0, 0.68, 0.12)
-    } else {
-        Color::srgb(0.62, 0.46, 0.22)
+    // Each road's own council's salt (Section 37: councils grit apart).
+    let colour = |salted: bool| {
+        if salted {
+            Color::srgb(1.0, 0.68, 0.12)
+        } else {
+            Color::srgb(0.62, 0.46, 0.22)
+        }
     };
     let closed = Color::srgb(0.9, 0.12, 0.1);
     for e in w.graph.edges.iter().filter(|e| !e.removed) {
-        let gritted = e.road.is_some_and(|r| w.on_grit_route(r));
+        let route = w.edge_salted(e.id);
+        let gritted = route.is_some();
+        let salt = colour(route == Some(true));
         let shut = w.winter.closed.binary_search(&e.id).is_ok();
         if !gritted && !shut {
             continue;

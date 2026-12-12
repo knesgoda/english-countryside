@@ -99,7 +99,7 @@ pub struct WorldRun {
 
 /// Where someone is, for the check: worked out here from the positions the
 /// game draws, apart from the districts' own code.
-fn where_now(w: &World, r: ResidentId, t: Tick, cell_mm: i64) -> (u32, Option<PosMm>) {
+pub(crate) fn where_now(w: &World, r: ResidentId, t: Tick, cell_mm: i64) -> (u32, Option<PosMm>) {
     let res = w.resident(r);
     let on_map = |p: PosMm| (district_at(p, cell_mm), Some(p));
     match &res.state {
@@ -120,6 +120,10 @@ fn where_now(w: &World, r: ResidentId, t: Tick, cell_mm: i64) -> (u32, Option<Po
             _ => (REGION, None),
         },
         ResState::Care { .. } => match w.care_pos_at(r, t) {
+            Some(p) => on_map(p),
+            None => (REGION, None),
+        },
+        ResState::Patient { .. } => match w.patient_pos_at(r, t) {
             Some(p) => on_map(p),
             None => (REGION, None),
         },

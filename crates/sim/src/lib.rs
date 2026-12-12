@@ -57,6 +57,7 @@ pub mod settlement;
 pub mod shared;
 pub mod shared_report;
 pub mod sheep;
+pub mod soak;
 pub mod t04;
 pub mod t05;
 pub mod t07;

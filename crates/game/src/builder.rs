@@ -458,6 +458,7 @@ pub fn run(out_dir: PathBuf, start: Start) {
                 advance,
                 record,
                 spawn_new,
+                fit_ground,
                 brook_view,
                 field_vis,
                 sheep_vis,
@@ -630,18 +631,19 @@ fn setup(
         Transform::from_xyz(60.0, 120.0, 40.0).looking_at(Vec3::ZERO, Vec3::Y),
         Sun,
     ));
+    // A unit slab, stretched by `fit_ground` under everything built.
     let (hx, hy) = (
         ec_sim::blank::MAP_HALF_X as f32 / 1000.0,
         ec_sim::blank::MAP_HALF_Y as f32 / 1000.0,
     );
     commands.spawn((
-        Mesh3d(meshes.add(Cuboid::new(hx * 2.0, 0.2, hy * 2.0))),
+        Mesh3d(meshes.add(Cuboid::new(1.0, 0.2, 1.0))),
         MeshMaterial3d(mats.add(StandardMaterial {
             base_color: Color::srgb(0.42, 0.55, 0.33),
             perceptual_roughness: 0.9,
             ..default()
         })),
-        Transform::from_xyz(0.0, -0.15, 0.0),
+        Transform::from_xyz(0.0, -0.15, 0.0).with_scale(Vec3::new(hx * 2.0, 1.0, hy * 2.0)),
         Ground,
     ));
     let text = |size: f32, top: f32, left: Option<f32>, right: Option<f32>, width: f32| {
@@ -2853,6 +2855,30 @@ struct Sun;
 /// The grass the village stands on.
 #[derive(Component)]
 struct Ground;
+
+/// Keep the ground under the whole map and everything built beyond it
+/// (Section 37: a second village two kilometres west stood over the void),
+/// with 300 m to spare. Looks again only when the road network grows.
+fn fit_ground(v: Res<Village>, mut seen: Local<usize>, mut q: Query<&mut Transform, With<Ground>>) {
+    let n = v.w.graph.nodes.len();
+    if n == *seen {
+        return;
+    }
+    *seen = n;
+    let (mut x0, mut x1) = (-ec_sim::blank::MAP_HALF_X, ec_sim::blank::MAP_HALF_X);
+    let (mut y0, mut y1) = (-ec_sim::blank::MAP_HALF_Y, ec_sim::blank::MAP_HALF_Y);
+    for node in &v.w.graph.nodes {
+        x0 = x0.min(node.pos.x - 300_000);
+        x1 = x1.max(node.pos.x + 300_000);
+        y0 = y0.min(node.pos.y - 300_000);
+        y1 = y1.max(node.pos.y + 300_000);
+    }
+    let m = |a: i64| a as f32 / 1000.0;
+    for mut t in &mut q {
+        t.translation = Vec3::new(m(x0 + x1) / 2.0, -0.15, -m(y0 + y1) / 2.0);
+        t.scale = Vec3::new(m(x1 - x0), 1.0, m(y1 - y0));
+    }
+}
 
 /// The brook a new village starts with: Mill Brook, along the south of the
 /// map below the village street, meandering a little (nothing stands in

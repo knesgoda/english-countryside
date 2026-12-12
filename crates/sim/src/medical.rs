@@ -911,6 +911,10 @@ impl World {
             return Ok(id);
         }
         bump(&mut st.by_cat, cat.index());
+        // Young children out with them, with nobody else there to mind
+        // them: the family plan again so someone fetches them (Section 37).
+        let home = self.households[self.resident(rid).household.index()].home;
+        let stranded = place != home && self.left_alone_if_leaves(rid, place, &[]).is_some();
         // Not waiting for the bus any more, and off work: the time worked
         // so far today counts.
         self.leave_queue(rid);
@@ -923,6 +927,10 @@ impl World {
         self.part_touch(rid);
         self.call_note(ci, format!("{who} was taken ill at {pname}"));
         self.call_wake(ci, called);
+        if stranded {
+            let hh = self.resident(rid).household;
+            self.schedule(now, Event::Replan { household: hh });
+        }
         Ok(id)
     }
 

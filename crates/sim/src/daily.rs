@@ -677,6 +677,10 @@ impl World {
                 }
             }
         }
+        // A relief carter whose carter is back gives up the post first.
+        for m in &members {
+            self.end_relief(*m);
+        }
         // Work: adults who want a job take the nearest vacancy in reach.
         for m in &members {
             let r = self.resident(*m);
@@ -1287,24 +1291,61 @@ impl World {
                     }
                 }
             }
-            // Children already at a relative's (e.g. after a replan): fetch them.
+            // Children already at a relative's (e.g. after a replan), or
+            // left somewhere else in the village when the grown-up with them
+            // was taken ill (Section 37: a boy of four waited at the shop for
+            // days): fetch them, by a grown-up who is there if there is one.
             for k in mem
                 .iter()
                 .copied()
                 .filter(|m| needs_escort(self.resident(*m).age))
             {
                 let (p, _) = pos[&k];
-                if p != home && self.place(p).kind == PlaceKind::Home {
+                let kind = self.place(p).kind;
+                let stranded = self.finance.enabled
+                    && !matches!(kind, PlaceKind::Home | PlaceKind::School)
+                    && !self.is_region(p);
+                if p != home && (kind == PlaceKind::Home || stranded) {
                     let fetched = duties.values().flatten().any(|d| match d {
                         Duty::CollectFrom { kids, .. } => kids.contains(&k),
                         _ => false,
                     });
+                    // A grown-up who is there; else one free today; else
+                    // whoever finishes work first, who leaves work for them.
+                    let there = adults
+                        .iter()
+                        .copied()
+                        .find(|a| stranded && pos[a].0 == p)
+                        .or_else(|| {
+                            adults
+                                .iter()
+                                .copied()
+                                .find(|a| stranded && free(a, &duties))
+                        })
+                        .or_else(|| {
+                            adults
+                                .iter()
+                                .copied()
+                                .filter(|_| stranded)
+                                .min_by_key(|a| (work.get(a).map(|w| w.2).unwrap_or(0), *a))
+                        });
                     if !fetched {
-                        if let Some(a) = adults.first() {
-                            duties.entry(*a).or_default().push(Duty::CollectFrom {
-                                kids: vec![k],
-                                from: p,
-                            });
+                        if let Some(a) = there.as_ref().or(adults.first()) {
+                            // Brothers and sisters in the same place are
+                            // fetched together (Section 37: a mother took one
+                            // of two children home from the shop and could
+                            // not leave the other, for years).
+                            let d = duties.entry(*a).or_default();
+                            match d.iter_mut().find_map(|x| match x {
+                                Duty::CollectFrom { kids, from } if *from == p => Some(kids),
+                                _ => None,
+                            }) {
+                                Some(kids) => kids.push(k),
+                                None => d.push(Duty::CollectFrom {
+                                    kids: vec![k],
+                                    from: p,
+                                }),
+                            }
                         }
                     }
                 }
@@ -1312,16 +1353,25 @@ impl World {
 
             // ---- shopping
             if self.households[h.index()].shop_list > 0 && !adults.is_empty() {
+                let fetching = |a: &ResidentId| {
+                    duties
+                        .get(a)
+                        .is_some_and(|d| d.iter().any(|x| matches!(x, Duty::CollectFrom { .. })))
+                };
+                // Whoever is free today, the one fetching children first;
+                // else, with everyone working, the first to finish (Section
+                // 37: a GP fetching the children at half past six was given
+                // the shopping, every day, after the shops had shut).
                 let pick = adults
                     .iter()
                     .copied()
-                    .find(|a| {
-                        duties.get(a).is_some_and(|d| {
-                            d.iter().any(|x| matches!(x, Duty::CollectFrom { .. }))
+                    .filter(|a| free(a, &duties))
+                    .min_by_key(|a| (!fetching(a), *a))
+                    .or_else(|| {
+                        adults.iter().copied().min_by_key(|a| {
+                            (work.get(a).map(|w| w.2).unwrap_or(0), !fetching(a), *a)
                         })
-                    })
-                    .or_else(|| adults.iter().copied().find(|a| free(a, &duties)))
-                    .or_else(|| adults.first().copied());
+                    });
                 if let Some(a) = pick {
                     duties.entry(a).or_default().push(Duty::Shop);
                 }
@@ -1647,10 +1697,26 @@ impl World {
                     _ => None,
                 })
                 .collect();
-            let fetch: Option<(Vec<ResidentId>, PlaceId)> = my.iter().find_map(|d| match d {
+            let mut fetch: Option<(Vec<ResidentId>, PlaceId)> = my.iter().find_map(|d| match d {
                 Duty::CollectFrom { kids, from } => Some((kids.clone(), *from)),
                 _ => None,
             });
+            // Children left somewhere that is not a home (a grown-up with
+            // them was taken ill) are fetched first, from work if need be,
+            // and that grown-up stays home with them (Section 37: two girls
+            // of seven and eight waited at the shop until their mother
+            // finished work in the towns).
+            let mut day_off = day_off;
+            if let Some((kids, from)) = fetch.clone() {
+                if self.place(from).kind != PlaceKind::Home {
+                    if from != tl.at {
+                        tl.go(self, from, Purpose::Collect, tl.t, with(&[]));
+                    }
+                    tl.go(self, r.home, Purpose::Home, tl.t, with(&kids));
+                    fetch = None;
+                    day_off = true;
+                }
+            }
             let regular = r.traits.sociable >= 8 && wd < 5;
             // An appointment after a school collection is reached from the
             // school gate, with all the children collected.
@@ -1774,10 +1840,39 @@ impl World {
                     }
                 }
                 if shop && fetch.is_none() {
+                    // Young children at home with no school today come
+                    // along when no other grown-up in the household is free
+                    // to mind them (Section 37: a father whose wife was in
+                    // hospital waited all day with the twins and never
+                    // shopped).
+                    let others_free = members.iter().any(|a| {
+                        let ar = self.resident(*a);
+                        *a != m
+                            && ar.household == r.household
+                            && is_adult(ar.age)
+                            && !work.contains_key(a)
+                    });
+                    let along: Vec<ResidentId> = if self.finance.enabled && !others_free {
+                        self.households[r.household.index()]
+                            .members
+                            .iter()
+                            .copied()
+                            .filter(|k| {
+                                let kr = self.resident(*k);
+                                needs_escort(kr.age)
+                                    && !needs_constant_care(kr.age)
+                                    && pos.get(k).is_some_and(|p| p.0 == r.home)
+                                    && (!school_day
+                                        || kr.school.is_none_or(|s| self.shut_for_repairs(s)))
+                            })
+                            .collect()
+                    } else {
+                        vec![]
+                    };
                     let t = tod(9 * HOUR + 30 * MIN) + rng.below(90) * MIN;
                     tl.stay(t);
-                    do_shop(&mut tl, with(&[]), &mut shopped);
-                    tl.go(self, r.home, Purpose::Home, tl.t, with(&[]));
+                    do_shop(&mut tl, with(&along), &mut shopped);
+                    tl.go(self, r.home, Purpose::Home, tl.t, with(&along));
                 }
                 let collecting = !collects.is_empty();
                 if !collecting

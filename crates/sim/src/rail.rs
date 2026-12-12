@@ -1859,8 +1859,13 @@ impl World {
     /// Is there a bus from `here` to `dest` that `rid`'s household can pay
     /// for?
     pub(crate) fn bus_they_can_pay(&self, rid: ResidentId, here: PlaceId, dest: PlaceId) -> bool {
+        // From the towns the bus takes everyone home, as at its stop there
+        // (`board_in_towns`): the fare is a return, checked on the way out
+        // (Section 37: a shop worker who could not pay the train fare home
+        // was left in the towns for three days).
         self.bus.enabled
             && (!self.finance.enabled
+                || self.is_region(here)
                 || self.households[self.resident(rid).household.index()].cash_p >= self.bus.fare_p)
             && self.bus_only_trip(here, dest, self.tick).is_some()
     }

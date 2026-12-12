@@ -80,9 +80,11 @@ impl WeekBook {
 pub struct Retail {
     /// Regional wholesale price per unit.
     pub wholesale_p: i64,
-    /// Units sold on each of the last seven days, newest last.
+    /// Units sold (or wanted from an empty shelf) on each of the last
+    /// seven days, newest last.
     pub daily_sales: Vec<i64>,
-    /// Units sold so far today.
+    /// Units sold so far today, and wanted from an empty shelf (Section
+    /// 37): what the shop could have sold.
     pub sold_today: i64,
     /// Why the shop did or did not order last night.
     pub order_note: String,

@@ -1,8 +1,28 @@
 # Status
 
-## Section 36: simulation QA (T-19; SYS-09, SYS-12, SYS-14, SYS-25; O-11): in review
+## Section 37: the G2 ten-year soak (G2 exit evidence; T-28 G2): in review
 
-Design, sources, results and findings: `docs/sections/t19_simulation_qa.md`.
+Design, results, findings and limits: `docs/sections/g2_soak.md`.
+
+1. `ec_headless soak` (19 of 19) runs two villages, Brookside and Thornley two kilometres west with
+   its own council, with every G2 system on (shared school and fire station, first responders, the
+   branch line, farm and flock, winter roads, floods, building condition, the regional economy) for
+   ten villager years from three seeds, looking at everyone every hour.
+2. Checked: nobody stuck, away or in the wrong district (4.07 million looks); invariants weekly;
+   every yearly save loads back to the same world; year 7's save run on, and a twin without
+   districts, end in the same world; a crash mid-save leaves the last good save; deaths, births,
+   unemployment, hunger, councils' books and wheat in calibrated ranges; the villages trade.
+3. Fourteen fixes found by the runs, each with a test that fails without it: shopkeepers in
+   hospital, walking on to another shop (at most three tries a day), children coming shopping,
+   stranded children fetched at once and together, a full shop's queue leaving, the first finisher
+   doing the shopping, carters' shifts, crates passed to another yard or a relief carter, each
+   council gritting its own roads, the bus home from the towns, owners paying for repairs.
+4. The game's ground stretches under everything built (Thornley had stood over the void).
+
+## Section 36: simulation QA (T-19; SYS-09, SYS-12, SYS-14, SYS-25; O-11): merged
+
+Merged as PR #39 (da011fb) after 1 Codex finding fixed (a bus commuter could stop to shop in the
+towns and miss the last bus home). Design, sources, results and findings: `docs/sections/t19_simulation_qa.md`.
 
 1. `ec_headless t19` (26 of 26) runs a blank map to its first local purchase, including three
    blocked cases with reasons; the managed hamlet's second year with every system on, winter and a

@@ -8,7 +8,7 @@ use crate::model::*;
 use crate::world::{Event, MotionAuthority, World};
 use ec_sim_core::ids::*;
 use ec_sim_core::time::fmt_hm;
-use ec_sim_core::{Tick, TICKS_PER_MINUTE};
+use ec_sim_core::{Tick, TICKS_PER_DAY, TICKS_PER_MINUTE};
 
 /// Loaded handcart speed: 1.1 m/s.
 pub const CART_MM_PER_TICK: i64 = 1_100;
@@ -26,17 +26,17 @@ pub struct TempAccessPreview {
 }
 
 impl World {
-    fn note(&mut self, sid: ShipmentId, msg: String) {
+    pub(crate) fn note(&mut self, sid: ShipmentId, msg: String) {
         self.log(format!("{sid} {msg}"));
         let t = self.tick;
         self.shipments[sid.index()].history.push((t, msg));
     }
 
-    fn shop_service_node(&self, sid: ShipmentId) -> NodeId {
+    pub(crate) fn shop_service_node(&self, sid: ShipmentId) -> NodeId {
         let shop = &self.shops[self.shipments[sid.index()].shop.index()];
         self.accesses[shop.service_access.index()].node
     }
-    fn depot_node(&self, sid: ShipmentId) -> NodeId {
+    pub(crate) fn depot_node(&self, sid: ShipmentId) -> NodeId {
         self.places[self.shipments[sid.index()].depot.index()].node
     }
     /// The yard the shipment's cart lives at and returns to.
@@ -58,12 +58,12 @@ impl World {
     /// (see `clock_on`).
     fn next_carter_check(&self, home: PlaceId) -> ec_sim_core::Tick {
         let soon = self.tick + 30 * TICKS_PER_MINUTE;
-        let day_len = ec_sim_core::TICKS_PER_DAY;
+        let day_len = TICKS_PER_DAY;
         let mut best: Option<ec_sim_core::Tick> = None;
         for j in self
             .jobs
             .iter()
-            .filter(|j| j.place == home && j.title == "Carter")
+            .filter(|j| j.place == home && crate::economy::is_carter(&j.title))
         {
             if j.holder.is_none() {
                 continue;
@@ -163,6 +163,11 @@ impl World {
         if !self.cart_ready(sid, true) {
             return;
         }
+        if self.carrier_hand_over(sid) {
+            // The other yard's cart and carter, from the start.
+            self.try_fetch(sid);
+            return;
+        }
         let Some(carter) = self.carter_at_home(sid, true) else {
             return;
         };
@@ -219,24 +224,51 @@ impl World {
         true
     }
 
-    /// A carter who is at the cart's home now; otherwise look again later.
-    fn carter_at_home(&mut self, sid: ShipmentId, fetch: bool) -> Option<ResidentId> {
+    /// A carter who is at the cart's home now and still on shift; otherwise
+    /// look again later. A carter back from a round after their shift has
+    /// ended goes home rather than straight out again (Section 37: one cart
+    /// ran rounds until nine at night while crates kept coming).
+    pub(crate) fn carter_at_home(&mut self, sid: ShipmentId, fetch: bool) -> Option<ResidentId> {
         let home = self.cart_home(sid);
-        let carter = self
+        let (day0, tod) = (self.tick / TICKS_PER_DAY, self.tick % TICKS_PER_DAY);
+        let wd = (day0 % 7) as u32;
+        let mut off_shift = false;
+        let mut carter = None;
+        for j in self
             .jobs
             .iter()
-            .filter(|j| j.place == home && j.title == "Carter")
-            .filter_map(|j| j.holder)
-            .find(|r| matches!(self.residents[r.index()].state, ResState::At(p) if p == home));
+            .filter(|j| j.place == home && crate::economy::is_carter(&j.title))
+        {
+            let Some(r) = j.holder else { continue };
+            if !matches!(self.residents[r.index()].state, ResState::At(p) if p == home) {
+                continue;
+            }
+            if j.works_on(wd) && tod < j.end_tod {
+                carter = Some(r);
+                break;
+            }
+            off_shift = true;
+        }
         if carter.is_some() {
             return carter;
         }
-        let msg = if fetch {
-            if self
-                .jobs
-                .iter()
-                .any(|j| j.place == home && j.title == "Carter" && j.holder.is_some())
-            {
+        if off_shift {
+            self.shipments[sid.index()].blocked =
+                Some("Waiting for the carter's next shift.".to_string());
+            let t = self.next_carter_check(home);
+            self.schedule(t, Event::ShipmentDue { shipment: sid });
+            return None;
+        }
+        let relief = self.relief_needed(home);
+        if relief {
+            self.open_relief_carter(home);
+        }
+        let msg = if relief {
+            "The carter is in hospital: waiting for a relief carter.".to_string()
+        } else if fetch {
+            if self.jobs.iter().any(|j| {
+                j.place == home && crate::economy::is_carter(&j.title) && j.holder.is_some()
+            }) {
                 "Waiting for the carter to be at the yard.".to_string()
             } else {
                 "No carter: the yard's carter job is vacant.".to_string()
