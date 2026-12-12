@@ -238,3 +238,89 @@ fn a_car_that_came_with_the_household_takes_them_to_the_towns_gp() {
     }
     assert!(w.check_invariants().is_empty());
 }
+
+/// Section 25b: a household moving in did a first shop in the towns on
+/// the way, paid from its savings, up to the three days' food it keeps in.
+#[test]
+fn newcomers_bring_a_first_shop_from_the_towns() {
+    use ec_sim::model::Ledger;
+    let mut w = built(REGIONAL_SEED, village(), true);
+    w.run_until(at(1, 16, 0));
+    let t = w.regional.shopping.clone();
+    assert!(t.moving_shops > 0, "{t:?}");
+    let first: Vec<_> = w
+        .ledger
+        .iter()
+        .filter(|e| e.reason == "bought in the towns")
+        .collect();
+    assert_eq!(first.iter().map(|e| e.amount).sum::<i64>(), t.moving_units);
+    assert!(first.iter().all(|e| e.ledger == Ledger::Stock));
+    assert_eq!(t.moving_p, t.moving_units * TOWNS_PRICE_P);
+    for h in w.households.iter().filter(|h| !h.members.is_empty()) {
+        assert!(
+            h.pantry_units <= 3 * h.members.len() as i64,
+            "{}: no more than three days' food",
+            h.name
+        );
+        assert!(h.cash_p >= 0);
+    }
+    assert!(w
+        .regional_lines()
+        .iter()
+        .any(|l| l.starts_with("First shop on the way in")));
+    assert!(w.check_invariants().is_empty());
+}
+
+/// Section 25b: a driver coming home from work in the towns with the
+/// household's shopping still to get stops at a supermarket there.
+#[test]
+fn drivers_home_from_the_towns_do_the_shopping_the_village_could_not() {
+    let mut w = built(REGIONAL_SEED, village(), true);
+    w.run_until(at(4, 23, 0));
+    let t = w.regional.shopping.clone();
+    assert!(t.stops > 0, "{t:?}");
+    assert_eq!(t.spent_p, t.units * TOWNS_PRICE_P);
+    let (units, spent) = w
+        .ledger
+        .iter()
+        .filter(|e| e.reason == "bought in the towns" || e.reason == "shopping in the towns")
+        .fold((0, 0), |(u, p), e| match e.ledger {
+            ec_sim::model::Ledger::Stock => (u + e.amount, p),
+            _ => (u, p + e.amount),
+        });
+    assert_eq!(units, t.units + t.moving_units);
+    assert_eq!(spent, t.spent_p + t.moving_p);
+    // Only households with a car in the towns shop there.
+    for r in w.residents.iter() {
+        if r.last_note
+            .starts_with("shopping at a supermarket in the towns")
+        {
+            assert!(
+                w.transport.cars_of(r.household).next().is_some(),
+                "{}",
+                r.id
+            );
+        }
+    }
+    assert!(w
+        .regional_lines()
+        .iter()
+        .any(|l| l.starts_with("Shopping in the towns on the way home")));
+    assert!(w.check_invariants().is_empty());
+}
+
+/// A save from Section 25 part 1 (no shopping record) loads and runs on.
+#[test]
+fn a_save_from_part_1_loads_and_runs_on() {
+    let s = include_str!("fixtures/v8_s25_regional.ecsave");
+    let mut w = World::load_string(s).unwrap();
+    assert!(w.regional.on);
+    assert_eq!(w.regional.shopping, TownsShopping::default());
+    let again = World::load_string(&w.save_string()).unwrap();
+    assert_eq!(again.regional, w.regional);
+    w.run_until(w.tick + 30 * TICKS_PER_HOUR);
+    assert!(w.regional.shopping.stops > 0, "{:?}", w.regional.shopping);
+    let again = World::load_string(&w.save_string()).unwrap();
+    assert_eq!(again.regional, w.regional);
+    assert!(w.check_invariants().is_empty());
+}

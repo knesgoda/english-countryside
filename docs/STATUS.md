@@ -1,8 +1,20 @@
 # Status
 
-## Section 25: the regional economy, part 1 (SYS-08, SYS-09, SYS-10; G1 decisions 5, 7, 9): in review
+## Section 25b: food from the towns (SYS-09, SYS-10): in review
 
-Branch `economy/regional`. Design, figures with sources, results and limits: `docs/sections/sys09_regional_economy.md`.
+Branch `economy/towns-shopping`. Design, figures, results and limits: `docs/sections/sys09_towns_shopping.md`.
+
+1. With the regional economy on, a household moving in brings a first shop from the towns (up to three
+   days' food, as far as its savings go), and someone driving home from work in the towns with the
+   household's shopping still to get stops at a supermarket there (20 minutes, £4.40 a unit).
+2. In the Section 25 report village, going hungry fell from 232 person-days to 55; the rest are the 11
+   people whose households arrived with no savings, until their first payday.
+3. `ec_headless regional`: 17 of 17. 3 new tests, and a part 1 save loads and runs on. Every earlier
+   report and save unchanged.
+
+## Section 25: the regional economy, part 1 (SYS-08, SYS-09, SYS-10; G1 decisions 5, 7, 9): merged
+
+Merged as PR #27 (6c05646, 12 December 2026) after 1 Codex finding, reproduced and fixed (retired newcomers who drove in with their own car were told they had no way to the towns' GP). Design, figures with sources, results and limits: `docs/sections/sys09_regional_economy.md`.
 
 1. Households move in on their own once the regional economy is on (a new game village has it on):
    new homes within reach of work are taken as soon as they are finished, a home that falls empty is

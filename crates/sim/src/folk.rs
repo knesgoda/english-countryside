@@ -137,6 +137,24 @@ impl World {
             self.schedule_next(rid);
             return;
         }
+        // The regional economy: driving home from the towns with the
+        // household's food still to buy, stop at a supermarket first.
+        if self.regional.on
+            && self.is_region(here)
+            && act.purpose != Purpose::Leaving
+            && self.towns_shop(rid, here)
+        {
+            let t = self.tick + crate::regional::TOWNS_SHOP_TIME;
+            self.schedule(
+                t,
+                Event::Depart {
+                    resident: rid,
+                    stamp,
+                    idx,
+                },
+            );
+            return;
+        }
         // Deciding at the door: an outing for pleasure may wait for better
         // weather.
         if self.stays_in(rid, here, idx as usize) {
