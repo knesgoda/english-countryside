@@ -33,6 +33,8 @@ pub mod fixture;
 pub mod folk;
 pub mod funerals;
 pub mod funerals_report;
+pub mod gateway;
+pub mod gateway_report;
 pub mod geo;
 pub mod gp;
 pub mod grants;

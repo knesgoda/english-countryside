@@ -371,6 +371,10 @@ impl World {
 
     /// Can the bus get from the boundary to any of its calls now?
     fn bus_can_enter(&mut self, run: u32) -> bool {
+        // Not over a shut county road (T-25).
+        if self.road_shut() {
+            return false;
+        }
         let Some(r) = self.bus.run(run) else {
             return false;
         };
@@ -436,7 +440,11 @@ impl World {
                     self.run_step_at(run, now + HELD_RETRY);
                 }
             }
-            RunPhase::ToBoundary | RunPhase::Held => self.bus_next_leg(run),
+            RunPhase::ToBoundary => {
+                self.gateway_bus(true);
+                self.bus_next_leg(run)
+            }
+            RunPhase::Held => self.bus_next_leg(run),
             RunPhase::Driving => {
                 let b = self.bus.run(run).unwrap().bus;
                 self.end_motion(MoverId::Bus(b));
@@ -446,8 +454,7 @@ impl World {
                 let (bus, heading_back) = (r.bus, r.next as usize >= r.calls.len());
                 self.bus.buses[bus.index()].driven_m += leg.route.length_mm / 1000;
                 if heading_back {
-                    self.bus.run_mut(run).unwrap().phase = RunPhase::ToTowns;
-                    self.run_step_at(run, now + REGION_LEG);
+                    self.bus_out_or_wait(run);
                 } else {
                     self.bus_call(run);
                 }
@@ -508,10 +515,8 @@ impl World {
         let ncalls = r.calls.len() as u32;
         let boundary = self.bus_times().boundary.unwrap_or(r.at);
         if r.at == boundary {
-            let rr = self.bus.run_mut(run).unwrap();
-            rr.next = ncalls;
-            rr.phase = RunPhase::ToTowns;
-            self.run_step_at(run, now + REGION_LEG);
+            self.bus.run_mut(run).unwrap().next = ncalls;
+            self.bus_out_or_wait(run);
             return;
         }
         match self.graph.route(r.at, boundary, Mode::Car) {
@@ -536,6 +541,24 @@ impl World {
                 self.run_step_at(run, now + HELD_RETRY);
             }
         }
+    }
+
+    /// At the boundary on the way back: over the county road to the towns,
+    /// or, while it is shut, wait there (T-25).
+    fn bus_out_or_wait(&mut self, run: u32) {
+        let now = self.tick;
+        if let Some(why) = self.road_shut_why() {
+            let rr = self.bus.run_mut(run).unwrap();
+            rr.phase = RunPhase::Held;
+            rr.note = format!("waiting at the county boundary: {why}");
+            self.run_step_at(run, now + HELD_RETRY);
+            return;
+        }
+        let rr = self.bus.run_mut(run).unwrap();
+        rr.phase = RunPhase::ToTowns;
+        rr.note.clear();
+        self.gateway_bus(false);
+        self.run_step_at(run, now + REGION_LEG);
     }
 
     /// The bus cannot make a call: people waiting there are told, and anyone

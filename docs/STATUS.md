@@ -1,5 +1,23 @@
 # Status
 
+## Section 40: the way in from outside (T-25 part 1; SYS-10, SYS-04, SYS-09): in review
+
+Design, sources, results and limits: `docs/sections/t25_gateway.md`.
+
+1. `SetGateways { on }` (tag `gateways`; on in a new game, off in older worlds). The county road
+   counts every vehicle crossing the boundary by hour against its capacity (1,110 an hour one way,
+   DMRB TA 79/99), and the village panel shows what came in and went out.
+2. Every crate the wholesaler's van brings (at most 24 a call) and every load of grain the
+   merchant's lorry takes (at most 29.5 t, two a day, weekdays 08:00) has a numbered receipt. With
+   the contract on, grain waits in the granary and is sold as it crosses.
+3. `ShutCountyRoad { hours }` (Shift+N; at most 72 hours, 0 opens it): nothing crosses by road.
+   Crates and grain wait, nobody moves in, leavers wait at home (one who reaches the boundary turns
+   back), drives out are refused and the bus waits in the towns. The railway keeps running. When it
+   opens everything that waited crosses once.
+4. `ec_headless gateway` 14 of 14; `crates/sim/tests/gateway.rs` 10 and a unit test, each checked
+   to fail when its rule is taken out. Every earlier report is unchanged (the contract is off in
+   their worlds).
+
 ## Section 39: who owns the homes (GP-044 part 1; SYS-08, SYS-09, SYS-16): merged
 
 Merged as PR #42 (fc08e11) after 2 Codex findings fixed (newcomers who rent keep the money from a

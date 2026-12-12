@@ -1456,7 +1456,7 @@ impl World {
         }
     }
 
-    fn store_add(&mut self, farm: PlaceId, kg: i64) {
+    pub(crate) fn store_add(&mut self, farm: PlaceId, kg: i64) {
         match self.farm.stores.binary_search_by_key(&farm, |s| s.0) {
             Ok(i) => self.farm.stores[i].1 += kg,
             Err(i) => self.farm.stores.insert(i, (farm, kg)),
@@ -1545,7 +1545,12 @@ impl World {
         let f = &self.farm.fields[fi];
         let (farm, kg, name) = (f.farm, f.cut_kg, f.name.clone());
         let mut pence = 0;
-        if kg > 0 {
+        // The gateway contract (T-25): the grain waits in the granary for
+        // the merchant's lorry, and is sold when it crosses the county road.
+        let held = kg > 0 && self.gateway.on;
+        if held {
+            self.grain_ready(farm, &name, kg);
+        } else if kg > 0 {
             self.store_add(farm, -kg);
             self.transfer(
                 Ledger::Grain,
@@ -1571,12 +1576,16 @@ impl World {
         }
         let f = &self.farm.fields[fi];
         let hours = f.work_ticks as f64 / HOUR as f64;
+        let sold = if held {
+            "in the granary for the merchant's lorry".to_string()
+        } else {
+            format!("sold for {}", self.money_of_day(pence))
+        };
         let text = format!(
-            "harvested: {:.1} t from {} ({}), {hours:.1} hours' work; sold for {}",
+            "harvested: {:.1} t from {} ({}), {hours:.1} hours' work; {sold}",
             kg as f64 / 1000.0,
             fmt_ha(f.crop_m2),
             fmt_t_ha(kg, f.crop_m2),
-            self.money_of_day(pence)
         );
         self.farm_note(fi, text);
         self.record_crop(fi, pence);

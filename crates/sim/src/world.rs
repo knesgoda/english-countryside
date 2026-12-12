@@ -213,6 +213,14 @@ pub enum Event {
     Upkeep {
         day: u64,
     },
+    /// The county road reopens (if it is still shut until `at`).
+    RoadOpen {
+        at: u64,
+    },
+    /// The grain merchant's lorries call (if still due at `at`).
+    GrainCollect {
+        at: u64,
+    },
 }
 
 impl Persist for Event {
@@ -340,6 +348,14 @@ impl Persist for Event {
             Event::Upkeep { day } => {
                 e.tag("upkeep");
                 e.u64(*day)
+            }
+            Event::RoadOpen { at } => {
+                e.tag("road_open");
+                e.u64(*at)
+            }
+            Event::GrainCollect { at } => {
+                e.tag("grain_collect");
+                e.u64(*at)
             }
             Event::FireStart { place } => {
                 e.tag("fire_start");
@@ -478,6 +494,8 @@ impl Persist for Event {
             "consult" => Event::Consult { request: d.u32()? },
             "funeral" => Event::Funeral { id: d.u32()? },
             "upkeep" => Event::Upkeep { day: d.u64()? },
+            "road_open" => Event::RoadOpen { at: d.u64()? },
+            "grain_collect" => Event::GrainCollect { at: d.u64()? },
             "fire_start" => Event::FireStart { place: d.get()? },
             "fire_step" => Event::FireStep {
                 fire: d.u32()?,
@@ -840,6 +858,15 @@ pub enum Command {
     BuyCouncilHomes {
         building: BuildingId,
     },
+    /// The county road keeps books of what crosses it (T-25 part 1).
+    SetGateways {
+        on: bool,
+    },
+    /// The county road is shut beyond the boundary for `hours` (0: open it
+    /// again now).
+    ShutCountyRoad {
+        hours: u32,
+    },
 }
 
 impl Persist for Command {
@@ -1181,6 +1208,14 @@ impl Persist for Command {
                 e.tag("councilhomes");
                 e.put(building)
             }
+            Command::SetGateways { on } => {
+                e.tag("gateways");
+                e.bool(*on)
+            }
+            Command::ShutCountyRoad { hours } => {
+                e.tag("shutroad");
+                e.u32(*hours)
+            }
         }
     }
     fn load(d: &mut Dec) -> Result<Self, DecodeError> {
@@ -1362,6 +1397,8 @@ impl Persist for Command {
             "grants" => Command::SetGrants { on: d.bool()? },
             "tenure" => Command::SetTenure { on: d.bool()? },
             "councilhomes" => Command::BuyCouncilHomes { building: d.get()? },
+            "gateways" => Command::SetGateways { on: d.bool()? },
+            "shutroad" => Command::ShutCountyRoad { hours: d.u32()? },
             "calendar" => Command::SetCalendar {
                 start_year: d.get()?,
                 mode: d.get()?,
@@ -1510,6 +1547,9 @@ pub struct World {
     /// Who owns the homes (GP-044 part 1). Off, with nothing recorded (no
     /// `tenure` chunk), until a world turns it on.
     pub tenure: crate::tenure::Tenure,
+    /// The county road's contract (T-25 part 1). Off, with nothing
+    /// recorded (no `gateway` chunk), until a world turns it on.
+    pub gateway: crate::gateway::Gateway,
     /// Transient human-readable trace. Not part of saved state or the hash.
     pub trace: Vec<String>,
     pub trace_enabled: bool,
@@ -1696,6 +1736,8 @@ impl World {
             Event::Consult { request } => self.on_consult(request),
             Event::Funeral { id } => self.on_funeral(id),
             Event::Upkeep { day } => self.on_upkeep(day),
+            Event::RoadOpen { at } => self.on_road_open(at),
+            Event::GrainCollect { at } => self.on_grain_collect(at),
             Event::FireStart { place } => self.on_fire_start(place),
             Event::FireStep { fire, step } => self.on_fire_step(fire, step),
             Event::FireDraw { day } => self.on_fire_draw(day),
@@ -1940,6 +1982,8 @@ impl World {
             Command::SetGrants { on } => self.cmd_set_grants(*on),
             Command::SetTenure { on } => self.cmd_set_tenure(*on),
             Command::BuyCouncilHomes { building } => self.cmd_buy_council_homes(*building),
+            Command::SetGateways { on } => self.cmd_set_gateways(*on),
+            Command::ShutCountyRoad { hours } => self.cmd_shut_county_road(*hours),
         }
     }
 
@@ -2051,6 +2095,7 @@ impl World {
             rail: Default::default(),
             grants: Default::default(),
             tenure: Default::default(),
+            gateway: Default::default(),
             trace: Vec::new(),
             trace_enabled: false,
             rejected_motion: 0,
@@ -2319,5 +2364,9 @@ pub fn command_label(c: &Command) -> String {
         Command::SetTenure { on: true } => "homes have owners".into(),
         Command::SetTenure { on: false } => "homes have no owners".into(),
         Command::BuyCouncilHomes { building } => format!("council buys the homes at {building}"),
+        Command::SetGateways { on: true } => "the county road keeps its books".into(),
+        Command::SetGateways { on: false } => "the county road keeps no books".into(),
+        Command::ShutCountyRoad { hours: 0 } => "the county road reopens".into(),
+        Command::ShutCountyRoad { hours } => format!("the county road is shut for {hours} hours"),
     }
 }

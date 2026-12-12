@@ -200,6 +200,11 @@ impl World {
             }
             return None;
         }
+        // Nobody takes up a post they cannot drive to over a shut county
+        // road (T-25).
+        if by_car && self.road_shut() {
+            return None;
+        }
         if self.regional.on {
             // There must be a road out for a car, or the bus, before anyone
             // applies.
@@ -435,6 +440,14 @@ impl World {
         here: PlaceId,
         act: &Activity,
     ) -> Result<(), String> {
+        // The gateway contract (T-25): no drive over a shut county road.
+        let crosses = self.is_region(here) || self.is_region(act.dest);
+        if crosses {
+            if let Some(why) = self.road_shut_why() {
+                self.gateway.book.drives_refused += 1;
+                return Err(why);
+            }
+        }
         let h = self.resident(rid).household;
         // Their own car if they commute, otherwise any household car here.
         let car = self
@@ -457,6 +470,9 @@ impl World {
         };
         // Counted as going round only now it is setting off.
         self.drive_set_off(&route, round);
+        if crosses {
+            self.gateway_drive(self.is_region(here));
+        }
         self.clock_off(rid, here);
         // Slower on ice and snow (SYS-13 part 5), stretch by stretch.
         let driving = self.drive_ticks_now(rid, &route);

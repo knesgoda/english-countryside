@@ -433,6 +433,7 @@ impl World {
         self.payloads[sh.payload.index()].contents_committed = true;
         self.shops[shop.index()].shelf_units += units;
         self.shipments[sid.index()].committed_at = Some(self.tick);
+        self.gateway_received(sid);
         self.transfer(
             Ledger::Stock,
             Account::Payload(sh.payload),
