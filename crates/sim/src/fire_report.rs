@@ -99,7 +99,9 @@ pub fn edge_between(w: &World, a: (i64, i64), b: (i64, i64)) -> EdgeId {
         .iter()
         .find(|e| {
             let (x, y) = (w.graph.node(e.a).pos, w.graph.node(e.b).pos);
-            !e.removed && e.kind == EdgeKind::Street && ((x == pa && y == pb) || (x == pb && y == pa))
+            !e.removed
+                && e.kind == EdgeKind::Street
+                && ((x == pa && y == pb) || (x == pb && y == pa))
         })
         .map(|e| e.id)
         .unwrap_or_else(|| panic!("fire report: no street {a:?}-{b:?}"))
@@ -120,7 +122,11 @@ fn home_near(w: &World, v: VillageId, to: (i64, i64)) -> PlaceId {
     w.places
         .iter()
         .filter(|x| x.kind == PlaceKind::Home && w.village_of_place(x.id) == v)
-        .filter(|x| w.households.iter().any(|h| h.home == x.id && !h.members.is_empty()))
+        .filter(|x| {
+            w.households
+                .iter()
+                .any(|h| h.home == x.id && !h.members.is_empty())
+        })
         .min_by_key(|x| (w.graph.node(x.node).pos.dist_mm(p), x.id))
         .expect("an occupied home")
         .id
@@ -189,7 +195,11 @@ fn follow(w: &mut World, fi: usize, case: &str, until: Tick) -> Followed {
             }
             if f.crew.is_empty() {
                 if let Some(st) = w.fires.stations.iter().find(|s| s.engine == u) {
-                    f.crew = st.crew.iter().map(|c| w.resident(*c).name.clone()).collect();
+                    f.crew = st
+                        .crew
+                        .iter()
+                        .map(|c| w.resident(*c).name.clone())
+                        .collect();
                     f.crew_ids = st.crew.clone();
                 }
             }
@@ -237,6 +247,8 @@ pub struct FireReport {
     pub messages: Vec<String>,
     pub final_hash: u64,
     pub save: String,
+    /// The evening fire with the engine on its way.
+    pub save_mid: String,
 }
 
 /// Money moved from `from` to `to` since ledger entry `mark` whose reason
@@ -307,7 +319,8 @@ pub fn run() -> FireReport {
         seats: KEPT,
         charge_p: None,
     });
-    rep.messages.push(r.unwrap_or_else(|e| format!("REFUSED {e}")));
+    rep.messages
+        .push(r.unwrap_or_else(|e| format!("REFUSED {e}")));
     assert!(build_netherby(&mut w).is_empty(), "Netherby builds");
     for (a, b) in BACK_LANE {
         let r = street(&mut w, a, b);
@@ -328,7 +341,8 @@ pub fn run() -> FireReport {
     let price = parish_before - w.balance(Account::Parish);
     let def = crate::content::find_ref("ec.fire_station").expect("def");
     let on = w.submit(Command::SetFires { on: true });
-    rep.messages.push(on.unwrap_or_else(|e| format!("REFUSED {e}")));
+    rep.messages
+        .push(on.unwrap_or_else(|e| format!("REFUSED {e}")));
     let own = w.submit(Command::ShareStation {
         station,
         partner: crate::region::FIRST,
@@ -442,12 +456,20 @@ pub fn run() -> FireReport {
     let mark = a.ledger.len();
     let fa = fire_at(&mut a, nh, evening);
     let mut half = a.clone();
-    half.run_until(evening + 4 * MIN);
+    // Saved once the engine is on its way, the crew aboard.
+    while half.emergency.responders[engine.index()].phase != Stage::Driving
+        && half.tick < evening + 20 * MIN
+    {
+        half.run_until(half.tick + 5);
+    }
+    half.run_until(half.tick + 20);
     let saved = half.save_string();
+    let saved_at = half.tick;
     let mut loaded = World::load_string(&saved).expect("load");
     half.run_until(evening + 2 * HOUR);
     loaded.run_until(evening + 2 * HOUR);
     let same = half.state_hash() == loaded.state_hash();
+    rep.save_mid = saved.clone();
     let ra = follow(&mut a, fa, "Roads open", evening + 5 * HOUR);
     let crew_a: Vec<ResidentId> = ra.crew_ids.clone();
     a.run_until(evening + 3 * HOUR);
@@ -494,7 +516,8 @@ pub fn run() -> FireReport {
         minutes: 180,
         label: "Water main".into(),
     });
-    rep.messages.push(r.unwrap_or_else(|e| format!("REFUSED {e}")));
+    rep.messages
+        .push(r.unwrap_or_else(|e| format!("REFUSED {e}")));
     let fb = fire_at(&mut b, nh, evening);
     let rb = follow(&mut b, fb, "Link street shut", evening + 5 * HOUR);
     rep.checks.push(check(
@@ -574,7 +597,8 @@ pub fn run() -> FireReport {
             label: l.into(),
         });
         cut.push(r.clone());
-        rep.messages.push(r.unwrap_or_else(|e| format!("REFUSED {e}")));
+        rep.messages
+            .push(r.unwrap_or_else(|e| format!("REFUSED {e}")));
     }
     let opens = at(d0 + 1, CUT_FROM.0, CUT_FROM.1) + CUT_MINUTES as Tick * MIN;
     let fcb = fire_at(
@@ -652,7 +676,7 @@ pub fn run() -> FireReport {
             && xn.extent == Extent::Beyond
             && c.fire_repairs_at(nh),
         format!(
-            "At {} a fire in Brookside ({}): {engine_name} arrived {} after the call, {}. At {} a fire at {nh_name}: no open road from the station or the county road, so control sent the county's engine to wait on the county road ({}); it went in when the works ended at {} and arrived {} after the call: {}, damage {}",
+            "At {} a fire in Brookside ({}): {engine_name} arrived {} after the call, {}. At {} a fire at {nh_name}: control sent the county's engine to wait on the county road at the edge of the village ({}); it went in when the works ended at {} and arrived {} after the call: {}, damage {}",
             fmt_hm(rcb.started),
             rcb.home,
             ms(rcb.call_to_arrive.unwrap_or(0)),
@@ -720,7 +744,13 @@ pub fn run() -> FireReport {
     let pay_mark = a.ledger.len();
     a.run_until(at(friday, 23, 0));
     let nb = a.council_of(NETHERBY);
-    let (paid, n_paid) = moved(&a, pay_mark, Account::Parish, None, "on-call firefighters' pay");
+    let (paid, n_paid) = moved(
+        &a,
+        pay_mark,
+        Account::Parish,
+        None,
+        "on-call firefighters' pay",
+    );
     let (share, n_share) = moved(&a, pay_mark, nb, Some(Account::Parish), "fire cover from");
     let retainer = retainer_week_p();
     let call_pay: i64 = due.iter().map(|x| x.1).sum();
@@ -782,7 +812,8 @@ pub fn run() -> FireReport {
         "Saved mid-call, the village goes on the same",
         same,
         format!(
-            "Saved four minutes into the fire with the crew on their way in, loaded, both ran on two hours to the same state hash ({:016x})",
+            "Saved at {} with the engine on its way and the crew aboard, loaded, both ran on two hours to the same state hash ({:016x})",
+            fmt_hm(saved_at),
             half.state_hash()
         ),
     ));
@@ -830,7 +861,12 @@ pub fn markdown(rep: &FireReport, build: &str, wall: &str) -> String {
     }
     md.push_str("\n## Who could answer a page, through a Tuesday\n\n| Time | Within five minutes | Away |\n|---|---|---|\n");
     for h in &rep.hours {
-        md.push_str(&format!("| {} | {} | {} |\n", fmt_hm(h.at), h.available, h.away));
+        md.push_str(&format!(
+            "| {} | {} | {} |\n",
+            fmt_hm(h.at),
+            h.available,
+            h.away
+        ));
     }
     md.push_str("\n## Friday's pay, the week of the evening fire\n\n");
     for p in &rep.pay {
@@ -850,7 +886,9 @@ pub fn markdown(rep: &FireReport, build: &str, wall: &str) -> String {
             f.home,
             f.engine,
             f.via_m,
-            f.call_to_arrive.map(mins_secs).unwrap_or_else(|| "-".into()),
+            f.call_to_arrive
+                .map(mins_secs)
+                .unwrap_or_else(|| "-".into()),
             f.extent,
             money(f.damage_p),
             money(f.excess_p)
@@ -869,6 +907,9 @@ pub fn markdown(rep: &FireReport, build: &str, wall: &str) -> String {
     for m in &rep.messages {
         md.push_str(&format!("- {m}\n"));
     }
-    md.push_str(&format!("\nState hash at the end: {:016x}\n", rep.final_hash));
+    md.push_str(&format!(
+        "\nState hash at the end: {:016x}\n",
+        rep.final_hash
+    ));
     md
 }

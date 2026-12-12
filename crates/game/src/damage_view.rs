@@ -1,7 +1,9 @@
 //! Flood harm to buildings on screen (SYS-13 part 3): a building with flood
 //! water in it is drawn dark and muddy, one being dried out and repaired
 //! pale (plaster stripped), and each household whose home is being repaired
-//! has its caravan beside the house, on the drive.
+//! has its caravan beside the house, on the drive. A home on fire glows
+//! orange, and one being put right after a fire is drawn charred, its
+//! family in a caravan too (Section 33).
 
 use bevy::prelude::*;
 use ec_sim::model::PlaceKind;
@@ -15,15 +17,24 @@ pub enum Look {
     Dry,
     WaterIn,
     Repairs,
+    Burning,
+    FireRepairs,
 }
 
 pub fn look(w: &SimWorld, b: BuildingId) -> Look {
+    let places = || w.places.iter().filter(|p| p.building == b);
+    if places().any(|p| w.on_fire(p.id)) {
+        return Look::Burning;
+    }
     let mut l = Look::Dry;
     for x in w.damage.wet.iter().filter(|x| x.building == b && x.open()) {
         if x.water_out.is_none() {
             return Look::WaterIn;
         }
         l = Look::Repairs;
+    }
+    if l == Look::Dry && places().any(|p| w.fire_repairs_at(p.id)) {
+        return Look::FireRepairs;
     }
     l
 }
@@ -33,6 +44,8 @@ pub fn colour(look: Look, base: Color) -> Color {
         Look::Dry => base,
         Look::WaterIn => Color::srgb(0.40, 0.34, 0.26),
         Look::Repairs => Color::srgb(0.72, 0.70, 0.64),
+        Look::Burning => Color::srgb(0.92, 0.38, 0.08),
+        Look::FireRepairs => Color::srgb(0.22, 0.20, 0.19),
     }
 }
 
@@ -59,22 +72,34 @@ fn v(p: PosMm, y: f32) -> Vec3 {
 /// front.
 pub fn caravans(w: &SimWorld) -> Vec<Caravan> {
     let mut out = Vec::new();
-    for x in &w.damage.wet {
-        if !x.open() || x.until.is_none() || x.kind != PlaceKind::Home {
-            continue;
-        }
-        let lived = x.household.is_some_and(|h| {
+    let lived = |place: PlaceId, h: Option<ec_sim_core::ids::HouseholdId>| {
+        h.is_some_and(|h| {
             w.households
                 .get(h.index())
-                .is_some_and(|hh| hh.home == x.place && !hh.members.is_empty())
-        });
-        if !lived {
-            continue;
+                .is_some_and(|hh| hh.home == place && !hh.members.is_empty())
+        })
+    };
+    // Homes being repaired after a flood, then after a fire.
+    let mut homes: Vec<(PlaceId, BuildingId)> = Vec::new();
+    for x in &w.damage.wet {
+        if x.open() && x.until.is_some() && x.kind == PlaceKind::Home && lived(x.place, x.household)
+        {
+            homes.push((x.place, x.building));
         }
-        let Some(f) = w.graph.footprints.iter().find(|f| f.building == x.building) else {
+    }
+    for f in &w.fires.fires {
+        if w.fire_repairs_at(f.place)
+            && lived(f.place, f.household)
+            && !homes.iter().any(|h| h.0 == f.place)
+        {
+            homes.push((f.place, f.building));
+        }
+    }
+    for (place_id, building) in homes {
+        let Some(f) = w.graph.footprints.iter().find(|f| f.building == building) else {
             continue;
         };
-        let place = w.place(x.place);
+        let place = w.place(place_id);
         let door = w.graph.node(w.access(place.access).node).pos;
         let (cx, cy) = ((f.min.x + f.max.x) / 2, (f.min.y + f.max.y) / 2);
         let (dx, dy) = (door.x - cx, door.y - cy);
@@ -96,7 +121,7 @@ pub fn caravans(w: &SimWorld) -> Vec<Caravan> {
             (cx + along, door.y + back)
         };
         out.push(Caravan {
-            home: x.place,
+            home: place_id,
             at: v(PosMm::new(px, py, 0), CARAVAN_HIGH / 2.0),
             along_x: front_x,
         });

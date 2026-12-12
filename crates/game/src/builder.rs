@@ -955,6 +955,16 @@ fn input(
         }
     }
     if keys.just_pressed(KeyCode::F8) {
+        // A fire station being looked at: cover the other village, or stop.
+        let station = match v.inspect {
+            Inspect::Building(b) => {
+                v.w.places
+                    .iter()
+                    .find(|p| p.building.0 == b && p.kind == PlaceKind::FireStation)
+                    .map(|p| p.id)
+            }
+            _ => None,
+        };
         // The school being looked at, shared with another village (T-08).
         let school = match v.inspect {
             Inspect::Building(b) => {
@@ -965,9 +975,12 @@ fn input(
             }
             _ => None,
         };
-        let m = match school {
-            None => "Click a school, then F8 shares it with another village".to_string(),
-            Some(s) => {
+        let m = match (station, school) {
+            (Some(st), _) => station_share_key(&mut v.w, st),
+            (None, None) => {
+                "Click a school or fire station, then F8 shares it with another village".to_string()
+            }
+            (None, Some(s)) => {
                 let shift = keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight);
                 let ctrl =
                     keys.pressed(KeyCode::ControlLeft) || keys.pressed(KeyCode::ControlRight);
@@ -2468,6 +2481,7 @@ fn draw(v: Res<Village>, mut gizmos: Gizmos) {
             Service::Police => Color::srgb(0.95, 0.95, 0.95),
             Service::AnimalRescue => Color::srgb(0.3, 0.6, 0.35),
             Service::Recovery => Color::srgb(0.95, 0.55, 0.1),
+            Service::Fire => Color::srgb(0.8, 0.08, 0.06),
         };
         gizmos.cube(
             Transform::from_translation(c)
@@ -3081,6 +3095,7 @@ fn village_text(w: &SimWorld) -> String {
         .chain(w.bus_lines())
         .chain(w.contact_lines())
         .chain(w.emergency_lines())
+        .chain(w.fire_lines())
     {
         s.push_str(&l);
         s.push('\n');
@@ -3165,6 +3180,36 @@ fn school_share_key(
     .unwrap_or_else(|e| format!("Cannot share it: {e}"))
 }
 
+/// F8 on a fire station: cover the next village with its own council (it
+/// pays 40% of the crew's pay), or, if covered, stop.
+fn station_share_key(w: &mut SimWorld, st: ec_sim_core::ids::PlaceId) -> String {
+    let host = w.council_of_place(st);
+    let covered = w
+        .fires
+        .stations
+        .iter()
+        .find(|s| s.place == st)
+        .and_then(|s| s.cover.first().map(|c| c.partner));
+    let partner = w
+        .region
+        .villages
+        .iter()
+        .find(|v| match covered {
+            Some(p) => w.council_of(v.id) == p,
+            None => w.council_of(v.id) != host,
+        })
+        .map(|v| v.id);
+    let Some(partner) = partner else {
+        return "No other council to cover: found a village with its own council (F7)".into();
+    };
+    w.submit(Command::ShareStation {
+        station: st,
+        partner,
+        share_pct: if covered.is_some() { 0 } else { 40 },
+    })
+    .unwrap_or_else(|e| format!("Cannot do that: {e}"))
+}
+
 fn building_text(w: &SimWorld, b: u32) -> String {
     let Some(b) = w.buildings.get(b as usize) else {
         return village_text(w);
@@ -3191,11 +3236,24 @@ fn building_text(w: &SimWorld, b: u32) -> String {
             " {}: {}\n",
             p.name,
             match (p.kind, hh) {
-                (PlaceKind::Home, Some(h)) => format!("{} ({} people)", h.name, h.members.len()),
+                (PlaceKind::Home, Some(h)) => format!(
+                    "{} ({} people){}",
+                    h.name,
+                    h.members.len(),
+                    w.fires
+                        .fires
+                        .iter()
+                        .rfind(|f| f.place == p.id && !f.done)
+                        .map(|f| format!("\n  {}", w.fire_line(f)))
+                        .unwrap_or_default()
+                ),
                 (PlaceKind::Home, None) => "empty".into(),
                 (PlaceKind::BusStop, _) => format!("\n  {}", w.stop_lines(p.id).join("\n  ")),
                 (PlaceKind::Surgery, _) => {
                     format!("\n  {}", w.surgery_lines(p.id).join("\n  "))
+                }
+                (PlaceKind::FireStation, _) => {
+                    format!("\n  {}", w.station_lines(p.id).join("\n  "))
                 }
                 _ => {
                     let jobs: Vec<String> = w
@@ -3507,6 +3565,6 @@ fn ui(
         t.0 = s;
     }
     if let Ok(mut t) = help.single_mut() {
-        t.0 = "BUILD A VILLAGE\nR road tool (again: street,\n  footpath, service lane)\nC curved road on/off\nV bridge on/off\nB building tool (again: next type)\nX turn building   Esc/right-click stop\nBackspace bulldozer (remove a road)\nH field: click its corners near a\n  farmyard, Enter to finish\nField: G grass/arable, K buy ewes,\n  M move the flock there\nJ flood wall (again: bank): click\n  its line, Enter; [ ] lower/raise\nU flood guards on the building\nN newcomers welcome / closed\nClick (no tool) inspect a building,\n  person, handcart or junction\nP people in a building / family\nF follow the person or handcart\nI the delivery for a shop or yard\nJunction: Tab arm, G sign,\n  Z crossing, T automatic,\n  L lights, K plan, M turn,\n  Y ban/allow turn\nO sky preview (look only)\nShift+O hold the weather / let go\nF6 grit the road you point at\n  (again: take it off the route)\nF7 found a new village here, with\n  its own council (Shift: looked\n  after by the first village's)\nF8 on a school: share 10 places\n  with the other village; again:\n  propose 30 more (Shift+F8 its\n  council agrees, Ctrl+F8 declines)\nSpace pause   1-4 speed\nWASD pan  Q/E rotate  wheel zoom\nF5 save   F9 load\n\nHow it works: the white ball in the\neast is the road to the region. New\nhouseholds arrive there on their\nown, on foot or in their own cars,\nfor an empty home they can reach.\nFront doors need a street within\n25 m. A shop's goods-in (orange)\nneeds a cart way behind it. A\nparish church holds the funerals;\nclick it to see its churchyard.".into();
+        t.0 = "BUILD A VILLAGE\nR road tool (again: street,\n  footpath, service lane)\nC curved road on/off\nV bridge on/off\nB building tool (again: next type)\nX turn building   Esc/right-click stop\nBackspace bulldozer (remove a road)\nH field: click its corners near a\n  farmyard, Enter to finish\nField: G grass/arable, K buy ewes,\n  M move the flock there\nJ flood wall (again: bank): click\n  its line, Enter; [ ] lower/raise\nU flood guards on the building\nN newcomers welcome / closed\nClick (no tool) inspect a building,\n  person, handcart or junction\nP people in a building / family\nF follow the person or handcart\nI the delivery for a shop or yard\nJunction: Tab arm, G sign,\n  Z crossing, T automatic,\n  L lights, K plan, M turn,\n  Y ban/allow turn\nO sky preview (look only)\nShift+O hold the weather / let go\nF6 grit the road you point at\n  (again: take it off the route)\nF7 found a new village here, with\n  its own council (Shift: looked\n  after by the first village's)\nF8 on a school: share 10 places\n  with the other village; again:\n  propose 30 more (Shift+F8 its\n  council agrees, Ctrl+F8 declines)\nF8 on a fire station: cover the\n  other village (it pays 40%);\n  again: stop\nSpace pause   1-4 speed\nWASD pan  Q/E rotate  wheel zoom\nF5 save   F9 load\n\nHow it works: the white ball in the\neast is the road to the region. New\nhouseholds arrive there on their\nown, on foot or in their own cars,\nfor an empty home they can reach.\nFront doors need a street within\n25 m. A shop's goods-in (orange)\nneeds a cart way behind it. A\nparish church holds the funerals;\nclick it to see its churchyard.".into();
     }
 }

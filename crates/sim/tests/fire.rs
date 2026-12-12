@@ -78,10 +78,49 @@ fn how_far_a_fire_goes_and_what_it_costs() {
     assert_eq!(bill_p(Extent::Item, 80), bill_p(Extent::Item, 160));
     assert!((bill_p(Extent::Beyond, 160) - 2 * bill_p(Extent::Beyond, 80)).abs() <= 1);
     assert_eq!(repair_ticks(Extent::Item), 0);
-    assert!(repair_ticks(Extent::Room) > 0 && repair_ticks(Extent::Room) < repair_ticks(Extent::Beyond));
+    assert!(
+        repair_ticks(Extent::Room) > 0 && repair_ticks(Extent::Room) < repair_ticks(Extent::Beyond)
+    );
     // NJC retained rates (July 2025) brought to 2026 money.
     assert!(retainer_week_p() > RETAINER_P_2025 / 52);
     assert!(hourly_p() > HOURLY_P_2025 && disturbance_p() > DISTURBANCE_P_2025);
+}
+
+#[test]
+fn at_the_average_response_the_shares_come_out_as_published() {
+    // England's dwelling fires: 29% no fire damage, 34% the item, 22% the
+    // room, 14% beyond. An engine at the average, 8 min 15 s after a call
+    // two minutes in; every pair of spread times a second apart.
+    let arrive = 2 * MIN + 8 * MIN + 15;
+    let (mut item, mut room, mut beyond) = (0u64, 0u64, 0u64);
+    for r in ROOM_AFTER.0..=ROOM_AFTER.1 {
+        for b in BEYOND_AFTER.0..=BEYOND_AFTER.1 {
+            match extent_at(false, arrive, r, r + b) {
+                Extent::Item => item += 1,
+                Extent::Room => room += 1,
+                _ => beyond += 1,
+            }
+        }
+    }
+    let all = item + room + beyond;
+    let burning = 1000 - NO_FIRE_DAMAGE_PER_MILLE;
+    let per_mille = |n: u64| n * burning / all;
+    assert_eq!(NO_FIRE_DAMAGE_PER_MILLE, 290);
+    assert!(
+        (330..=350).contains(&per_mille(item)),
+        "item {}",
+        per_mille(item)
+    );
+    assert!(
+        (220..=240).contains(&per_mille(room)),
+        "room {}",
+        per_mille(room)
+    );
+    assert!(
+        (130..=145).contains(&per_mille(beyond)),
+        "beyond {}",
+        per_mille(beyond)
+    );
 }
 
 #[test]
@@ -97,7 +136,12 @@ fn sharing_a_station_needs_a_station_another_council_and_a_fair_share() {
         .unwrap_err();
     assert!(e.starts_with("there is no village"), "{e}");
     found_netherby(&mut w);
-    let home = w.places.iter().find(|p| p.kind == PlaceKind::Home).unwrap().id;
+    let home = w
+        .places
+        .iter()
+        .find(|p| p.kind == PlaceKind::Home)
+        .unwrap()
+        .id;
     let e = w
         .submit(Command::ShareStation {
             station: home,
@@ -145,7 +189,10 @@ fn sharing_a_station_needs_a_station_another_council_and_a_fair_share() {
     assert_eq!(w.fires.stations[0].cover.len(), 1);
     assert_eq!(w.fires.stations[0].cover[0].share_pct, 25);
     let lines = w.station_lines(st);
-    assert!(lines.iter().any(|l| l.contains("they pay 25%")), "{lines:?}");
+    assert!(
+        lines.iter().any(|l| l.contains("they pay 25%")),
+        "{lines:?}"
+    );
     w.submit(Command::ShareStation {
         station: st,
         partner: NETHERBY,
@@ -168,7 +215,11 @@ fn a_home_with_nobody_in_is_noticed_later() {
     w.run_until(at(day, 3, 0) + TICKS_PER_DAY);
     let f = &w.fires.fires[fi];
     assert!(f.out.is_some(), "{:?}", f.notes);
-    assert!(w.check_invariants().is_empty(), "{:?}", w.check_invariants());
+    assert!(
+        w.check_invariants().is_empty(),
+        "{:?}",
+        w.check_invariants()
+    );
 }
 
 #[test]
@@ -189,7 +240,11 @@ fn with_no_station_the_county_engine_comes() {
         "{took}"
     );
     assert!(f.out.is_some());
-    assert!(w.check_invariants().is_empty(), "{:?}", w.check_invariants());
+    assert!(
+        w.check_invariants().is_empty(),
+        "{:?}",
+        w.check_invariants()
+    );
 }
 
 #[test]
@@ -234,7 +289,11 @@ fn natural_fires_are_the_same_every_run() {
     v.run_until(at(day + 20, 0, 0));
     assert_eq!(w.state_hash(), v.state_hash());
     assert_eq!(w.fires.fires, v.fires.fires);
-    assert!(w.check_invariants().is_empty(), "{:?}", w.check_invariants());
+    assert!(
+        w.check_invariants().is_empty(),
+        "{:?}",
+        w.check_invariants()
+    );
 }
 
 #[test]
@@ -271,7 +330,9 @@ fn a_station_with_nobody_near_has_no_crew_and_the_county_answers() {
     assert!(f.why.contains("only 0 of"), "{}", f.why);
     let lines = w.station_lines(st);
     assert!(
-        lines.iter().any(|l| l.contains("nobody within five minutes' walk")),
+        lines
+            .iter()
+            .any(|l| l.contains("nobody within five minutes' walk")),
         "{lines:?}"
     );
 }

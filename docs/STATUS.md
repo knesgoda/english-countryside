@@ -1,5 +1,26 @@
 # Status
 
+## Section 33: a shared fire station after a road closure (SYS-11 shared services; T-08 part 2): in review
+
+Design, sources, results and limits: `docs/sections/sys11_fire.md`.
+
+1. Homes can catch fire (`SetFires`), at England's rate of dwelling fires spread over the village's
+   28-day year; how far a fire goes depends on when the first engine arrives (the published shares
+   at the average response), with damage, the insurance excess, and a caravan on the drive while a
+   home is put right.
+2. A village fire station (`ec.fire_station`, £1,118,080 with its engine) is crewed by up to eight
+   villagers on call who live within five minutes' walk. They are paged from wherever they are, walk
+   in, and four go; they are paid the NJC on-call rates by the station's council. Two parents at home
+   with young children are never both paged. Otherwise the county's engine comes from the towns.
+3. Another council's villages can be covered (`ShareStation`, F8 on a station), that council paying
+   an agreed share of the station's pay each week.
+4. Road closures: the engine goes round by another way, or the county's engine waits at the edge of
+   the village and goes in when a way opens. Children cut off from their school keep their places
+   and stay home until the way opens (before, they lost their places).
+5. Report 10 of 10 (`ec_headless fire`): one evening fire four ways (roads open, link shut, no
+   agreement, village cut off), the working-day gap in on-call cover, pay and Netherby's share, and
+   a save mid-call. 10 new tests.
+
 ## Section 32: a school shared between two villages (SYS-11 shared services; T-08 part 1): merged
 
 Merged as PR #35 (2d23c7f); Codex had no findings. Design, sources, results and limits:

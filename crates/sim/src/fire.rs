@@ -40,7 +40,7 @@
 //! on its roster (Hereford & Worcester's on-call rules: available means
 //! within five minutes' travel of the station). When a call comes, every
 //! one of them who is in the village within five minutes' walk, and not
-//! the only adult with a young child, is paged and walks there; the engine
+//! the only adult left with a young child, is paged and walks there; the engine
 //! goes when four are in and kitted up (a minute; four on any appliance),
 //! and must be mobile within six minutes or control sends another. Those
 //! who come after the crew is made up go back. Crews are paid the 2025 NJC
@@ -53,9 +53,12 @@
 //! own council's villages and its partners'. Control sends whichever
 //! engine would get there first by the open roads: a covering station
 //! with a crew to hand, or the county's. With no open road from anywhere,
-//! the county's engine goes to wait where the road is shut and goes in as
-//! soon as one opens; a call waiting for an engine is looked at again when
-//! one comes free, when the roads change and every five minutes.
+//! the county's engine comes out and waits on the county road at the edge
+//! of the village, going in as soon as a way opens; a call waiting for an
+//! engine is looked at again when one comes free, when the roads change
+//! and every five minutes. Two parents on call at home with their young
+//! children are never both paged. A station gets its engine and crew as
+//! soon as it is built; the roster is topped up each payday.
 
 use crate::emergency::{Dest, Note, Responder, Service, Stage};
 use crate::model::*;
@@ -602,7 +605,11 @@ impl World {
                 && (ON_CALL_AGES.0..=ON_CALL_AGES.1).contains(&x.age)
                 && !self.life.is_leaving(r);
             let home = x.home;
-            if ok && self.walk_to_station(home, place).is_some_and(|t| t <= ON_CALL_REACH) {
+            if ok
+                && self
+                    .walk_to_station(home, place)
+                    .is_some_and(|t| t <= ON_CALL_REACH)
+            {
                 roster.push(r);
             }
         }
@@ -652,8 +659,7 @@ impl World {
     pub fn station_covers(&self, si: usize, v: VillageId) -> bool {
         let st = &self.fires.stations[si];
         let council = self.council_of(v);
-        self.council_of_place(st.place) == council
-            || st.cover.iter().any(|c| c.partner == council)
+        self.council_of_place(st.place) == council || st.cover.iter().any(|c| c.partner == council)
     }
 
     /// Station `si`'s crew who could answer a page now: (who, where, walk),
@@ -694,11 +700,8 @@ impl World {
         // Two parents on call at home with their children: only one goes.
         let mut chosen: Vec<(ResidentId, PlaceId, Tick)> = Vec::new();
         for c in v {
-            let mut leavers: Vec<ResidentId> = chosen
-                .iter()
-                .filter(|x| x.1 == c.1)
-                .map(|x| x.0)
-                .collect();
+            let mut leavers: Vec<ResidentId> =
+                chosen.iter().filter(|x| x.1 == c.1).map(|x| x.0).collect();
             leavers.push(c.0);
             if !self.child_left_alone(&leavers, c.1) {
                 chosen.push(c);
@@ -765,7 +768,12 @@ impl World {
         if place.index() >= self.places.len() || self.place(place).kind != PlaceKind::Home {
             return Err("not a home".into());
         }
-        if self.fires.fires.iter().any(|f| f.place == place && f.burning()) {
+        if self
+            .fires
+            .fires
+            .iter()
+            .any(|f| f.place == place && f.burning())
+        {
             return Err("already on fire".into());
         }
         let now = self.tick;
@@ -884,7 +892,10 @@ impl World {
         if !f.done && f.repaired_by.is_some_and(|t| now >= t) {
             self.fires.fires[fi].done = true;
             let name = self.place(self.fires.fires[fi].place).name.clone();
-            self.fire_note(fi, format!("{name} repaired after the fire; the family is back in"));
+            self.fire_note(
+                fi,
+                format!("{name} repaired after the fire; the family is back in"),
+            );
         }
     }
 
@@ -940,9 +951,8 @@ impl World {
         let county_free = self.emergency.responders[county.index()].phase == Stage::Base;
         if county_free {
             if let Some(route) = self.boundary().and_then(|b| self.route_from(b, kerb)) {
-                let eta = TURNOUT_WHOLETIME
-                    + crate::responders::BLUE_LEG
-                    + drive_ticks(route.length_mm);
+                let eta =
+                    TURNOUT_WHOLETIME + crate::responders::BLUE_LEG + drive_ticks(route.length_mm);
                 if best.as_ref().is_none_or(|b| eta < b.0) {
                     best = Some((eta, Choice::County));
                 }
@@ -1186,8 +1196,7 @@ impl World {
         for r in &st.ready {
             let mins = st.paged_at.map(|t| now - t).unwrap_or(0);
             self.fire_pay(si, *r, hourly_p() * mins as i64 / HOUR as i64);
-            self.residents[r.index()].last_note =
-                "stood down: not enough crew came in time".into();
+            self.residents[r.index()].last_note = "stood down: not enough crew came in time".into();
             let hh = self.resident(*r).household;
             self.schedule(now, Event::Replan { household: hh });
         }
@@ -1228,7 +1237,11 @@ impl World {
         let (to, dest, why) = match fi {
             Some(fi) if self.fires.fires[fi].arrived.is_none() => {
                 let p = self.fires.fires[fi].place;
-                (self.kerb_of(p), Dest::Fire(p), "there is no open road to the fire")
+                (
+                    self.kerb_of(p),
+                    Dest::Fire(p),
+                    "there is no open road to the fire",
+                )
             }
             _ => match si {
                 Some(si) => {
@@ -1498,11 +1511,8 @@ impl World {
             let st = self.fires.stations[si].clone();
             let host = self.council_of_place(st.place);
             let name = self.place(st.place).name.clone();
-            let mut pay: Vec<(ResidentId, i64)> = st
-                .roster
-                .iter()
-                .map(|r| (*r, retainer_week_p()))
-                .collect();
+            let mut pay: Vec<(ResidentId, i64)> =
+                st.roster.iter().map(|r| (*r, retainer_week_p())).collect();
             for (r, p) in &st.pay_due {
                 match pay.iter_mut().find(|x| x.0 == *r) {
                     Some(x) => x.1 += p,
@@ -1542,7 +1552,10 @@ impl World {
                 if want <= 0 {
                     continue;
                 }
-                let why = format!("fire cover from {name} for {}", self.council_label(c.partner));
+                let why = format!(
+                    "fire cover from {name} for {}",
+                    self.council_label(c.partner)
+                );
                 let got = self.move_money(c.partner, host, want, &why, None);
                 let c = &mut self.fires.stations[si].cover[ci];
                 c.paid_p += got;
@@ -1563,7 +1576,10 @@ impl World {
 
     /// A home on fire now.
     pub fn on_fire(&self, place: PlaceId) -> bool {
-        self.fires.fires.iter().any(|f| f.place == place && f.burning())
+        self.fires
+            .fires
+            .iter()
+            .any(|f| f.place == place && f.burning())
     }
 
     // --------------------------------------------------------------- where
@@ -1577,7 +1593,11 @@ impl World {
             return Some(p);
         }
         let si = self.station_of_engine(unit)?;
-        Some(self.graph.node(self.place(self.fires.stations[si].place).node).pos)
+        Some(
+            self.graph
+                .node(self.place(self.fires.stations[si].place).node)
+                .pos,
+        )
     }
 
     /// The station an on-call firefighter out with its engine comes back to.
@@ -1651,12 +1671,16 @@ impl World {
                 fmt_hm(a)
             ),
             (None, None) => match f.engine {
-                Some(u) => format!(
-                    "Fire {} at {name}: {} {}",
-                    f.id + 1,
-                    self.emergency.responders[u.index()].name,
-                    self.engine_doing(&self.emergency.responders[u.index()])
-                ),
+                Some(u) => {
+                    let r = &self.emergency.responders[u.index()];
+                    let doing = match (r.phase, r.leg.as_ref().map(|l| l.dest)) {
+                        (Stage::Driving, Some(Dest::Fire(_))) => {
+                            format!("on its way{}", if r.blue { " on blue lights" } else { "" })
+                        }
+                        _ => self.engine_doing(r),
+                    };
+                    format!("Fire {} at {name}: {} {doing}", f.id + 1, r.name)
+                }
                 None if !f.reported => format!("Fire {} at {name}: just started", f.id + 1),
                 None => format!(
                     "Fire {} at {name}: waiting for an engine ({})",
@@ -1763,11 +1787,17 @@ impl World {
                 v.push(format!("{} is in its station with a crew aboard", s.engine));
             }
             if s.fire.is_some() != (phase != Stage::Base) {
-                v.push(format!("{}: out {:?} but call {:?}", s.engine, phase, s.fire));
+                v.push(format!(
+                    "{}: out {:?} but call {:?}",
+                    s.engine, phase, s.fire
+                ));
             }
             if let Some(fi) = s.fire {
                 if f.fires[fi as usize].engine != Some(s.engine) {
-                    v.push(format!("{} is on Fire {fi} but the fire says not", s.engine));
+                    v.push(format!(
+                        "{} is on Fire {fi} but the fire says not",
+                        s.engine
+                    ));
                 }
             }
             if s.owed_p < 0 || s.cover.iter().any(|c| c.owed_p < 0) {
@@ -1788,7 +1818,10 @@ impl World {
         }
         for x in &f.fires {
             if x.arrived.is_some() && x.engine.is_none() {
-                v.push(format!("Fire {}: an engine arrived but none was sent", x.id));
+                v.push(format!(
+                    "Fire {}: an engine arrived but none was sent",
+                    x.id
+                ));
             }
             if x.out.is_some() && x.arrived.is_none() {
                 v.push(format!("Fire {}: out with no engine there", x.id));
@@ -1800,5 +1833,10 @@ impl World {
 
 /// "8 min 15 s"
 pub fn mins_secs(t: Tick) -> String {
-    format!("{} min {} s", t / MIN, t % MIN)
+    let (m, sec) = (t / MIN, t % MIN);
+    if m == 0 {
+        format!("{sec} s")
+    } else {
+        format!("{m} min {sec} s")
+    }
 }
