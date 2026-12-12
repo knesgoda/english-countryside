@@ -673,3 +673,81 @@ fn a_relief_carter_stands_in_while_the_only_carter_is_in_hospital() {
         "the post did not say why it opened"
     );
 }
+
+/// The condition report after the fixes above: the flat above Village shop
+/// 1 went a year without new wiring because the shop was £61 short of the
+/// job while its owner had savings. The owner now puts in what the
+/// business is short, as for a restock; an owner who cannot spare it all
+/// leaves the job waiting, as before.
+#[test]
+fn an_owner_puts_in_for_a_repair_their_business_cannot_pay() {
+    use crate::condition::{Keeper, SURVEY_AT, YEAR_SHARE};
+    use crate::condition_report::{condition_world, Start};
+    let mut w = condition_world(Start::Found, crate::works::WorksMode::Management, true);
+    // Once the businesses have their owners.
+    w.run_until(at(3, 12, 0));
+    let soon = w.tick as i64 + ec_sim_core::time::TICKS_PER_DAY as i64;
+    let mut first: Option<(usize, usize, i64)> = None;
+    for (i, r) in w.condition.records.iter().enumerate() {
+        let Keeper::Business(b) = w.keeper_of(r.building) else {
+            continue;
+        };
+        if w.owner_of(b).is_none() {
+            continue;
+        }
+        for (j, f) in r.parts.iter().enumerate() {
+            if f.due_at() > soon && first.is_none_or(|(_, _, d)| f.due_at() < d) {
+                first = Some((i, j, f.due_at()));
+            }
+        }
+    }
+    let (i, j, due) = first.expect("a part a business keeps");
+    let Keeper::Business(b) = w.keeper_of(w.condition.records[i].building) else {
+        unreachable!()
+    };
+    let bill = (w.condition.records[i].parts[j].price_p + YEAR_SHARE / 2) / YEAR_SHARE;
+    // Just before the night survey that finds it due, the business's
+    // money goes to its owner.
+    let day = ec_sim_core::time::day_of(due.max(0) as u64);
+    let mut survey = (day - 1) * ec_sim_core::time::TICKS_PER_DAY + SURVEY_AT;
+    if (due.max(0) as u64) >= survey {
+        survey += ec_sim_core::time::TICKS_PER_DAY;
+    }
+    w.run_until(survey - 120);
+    assert_eq!(w.condition.records[i].parts[j].replaced, 0);
+    let (acct, owner) = (w.business_account(b), w.owner_of(b).unwrap());
+    let all = w.balance(acct);
+    w.move_money(
+        acct,
+        Account::Household(owner),
+        all,
+        "test: drawn out",
+        None,
+    );
+    let mut poor = w.clone();
+    assert!(w.owner_spare(b) >= bill, "the owner cannot spare {bill}");
+    w.run_until(survey + 60);
+    assert_eq!(w.condition.records[i].parts[j].replaced, 1, "not replaced");
+    let put_in: i64 = w
+        .ledger
+        .iter()
+        .filter(|e| e.tick >= survey - 120 && e.reason == "owner's investment")
+        .filter(|e| e.from == Account::Household(owner) && e.to == acct)
+        .map(|e| e.amount)
+        .sum();
+    assert_eq!(put_in, bill);
+    // An owner with nothing to spare: the job waits for money.
+    let cash = poor.households[owner.index()].cash_p;
+    poor.move_money(
+        Account::Household(owner),
+        Account::External,
+        cash,
+        "test: spent",
+        None,
+    );
+    poor.run_until(survey + 60);
+    let f = &poor.condition.records[i].parts[j];
+    assert_eq!(f.replaced, 0);
+    assert!(f.waiting.is_some(), "not waiting");
+    assert!(poor.check_invariants().is_empty() && w.check_invariants().is_empty());
+}

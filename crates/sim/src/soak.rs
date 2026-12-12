@@ -1510,9 +1510,9 @@ pub fn markdown(rep: &SoakReport, build: &str, wall: &str) -> String {
 /// What the soak turned up, and what was done about it.
 pub const FOUND: &[(&str, &str)] = &[
     ("A shopkeeper in hospital still counted as serving.", "Staff in hospital or in an ambulance's care no longer staff their shop, so shoppers go to one that is open."),
-    ("Shoppers turned away from an empty or closed shop went home with nothing.", "They walk on to the next shop if it is no more than 30 minutes away, open and staffed when they would get there, and their next plan still fits."),
+    ("Shoppers turned away from an empty or closed shop went home with nothing.", "They walk on to the next shop if it is no more than 30 minutes away, open and staffed when they would get there, and what they planned next still fits; after three turn-aways in a day they go home (in the dense district a mother walked on past 30 corner shops and missed fetching her children)."),
     ("A parent alone at home with children aged 3 to 10 never left to shop.", "With nobody else free to mind them, the children come along."),
-    ("A boy of four was left at Thornley's shop for days after his father was taken ill there.", "A child stranded where their carer fell ill is fetched (the household plans again at once), and a child already somewhere other than home or school is collected from there."),
+    ("A boy of four was left at Thornley's shop for days after his father was taken ill there.", "A child stranded where their carer fell ill is fetched home at once (the household plans again straight away): by an adult already there, else one who is free, else the one who finishes work first."),
     ("A shop that sold out every Monday reordered only what it had sold.", "What shoppers wanted from an empty shelf now counts towards the next order."),
     ("Thornley's council could not grit its own roads (the gritting route was the parish's only).", "Each council grits its own roads at its own cost, on its own route; the save keeps when each route was last salted."),
     ("A carter ran rounds until nine at night while crates kept coming.", "A carter back after their shift ends goes home; crates wait for the next shift."),
@@ -1521,6 +1521,8 @@ pub const FOUND: &[(&str, &str)] = &[
     ("A mother stranded at Thornley's shop with two children took only one home at a time, and could not leave the other: she was there for years.", "Brothers and sisters in the same place are fetched together."),
     ("A GP who fetched the children from a relative's at half past six was given the household's shopping every day, after the shops had shut.", "The shopping goes to whoever is free today, else to whoever finishes work first."),
     ("When one carrier's carter was in hospital, crates for two shops sat at the county road for a week while the other yard's carter had half of each day free.", "A crate whose yard has no carter fit to work goes to the least busy other yard that can reach it; the first carrier passes the carriage on."),
+    ("Run again after these fixes, T-19's hamlet lost its only carter to hospital for eleven days, and both shops ran out for six: with one yard there was no other carter to hand the crates to.", "A relief carter's post opens at the yard while its carter is away. Someone looking for work takes it at their next day's planning, the owner tops up the wages from savings where the carriage does not cover them, and the post is given up when the carter is back."),
+    ("Run again, the condition report found the flat above a shop without new wiring for a year: the shop was £61 short of the job while its owner had savings.", "The owner puts in what the business is short of a repair, as they already did for a restock, if their household can spare all of it; otherwise the job waits as before."),
     ("Thornley's 22 to 28 children shared 12 school places for ten years, keeping parents at home and unemployment near 10%.", "A set-up choice, not a game fault: the shared school now keeps 32 places (an English council must find every child a place); unemployment fell to 3-5%."),
 ];
 
@@ -1530,6 +1532,7 @@ pub const LIMITS: &[&str] = &[
     "Children aged 3 to 10 with no school that day (weekends, no school place) only come along shopping; nobody else minds them, so a working parent at home with them stays in.",
     "One lane joins the villages; nothing here closes it for long.",
     "The twin without districts is compared without the districts' own bookkeeping (T-28), as everything else in the world must match.",
+    "A relief carter is found only among people already looking for work in reach of the yard; with nobody looking, or an owner with no savings to pay one, the crates still wait.",
 ];
 
 #[cfg(test)]

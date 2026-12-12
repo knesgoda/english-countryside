@@ -7,7 +7,7 @@ after interruption". The blank start and hamlet recovery are Section 36 (T-19); 
 services are Sections 32 to 34 (T-08). This section is the soak, and T-28's G2 half.
 
 Status: in review. Evidence: `evidence/soak/soak_report.md` and `evidence/soak/two_villages.png`.
-Tests: `crates/sim/src/soak_tests.rs` (12, one for each fix, each checked to fail with its fix
+Tests: `crates/sim/src/soak_tests.rs` (14, one for each fix, each checked to fail with its fix
 taken out). Run it: `cargo run --release -p ec_headless -- soak` (about two and a quarter minutes);
 it also writes `soak_halfway.ecsave` (the first seed at the start of year 7) for the game.
 
@@ -54,7 +54,32 @@ Two villages with every G2 system on, left alone for ten villager years (28 game
 
 ## Results
 
-RESULTS
+19 of 19 checks pass (`evidence/soak/soak_report.md`, 2 minutes 13 seconds on the cloud machine,
+release build):
+
+- Three seeds ran ten villager years each, 33 to 40 seconds a seed with the hourly checks; the
+  slowest villager year took 4.0 seconds for about 218 people.
+- 4,066,872 hourly looks at everyone found nobody stuck on the move, nobody away from home for more
+  than 36 hours outside hospital, and nobody counted in the wrong district.
+- 120 weekly invariant checks were clean. Every yearly save loaded back to the same world (about
+  12 MB by year 11). Year 7's save, loaded and run on, ended with the same state hash as the run
+  that never stopped; so did the twin without districts. A crash half way through a save left the
+  last good save loading, and the next save went through and kept a `.bak`.
+- Brookside grew from 94-104 people to 110-118 and Thornley from 83-93 to 87-100, with 73 or 74 of
+  the 74 homes lived in throughout.
+- 37 deaths against 41.7 expected from the residents' ages; 64 births against 70.7 expected at 1.41
+  children per woman and 90.8 at 1.81 (within the Poisson range of the lower).
+- Unemployment averaged 3.5% to 4.6% (ONS 4.6%). Hunger was 0.06 to 1.16 person-days per 1,000 in
+  each village (the line is 2).
+- Each council's ordinary income covered its ordinary bills every year; Thornley's thinnest year
+  was £534.75 in hand.
+- Wheat averaged 8.15 t/ha over 30 field-years (7.22 to 8.50).
+- The villages paid each other in every run: 10,134 to 10,728 payments, £212,000 to £322,000, in
+  wages, shopping, carriage and the shared school's places.
+
+The 33 older reports, run again against main, keep their pass counts. Their numbers and hashes
+move where the fixes reach them: children now come shopping, shoppers walk on or come back, the
+dense district sells more, and a parent fetching from school goes by the shop.
 
 ## Found and fixed
 
@@ -64,7 +89,7 @@ fix taken out.
 | Found | Fixed |
 |---|---|
 | A shopkeeper in hospital still counted as serving, so shoppers went to a shut shop. | Staff in hospital or an ambulance's care do not staff their shop (`staffed_at`). |
-| Shoppers turned away from an empty, shut or unstaffed shop went home with nothing. | They walk on to the next shop farther from home, if it is within 30 minutes' walk, open and staffed when they would get there, and their next plan still fits. |
+| Shoppers turned away from an empty, shut or unstaffed shop went home with nothing. | They walk on to the next shop farther from home, if it is within 30 minutes' walk, open and staffed when they would get there, and what they planned next (after the walk home, too) still fits. After three turn-aways in a day they go home: in the dense district a mother walked on past 30 corner shops and missed fetching her children. |
 | A shop that sold out every Monday reordered only what it had sold. | What shoppers wanted from an empty shelf counts towards the next order. |
 | A parent alone at home with children of 3 to 10 and no school that day never left to shop. | With nobody else free to mind them, the children come along. |
 | A boy of four was left at Thornley's shop for days after his father was taken ill there. | The household plans again at once; a child stranded anywhere but a home or school is fetched first, by a grown-up who is there, else one free today, else whoever finishes work first, who leaves work and stays home with them. |
@@ -75,11 +100,16 @@ fix taken out.
 | When one carrier's carter was in hospital, two shops' crates sat at the county road for a week while the other yard's carter had half of each day free. | A crate whose yard has no carter fit to work goes to the least busy other yard that can reach it; the first carrier passes the carriage on. |
 | Shoppers turned away from a full shop stood inside until they were due home, keeping it full for everyone after them. | They leave at once, try another shop within 30 minutes if there is one, or come back in half an hour (up to three tries a day). |
 | A shop worker who could not pay the train fare home was left in the towns for three days. | From the towns the bus takes everyone home, as it already did at its stop there: the fare is a return, checked on the way out. |
+| Run again after these fixes, T-19's hamlet lost its only carter to hospital for eleven days, and both shops ran out for six: with one yard there was no other carter to hand the crates to. | A relief carter's post opens at the yard while its carter is away, on the same hours. Someone looking for work takes it at their next day's planning; the owner tops up the wages from savings where the carriage does not cover them; the post is given up when the carter is back. |
+| Run again, the condition report found the flat above a shop without new wiring for a year: the shop was £61 short of the job while its owner had savings. | The owner puts in what the business is short of a repair, as they already did for a restock, if their household can spare all of it; otherwise the job waits as before. |
 
 One set-up choice changed too: the shared school first kept 12 places, and Thornley had 22 to 28
 children aged 3 to 16 for all ten years. The rest stayed home, a parent stayed with them, and
 unemployment ran near 10%. An English council must find every child a place, so the soak keeps 32;
 unemployment fell to 3-5%.
+
+The game's ground now stretches under everything built, with 300 m to spare: Thornley, two
+kilometres west, had stood over the void beyond the first map.
 
 ## Limits
 
@@ -92,3 +122,5 @@ unemployment fell to 3-5%.
 - One lane joins the villages and nothing here closes it for long; the hamlet's road closure and
   recovery are Section 36's.
 - The twin without districts is compared without the districts' own bookkeeping (T-28).
+- A relief carter is found only among people already looking for work in reach of the yard; with
+  nobody looking, or an owner with no savings to pay one, the crates still wait.

@@ -846,7 +846,7 @@ impl World {
     }
 
     /// What the owner of `b` can spare above two weeks of essentials.
-    fn owner_spare(&self, b: BusinessId) -> i64 {
+    pub(crate) fn owner_spare(&self, b: BusinessId) -> i64 {
         self.owner_of(b).map_or(0, |o| {
             (self.households[o.index()].cash_p - 2 * self.essentials_p(o)).max(0)
         })
@@ -854,7 +854,7 @@ impl World {
 
     /// The owner of `b` puts up to `need` into the business, as far as
     /// their household can spare. Returns the amount invested.
-    fn owner_puts_in(&mut self, b: BusinessId, need: i64) -> i64 {
+    pub(crate) fn owner_puts_in(&mut self, b: BusinessId, need: i64) -> i64 {
         let Some(owner) = self.owner_of(b) else {
             return 0;
         };

@@ -1057,6 +1057,14 @@ impl World {
                     return Some((0, "no charge: the books are off".into()));
                 }
                 let acct = self.business_account(b);
+                // The owner puts in what the business is short, as for a
+                // restock, if their household can spare all of it
+                // (Section 37: the flat above a shop went without new
+                // wiring for want of £61 while its owner had savings).
+                let short = bill - self.balance(acct);
+                if short > 0 && self.owner_spare(b) >= short {
+                    self.owner_puts_in(b, short);
+                }
                 if self.balance(acct) < bill {
                     return None;
                 }
