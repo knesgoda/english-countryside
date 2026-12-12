@@ -203,7 +203,7 @@ const fn tag(
 
 /// Era metadata for everything that is not a building (buildings carry
 /// theirs in the catalogue).
-pub const OTHER_DEFINITIONS: [EraTag; 33] = [
+pub const OTHER_DEFINITIONS: [EraTag; 34] = [
     tag("road.street", "street", 1066, false, "streets and lanes"),
     tag(
         "flood.wall",
@@ -225,6 +225,13 @@ pub const OTHER_DEFINITIONS: [EraTag; 33] = [
         2003,
         false,
         "door guards and airbrick covers to a tested standard (BSI PAS 1188, 2003)",
+    ),
+    tag(
+        "service.gritting",
+        "gritting",
+        1946,
+        false,
+        "councils' gritters spreading rock salt: in wide use after the Second World War, the main material by the 1960s (sand and cinders before)",
     ),
     tag("road.footpath", "footpath", 1066, false, "paths on foot"),
     tag(
@@ -516,6 +523,7 @@ pub fn command_definition(c: &Command) -> Option<String> {
         }
         .into(),
         Command::FitFloodGuards { .. } => "flood.guards".into(),
+        Command::GritRoad { on: true, .. } => "service.gritting".into(),
         Command::SetFieldUse { pasture: true, .. } => "land.grass".into(),
         Command::BuyFlock { .. } => "stock.sheep".into(),
         Command::SetHealthcare { on: true } => "service.gp".into(),

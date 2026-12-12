@@ -27,7 +27,6 @@
 //! (with harm on and anyone in the road near a vehicle) is the end of the
 //! tick it happened in, however the run is split up.
 
-use crate::contact::{DECEL_FIRM, DECEL_MAX};
 use crate::model::*;
 use crate::world::{Event, World};
 use ec_sim_core::ids::*;
@@ -1064,11 +1063,12 @@ impl World {
             None => {
                 let from = m.mm_at(t);
                 let v = m.speed;
+                let max = self.decels_at(id, from).0;
                 Brake {
                     at: t,
                     from_mm: from,
-                    decel: DECEL_MAX,
-                    stop_mm: from + v * v / (2 * DECEL_MAX),
+                    decel: max,
+                    stop_mm: from + v * v / (2 * max),
                     until: HOLD,
                 }
             }
@@ -1204,16 +1204,13 @@ impl World {
             return false;
         };
         let v = m.speed.max(1);
-        let firm = stop - v * v / (2 * DECEL_FIRM);
+        let (dmax, dfirm) = self.decels_at(id, here);
+        let firm = stop - v * v / (2 * dfirm);
         let (at, from, decel) = if firm >= here {
-            (m.time_to(firm).max(now), firm, DECEL_FIRM)
+            (m.time_to(firm).max(now), firm, dfirm)
         } else {
             let room = (stop - here).max(1);
-            (
-                now,
-                here,
-                (v * v / (2 * room) + 1).clamp(DECEL_FIRM, DECEL_MAX),
-            )
+            (now, here, (v * v / (2 * room) + 1).clamp(dfirm, dmax))
         };
         let rest = at + ((v + decel - 1) / decel) as Tick;
         let road = self.emergency.cases[ci].scene.road.clone();

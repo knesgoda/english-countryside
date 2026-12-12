@@ -833,7 +833,7 @@ impl World {
     /// one, else back where they set off from, to try again from there. With
     /// neither (between two closed ways, or newcomers on their way to their
     /// new home) they go on through it, and that is noted on their day.
-    fn water_trips(&mut self) {
+    pub(crate) fn water_trips(&mut self) {
         use crate::construction::WalkFix;
         use crate::geo::{Graph, Mode};
         use crate::model::{Purpose, ResState};
@@ -959,19 +959,30 @@ impl World {
             }
         }
         self.water.closed = closed;
-        self.graph.under_water = self.water.closed.clone();
+        self.refresh_closed_ways();
         true
     }
 
     /// After loading: the ways near the brooks, and the closures saved.
     pub(crate) fn water_after_load(&mut self) {
         self.water_exposures();
-        self.graph.under_water = self.water.closed.clone();
+        self.refresh_closed_ways();
     }
 
     /// The reason a closed way gives, if it is the water.
     pub fn flooded_reason(&self, edges: &[EdgeId], mode: crate::geo::Mode) -> Option<String> {
         let e = edges.iter().find(|e| self.graph.flooded_for(**e, mode))?;
+        let bit = crate::geo::water_bit(mode);
+        let water = self
+            .water
+            .closed
+            .binary_search_by_key(e, |x| x.0)
+            .is_ok_and(|i| self.water.closed[i].1 & bit != 0);
+        if !water {
+            if let Some(why) = self.snowed_reason(*e) {
+                return Some(why);
+            }
+        }
         Some(format!(
             "{} is under {} of water",
             self.graph.edge(*e).label,
@@ -1045,7 +1056,7 @@ impl World {
         if now != self.water.closed {
             v.push("closures by water out of step with the water".into());
         }
-        if self.graph.under_water != self.water.closed {
+        if self.graph.under_water != self.closed_ways_now() {
             v.push("the network's flooded ways out of step with the water".into());
         }
         if !self.water.brooks.is_empty() {

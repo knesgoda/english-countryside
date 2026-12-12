@@ -756,11 +756,18 @@ impl World {
             // What fell since the last step fell before the weather stopped.
             self.weather.advance(self.seed, self.tick);
             self.weather.on = false;
+            if self.winter.on {
+                self.winter_update(self.tick, false);
+            }
             return Ok("The weather is off: the sky stays as it is".into());
         }
         let t = self.tick;
         self.weather.start(self.seed, t);
         self.schedule_weather_step((t / STEP + 1) * STEP);
+        if self.winter.on {
+            self.winter.last_snow_um = self.weather.snow_um;
+            self.winter_update(t, false);
+        }
         Ok(format!("The weather is on: {}", self.weather.line()))
     }
 
@@ -775,6 +782,9 @@ impl World {
         self.weather.hold = sky;
         self.weather.now = self.weather.work_out(t);
         self.weather.note_day(t);
+        if self.winter.on {
+            self.winter_update(t, false);
+        }
         Ok(match sky {
             Some(s) => format!("The sky is held: {}", s.label()),
             None => format!("The weather carries on: {}", self.weather.line()),
@@ -790,6 +800,7 @@ impl World {
         // (Already worked out at this tick if a command came first.)
         self.weather.advance(self.seed, t);
         self.schedule_weather_step(t + STEP);
+        self.winter_step(t);
     }
 
     /// The next half-hourly step at `next`, unless it is already to come

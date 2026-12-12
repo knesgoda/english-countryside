@@ -860,10 +860,12 @@ impl World {
             let v = m.speed;
             let db = m.mm_at(at);
             let room = dc - db - SHORT_MM;
-            let decel = if room > 0 && v * v / (2 * room) <= DECEL_MAX {
-                (v * v / (2 * room) + 1).max(DECEL_FIRM)
+            // Less grip on a wet, snowy or icy road (SYS-13 part 5).
+            let (max, firm) = self.decels_at(id, db);
+            let decel = if room > 0 && v * v / (2 * room) <= max {
+                (v * v / (2 * room) + 1).max(firm)
             } else {
-                DECEL_MAX
+                max
             };
             let stop_mm = db + v * v / (2 * decel);
             if stop_mm > m.cap_mm() || tc < at {
@@ -979,12 +981,13 @@ impl World {
         let Some(pos) = self.traffic.mover(id).map(|m| m.mm_at(now)) else {
             return;
         };
+        let firm = self.decels_at(id, pos).1;
         self.brake_now(
             id,
             Brake {
                 at: now,
                 from_mm: pos,
-                decel: DECEL_FIRM,
+                decel: firm,
                 stop_mm: pos,
                 until,
             },

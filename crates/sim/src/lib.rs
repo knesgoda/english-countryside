@@ -71,6 +71,8 @@ pub mod transport;
 pub mod turns;
 pub mod water;
 pub mod weather;
+pub mod winter;
+pub mod winter_report;
 pub mod works;
 pub mod works_report;
 pub mod world;

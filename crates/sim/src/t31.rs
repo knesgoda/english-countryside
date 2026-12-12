@@ -222,7 +222,7 @@ pub fn free_drive(f: &Fixture) -> Vec<(Tick, PosMm)> {
 
 /// The first tick at which the car's front is at or past `x` (mm), with
 /// the car on the main street.
-pub(crate) fn reaches(track: &[(Tick, PosMm)], x: i64) -> Tick {
+pub fn reaches(track: &[(Tick, PosMm)], x: i64) -> Tick {
     track
         .iter()
         .find(|(_, p)| p.x >= x && p.y.abs() < 5_000)
@@ -335,7 +335,7 @@ pub fn run(
     (out, w)
 }
 
-pub(crate) fn step_out(who: Actor, into: i64, speed: i64, dwell: Tick) -> impl Fn(&mut World) {
+pub fn step_out(who: Actor, into: i64, speed: i64, dwell: Tick) -> impl Fn(&mut World) {
     move |w: &mut World| {
         w.fault_into_road(who, into, speed, dwell)
             .unwrap_or_else(|e| panic!("into the road: {e}"))

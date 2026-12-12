@@ -331,13 +331,14 @@ impl World {
         if purpose != Purpose::FarmWork {
             self.clock_off(rid, here);
         }
-        let dur = (route.length_mm + WALK_MM_PER_TICK - 1) / WALK_MM_PER_TICK;
+        // On ice or snow, slower (SYS-13 part 5): those with them too.
+        let dur = self.walk_ticks_now(&[rid], route.length_mm);
         let trip = Trip {
             from: here,
             to: dest,
             route,
             depart: self.tick,
-            arrive: self.tick + dur as Tick,
+            arrive: self.tick + dur,
             purpose,
         };
         let arrive = trip.arrive;
@@ -349,6 +350,7 @@ impl World {
                 continue;
             }
             led.push(*c);
+            self.walk_along(*c);
             names.push(self.resident(*c).name.clone());
             let leader = self.resident(rid).name.clone();
             let cr = &mut self.residents[c.index()];
