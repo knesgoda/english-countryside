@@ -11,7 +11,7 @@ revised budget."
 
 Status: in review (PR to follow). Evidence: `evidence/t15_scale/scale_report.md` (8 of 8 checks),
 `evidence/t15_scale/scale_rungs/` (one record per size). Tests: `crates/sim/tests/scale.rs` (4),
-`crates/sim/src/scale_tests.rs` (6), and a new crossing test in `crates/sim/tests/crossings.rs`; each fix
+`crates/sim/src/scale_tests.rs` (7), and a new crossing test in `crates/sim/tests/crossings.rs`; each fix
 was checked to fail its test when undone. Run it: `cargo run --release -p ec_headless -- scale`
 (about 13 minutes, nearly all of it the 10k town; `--sizes 100,1000` takes seconds).
 
@@ -35,7 +35,8 @@ Sizes: 100, 300, 1,000, 3,000 and 10,000 people (100, 1k and 10k are the Core re
 1. **Timed**, with eight residents watched (the game's follow): every second with anything in it is
    timed on its own.
 2. **Unwatched**: what watching costs, and that it changes nothing else.
-3. **Profiled**: every event timed by kind, to name where the time goes.
+3. **Profiled**: every event timed by kind, and every collision and district sweep (including those
+   made while skipping quiet seconds), to name where the time goes.
 4. **Restored**: run to noon, saved, loaded, run on to midnight; it must end exactly as the timed run.
 5. **Edited**: at 08:00, twenty road edits (ten closures for works, five new streets, five new streets
    taken away again), each on its own copy, timed from the command to the end of the next game minute.
@@ -102,15 +103,15 @@ and all 20 road edits taken.
 
 | people | a weekday takes | game minutes a second | P95 busy second | worst second | save (size, save / load) | road edit P95 | memory (one world / peak) |
 |---|---|---|---|---|---|---|---|
-| 84 | 2 ms | 623,000 | 6 us | 0.1 ms | 163 KB, 1 / 1 ms | 0.2 ms | 9 / 12 MB |
-| 260 | 15 ms | 95,000 | 14 us | 0.4 ms | 476 KB, 3 / 2 ms | 0.3 ms | 9 / 16 MB |
-| 1,062 | 0.13 s | 11,100 | 29 us | 1.7 ms | 1.9 MB, 12 / 9 ms | 1 ms | 11 / 35 MB |
-| 3,225 | 2.0 s | 715 | 286 us | 21 ms | 6.2 MB, 39 / 28 ms | 5 ms | 26 / 100 MB |
-| 10,604 | 105 s | 14 | 6.6 ms | 803 ms | 20 MB, 145 / 89 ms | 57 ms | 83 / 347 MB |
+| 84 | 2 ms | 632,000 | 7 us | 0.0 ms | 163 KB, 1 / 1 ms | 0.1 ms | 9 / 12 MB |
+| 260 | 19 ms | 77,000 | 14 us | 1.0 ms | 476 KB, 3 / 2 ms | 0.3 ms | 10 / 16 MB |
+| 1,062 | 0.13 s | 11,100 | 29 us | 1.6 ms | 1.9 MB, 12 / 9 ms | 1 ms | 12 / 35 MB |
+| 3,225 | 1.95 s | 737 | 274 us | 21 ms | 6.2 MB, 41 / 28 ms | 5 ms | 27 / 101 MB |
+| 10,604 | 109 s | 13 | 7.0 ms | 779 ms | 20 MB, 138 / 87 ms | 59 ms | 83 / 347 MB |
 
 **At the game's speeds**, up to 3,000 people every speed keeps 100% of its pace; at 3k a handful of
 frames in the day (1 at 1x, 4 at 300x) run over their share, none for long. At 10,000 people 60x keeps
-99.7% of its pace but 300x keeps 90%, with one slow stretch of 42 s, and 1x has 222
+99.7% of its pace but 300x keeps 89%, with one slow stretch of 42 s, and 1x has 269
 frames a day over 30 fps (the worst 0.8 s, at 17:00).
 
 **The curve bends between 3k and 10k.** Three times the people cost fifty times the time. The town
@@ -133,19 +134,19 @@ people everything is well within. At 10,000 people:
 
 | budget (proposed) | 10k here | |
 |---|---|---|
-| Save and load each within 1 s | 145 / 89 ms | within |
+| Save and load each within 1 s | 138 / 87 ms | within |
 | Peak memory within 2 GB | 347 MB | within |
-| Road-edit response P95 within 100 ms | 57 ms | within |
+| Road-edit response P95 within 100 ms | 59 ms | within |
 | 60x keeps 99% of its pace | 99.7% | within |
-| 300x keeps 95% of its pace | 90.2% | over |
-| P95 frame under 33.3 ms at every speed (SYS-24) | 34.2 ms of simulation at 300x | over |
-| 1x never under 30 fps | 222 frames a day | over |
-| At least 60 game minutes a second flat out | 14 | over |
-| P95 busy second within 1 ms | 6.6 ms | over |
+| 300x keeps 95% of its pace | 89.4% | over |
+| P95 frame under 33.3 ms at every speed (SYS-24) | 35.7 ms of simulation at 300x | over |
+| 1x never under 30 fps | 269 frames a day | over |
+| At least 60 game minutes a second flat out | 13 | over |
+| P95 busy second within 1 ms | 7.0 ms | over |
 
 On the G0 ladder (the same fixtures, ending in the same hashes) the reference Mac ran 2.3 to 3.2
 times as fast as this container (`evidence/bench_mac/ladder_g0.md` against
-`evidence/bench_cloud_container/ladder_runs.md`). At that ratio the 10k town would make about 30 to 45
+`evidence/bench_cloud_container/ladder_runs.md`). At that ratio the 10k town would make about 30 to 42
 game minutes a second and its P95 busy second would be 2 to 3 ms: closer, not there (the frame figures
 do not scale so simply; G5 measures them). What would close it: the collision sweep and the crossing checks finding nearby vehicles from an
 index of who is on each road piece, rather than looking at every vehicle on the move, which is where
