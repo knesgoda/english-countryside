@@ -1,8 +1,8 @@
 # Section 25: the regional economy, part 1 (G1 decisions 5, 7, 9)
 
 - Fixture: s25-regional-economy v1: a new village of 24 cottages, a shop with a flat, a carrier's yard and a school on the blank map (seed 0xEC0000250001), run minute by minute for one villager year (28 game days); a hamlet a car cannot reach; samples of 20,000 draws
-- Build: ec_headless 0.1.0 (75ce277, release, linux x86_64)
-- Wall time: 236.62ms
+- Build: ec_headless 0.1.0 (fcde6e2, release, linux x86_64)
+- Wall time: 175.45ms
 - Checks: 15 of 15 pass
 
 With the regional economy on, households move in on their own while the region wants homes: new homes within reach of work are taken as soon as they are finished, a home that falls empty is re-let after the usual gap between tenants, and where no work is within reach only retired people come. Newcomers bring a spread of savings and, often, their own cars, which they drive in from the towns. Most working newcomers move with a job in the towns; villagers looking for work find posts there at the rate people really do, with no fixed number of posts. Sources are in `docs/sections/sys09_regional_economy.md`.
