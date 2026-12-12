@@ -183,3 +183,58 @@ fn the_regional_economy_needs_the_village_accounts() {
     // The refusal is journaled, nothing else changes.
     assert!(g0.journal.last().is_some_and(|j| !j.accepted));
 }
+
+/// Codex review on PR #27: a household that came with a car and has no
+/// commuter for it can drive to the towns' practice, so its adults are
+/// not told "no car, no bus".
+#[test]
+fn a_car_that_came_with_the_household_takes_them_to_the_towns_gp() {
+    use ec_sim::health::Practice;
+    use ec_sim_core::ids::ResidentId;
+    let mut w = built(REGIONAL_SEED, village(), false);
+    w.submit(Command::SetHealthcare { on: true }).unwrap();
+    w.submit(Command::SetRegionalEconomy { on: true }).unwrap();
+    assert!(!w.bus.enabled, "no bus in this village");
+    w.run_until(at(3, 12, 0));
+    let spare = |w: &World, r: &Resident| {
+        is_adult(r.age)
+            && r.state != ResState::Gone
+            && w.commuter_car(r.id).is_none()
+            && w.transport
+                .cars_of(r.household)
+                .any(|v| v.commuter.is_none())
+    };
+    let with_car: Vec<ResidentId> = w
+        .residents
+        .iter()
+        .filter(|r| spare(&w, r))
+        .map(|r| r.id)
+        .collect();
+    assert!(
+        !with_car.is_empty(),
+        "some adults have a household car to hand"
+    );
+    for r in &with_car {
+        assert_eq!(w.practice_of(*r), Ok(Practice::Towns), "{r}");
+    }
+    w.run_until(at(20, 23, 0));
+    let drove: Vec<_> = w
+        .health
+        .done
+        .iter()
+        .filter(|q| with_car.contains(&q.who))
+        .filter(|q| matches!(q.state, ec_sim::health::ReqState::Seen { at, .. } if w.is_region(at)))
+        .collect();
+    assert!(!drove.is_empty(), "someone drove to the towns' practice");
+    for q in w.health.open.iter().chain(w.health.done.iter()) {
+        if with_car.contains(&q.who) {
+            assert!(
+                !q.why.contains("no way to the towns"),
+                "{}: {}",
+                q.who,
+                q.why
+            );
+        }
+    }
+    assert!(w.check_invariants().is_empty());
+}

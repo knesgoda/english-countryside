@@ -9,7 +9,7 @@ Source: the G1 decisions (Kevin, 11 December 2026: "follow all your recs"):
 
 Status: in review. Evidence: `evidence/sys09_regional_economy/regional_report.md` (15 of 15), the
 save `evidence/sys09_regional_economy/regional_evening.ecsave` (day 5, 17:21, commuters coming
-home) and `evidence/sys09_regional_economy_panel.png`. Tests: `crates/sim/tests/regional.rs` (8).
+home) and `evidence/sys09_regional_economy_panel.png`. Tests: `crates/sim/tests/regional.rs` (9).
 Run it: `cargo run --release -p ec_headless -- regional`.
 
 ## Design
@@ -35,7 +35,9 @@ save is unchanged (no `regional` chunk). A new `--blank` or `--families` game vi
    nobody rides as a passenger yet. Each car is a real vehicle, driven in from the towns by its driver
    along the regional road (20 minutes beyond the boundary, then the village streets) and parked at
    home; the rest of the household walks in from the county boundary. The household plans its first
-   day once its drivers are home.
+   day once its drivers are home. A car that is nobody's commuter car is the household's to use: an
+   adult with one to hand drives it to the towns (the towns' GP, for example) rather than taking the
+   bus or being told "no car, no bus" (found in review on PR #27).
 6. **Moving day.** Newcomers spend the day they arrive moving in. From the next day:
    - **Most come with a job.** A newcomer who wants work moved with a job in the towns unless drawn
      among the unemployed (4.6%). They start it the day after moving in, if they can get there (a car

@@ -10,12 +10,13 @@ Branch `economy/regional`. Design, figures with sources, results and limits: `do
    reach only retired people come. `N` now closes the village to newcomers.
 2. Newcomers bring savings from the FCA's spread and none, one or two cars by the rural spread
    (Defra). Each car is driven in from the towns by its driver and parked at home; the rest walk in
-   from the boundary.
+   from the boundary. A car that is nobody's commuter car takes the household's adults to the towns
+   (the towns' GP, for example) instead of the bus.
 3. Most working newcomers move with a job in the towns (ONS: 4.6% unemployed) and start it the day
    after moving in. There is no longer a cap of one post in the towns per four homes: those looking
    for work with a way there find a post at the UK rate (27.8% a quarter, Bank of England), and the
    village panel shows who is looking and what keeps the rest from it.
-4. `ec_headless regional`: 15 of 15. 8 new tests. Every earlier report and save unchanged with it off.
+4. `ec_headless regional`: 15 of 15. 9 new tests. Every earlier report and save unchanged with it off.
 
 ## Section 24: public works and the parish's budget (SYS-09, SYS-16; G1 decision 3): merged
 

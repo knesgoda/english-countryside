@@ -351,6 +351,15 @@ impl World {
                 && self.stop_near(r.home).is_some())
     }
 
+    /// With the regional economy on, an adult whose household has a car
+    /// that is nobody else's commuter car (one it came with, or one left
+    /// when its driver stopped working in the towns) drives it to the
+    /// towns rather than taking the bus: the towns' GP, for example. Off,
+    /// such a car stays at home as it always did.
+    pub fn own_car_to_hand(&self, rid: ResidentId) -> bool {
+        self.regional.on && is_adult(self.resident(rid).age) && self.free_car_for(rid).is_some()
+    }
+
     /// Someone with a way to the towns looks for work there today.
     pub(crate) fn regional_search(&mut self, rid: ResidentId) -> bool {
         let day = self.tick / TICKS_PER_DAY;
