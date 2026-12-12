@@ -1,8 +1,9 @@
 # Status
 
-## Section 37: the G2 ten-year soak (G2 exit evidence; T-28 G2): in review
+## Section 37: the G2 ten-year soak (G2 exit evidence; T-28 G2): merged
 
-Design, results, findings and limits: `docs/sections/g2_soak.md`.
+Merged as PR #40 (4572c06) after 1 Codex finding fixed (the gritting overlay and panel showed the
+first council's salt on every road). Design, results, findings and limits: `docs/sections/g2_soak.md`.
 
 1. `ec_headless soak` (19 of 19) runs two villages, Brookside and Thornley two kilometres west with
    its own council, with every G2 system on (shared school and fire station, first responders, the
