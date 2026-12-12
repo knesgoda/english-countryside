@@ -1294,7 +1294,6 @@ impl World {
         if !self.condition.on && self.condition.records.is_empty() {
             return vec![];
         }
-        let now = self.tick;
         let (homes, bad, damp, cold) = self.home_counts();
         let waiting = self
             .condition
@@ -1320,7 +1319,6 @@ impl World {
         if !self.condition.parish_repairs && self.condition.on {
             v.push("The parish is paying for no repairs".into());
         }
-        let _ = now;
         v
     }
 }

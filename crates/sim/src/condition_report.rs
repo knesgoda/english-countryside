@@ -54,10 +54,20 @@ pub enum Start {
 /// The Section 25 village with a 2026 calendar and Management public
 /// works.
 pub fn condition_world(start: Start, works: WorksMode, parish_repairs: bool) -> World {
+    condition_world_in(2026, start, works, parish_repairs)
+}
+
+/// As [`condition_world`], with the calendar starting in `year`.
+pub fn condition_world_in(
+    year: u32,
+    start: Start,
+    works: WorksMode,
+    parish_repairs: bool,
+) -> World {
     let mut w = World::blank(REGIONAL_SEED);
     w.run_until(at(1, 8, 0));
     w.submit(Command::SetCalendar {
-        start_year: 2026,
+        start_year: year,
         mode: crate::eras::EraMode::Historical,
     })
     .expect("calendar");
@@ -141,7 +151,7 @@ fn mean_wellbeing(w: &World) -> (i64, u32, u32) {
 /// Run a world for `YEARS` villager years, a row a year; `repairs_from`:
 /// the year the parish starts paying for repairs again.
 pub fn run_years(
-    mut w: World,
+    w: World,
     repairs_from: Option<u64>,
     save_half_way: bool,
 ) -> (Vec<YearRow>, World) {
@@ -214,12 +224,15 @@ pub struct Shown {
     pub lines: Vec<String>,
 }
 
+/// A part, its life (ticks) and full price (pence).
+pub type PartRow = (Part, i64, i64);
+
 pub struct ConditionReport {
     pub checks: Vec<Check>,
     pub kept: Vec<YearRow>,
     pub neglected: Vec<YearRow>,
     pub new_rows: Vec<YearRow>,
-    pub parts_table: Vec<(String, Vec<(Part, i64, i64)>)>,
+    pub parts_table: Vec<(String, Vec<PartRow>)>,
     pub shown: Vec<Shown>,
     pub flood: Vec<String>,
     pub hash: u64,
@@ -251,12 +264,6 @@ pub fn run() -> ConditionReport {
     // Every building but the edge of the map (the gateway) has one.
     let records_ok = w_new.buildings.len() == w_new.condition.records.len() + 1
         && w_new.condition.records.iter().all(|r| r.built.is_some());
-    let builders: Vec<(String, Builder)> = w_new
-        .condition
-        .records
-        .iter()
-        .map(|r| (w_new.buildings[r.building.index()].name.clone(), r.builder))
-        .collect();
     let school = building_named(&w_new, "Village school");
     let cottage = building_named(&w_new, "Cottage 1");
     let shop = building_named(&w_new, "Village shop");
@@ -279,7 +286,6 @@ pub fn run() -> ConditionReport {
             w_new.condition.records.len()
         ),
     ));
-    let _ = builders;
 
     // Parts and prices.
     let mut parts_table = Vec::new();
@@ -581,19 +587,14 @@ pub fn run() -> ConditionReport {
 
     // ---- Creative and Off.
     let w_cre = condition_world(Start::Found, WorksMode::Creative, true);
-    let (cre_rows, w_cre) = run_years(w_cre, None, false);
+    let (_, w_cre) = run_years(w_cre, None, false);
     let cre = &w_cre.condition.total;
-    let cre_parish_before = 0;
-    let _ = cre_rows;
     let w_off = condition_world(Start::Found, WorksMode::Off, true);
     let (_, w_off) = run_years(w_off, None, false);
     let off = &w_off.condition.total;
     checks.push(check(
         "Creative: the subsidy pays the parish's repairs; public works off: no charge",
-        cre.subsidy_p > 0
-            && cre.parish_p == cre_parish_before
-            && off.parish_p == 0
-            && off.free_jobs > 0,
+        cre.subsidy_p > 0 && cre.parish_p == 0 && off.parish_p == 0 && off.free_jobs > 0,
         format!(
             "Creative: {} jobs, subsidy {}, parish {}; off: {} jobs, {} at no charge",
             cre.jobs,
