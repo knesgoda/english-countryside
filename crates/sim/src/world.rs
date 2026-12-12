@@ -894,6 +894,14 @@ pub enum Command {
     SetVisitors {
         on: bool,
     },
+    /// Pin a person at full detail (T-16).
+    Watch {
+        resident: ResidentId,
+    },
+    /// Back to their itinerary alone.
+    Unwatch {
+        resident: ResidentId,
+    },
 }
 
 impl Persist for Command {
@@ -1247,6 +1255,14 @@ impl Persist for Command {
                 e.tag("visitors");
                 e.bool(*on)
             }
+            Command::Watch { resident } => {
+                e.tag("watch");
+                e.put(resident)
+            }
+            Command::Unwatch { resident } => {
+                e.tag("unwatch");
+                e.put(resident)
+            }
         }
     }
     fn load(d: &mut Dec) -> Result<Self, DecodeError> {
@@ -1431,6 +1447,8 @@ impl Persist for Command {
             "gateways" => Command::SetGateways { on: d.bool()? },
             "shutroad" => Command::ShutCountyRoad { hours: d.u32()? },
             "visitors" => Command::SetVisitors { on: d.bool()? },
+            "watch" => Command::Watch { resident: d.get()? },
+            "unwatch" => Command::Unwatch { resident: d.get()? },
             "calendar" => Command::SetCalendar {
                 start_year: d.get()?,
                 mode: d.get()?,
@@ -1585,6 +1603,9 @@ pub struct World {
     /// Visitors from the towns (T-25 part 2). Off, with nothing recorded
     /// (no `visitors` chunk), until a world turns them on.
     pub visitors: crate::visitors::Visitors,
+    /// Who is watched at full detail (T-16). Nobody, with nothing recorded
+    /// (no `fidelity` chunk), until someone is.
+    pub fidelity: crate::fidelity::Fidelity,
     /// Transient human-readable trace. Not part of saved state or the hash.
     pub trace: Vec<String>,
     pub trace_enabled: bool,
@@ -2022,6 +2043,8 @@ impl World {
             Command::SetGateways { on } => self.cmd_set_gateways(*on),
             Command::ShutCountyRoad { hours } => self.cmd_shut_county_road(*hours),
             Command::SetVisitors { on } => self.cmd_set_visitors(*on),
+            Command::Watch { resident } => self.cmd_watch(*resident),
+            Command::Unwatch { resident } => self.cmd_unwatch(*resident),
         }
     }
 
@@ -2135,6 +2158,7 @@ impl World {
             tenure: Default::default(),
             gateway: Default::default(),
             visitors: Default::default(),
+            fidelity: Default::default(),
             trace: Vec::new(),
             trace_enabled: false,
             rejected_motion: 0,
@@ -2409,5 +2433,7 @@ pub fn command_label(c: &Command) -> String {
         Command::ShutCountyRoad { hours } => format!("the county road is shut for {hours} hours"),
         Command::SetVisitors { on: true } => "visitors come from the towns".into(),
         Command::SetVisitors { on: false } => "no visitors come from the towns".into(),
+        Command::Watch { resident } => format!("watch {resident}"),
+        Command::Unwatch { resident } => format!("stop watching {resident}"),
     }
 }

@@ -78,6 +78,7 @@ impl World {
             tenure: Default::default(),
             gateway: Default::default(),
             visitors: Default::default(),
+            fidelity: Default::default(),
             trace: vec![],
             trace_enabled: false,
             rejected_motion: 0,

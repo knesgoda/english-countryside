@@ -6,7 +6,8 @@ Section 40 put crates, grain and people moving house through the county road. Tw
 around it: the farm's sheep and hay, which came and went by ledger entry, and visitors, which did
 not exist. This section puts both through the county road.
 
-Status: in review. Evidence: `evidence/t25_visitors/visitors_report.md` (11 of 11). Tests:
+Status: merged as PR #44 (e94ff67) after 1 Codex finding fixed (a game saved by the Section 40
+build failed to load; the sheep and hay counts are now saved on their own line). Evidence: `evidence/t25_visitors/visitors_report.md` (11 of 11). Tests:
 `crates/sim/tests/visitors.rs` (13); each one that covers a rule was checked to fail when the rule
 is taken out, and one loads a save made by the Section 40 build
 (`crates/sim/tests/fixtures/v9_s40_gateway.ecsave`). Run it: `cargo run --release -p ec_headless -- visitors`.

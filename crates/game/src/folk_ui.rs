@@ -61,77 +61,9 @@ pub fn person_text(w: &SimWorld, rid: ResidentId) -> String {
         return "That person is not here.".into();
     };
     let hh = &w.households[r.household.index()];
-    let now = match &r.state {
-        ResState::At(p) => match w.bus.waiter(rid) {
-            Some(_) => r.last_note.clone(),
-            None if w.rail.waiting.iter().any(|x| x.who == rid) => r.last_note.clone(),
-            None => format!("at {}", w.place(*p).name),
-        },
-        ResState::Walking(t) => {
-            let dog = w
-                .dog_with(rid)
-                .map(|d| format!(", with {} the dog", w.dogs[d.index()].name))
-                .unwrap_or_default();
-            match w
-                .walker_wait_line(rid)
-                .or_else(|| w.on_stairs_line(rid))
-                .or_else(|| w.walker_replan_line(rid))
-            {
-                Some(l) => format!("{}{dog}\n  {l}", t.purpose.towards(&w.place(t.to).name)),
-                None => format!(
-                    "{}{dog} (arrives {})",
-                    t.purpose.towards(&w.place(t.to).name),
-                    fmt_clock(t.arrive)
-                ),
-            }
-        }
-        ResState::Driving(t) => format!(
-            "driving to {} (arrives {}){}",
-            w.place(t.to).name,
-            fmt_clock(t.arrive),
-            w.driver_wait_line(rid)
-                .map(|l| format!("\n  {l}"))
-                .unwrap_or_default()
-        ),
-        ResState::Riding { bus, to, .. } => format!(
-            "on the county bus ({bus}) to {} (due {}){}",
-            w.place(*to).name,
-            fmt_clock(w.ride_due(*bus, *to)),
-            w.mover_wait_line(MoverId::Bus(*bus))
-                .map(|l| format!("\n  {l}"))
-                .unwrap_or_default()
-        ),
-        ResState::Train { run, to, .. } => w.train_line(*run, *to),
-        ResState::WithCart { .. } => "working with a cart".into(),
-        ResState::Gone => "no longer in the village".into(),
-        ResState::Care { .. } => w
-            .care_line(Actor::Resident(rid))
-            .unwrap_or_else(|| "in the care of the emergency services".into()),
-        ResState::Crew { unit } => format!(
-            "on call, out with {}: {}",
-            w.emergency.responders[unit.index()].name,
-            w.engine_doing(&w.emergency.responders[unit.index()])
-        ),
-        ResState::Patient { call } => w
-            .medical
-            .calls
-            .get(*call as usize)
-            .map(|c| w.call_line(c))
-            .unwrap_or_else(|| "in the ambulance service's care".into()),
-    };
-    // Stopped at the scene of a collision, or out in the road on a scripted
-    // fault (T-31): that, before anything.
-    let now = if w.at_scene(Actor::Resident(rid)) {
-        format!(
-            "{}\n  (otherwise {now})",
-            w.care_line(Actor::Resident(rid)).unwrap_or_default()
-        )
-    } else {
-        match w.in_road_line(Actor::Resident(rid)) {
-            Some(l) => format!("{l}\n  (otherwise {now})"),
-            None => now,
-        }
-    };
+    // Where they are and what they are doing: the same words at every
+    // level of detail (T-16).
+    let now = w.doing_now(rid);
     let role = r
         .job
         .map(|j| {
