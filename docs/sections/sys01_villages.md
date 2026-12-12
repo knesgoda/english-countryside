@@ -6,7 +6,7 @@ section says administrative borders do not block trips, construction or service 
 that joining built-up areas "never automatically transfers balances, ownership or residents". G2
 (sim integration) asks for two settlements.
 
-Status: on branch `region/villages`. Evidence: `evidence/sys01_villages/villages_report.md`
+Status: merged as PR #34 (950b841) after 2 review findings fixed. Evidence: `evidence/sys01_villages/villages_report.md`
 (10 of 10) and `evidence/sys01_villages/three_villages.png` (Brookside at the front, Netherby to
 the north east with its own council, Upcote to the north west looked after by Brookside's council;
 a gold ring marks each village's centre, and the village panel lists each village, its people,

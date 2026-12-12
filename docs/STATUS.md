@@ -1,8 +1,11 @@
 # Status
 
-## Section 31: a second village with its own council (SYS-01 two settlements; G2): in review
+## Section 31: a second village with its own council (SYS-01 two settlements; G2): merged
 
-On branch `region/villages`. Design, results and limits: `docs/sections/sys01_villages.md`.
+Merged as PR #34 (950b841) after 2 Codex findings fixed (a council founded while public works were
+not in Management gets its start-up grant on the return; unpaid rent carried into another village
+is still paid to the council it is owed to). Design, results and limits:
+`docs/sections/sys01_villages.md`.
 
 1. Found a new village anywhere on the map (`FoundVillage`, F7 in the game), with its own parish
    council or looked after by the first village's. The village already there keeps everything it
