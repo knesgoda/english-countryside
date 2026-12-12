@@ -1,8 +1,9 @@
 # Status
 
-## Section 32: a school shared between two villages (SYS-11 shared services; T-08 part 1): in review
+## Section 32: a school shared between two villages (SYS-11 shared services; T-08 part 1): merged
 
-On branch `services/shared`. Design, sources, results and limits: `docs/sections/sys11_shared_school.md`.
+Merged as PR #35 (2d23c7f); Codex had no findings. Design, sources, results and limits:
+`docs/sections/sys11_shared_school.md`.
 
 1. A council can keep places at its school for another village's children (`ShareSchool`, F8 on a
    school in the game); that village's council pays for them every week, £8.81 a place by default
