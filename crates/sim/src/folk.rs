@@ -115,6 +115,11 @@ impl World {
         if self.fire_ready(rid) {
             return;
         }
+        // With a patient as a first responder until the crew come (Section
+        // 34): they plan again when they hand over.
+        if self.cfr_holds(rid).is_some() {
+            return;
+        }
         let here = match &r.state {
             ResState::At(p) => *p,
             ResState::Walking(_)
@@ -122,6 +127,7 @@ impl World {
             | ResState::Riding { .. }
             | ResState::Care { .. }
             | ResState::Crew { .. }
+            | ResState::Patient { .. }
             | ResState::Gone => return, // arrival will schedule the next leg
             ResState::WithCart { .. } => {
                 // Busy with a delivery; try again shortly.
@@ -476,7 +482,10 @@ impl World {
                 .filter(|_| {
                     !matches!(
                         purpose,
-                        Purpose::TurnedBack | Purpose::FarmWork | Purpose::FireCall
+                        Purpose::TurnedBack
+                            | Purpose::FarmWork
+                            | Purpose::FireCall
+                            | Purpose::FirstAid
                     )
                 })
                 .find(|s| s.done.is_none() && s.dest == to && s.at <= depart)
@@ -513,6 +522,11 @@ impl World {
         // Answering the fire pager (Section 33): in at the station.
         if purpose == Purpose::FireCall {
             self.fire_crew_arrived(rid, to);
+            return;
+        }
+        // A first responder reaching a patient (Section 34).
+        if purpose == Purpose::FirstAid {
+            self.cfr_arrived(rid, to);
             return;
         }
         // Farm work (SYS-12): out at a field, or back in the farmyard. Not

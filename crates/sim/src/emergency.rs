@@ -125,13 +125,18 @@ pub enum Service {
     /// A fire engine: the county's from the towns, or a village station's
     /// (Section 33, `crate::fire`).
     Fire,
+    /// An ambulance answering a 999 medical call, or bringing a patient
+    /// home (Section 34, `crate::medical`). Kept apart from the collision
+    /// fleet (`Ambulance`) in this build.
+    Medical,
 }
 persist_unit_enum!(Service {
     Ambulance = 0,
     Police = 1,
     AnimalRescue = 2,
     Recovery = 3,
-    Fire = 4
+    Fire = 4,
+    Medical = 5
 });
 
 impl Service {
@@ -142,6 +147,7 @@ impl Service {
             Service::AnimalRescue => "the animal rescue van",
             Service::Recovery => "the recovery truck",
             Service::Fire => "a fire engine",
+            Service::Medical => "an ambulance",
         }
     }
 }
@@ -381,6 +387,8 @@ pub enum Dest {
     Fire(PlaceId),
     /// A fire engine back to its village station.
     Station(PlaceId),
+    /// An ambulance to a 999 medical call at this place (Section 34).
+    Patient(PlaceId),
 }
 
 impl ec_sim_core::Persist for Dest {
@@ -401,6 +409,10 @@ impl ec_sim_core::Persist for Dest {
                 e.tag("station");
                 e.put(p)
             }
+            Dest::Patient(p) => {
+                e.tag("patient");
+                e.put(p)
+            }
         }
     }
     fn load(d: &mut Dec) -> Result<Self, DecodeError> {
@@ -411,6 +423,7 @@ impl ec_sim_core::Persist for Dest {
             "boundary" => Dest::Boundary,
             "fire" => Dest::Fire(d.get()?),
             "station" => Dest::Station(d.get()?),
+            "patient" => Dest::Patient(d.get()?),
             t => return Err(DecodeError(format!("bad destination `{t}`"))),
         })
     }
@@ -601,7 +614,7 @@ fn asked_for(needs: &[Need]) -> String {
         }
         parts.push(match (s, n) {
             (_, 1) => s.label().to_string(),
-            (Service::Ambulance, n) => format!("{n} ambulances"),
+            (Service::Ambulance | Service::Medical, n) => format!("{n} ambulances"),
             (Service::Police, n) => format!("{n} police cars"),
             (Service::AnimalRescue, n) => format!("{n} animal rescue vans"),
             (Service::Recovery, n) => format!("{n} recovery trucks"),
@@ -1601,7 +1614,7 @@ impl World {
         let service = self.emergency.responders[u.index()].service;
         let name = self.emergency.responders[u.index()].name.clone();
         match service {
-            Service::Fire => {}
+            Service::Fire | Service::Medical => {}
             Service::Ambulance => {
                 let k = self.emergency.cases[ci].needs[job.need as usize]
                     .for_who
@@ -2336,7 +2349,13 @@ impl World {
             }
         }
         for u in &e.responders {
-            for a in &u.carrying {
+            // Medical calls' patients are checked by `crate::medical`.
+            let carrying: &[Actor] = if u.service == Service::Medical {
+                &[]
+            } else {
+                &u.carrying
+            };
+            for a in carrying {
                 let n = e
                     .cases
                     .iter()

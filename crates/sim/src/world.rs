@@ -150,6 +150,20 @@ pub enum Event {
     FireDraw {
         day: u64,
     },
+    /// Someone is taken ill (drawn in the night: Section 34).
+    MedicalStart {
+        resident: ResidentId,
+    },
+    /// A 999 medical call's clock: the call, a crew free to go, ready to
+    /// come home from hospital.
+    MedicalStep {
+        call: u32,
+        step: u64,
+    },
+    /// The night's draw of who is taken ill today.
+    MedicalDraw {
+        day: u64,
+    },
     /// A collision case's clock: the 999 call, calls waiting for a vehicle,
     /// someone ready to leave hospital (SYS-27 COL-03).
     CaseStep {
@@ -326,6 +340,19 @@ impl Persist for Event {
                 e.tag("fire_draw");
                 e.u64(*day)
             }
+            Event::MedicalStart { resident } => {
+                e.tag("med_start");
+                e.put(resident)
+            }
+            Event::MedicalStep { call, step } => {
+                e.tag("med_step");
+                e.u32(*call);
+                e.u64(*step)
+            }
+            Event::MedicalDraw { day } => {
+                e.tag("med_draw");
+                e.u64(*day)
+            }
             Event::Funeral { id } => {
                 e.tag("funeral");
                 e.u32(*id)
@@ -429,6 +456,12 @@ impl Persist for Event {
                 step: d.u64()?,
             },
             "fire_draw" => Event::FireDraw { day: d.u64()? },
+            "med_start" => Event::MedicalStart { resident: d.get()? },
+            "med_step" => Event::MedicalStep {
+                call: d.u32()?,
+                step: d.u64()?,
+            },
+            "med_draw" => Event::MedicalDraw { day: d.u64()? },
             "case_step" => Event::CaseStep {
                 case: d.get()?,
                 step: d.u64()?,
@@ -720,6 +753,25 @@ pub enum Command {
     /// week (T-08); 0 ends the cover.
     ShareStation {
         station: PlaceId,
+        partner: VillageId,
+        share_pct: u32,
+    },
+    /// Turn on (or off) villagers being taken ill and calling 999
+    /// (Section 34). Off in older worlds and the frozen fixtures.
+    SetMedical {
+        on: bool,
+    },
+    /// Start (or wind up) a community first responder scheme run by
+    /// `village`'s council.
+    SetFirstResponders {
+        village: VillageId,
+        on: bool,
+    },
+    /// Have the first responder scheme run by `village`'s council cover
+    /// `partner`'s council's villages, that council paying `share_pct` of
+    /// what it spends each week (T-08); 0 ends it.
+    ShareResponders {
+        village: VillageId,
         partner: VillageId,
         share_pct: u32,
     },
@@ -1022,6 +1074,25 @@ impl Persist for Command {
                 e.put(partner);
                 e.put(share_pct)
             }
+            Command::SetMedical { on } => {
+                e.tag("medical");
+                e.bool(*on)
+            }
+            Command::SetFirstResponders { village, on } => {
+                e.tag("cfr");
+                e.put(village);
+                e.bool(*on)
+            }
+            Command::ShareResponders {
+                village,
+                partner,
+                share_pct,
+            } => {
+                e.tag("sharecfr");
+                e.put(village);
+                e.put(partner);
+                e.put(share_pct)
+            }
         }
     }
     fn load(d: &mut Dec) -> Result<Self, DecodeError> {
@@ -1181,6 +1252,16 @@ impl Persist for Command {
                 partner: d.get()?,
                 share_pct: d.get()?,
             },
+            "medical" => Command::SetMedical { on: d.bool()? },
+            "cfr" => Command::SetFirstResponders {
+                village: d.get()?,
+                on: d.bool()?,
+            },
+            "sharecfr" => Command::ShareResponders {
+                village: d.get()?,
+                partner: d.get()?,
+                share_pct: d.get()?,
+            },
             "calendar" => Command::SetCalendar {
                 start_year: d.get()?,
                 mode: d.get()?,
@@ -1318,6 +1399,9 @@ pub struct World {
     pub shared: crate::shared::Shared,
     /// Fires in homes and the fire service (Section 33).
     pub fires: crate::fire::Fires,
+    /// Medical emergencies, the ambulance service and first responders
+    /// (Section 34).
+    pub medical: crate::medical::Medical,
     /// Transient human-readable trace. Not part of saved state or the hash.
     pub trace: Vec<String>,
     pub trace_enabled: bool,
@@ -1504,6 +1588,9 @@ impl World {
             Event::FireStart { place } => self.on_fire_start(place),
             Event::FireStep { fire, step } => self.on_fire_step(fire, step),
             Event::FireDraw { day } => self.on_fire_draw(day),
+            Event::MedicalStart { resident } => self.on_medical_start(resident),
+            Event::MedicalStep { call, step } => self.on_call_step(call, step),
+            Event::MedicalDraw { day } => self.on_medical_draw(day),
             Event::CaseStep { case, step } => self.on_case_step(case, step),
             Event::ResponderStep { unit, step } => self.on_responder_step(unit, step),
             Event::WeatherStep { step } => self.on_weather_step(step),
@@ -1723,6 +1810,15 @@ impl World {
                 partner,
                 share_pct,
             } => self.cmd_share_station(*station, *partner, *share_pct),
+            Command::SetMedical { on } => self.cmd_set_medical(*on),
+            Command::SetFirstResponders { village, on } => {
+                self.cmd_set_first_responders(*village, *on)
+            }
+            Command::ShareResponders {
+                village,
+                partner,
+                share_pct,
+            } => self.cmd_share_responders(*village, *partner, *share_pct),
         }
     }
 
@@ -1830,6 +1926,7 @@ impl World {
             region: Default::default(),
             shared: Default::default(),
             fires: Default::default(),
+            medical: Default::default(),
             trace: Vec::new(),
             trace_enabled: false,
             rejected_motion: 0,
@@ -2058,5 +2155,23 @@ pub fn command_label(c: &Command) -> String {
             partner,
             share_pct,
         } => format!("{station} covers {partner} for {share_pct}%"),
+        Command::SetMedical { on: true } => "villagers can be taken ill".into(),
+        Command::SetMedical { on: false } => "no medical emergencies".into(),
+        Command::SetFirstResponders { village, on: true } => {
+            format!("first responders for {village}")
+        }
+        Command::SetFirstResponders { village, .. } => {
+            format!("wind up {village}'s first responders")
+        }
+        Command::ShareResponders {
+            village,
+            partner,
+            share_pct: 0,
+        } => format!("end {village}'s first responder cover of {partner}"),
+        Command::ShareResponders {
+            village,
+            partner,
+            share_pct,
+        } => format!("{village}'s first responders cover {partner} for {share_pct}%"),
     }
 }

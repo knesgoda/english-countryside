@@ -132,6 +132,7 @@ fn state_word(s: &ResState) -> &'static str {
         ResState::Riding { .. } => "on the bus",
         ResState::Care { .. } => "in an ambulance or hospital",
         ResState::Crew { .. } => "out with the fire engine",
+        ResState::Patient { .. } => "in the ambulance service's care",
         ResState::Gone => "gone",
     }
 }

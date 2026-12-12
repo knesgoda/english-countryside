@@ -264,6 +264,9 @@ pub fn run(out_dir: PathBuf, start: Start) {
         // People and dogs can be hurt in collisions, and the county's
         // ambulances, police and animal rescue answer (SYS-27 COL-06).
         let _ = w.submit(Command::SetHarm { on: true });
+        // Villagers can be taken ill and call 999; the county's ambulances
+        // answer (SYS-11 ambulance, Section 34).
+        let _ = w.submit(Command::SetMedical { on: true });
         // The weather and the seasons' daylight (SYS-13).
         let _ = w.submit(Command::SetWeather { on: true });
         // A brook along the bottom of the map, fed by the weather, that
@@ -986,6 +989,17 @@ fn input(
                     keys.pressed(KeyCode::ControlLeft) || keys.pressed(KeyCode::ControlRight);
                 school_share_key(&mut v.w, s, shift, ctrl)
             }
+        };
+        v.msg(m);
+    }
+    if keys.just_pressed(KeyCode::F11) {
+        // First responders (Section 34): for the village under the cursor's
+        // council (again: wind up); Shift+F11 has that scheme cover the
+        // other village's council at 40% (again: stop).
+        let shift = keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight);
+        let m = match v.cursor {
+            Some(c) => responders_key(&mut v.w, c, shift),
+            None => "Point at a village, then F11 sets up first responders there".to_string(),
         };
         v.msg(m);
     }
@@ -2477,7 +2491,7 @@ fn draw(v: Res<Village>, mut gizmos: Gizmos) {
         let c = to_bevy(sv.pos) + Vec3::new(0.0, 1.2, 0.0);
         let turn = Quat::from_rotation_y(sv.heading.1.atan2(sv.heading.0));
         let colour = match sv.service {
-            Service::Ambulance => Color::srgb(0.95, 0.9, 0.35),
+            Service::Ambulance | Service::Medical => Color::srgb(0.95, 0.9, 0.35),
             Service::Police => Color::srgb(0.95, 0.95, 0.95),
             Service::AnimalRescue => Color::srgb(0.3, 0.6, 0.35),
             Service::Recovery => Color::srgb(0.95, 0.55, 0.1),
@@ -3096,6 +3110,7 @@ fn village_text(w: &SimWorld) -> String {
         .chain(w.contact_lines())
         .chain(w.emergency_lines())
         .chain(w.fire_lines())
+        .chain(w.medical_lines())
     {
         s.push_str(&l);
         s.push('\n');
@@ -3204,6 +3219,55 @@ fn station_share_key(w: &mut SimWorld, st: ec_sim_core::ids::PlaceId) -> String 
     };
     w.submit(Command::ShareStation {
         station: st,
+        partner,
+        share_pct: if covered.is_some() { 0 } else { 40 },
+    })
+    .unwrap_or_else(|e| format!("Cannot do that: {e}"))
+}
+
+/// F11 at a point: the first responder scheme of the nearest village's
+/// council, set up or wound up; with Shift, its cover of the other
+/// village's council at 40% (again: stop).
+fn responders_key(w: &mut SimWorld, at: ec_sim_core::PosMm, shift: bool) -> String {
+    let here = w
+        .region
+        .villages
+        .iter()
+        .min_by_key(|v| (v.centre.dist_mm(at), v.id))
+        .map(|v| v.id)
+        .unwrap_or(ec_sim::region::FIRST);
+    let council = w.council_of(here);
+    let running = w
+        .medical
+        .schemes
+        .iter()
+        .find(|s| s.council == council)
+        .cloned();
+    if !shift {
+        return w
+            .submit(Command::SetFirstResponders {
+                village: here,
+                on: running.is_none(),
+            })
+            .unwrap_or_else(|e| format!("Cannot do that: {e}"));
+    }
+    let covered = running
+        .as_ref()
+        .and_then(|s| s.cover.first().map(|c| c.partner));
+    let partner = w
+        .region
+        .villages
+        .iter()
+        .find(|v| match covered {
+            Some(p) => w.council_of(v.id) == p,
+            None => w.council_of(v.id) != council,
+        })
+        .map(|v| v.id);
+    let Some(partner) = partner else {
+        return "No other council to cover: found a village with its own council (F7)".into();
+    };
+    w.submit(Command::ShareResponders {
+        village: here,
         partner,
         share_pct: if covered.is_some() { 0 } else { 40 },
     })
@@ -3565,6 +3629,6 @@ fn ui(
         t.0 = s;
     }
     if let Ok(mut t) = help.single_mut() {
-        t.0 = "BUILD A VILLAGE\nR road tool (again: street,\n  footpath, service lane)\nC curved road on/off\nV bridge on/off\nB building tool (again: next type)\nX turn building   Esc/right-click stop\nBackspace bulldozer (remove a road)\nH field: click its corners near a\n  farmyard, Enter to finish\nField: G grass/arable, K buy ewes,\n  M move the flock there\nJ flood wall (again: bank): click\n  its line, Enter; [ ] lower/raise\nU flood guards on the building\nN newcomers welcome / closed\nClick (no tool) inspect a building,\n  person, handcart or junction\nP people in a building / family\nF follow the person or handcart\nI the delivery for a shop or yard\nJunction: Tab arm, G sign,\n  Z crossing, T automatic,\n  L lights, K plan, M turn,\n  Y ban/allow turn\nO sky preview (look only)\nShift+O hold the weather / let go\nF6 grit the road you point at\n  (again: take it off the route)\nF7 found a new village here, with\n  its own council (Shift: looked\n  after by the first village's)\nF8 on a school: share 10 places\n  with the other village; again:\n  propose 30 more (Shift+F8 its\n  council agrees, Ctrl+F8 declines)\nF8 on a fire station: cover the\n  other village (it pays 40%);\n  again: stop\nSpace pause   1-4 speed\nWASD pan  Q/E rotate  wheel zoom\nF5 save   F9 load\n\nHow it works: the white ball in the\neast is the road to the region. New\nhouseholds arrive there on their\nown, on foot or in their own cars,\nfor an empty home they can reach.\nFront doors need a street within\n25 m. A shop's goods-in (orange)\nneeds a cart way behind it. A\nparish church holds the funerals;\nclick it to see its churchyard.".into();
+        t.0 = "BUILD A VILLAGE\nR road tool (again: street,\n  footpath, service lane)\nC curved road on/off\nV bridge on/off\nB building tool (again: next type)\nX turn building   Esc/right-click stop\nBackspace bulldozer (remove a road)\nH field: click its corners near a\n  farmyard, Enter to finish\nField: G grass/arable, K buy ewes,\n  M move the flock there\nJ flood wall (again: bank): click\n  its line, Enter; [ ] lower/raise\nU flood guards on the building\nN newcomers welcome / closed\nClick (no tool) inspect a building,\n  person, handcart or junction\nP people in a building / family\nF follow the person or handcart\nI the delivery for a shop or yard\nJunction: Tab arm, G sign,\n  Z crossing, T automatic,\n  L lights, K plan, M turn,\n  Y ban/allow turn\nO sky preview (look only)\nShift+O hold the weather / let go\nF6 grit the road you point at\n  (again: take it off the route)\nF7 found a new village here, with\n  its own council (Shift: looked\n  after by the first village's)\nF8 on a school: share 10 places\n  with the other village; again:\n  propose 30 more (Shift+F8 its\n  council agrees, Ctrl+F8 declines)\nF8 on a fire station: cover the\n  other village (it pays 40%);\n  again: stop\nF11 first responders for the\n  village you point at (again:\n  wind up); Shift+F11 they cover\n  the other village (it pays 40%)\nSpace pause   1-4 speed\nWASD pan  Q/E rotate  wheel zoom\nF5 save   F9 load\n\nHow it works: the white ball in the\neast is the road to the region. New\nhouseholds arrive there on their\nown, on foot or in their own cars,\nfor an empty home they can reach.\nFront doors need a street within\n25 m. A shop's goods-in (orange)\nneeds a cart way behind it. A\nparish church holds the funerals;\nclick it to see its churchyard.".into();
     }
 }

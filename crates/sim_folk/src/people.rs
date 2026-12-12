@@ -179,8 +179,12 @@ pub enum Purpose {
     /// An on-call firefighter answering the pager: to the fire station
     /// (SYS-11 fire, Section 33). Not a leg of their day's plan.
     FireCall,
+    /// A community first responder on duty answering a 999 call: to the
+    /// patient (SYS-11 ambulance, Section 34). Not a leg of their day's
+    /// plan.
+    FirstAid,
 }
-persist_unit_enum!(Purpose { Home = 0, Work = 1, Shopping = 2, School = 3, Leisure = 4, Escort = 5, Collect = 6, Visit = 7, Leaving = 8, Appointment = 9, TurnedBack = 10, FarmWork = 11, Funeral = 12, FireCall = 13 });
+persist_unit_enum!(Purpose { Home = 0, Work = 1, Shopping = 2, School = 3, Leisure = 4, Escort = 5, Collect = 6, Visit = 7, Leaving = 8, Appointment = 9, TurnedBack = 10, FarmWork = 11, Funeral = 12, FireCall = 13, FirstAid = 14 });
 
 impl Purpose {
     pub fn label(self) -> &'static str {
@@ -199,6 +203,7 @@ impl Purpose {
             Purpose::FarmWork => "going to work in the fields",
             Purpose::Funeral => "going to a funeral",
             Purpose::FireCall => "answering the fire pager",
+            Purpose::FirstAid => "answering a first responder call",
         }
     }
     /// "going to work at Joiner's workshop 1"
@@ -218,6 +223,7 @@ impl Purpose {
             Purpose::FarmWork => format!("walking out to {dest}"),
             Purpose::Funeral => format!("going to a funeral at {dest}"),
             Purpose::FireCall => format!("answering the fire pager: to {dest}"),
+            Purpose::FirstAid => format!("answering a first responder call: to {dest}"),
         }
     }
 }
@@ -309,6 +315,13 @@ pub enum ResState {
     Crew {
         unit: ResponderId,
     },
+    /// Taken ill and in the ambulance service's care (SYS-11 ambulance,
+    /// Section 34): waiting where they were taken ill, in an ambulance, in
+    /// hospital in the towns or being brought home. Where they are is the
+    /// call's to say.
+    Patient {
+        call: u32,
+    },
 }
 
 // Written out so the common checks (`state == ResState::At(p)`, `Gone`)
@@ -340,6 +353,7 @@ impl PartialEq for ResState {
             ) => a == b && t == u && s == v && p == q,
             (ResState::Care { case: a }, ResState::Care { case: b }) => a == b,
             (ResState::Crew { unit: a }, ResState::Crew { unit: b }) => a == b,
+            (ResState::Patient { call: a }, ResState::Patient { call: b }) => a == b,
             _ => false,
         }
     }
@@ -408,6 +422,10 @@ impl Persist for ResState {
                 e.tag("crew");
                 e.put(unit)
             }
+            ResState::Patient { call } => {
+                e.tag("patient");
+                e.u32(*call)
+            }
         }
     }
     fn load(d: &mut Dec) -> Result<Self, DecodeError> {
@@ -428,6 +446,7 @@ impl Persist for ResState {
             },
             "care" => ResState::Care { case: d.get()? },
             "crew" => ResState::Crew { unit: d.get()? },
+            "patient" => ResState::Patient { call: d.u32()? },
             t => return Err(DecodeError(format!("bad resident state `{t}`"))),
         })
     }

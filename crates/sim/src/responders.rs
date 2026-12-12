@@ -35,6 +35,7 @@ pub fn mobilise(s: Service) -> Tick {
         // A wholetime crew in the towns: the average turnout to primary
         // fires in England, 1 min 33 s (Home Office, year ending March 2026).
         Service::Fire => crate::fire::TURNOUT_WHOLETIME,
+        Service::Medical => 3 * MIN,
     }
 }
 /// Collecting someone at the hospital or the vet to bring them home.
@@ -47,7 +48,7 @@ pub const HANDOVER_HOME: Tick = 5 * MIN;
 /// large van), a police car, the animal rescue van, the recovery truck.
 pub fn responder_size(s: Service) -> (i64, i64) {
     match s {
-        Service::Ambulance => (6_500, 2_200),
+        Service::Ambulance | Service::Medical => (6_500, 2_200),
         Service::Police => (4_800, 1_800),
         Service::AnimalRescue => (5_500, 2_000),
         Service::Recovery => (8_000, 2_500),
@@ -168,6 +169,10 @@ impl World {
         }
         if r.service == Service::Fire {
             self.on_engine_step(u);
+            return;
+        }
+        if r.service == Service::Medical {
+            self.on_medical_step(u);
             return;
         }
         let now = self.tick;
@@ -470,8 +475,9 @@ impl World {
             }
             Service::AnimalRescue => VAN_AT_SCENE,
             Service::Recovery => crate::police::LOAD_CAR,
-            // Fire engines are run by `crate::fire`, never sent to a case.
-            Service::Fire => 5 * MIN,
+            // Fire engines (`crate::fire`) and medical ambulances
+            // (`crate::medical`) are never sent to a case.
+            Service::Fire | Service::Medical => 5 * MIN,
         };
         let reported = c.reported.unwrap_or(c.at);
         let n = &mut self.emergency.cases[ci].needs[job.need as usize];
@@ -577,8 +583,9 @@ impl World {
                 self.responder_wake(u, now + HANDOVER_HOME);
             }
             Dest::Boundary => self.responder_out(u),
-            // Fire engines are stepped by `crate::fire`.
-            Dest::Fire(_) | Dest::Station(_) => {}
+            // Fire engines are stepped by `crate::fire`, medical ambulances
+            // by `crate::medical`.
+            Dest::Fire(_) | Dest::Station(_) | Dest::Patient(_) => {}
         }
     }
 
@@ -739,6 +746,9 @@ impl World {
     pub fn responder_doing(&self, r: &Responder) -> String {
         if r.service == Service::Fire {
             return self.engine_doing(r);
+        }
+        if r.service == Service::Medical {
+            return self.medical_doing(r);
         }
         // The job as a task ("a call to CASE-0001", "bringing Robin home")
         // and who it is for.

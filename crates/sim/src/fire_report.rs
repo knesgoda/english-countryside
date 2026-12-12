@@ -71,7 +71,7 @@ fn ms(t: Tick) -> String {
     mins_secs(t)
 }
 
-fn street(w: &mut World, a: (i64, i64), b: (i64, i64)) -> Result<String, String> {
+pub(crate) fn street(w: &mut World, a: (i64, i64), b: (i64, i64)) -> Result<String, String> {
     w.submit(Command::BuildRoad {
         a: m(a.0, a.1),
         b: m(b.0, b.1),
@@ -253,14 +253,20 @@ pub struct FireReport {
 
 /// Money moved from `from` to `to` since ledger entry `mark` whose reason
 /// starts with `why`: (pence, entries).
-fn moved(w: &World, mark: usize, from: Account, to: Option<Account>, why: &str) -> (i64, usize) {
+pub(crate) fn moved(
+    w: &World,
+    mark: usize,
+    from: Account,
+    to: Option<Account>,
+    why: &str,
+) -> (i64, usize) {
     w.ledger[mark..]
         .iter()
         .filter(|e| e.from == from && to.is_none_or(|t| e.to == t) && e.reason.starts_with(why))
         .fold((0, 0), |(p, n), e| (p + e.amount, n + 1))
 }
 
-fn books(w: &World) -> bool {
+pub(crate) fn books(w: &World) -> bool {
     w.check_invariants().is_empty()
         && w.council_accounts().into_iter().all(|a| {
             let l: i64 = w

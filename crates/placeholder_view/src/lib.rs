@@ -355,7 +355,7 @@ pub fn frame(w: &World, alpha: f32) -> VisualFrame {
                 // In an ambulance or in hospital: the ambulance is drawn.
                 ResState::Care { .. } => ResidentLook::Away,
                 // Aboard the fire engine: the engine is drawn.
-                ResState::Crew { .. } => ResidentLook::Away,
+                ResState::Crew { .. } | ResState::Patient { .. } => ResidentLook::Away,
                 ResState::At(p) if w.is_region(p) => ResidentLook::Away,
                 ResState::At(p) if w.place(p).kind == PlaceKind::BusStop => ResidentLook::Waiting,
                 ResState::Riding { .. } => ResidentLook::Riding,

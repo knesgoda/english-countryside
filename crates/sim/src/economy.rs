@@ -1147,6 +1147,7 @@ impl World {
         // Places kept at shared schools (T-08), before the books roll.
         self.shared_payday();
         self.fire_payday();
+        self.medical_payday();
         self.roll_council_books();
         self.works_roll_week();
         for bg in &mut self.finance.budgets {
