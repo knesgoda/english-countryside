@@ -195,6 +195,9 @@ fn chunks(w: &World) -> Vec<(&'static str, String)> {
     if crate::funerals::wanted(w) {
         out.push(("funerals", crate::funerals::save_chunk(w)));
     }
+    if crate::eras::wanted(w) {
+        out.push(("calendar", crate::eras::save_chunk(w)));
+    }
     // Optional: only worlds split into districts (T-28).
     if w.partitions.cell_mm != 0 {
         out.push(("districts", crate::partition::save_chunk(w)));
@@ -437,6 +440,10 @@ impl World {
             Some(body) => crate::funerals::load_chunk(body)?,
             None => Default::default(),
         };
+        let calendar = match bodies.get("calendar") {
+            Some(body) => crate::eras::load_chunk(body)?,
+            None => Default::default(),
+        };
         let (partitions, district_checks) = match bodies.get("districts") {
             Some(body) => crate::partition::load_chunk(body)?,
             None => (Default::default(), vec![]),
@@ -491,6 +498,7 @@ impl World {
             works,
             regional,
             funerals,
+            calendar,
             trace: Vec::new(),
             trace_enabled: false,
             rejected_motion: 0,

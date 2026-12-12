@@ -1601,7 +1601,7 @@ impl World {
         let day = self.tick / TICKS_PER_DAY + 1;
         let mut out = vec![format!(
             "{} (day {} of {YEAR_DAYS})",
-            season_label(day),
+            self.date_label(day),
             day_of_year(day) + 1
         )];
         out.push(format!(
@@ -1667,7 +1667,7 @@ impl World {
         let when = format!(
             "{}, {}",
             birthday_label(day_of_year(day)),
-            season_label(day).split(", ").nth(1).unwrap_or("")
+            self.year_label(a.at)
         );
         match a.how {
             Departure::Died => format!("{} died aged {} ({}), {when}", a.name, a.age, a.reason),
@@ -1695,7 +1695,7 @@ impl World {
         let bday = self.life.birthday(self.seed, rid);
         let mut line = format!("Birthday: {} (turns {})", birthday_label(bday), r.age + 1);
         if let Some(d) = self.life.born_on(rid) {
-            line.push_str(&format!("; born in the village, {}", season_label(d)));
+            line.push_str(&format!("; born in the village, {}", self.date_label(d)));
         }
         out.push(line);
         if let Some(e) = self

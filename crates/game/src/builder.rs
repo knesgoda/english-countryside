@@ -4,6 +4,8 @@
 //!
 //! Run: cargo run --release -p ec_game -- --blank
 //! With families already living there: cargo run --release -p ec_game -- --families
+//! Another start year: add `--year 2019` (from 2016), or `--year 1995 --relaxed`
+//!   (from 1988: today's village in an earlier year, a creative choice).
 //! First-session playtest (T-11): cargo run --release -p ec_game -- --playtest creative
 //!   (or management). The session record goes to out/playtest_<preset>_<time>.md
 //!   whenever a task is reached, and on F10.
@@ -279,6 +281,25 @@ pub fn run(out_dir: PathBuf, start: Start) {
         // Heritage (G1 decision 6): those who die have a funeral, at the
         // parish church once one is built, and a grave if they are buried.
         let _ = w.submit(Command::SetFunerals { on: true });
+        // Heritage part 2 (G1 decision 1): a calendar. The village starts
+        // in 2026 (or `--year 1995`; before 2016 needs `--relaxed`, a
+        // creative choice), and prices read in the money of the year.
+        let year = std::env::args()
+            .skip_while(|a| a != "--year")
+            .nth(1)
+            .and_then(|y| y.parse().ok())
+            .unwrap_or(ec_sim::eras::BASE_YEAR);
+        let mode = if std::env::args().any(|a| a == "--relaxed") {
+            ec_sim::eras::EraMode::Relaxed
+        } else {
+            ec_sim::eras::EraMode::Historical
+        };
+        if let Err(e) = w.submit(Command::SetCalendar {
+            start_year: year,
+            mode,
+        }) {
+            eprintln!("--year {year}: {e}");
+        }
     }
     if !loaded && recording.is_none() {
         w.run_until(w.tick.max(at(1, 7, 0)));
@@ -646,10 +667,7 @@ fn setup(
             .map(|n| n.to_string_lossy().to_string())
             .unwrap_or(path);
         let day = day_of(v.w.tick);
-        let m = format!(
-            "Loaded {name}: day {day} ({}).",
-            ec_sim::life::season_label(day)
-        );
+        let m = format!("Loaded {name}: day {day} ({}).", v.w.date_label(day));
         v.msg(m);
     } else if day_of(v.w.tick) > 1 {
         // QA start later on: the opening story no longer fits.
@@ -657,7 +675,7 @@ fn setup(
         let m = format!(
             "{what}, {} days on ({}).",
             day_of(v.w.tick) - 1,
-            ec_sim::life::season_label(day_of(v.w.tick))
+            v.w.date_label(day_of(v.w.tick))
         );
         v.msg(m);
     } else {
@@ -966,7 +984,7 @@ fn input(
                 if p.levy_p > 0 {
                     money.push_str(&format!(
                         "; its builder pays the parish {} levy",
-                        ec_sim::works::pounds(p.levy_p)
+                        v.w.pounds_of_day(p.levy_p)
                     ));
                 }
                 Some(if p.ok {
@@ -2772,6 +2790,11 @@ fn village_text(w: &SimWorld) -> String {
         w.roads.iter().filter(|r| !r.removed).count(),
         w.junctions.junctions.iter().filter(|j| !j.removed).count(),
     );
+    // The calendar: the year, its era, and the money prices are in.
+    for l in w.calendar_lines() {
+        s.push_str(&l);
+        s.push('\n');
+    }
     s.push_str(&format!(
         "Newcomers: {}{}\n",
         if w.settlement.enabled {
@@ -3090,7 +3113,7 @@ fn ui(
         let season = if w.life.enabled {
             format!(
                 "   {}",
-                ec_sim::life::season_label(w.tick / ec_sim_core::TICKS_PER_DAY + 1)
+                w.date_label(w.tick / ec_sim_core::TICKS_PER_DAY + 1)
             )
         } else {
             String::new()

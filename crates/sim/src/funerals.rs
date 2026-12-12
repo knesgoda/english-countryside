@@ -736,14 +736,7 @@ impl World {
             let names: Vec<String> = g
                 .buried
                 .iter()
-                .map(|b| {
-                    format!(
-                        "{} ({}, died year {})",
-                        b.name,
-                        b.age,
-                        ec_sim_folk::life::year_of(b.died / TICKS_PER_DAY + 1)
-                    )
-                })
+                .map(|b| format!("{} ({}, died {})", b.name, b.age, self.year_label(b.died)))
                 .collect();
             out.push(format!("Grave {}: {}", g.number, names.join("; ")));
         }

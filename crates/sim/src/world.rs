@@ -588,6 +588,14 @@ pub enum Command {
     SetFunerals {
         on: bool,
     },
+    /// Give the world a calendar (heritage part 2, SYS-15): villager year 1
+    /// is `start_year`; what can be built follows `mode`; prices read in
+    /// the money of the year. The start year cannot change once set; the
+    /// mode can.
+    SetCalendar {
+        start_year: u32,
+        mode: crate::eras::EraMode,
+    },
 }
 
 impl Persist for Command {
@@ -788,6 +796,11 @@ impl Persist for Command {
                 e.tag("funerals");
                 e.bool(*on)
             }
+            Command::SetCalendar { start_year, mode } => {
+                e.tag("calendar");
+                e.put(start_year);
+                e.put(mode)
+            }
         }
     }
     fn load(d: &mut Dec) -> Result<Self, DecodeError> {
@@ -899,6 +912,10 @@ impl Persist for Command {
             },
             "regional" => Command::SetRegionalEconomy { on: d.bool()? },
             "funerals" => Command::SetFunerals { on: d.bool()? },
+            "calendar" => Command::SetCalendar {
+                start_year: d.get()?,
+                mode: d.get()?,
+            },
             t => return Err(DecodeError(format!("bad command `{t}`"))),
         })
     }
@@ -1013,6 +1030,9 @@ pub struct World {
     /// Funerals and graves (heritage, G1 decision 6). Off (no `funerals`
     /// chunk) until a world turns it on.
     pub funerals: crate::funerals::Funerals,
+    /// The calendar: years, eras and money of the day (heritage part 2).
+    /// Off (no `calendar` chunk) until a world sets one.
+    pub calendar: crate::eras::Calendar,
     /// Transient human-readable trace. Not part of saved state or the hash.
     pub trace: Vec<String>,
     pub trace_enabled: bool,
@@ -1211,7 +1231,11 @@ impl World {
         // cannot pay (G1 decision 3): then nothing is built and no money
         // moves.
         let quote = self.works_quote(&command);
-        let result = match self.works_refusal(&quote) {
+        // Nothing is built before its time (heritage part 2, SYS-15).
+        let refusal = self
+            .era_refusal(&command)
+            .or_else(|| self.works_refusal(&quote));
+        let result = match refusal {
             Some(why) => Err(why),
             None => self.run_command(&command),
         };
@@ -1361,6 +1385,7 @@ impl World {
             Command::SetPublicWorks { mode, grant_p } => self.cmd_set_public_works(*mode, *grant_p),
             Command::SetRegionalEconomy { on } => self.cmd_set_regional_economy(*on),
             Command::SetFunerals { on } => self.cmd_set_funerals(*on),
+            Command::SetCalendar { start_year, mode } => self.cmd_set_calendar(*start_year, *mode),
         }
     }
 
@@ -1461,6 +1486,7 @@ impl World {
             works: Default::default(),
             regional: Default::default(),
             funerals: Default::default(),
+            calendar: Default::default(),
             trace: Vec::new(),
             trace_enabled: false,
             rejected_motion: 0,
@@ -1630,5 +1656,8 @@ pub fn command_label(c: &Command) -> String {
         Command::SetRegionalEconomy { on: false } => "regional economy off".into(),
         Command::SetFunerals { on: true } => "funerals on".into(),
         Command::SetFunerals { on: false } => "funerals off".into(),
+        Command::SetCalendar { start_year, mode } => {
+            format!("calendar from {start_year}, {}", mode.label())
+        }
     }
 }

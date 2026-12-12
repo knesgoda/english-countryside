@@ -7,7 +7,7 @@ use stable deceased IDs and family links") is in the post-launch register (FD-28
 brings a plain version of it forward under decision 6; processions, wakes and memorials stay with
 GP-070.
 
-Status: in review. Evidence: `evidence/sys14_funerals/funerals_report.md` (12 of 12) and
+Status: merged (PR #29, 6250c4a), after one review finding fixed (a family re-planned mid-service now stay to the end and keep the day off). Evidence: `evidence/sys14_funerals/funerals_report.md` (12 of 12) and
 `evidence/sys14_funerals_church.png` (the church panel ten minutes into a funeral). The report run
 also writes `funerals_service.ecsave` (5 MB, not kept in the repository). Tests:
 `crates/sim/tests/funerals.rs` (6). Run it: `cargo run --release -p ec_headless -- funerals`.

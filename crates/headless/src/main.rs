@@ -77,6 +77,7 @@ fn main() -> ExitCode {
         Some("works") => works_cmd(&out),
         Some("regional") => regional_cmd(&out),
         Some("funerals") => funerals_cmd(&out),
+        Some("eras") => eras_cmd(&out),
         Some("t22") => t22_cmd(&out),
         Some("t11") => t11_cmd(&out),
         Some("t28") => t28_cmd(&out),
@@ -103,7 +104,7 @@ fn main() -> ExitCode {
             ladder_cmd(&out, &sizes)
         }
         _ => {
-            eprintln!("usage: ec-headless acceptance | t04 | t05 | t07 | t11 | t22 | t28 | gp | t30 | t31 | t31g2 | t31g2b | t31g2c | t31g2d | t09 | t09b | t09c | t09d | t09e | works | regional | funerals | life [--years N] | bench [--days N] | ladder [--sizes A,B] [--out DIR]");
+            eprintln!("usage: ec-headless acceptance | t04 | t05 | t07 | t11 | t22 | t28 | gp | t30 | t31 | t31g2 | t31g2b | t31g2c | t31g2d | t09 | t09b | t09c | t09d | t09e | works | regional | funerals | eras | life [--years N] | bench [--days N] | ladder [--sizes A,B] [--out DIR]");
             ExitCode::from(2)
         }
     }
@@ -607,6 +608,25 @@ fn funerals_cmd(out: &Path) -> ExitCode {
         let p = out.join(format!("funerals_{slug}.ecsave"));
         fs::write(&p, save).expect("write Section 26 save");
     }
+    for c in &rep.checks {
+        println!("{} {}", if c.pass { "PASS" } else { "FAIL" }, c.name);
+    }
+    if rep.all_pass() {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
+}
+
+fn eras_cmd(out: &Path) -> ExitCode {
+    use ec_sim::eras_report as er;
+    let t0 = Instant::now();
+    let rep = er::run();
+    let wall = format!("{:.2?}", t0.elapsed());
+    let md = er::markdown(&rep, &build_id(), &wall);
+    let path = out.join("eras_report.md");
+    fs::write(&path, &md).expect("write Section 27 report");
+    println!("Wrote {}", path.display());
     for c in &rep.checks {
         println!("{} {}", if c.pass { "PASS" } else { "FAIL" }, c.name);
     }

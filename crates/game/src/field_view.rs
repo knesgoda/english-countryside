@@ -381,7 +381,7 @@ pub fn field_text(w: &SimWorld, i: usize) -> String {
     if !notes.is_empty() {
         s.push_str("Its year:\n");
         for n in notes.iter().rev().take(8).rev() {
-            s.push_str(&format!(" {}  {}\n", ec_sim::farm::when(n.t), n.text));
+            s.push_str(&format!(" {}  {}\n", w.when(n.t), n.text));
         }
     }
     for h in w
@@ -394,10 +394,10 @@ pub fn field_text(w: &SimWorld, i: usize) -> String {
     {
         s.push_str(&format!(
             "Harvest {}: {:.1} t ({}), sold for {}\n",
-            ec_sim::farm::when(h.done_at),
+            w.when(h.done_at),
             h.kg as f64 / 1000.0,
             ec_sim::farm::fmt_t_ha(h.kg, h.area_m2 - h.lost_m2),
-            ec_sim::economy::money(h.pence)
+            w.money_at(h.pence, h.done_at)
         ));
     }
     s

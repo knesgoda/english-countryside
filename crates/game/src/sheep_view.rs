@@ -210,7 +210,7 @@ pub fn flock_text(w: &SimWorld, field: usize) -> String {
         if !notes.is_empty() {
             s.push_str("The flock's news:\n");
             for n in notes.iter().rev() {
-                s.push_str(&format!(" {}  {}\n", ec_sim::farm::when(n.t), n.text));
+                s.push_str(&format!(" {}  {}\n", w.when(n.t), n.text));
             }
         }
         if let Some(e) = w.sheep.errand_of(farm).map(|i| &w.sheep.errands[i]) {

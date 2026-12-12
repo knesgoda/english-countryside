@@ -196,7 +196,7 @@ impl World {
             Some(u) => format!(
                 "{} is shut for flood repairs until {}",
                 self.place(place).name,
-                crate::farm::when(u)
+                self.when(u)
             ),
         })
     }
@@ -472,9 +472,9 @@ impl World {
         let mut text = format!(
             "the water went down after {hours} hours ({} at its deepest): damage {}, the insurer pays all but {}; drying out and repairs until {}",
             fmt_cm(w.deepest_mm),
-            crate::economy::money(bill),
-            crate::economy::money(excess),
-            crate::farm::when(until)
+            self.money_of_day(bill),
+            self.money_of_day(excess),
+            self.when(until)
         );
         if w.kind == PlaceKind::Home && self.household_at(w.place).is_some() {
             text.push_str("; the household lives in a caravan on the drive till then");
@@ -484,7 +484,7 @@ impl World {
         if paid < owed && payer.is_some() && self.finance.enabled {
             text.push_str(&format!(
                 " ({} of the excess paid: all they had)",
-                crate::economy::money(paid)
+                self.money_of_day(paid)
             ));
         }
         self.damage_note(w.place, text);
@@ -510,7 +510,7 @@ impl World {
                         } else {
                             "shut for flood repairs"
                         },
-                        crate::farm::when(u)
+                        self.when(u)
                     ),
                 }
             })

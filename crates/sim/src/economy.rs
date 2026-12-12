@@ -742,8 +742,8 @@ impl World {
         if placed == 0 {
             format!(
                 "could not afford to restock: {} in the till, a crate costs {}",
-                money(self.shops[s.index()].till_p.max(0)),
-                money(CRATE_UNITS.min(want) * r.wholesale_p + CARRIAGE_P)
+                self.money_of_day(self.shops[s.index()].till_p.max(0)),
+                self.money_of_day(CRATE_UNITS.min(want) * r.wholesale_p + CARRIAGE_P)
             )
         } else if left > 0 {
             format!("ordered {placed} of the {want} units it wanted (all the till could pay), due at the county road {when}")
@@ -976,8 +976,8 @@ impl World {
             if paid < due {
                 let note = format!(
                     "paid {} of {} wages: the employer ran short",
-                    money(paid),
-                    money(due)
+                    self.money_of_day(paid),
+                    self.money_of_day(due)
                 );
                 let t = self.tick;
                 self.residents[a.resident.index()].exception(t, note);
@@ -1190,7 +1190,10 @@ impl World {
             let (next, why) = if profit < 0 && w.takings_p > 0 && p < hi {
                 (
                     (p + (p * PRICE_STEP_UP_PCT / 100).max(1)).min(hi),
-                    format!("raised after losing {} last week", money(-profit)),
+                    format!(
+                        "raised after losing {} last week",
+                        self.money_of_day(-profit)
+                    ),
                 )
             } else if w.takings_p > 0
                 && w.turned_away == 0
@@ -1284,7 +1287,10 @@ impl World {
                 .unwrap_or("nobody yet: the proprietor's job is vacant")
         ));
         let acct = self.business_account(b);
-        out.push(format!("Account: {}", money(self.balance(acct))));
+        out.push(format!(
+            "Account: {}",
+            self.money_of_day(self.balance(acct))
+        ));
         if let Some(s) = biz.shop {
             let shop = &self.shops[s.index()];
             let (shelf, moving, reserved) = self.stock_position(s);
@@ -1293,8 +1299,8 @@ impl World {
             ));
             out.push(format!(
                 "Price {} a unit (wholesale {})",
-                money(shop.price_p),
-                money(biz.retail.as_ref().map_or(WHOLESALE_P, |r| r.wholesale_p))
+                self.money_of_day(shop.price_p),
+                self.money_of_day(biz.retail.as_ref().map_or(WHOLESALE_P, |r| r.wholesale_p))
             ));
             let held = self
                 .shipments
@@ -1316,7 +1322,7 @@ impl World {
             if let Some((day, (p, why))) = biz.retail.as_ref().and_then(|r| r.price_log.last()) {
                 out.push(format!(
                     "Price changed to {} on day {day}: {why}",
-                    money(*p)
+                    self.money_of_day(*p)
                 ));
             }
         }
@@ -1391,30 +1397,30 @@ impl World {
         } else {
             "This week so far"
         };
-        let mut parts = vec![format!("took {}", money(w.takings_p))];
+        let mut parts = vec![format!("took {}", self.money_of_day(w.takings_p))];
         if w.stock_p > 0 {
-            parts.push(format!("stock {}", money(w.stock_p)));
+            parts.push(format!("stock {}", self.money_of_day(w.stock_p)));
         }
         if w.carriage_p > 0 {
-            parts.push(format!("carriage {}", money(w.carriage_p)));
+            parts.push(format!("carriage {}", self.money_of_day(w.carriage_p)));
         }
         if w.wages_p > 0 {
-            parts.push(format!("wages {}", money(w.wages_p)));
+            parts.push(format!("wages {}", self.money_of_day(w.wages_p)));
         }
         if w.rates_p > 0 {
-            parts.push(format!("rates {}", money(w.rates_p)));
+            parts.push(format!("rates {}", self.money_of_day(w.rates_p)));
         }
         if w.drawings_p > 0 {
-            parts.push(format!("owner took {}", money(w.drawings_p)));
+            parts.push(format!("owner took {}", self.money_of_day(w.drawings_p)));
         }
         if w.invested_p > 0 {
-            parts.push(format!("owner put in {}", money(w.invested_p)));
+            parts.push(format!("owner put in {}", self.money_of_day(w.invested_p)));
         }
         out.push(format!("{label}: {}", parts.join(", ")));
         if w.wages_short_p > 0 {
             out.push(format!(
                 "Could not pay {} of wages: takings did not cover them",
-                money(w.wages_short_p)
+                self.money_of_day(w.wages_short_p)
             ));
         }
         if w.turned_away > 0 {
@@ -1429,10 +1435,7 @@ impl World {
             return vec![];
         }
         let p = &self.finance.parish;
-        let mut out = vec![format!(
-            "Parish account: {}",
-            crate::works::pounds(p.cash_p)
-        )];
+        let mut out = vec![format!("Parish account: {}", self.pounds_of_day(p.cash_p))];
         let w = if self.finance.paydays > 0 {
             &p.last_week
         } else {
@@ -1441,26 +1444,26 @@ impl World {
         if self.finance.paydays > 0 {
             out.push(format!(
                 "Last week in: rent {}, council tax {}, business rates {}, education grant {}",
-                crate::works::pounds(w.rent_p),
-                crate::works::pounds(w.council_tax_p),
-                crate::works::pounds(w.rates_p),
-                crate::works::pounds(w.grant_p)
+                self.pounds_of_day(w.rent_p),
+                self.pounds_of_day(w.council_tax_p),
+                self.pounds_of_day(w.rates_p),
+                self.pounds_of_day(w.grant_p)
             ));
             out.push(format!(
                 "Last week out: school wages {}, road upkeep {}",
-                crate::works::pounds(w.school_wages_p),
-                crate::works::pounds(w.upkeep_p)
+                self.pounds_of_day(w.school_wages_p),
+                self.pounds_of_day(w.upkeep_p)
             ));
             if w.arrears_p > 0 {
                 out.push(format!(
                     "Unpaid rent and tax last week: {}",
-                    crate::works::pounds(w.arrears_p)
+                    self.pounds_of_day(w.arrears_p)
                 ));
             }
             if w.upkeep_short_p > 0 {
                 out.push(format!(
                     "Road upkeep deferred: {}",
-                    crate::works::pounds(w.upkeep_short_p)
+                    self.pounds_of_day(w.upkeep_short_p)
                 ));
             }
         } else {
@@ -1481,18 +1484,18 @@ impl World {
             let w = &b.last_week;
             out.push(format!(
                 "Last week: income {} (wages {}, pension {}, business {}, state support {}), spent {} (rent {}, council tax {}, food {}, pub {}){}",
-                money(w.income_p()),
-                money(w.wages_p),
-                money(w.pension_p),
-                money(w.drawings_p),
-                money(w.support_p),
-                money(w.spent_p()),
-                money(w.rent_p),
-                money(w.council_tax_p),
-                money(w.food_p),
-                money(w.leisure_p),
+                self.money_of_day(w.income_p()),
+                self.money_of_day(w.wages_p),
+                self.money_of_day(w.pension_p),
+                self.money_of_day(w.drawings_p),
+                self.money_of_day(w.support_p),
+                self.money_of_day(w.spent_p()),
+                self.money_of_day(w.rent_p),
+                self.money_of_day(w.council_tax_p),
+                self.money_of_day(w.food_p),
+                self.money_of_day(w.leisure_p),
                 if w.invested_p > 0 {
-                    format!(", put {} into the business", money(w.invested_p))
+                    format!(", put {} into the business", self.money_of_day(w.invested_p))
                 } else {
                     String::new()
                 }
@@ -1502,15 +1505,18 @@ impl World {
         if self.finance.paydays > 0 && car > 0 {
             out.push(format!(
                 "Car last week: {} (fuel, tax and insurance)",
-                money(car)
+                self.money_of_day(car)
             ));
         }
         let fares = self.bus.last_week_p(h);
         if self.finance.paydays > 0 && fares > 0 {
-            out.push(format!("Bus fares last week: {}", money(fares)));
+            out.push(format!("Bus fares last week: {}", self.money_of_day(fares)));
         }
         if b.arrears_p > 0 {
-            out.push(format!("Behind on rent and tax by {}", money(b.arrears_p)));
+            out.push(format!(
+                "Behind on rent and tax by {}",
+                self.money_of_day(b.arrears_p)
+            ));
         }
         if b.cutting_back {
             out.push(if b.arrears_p > 0 {
@@ -1520,7 +1526,7 @@ impl World {
             } else {
                 format!(
                     "Cutting back: savings are below a week of essentials ({})",
-                    money(self.essentials_p(h))
+                    self.money_of_day(self.essentials_p(h))
                 )
             });
         }

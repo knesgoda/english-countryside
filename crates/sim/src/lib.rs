@@ -20,6 +20,8 @@ pub mod diag;
 pub mod dogs;
 pub mod economy;
 pub mod emergency;
+pub mod eras;
+pub mod eras_report;
 pub mod farm;
 pub mod fixture;
 pub mod folk;
