@@ -115,6 +115,14 @@ pub(crate) fn corner(c: PosMm, u1: (i64, i64), o1: i64, u2: (i64, i64), o2: i64)
     PosMm::new(c.x + x, c.y + y, c.z)
 }
 
+/// Is corner `c` (between spokes `c` and `c + 1`) no corner at all: the
+/// pavement going straight on past a junction with no road on that side?
+/// The same test `corner` makes.
+fn straight_on(sp: &[Spoke], c: usize) -> bool {
+    let (a, b) = (sp[c].dir, sp[(c + 1) % sp.len()].dir);
+    cross(a, b).abs() < 170_000 && a.0 * b.0 + a.1 * b.1 < 0
+}
+
 /// One way out of a node, as seen by someone on foot.
 #[derive(Clone, Debug)]
 pub struct Spoke {
@@ -381,6 +389,52 @@ impl World {
         corner(self.graph.node(n).pos, a.dir, a.off, b.dir, b.off)
     }
 
+    /// The points a walk over spokes `crossed` goes through, from corner to
+    /// corner (`corners`, one more than `crossed`; spoke `crossed[i]` lies
+    /// between `corners[i]` and `corners[i + 1]`). A corner that is no
+    /// corner, the pavement going straight on past a junction with no road
+    /// on that side, stands level with the far kerb of each arm crossed from
+    /// it: the crossing goes over the arm's mouth, not slant through the
+    /// junction where traffic turning between the other arms goes (found by
+    /// the T-15 scale runs, where most junctions are T-junctions).
+    fn crossing_points(
+        &self,
+        n: NodeId,
+        sp: &[Spoke],
+        corners: &[usize],
+        crossed: &[usize],
+    ) -> Vec<PosMm> {
+        let c = self.graph.node(n).pos;
+        let at: Vec<PosMm> = corners.iter().map(|&x| self.corner_at(n, sp, x)).collect();
+        let along = |p: PosMm, u: (i64, i64)| ((p.x - c.x) * u.0 + (p.y - c.y) * u.1) / 1000;
+        // Corner `i` moved out along spoke `x` until level with corner `o`.
+        let level = |i: usize, x: usize, o: usize| -> PosMm {
+            let u = sp[x].dir;
+            let d = along(at[o], u) - along(at[i], u);
+            if d <= 0 {
+                return at[i];
+            }
+            PosMm::new(at[i].x + u.0 * d / 1000, at[i].y + u.1 * d / 1000, at[i].z)
+        };
+        let mut pts = Vec::with_capacity(at.len() + 1);
+        for i in 0..at.len() {
+            if !straight_on(sp, corners[i]) {
+                pts.push(at[i]);
+                continue;
+            }
+            if i > 0 {
+                pts.push(level(i, crossed[i - 1], i - 1));
+            }
+            if i < crossed.len() {
+                let p = level(i, crossed[i], i + 1);
+                if pts.last() != Some(&p) {
+                    pts.push(p);
+                }
+            }
+        }
+        pts
+    }
+
     /// Lay out a walk along `route`: which side of each street, where they
     /// cross, and where their body is along the way.
     pub fn walk_plan(&self, route: &Route) -> WalkPlan {
@@ -581,7 +635,7 @@ impl World {
                     continue;
                 }
                 let c1 = if in_left { ia } else { (ia + ns.k - 1) % ns.k };
-                let pts = vec![self.corner_at(n, sp, c0), self.corner_at(n, sp, c1)];
+                let pts = self.crossing_points(n, sp, &[c0, c1], &[ia]);
                 let ground = pts[0].dist_mm(pts[1]);
                 let half = KERB_BACK_MM.max(ground / 2);
                 let kerb_mm = (cum - half).max(floor).min(len);
@@ -615,7 +669,9 @@ impl World {
                 floor = at;
                 continue;
             }
-            let pts: Vec<PosMm> = w.corners().map(|c| self.corner_at(n, sp, c)).collect();
+            let corners: Vec<usize> = w.corners().collect();
+            let crossed: Vec<usize> = w.crossed().collect();
+            let pts = self.crossing_points(n, sp, &corners, &crossed);
             // Across: evenly from the first corner to the last.
             let ground: i64 = pts.windows(2).map(|p| p[0].dist_mm(p[1])).sum();
             let half = KERB_BACK_MM.max(ground / 2);

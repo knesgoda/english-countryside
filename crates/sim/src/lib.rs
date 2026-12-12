@@ -61,6 +61,7 @@ pub mod region;
 pub mod regional;
 pub mod regional_report;
 pub mod responders;
+pub mod scale;
 pub mod settlement;
 pub mod shared;
 pub mod shared_report;

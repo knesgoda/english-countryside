@@ -1,0 +1,99 @@
+target	3000
+mix	Dense
+residents	3225
+town_people	2521
+village_people	704
+households	1402
+homes	1404
+vacant	2
+buildings	403
+edges	1641
+junctions	20
+cars	1621
+stations	2
+invariants_start	0
+invariants_end	0
+watched	8
+peak_vehicles	657
+peak_walking	398
+collisions	0
+hurt	0
+save_kb	6178
+build_s	3.0803304299999996
+day_s	1.954610644
+unwatched_s	1.8607181019999999
+tick_p50_us	5.07
+tick_p95_us	274.44
+tick_p99_us	578.682
+tick_max_ms	20.986115
+save_ms	40.615832999999995
+load_ms	27.790705
+base_minute_ms	0.487357
+watch_same	true
+profiled_same	true
+restore_same	true
+fill_days	2
+busy_ticks	36147
+day	Friday Day 5 00:00:00
+tick_max_at	Day 5 17:40:07
+hash	163d54c60b9bfc96
+rss_world_mb	26.81640625
+rss_peak_mb	100.56640625
+speed	1 2592000 86400 0.126171 20.986115 1 1 0.03765278133333333 99.9999949966285
+speed	30 86400 86400 0.126171 20.986115 1 1 0.03765278133333333 99.99985001945973
+speed	60 43200 43200 0.256073 21.762259 2 2 0.038428925333333336 99.99948124905578
+speed	300 8639 8639 1.338492 50.43276 4 4 0.07743594366666666 99.99060582089442
+profile	55980 1236.939509 contact sweep
+profile	27592 348.484804 WalkStep
+profile	13173 145.488477 Depart
+profile	15167 119.698204 Arrive
+profile	17941 65.680373 TrafficStep
+profile	1402 19.047679 PlanHousehold
+profile	208 4.352049 MotionDone
+profile	72 3.30083 SettlementTick
+profile	154 3.046303 BusStep
+profile	1 2.750542 Payday
+profile	112 2.508062 TrainStep
+profile	54848 1.909191 district sweep
+profile	3224 1.733903 CartNode
+profile	78 1.312446 ResponderStep
+profile	19 0.70321 Replan
+profile	56 0.635078 ShipmentDue
+profile	1 0.504669 LifeDay
+profile	36 0.338537 VisitStep
+profile	14 0.33068 BusLeave
+profile	1 0.267286 LifeHomes
+profile	1 0.210428 EconomyDay
+profile	16 0.160063 TrainLeave
+profile	152 0.152039 ConsignmentDue
+profile	48 0.152009 WeatherStep
+profile	1 0.087477 MedicalDraw
+profile	15 0.072828 MedicalStart
+profile	39 0.060684 Consult
+profile	21 0.032764 MedicalStep
+profile	1 0.031649 VisitorsDraw
+profile	583 0.026057 RailWait
+profile	1 0.012944 Upkeep
+profile	60 0.003538 BusWait
+profile	1 0.003168 Funeral
+profile	1 0.001582 GpList
+edit	true 1.078284 0.393652 works close Road 4 for an hour
+edit	true 1.0670250000000001 0.450415 works close Road 7 for an hour
+edit	true 1.0660509999999999 0.480978 works close Road 9 for an hour
+edit	true 1.059066 0.541354 works close Road 11 for an hour
+edit	true 1.047398 0.39854300000000004 works close Road 16 for an hour
+edit	true 3.446903 0.514017 works close Road 19 for an hour
+edit	true 1.2137319999999998 0.42727 works close Road 21 for an hour
+edit	true 1.036872 0.41616400000000003 works close Road 22 for an hour
+edit	true 1.07942 0.49808899999999995 works close Road 24 for an hour
+edit	true 1.079879 0.39345899999999995 works close Road 26 for an hour
+edit	true 2.474531 0.422468 new street off the town's street at y -60 m
+edit	true 2.2544779999999998 0.431374 new street off the town's street at y -60 m
+edit	true 2.3276350000000003 0.433685 new street off the town's street at y 0 m
+edit	true 2.223603 0.407922 new street off the town's street at y 60 m
+edit	true 2.312545 0.442691 new street off the town's street at y 120 m
+edit	true 4.952663 0.488237 take away the new street at y -60 m
+edit	true 4.5916630000000005 0.427725 take away the new street at y -60 m
+edit	true 4.833037999999999 0.490054 take away the new street at y 0 m
+edit	true 4.746129 0.43785 take away the new street at y 60 m
+edit	true 4.718573 0.518227 take away the new street at y 120 m

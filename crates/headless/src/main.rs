@@ -84,6 +84,17 @@ fn main() -> ExitCode {
         Some("watch") => watch_cmd(&out),
         Some("packs") => packs_cmd(&out),
         Some("checkpack") => checkpack_cmd(&args[2..]),
+        Some("scale") => {
+            let sizes: Vec<usize> = arg(&args, "--sizes")
+                .map(|v| v.split(',').filter_map(|x| x.trim().parse().ok()).collect())
+                .unwrap_or_else(|| ec_sim::scale::SIZES.to_vec());
+            // --report-only: write the report from rungs already in
+            // OUT/scale_rungs (run on a quiet machine, perhaps at
+            // different times) without running any.
+            let run = !args.iter().any(|a| a == "--report-only");
+            scale_cmd(&out, &sizes, run)
+        }
+        Some("scale-rung") => scale_rung_cmd(&args[2..]),
         Some("eras") => eras_cmd(&out),
         Some("condition") => condition_cmd(&out),
         Some("defences") => defences_cmd(&out),
@@ -121,7 +132,7 @@ fn main() -> ExitCode {
             ladder_cmd(&out, &sizes)
         }
         _ => {
-            eprintln!("usage: ec-headless acceptance | t04 | t05 | t07 | t11 | t22 | t28 | gp | t30 | t31 | t31g2 | t31g2b | t31g2c | t31g2d | t09 | t09b | t09c | t09d | t09e | works | regional | funerals | eras | condition | defences | winter | villages | shared | fire | medical | rail | t19 | soak | grants | tenure | gateway | visitors | watch | packs | checkpack FILE... | life [--years N] | bench [--days N] | ladder [--sizes A,B] [--out DIR]");
+            eprintln!("usage: ec-headless acceptance | t04 | t05 | t07 | t11 | t22 | t28 | gp | t30 | t31 | t31g2 | t31g2b | t31g2c | t31g2d | t09 | t09b | t09c | t09d | t09e | works | regional | funerals | eras | condition | defences | winter | villages | shared | fire | medical | rail | t19 | soak | grants | tenure | gateway | visitors | watch | packs | checkpack FILE... | life [--years N] | bench [--days N] | ladder [--sizes A,B] [--out DIR] | scale [--sizes A,B] [--report-only]");
             ExitCode::from(2)
         }
     }
@@ -1435,6 +1446,97 @@ final_tick: {}\nfinal_state_hash: {:016x}\ninvariant_violations: {}\n",
     } else {
         ExitCode::FAILURE
     }
+}
+
+/// Peak resident memory of this process (Linux), in kB.
+fn peak_rss_kb() -> Option<u64> {
+    let s = fs::read_to_string("/proc/self/status").ok()?;
+    s.lines()
+        .find_map(|l| l.strip_prefix("VmHWM:"))
+        .and_then(|v| v.trim().trim_end_matches("kB").trim().parse().ok())
+}
+
+/// T-15 G2: the scaling curves. Each rung runs in its own process (this
+/// program, `scale-rung`), one after another, so each has its own memory.
+fn scale_cmd(out: &Path, sizes: &[usize], run: bool) -> ExitCode {
+    use ec_sim::scale;
+    let exe = std::env::current_exe().expect("own path");
+    let dir = out.join("scale_rungs");
+    fs::create_dir_all(&dir).expect("rung dir");
+    let mut rungs = Vec::new();
+    for &n in sizes {
+        let file = dir.join(format!("rung_{n}.txt"));
+        let t = Instant::now();
+        if run {
+            let _ = fs::remove_file(&file);
+            let st = std::process::Command::new(&exe)
+                .arg("scale-rung")
+                .arg(n.to_string())
+                .arg(&file)
+                .status();
+            match st {
+                Ok(s) if s.success() => {}
+                other => {
+                    eprintln!("rung {n}: {other:?}");
+                    return ExitCode::FAILURE;
+                }
+            }
+        }
+        let Ok(text) = fs::read_to_string(&file) else {
+            eprintln!("rung {n}: no {}", file.display());
+            return ExitCode::FAILURE;
+        };
+        match scale::Rung::from_text(&text) {
+            Ok(r) => {
+                eprintln!(
+                    "rung {n}: {} residents, day {:.2} s ({:.0} s in all)",
+                    r.residents,
+                    r.day_s,
+                    t.elapsed().as_secs_f64()
+                );
+                rungs.push(r)
+            }
+            Err(e) => {
+                eprintln!("rung {n}: {e}");
+                return ExitCode::FAILURE;
+            }
+        }
+    }
+    let host = format!(
+        "{} {}, {} cores",
+        std::env::consts::OS,
+        std::env::consts::ARCH,
+        std::thread::available_parallelism().map_or(0, |n| n.get())
+    );
+    let md = scale::markdown(&rungs, &host, &build_id());
+    fs::write(out.join("scale_report.md"), &md).expect("write report");
+    print!("{md}");
+    println!("Wrote {}", out.join("scale_report.md").display());
+    if scale::checks(&rungs).iter().all(|c| c.pass) {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
+}
+
+/// One rung of `scale`, written to FILE.
+fn scale_rung_cmd(args: &[String]) -> ExitCode {
+    use ec_sim::scale;
+    let (Some(n), Some(file)) = (args.first().and_then(|a| a.parse().ok()), args.get(1)) else {
+        eprintln!("usage: ec_headless scale-rung N FILE");
+        return ExitCode::FAILURE;
+    };
+    let reg = scale::region(n, scale::SEED);
+    let world = rss_kb();
+    let (mut r, reg) = scale::rung_in(reg);
+    let now = rss_kb();
+    drop(reg);
+    r.rss_world_mb = world.map(|k| k as f64 / 1024.0);
+    r.rss_peak_mb = peak_rss_kb()
+        .or_else(|| world.max(now))
+        .map(|k| k as f64 / 1024.0);
+    fs::write(file, r.to_text()).expect("write rung");
+    ExitCode::SUCCESS
 }
 
 /// Benchmark ladder: towns of increasing size, each laid out from a blank map

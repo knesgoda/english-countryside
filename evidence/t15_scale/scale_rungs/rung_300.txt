@@ -1,0 +1,93 @@
+target	300
+mix	Village
+residents	260
+town_people	204
+village_people	56
+households	112
+homes	112
+vacant	0
+buildings	76
+edges	291
+junctions	6
+cars	130
+stations	2
+invariants_start	0
+invariants_end	0
+watched	8
+peak_vehicles	65
+peak_walking	38
+collisions	0
+hurt	0
+save_kb	476
+build_s	0.020114981
+day_s	0.018684123
+unwatched_s	0.01439589
+tick_p50_us	0.552
+tick_p95_us	13.587
+tick_p99_us	50.337
+tick_max_ms	1.033222
+save_ms	3.105385
+load_ms	2.347741
+base_minute_ms	0.015806
+watch_same	true
+profiled_same	true
+restore_same	true
+fill_days	1
+busy_ticks	4376
+day	Thursday Day 4 00:00:00
+tick_max_at	Day 4 17:21:26
+hash	6fd9288c3330d67d
+rss_world_mb	9.9375
+rss_peak_mb	16.44140625
+speed	1 2592001 86400 0.000036 1.033222 0 0 0 99.99996141575734
+speed	30 86400 86400 0.000036 1.033222 0 0 0 100.00000000006813
+speed	60 43200 43200 0.00021 1.096326 0 0 0 100.0000000000453
+speed	300 8640 8640 0.006512 2.427452 0 0 0 99.99999999999532
+profile	6216 5.054888 contact sweep
+profile	922 4.862125 Depart
+profile	1007 1.164598 Arrive
+profile	112 1.0579 PlanHousehold
+profile	426 0.703018 WalkStep
+profile	98 0.430822 BusStep
+profile	533 0.41912 TrafficStep
+profile	105 0.229757 TrainStep
+profile	6052 0.189226 district sweep
+profile	72 0.185713 SettlementTick
+profile	249 0.149547 ShipmentDue
+profile	14 0.060852 BusLeave
+profile	7 0.043318 ResponderStep
+profile	16 0.033361 TrainLeave
+profile	48 0.029833 WeatherStep
+profile	1 0.022068 EconomyDay
+profile	1 0.016172 LifeHomes
+profile	1 0.011265 LifeDay
+profile	1 0.01044 MedicalDraw
+profile	3 0.009569 ConsignmentDue
+profile	1 0.006767 MedicalStart
+profile	2 0.004196 MedicalStep
+profile	1 0.003821 VisitorsDraw
+profile	61 0.002889 RailWait
+profile	1 0.001228 Consult
+profile	1 0.001117 Upkeep
+profile	1 0.000359 GpList
+profile	1 0.000129 BusWait
+edit	true 0.103949 0.041208999999999996 works close Road 3 for an hour
+edit	true 0.091585 0.038391 works close Road 4 for an hour
+edit	true 0.083144 0.036398 works close Road 5 for an hour
+edit	true 0.083733 0.034822 works close Road 5 for an hour
+edit	true 0.08297900000000001 0.036391 works close Road 3 for an hour
+edit	true 0.076324 0.058671999999999995 works close Road 3 for an hour
+edit	true 0.082377 0.035438000000000004 works close Road 3 for an hour
+edit	true 0.08048100000000001 0.034759 works close Road 7 for an hour
+edit	true 0.08495899999999999 0.037351999999999996 works close Road 8 for an hour
+edit	true 0.110505 0.046726 works close Road 13 for an hour
+edit	true 0.30743699999999996 0.041224 new street off the town's street at y 0 m
+edit	true 0.27807899999999997 0.038391 new street off the town's street at y 0 m
+edit	true 0.28709 0.03858 new street off the town's street at y 0 m
+edit	true 0.318577 0.035918 new street off the town's street at y 0 m
+edit	true 0.299378 0.038683 new street off the town's street at y 0 m
+edit	true 0.277947 0.043258 take away the new street at y 0 m
+edit	true 0.27120900000000003 0.041545000000000006 take away the new street at y 0 m
+edit	true 0.245468 0.041183000000000004 take away the new street at y 0 m
+edit	true 0.25164000000000003 0.043754999999999995 take away the new street at y 0 m
+edit	true 0.2493 0.04357 take away the new street at y 0 m

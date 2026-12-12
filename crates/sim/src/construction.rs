@@ -989,7 +989,7 @@ pub(crate) enum WalkFix {
 }
 
 impl World {
-    fn road_edges(&self, r: RoadId) -> Vec<EdgeId> {
+    pub(crate) fn road_edges(&self, r: RoadId) -> Vec<EdgeId> {
         self.graph
             .edges
             .iter()
@@ -1297,6 +1297,7 @@ impl World {
         // out.
         if let (Some(gw), Some(region)) = (self.gateway_place(), self.transport.region) {
             let gw = self.place(gw).node;
+            let ways = WaysOut::new(&g, gw, &self.places);
             let mut away = 0;
             let mut away_bus = 0;
             for res in &self.residents {
@@ -1311,12 +1312,12 @@ impl World {
                 if !in_towns {
                     continue;
                 }
+                let home = self.place(res.home).node;
                 if self.commuter_car(res.id).is_some() {
-                    let home = self.place(res.home).node;
-                    if crate::transport::drive_path(&mut g, gw, home).is_err() {
+                    if !ways.by_car(&g, home) {
                         away += 1;
                     }
-                } else if self.bus.enabled && !self.bus_serves_on(&g, res.home) {
+                } else if self.bus.enabled && !ways.by_bus(home) {
                     away_bus += 1;
                 }
             }
@@ -1334,11 +1335,11 @@ impl World {
                 let Some(rid) = self.jobs[j.index()].holder else {
                     continue;
                 };
-                let home = self.resident(rid).home;
+                let home = self.place(self.resident(rid).home).node;
                 let lost = if self.commuter_car(rid).is_some() {
-                    crate::transport::drive_path(&mut g, self.place(home).node, gw).is_err()
+                    !ways.by_car(&g, home)
                 } else {
-                    !self.bus_serves_on(&g, home)
+                    !ways.by_bus(home)
                 };
                 if lost {
                     rep.commutes_lost.push(rid);
@@ -1347,28 +1348,6 @@ impl World {
             rep.commutes_lost.sort();
         }
         Ok(rep)
-    }
-
-    /// On network `g`, does the bus call at a stop within walking distance
-    /// of `home` (counting roads closed for now)?
-    fn bus_serves_on(&self, g: &Graph, home: PlaceId) -> bool {
-        let Some(gw) = self.gateway_place() else {
-            return false;
-        };
-        let Some(b) =
-            crate::transport::kerb_path(g, self.place(gw).node).map(|r| *r.nodes.last().unwrap())
-        else {
-            return false;
-        };
-        let walk = g.connected_from(self.place(home).node, Mode::Walk);
-        self.places
-            .iter()
-            .filter(|p| p.kind == PlaceKind::BusStop && walk[p.node.index()])
-            .any(|p| {
-                crate::transport::kerb_path(g, p.node)
-                    .and_then(|k| g.route_through_closures(b, *k.nodes.last().unwrap(), Mode::Car))
-                    .is_some()
-            })
     }
 
     pub(crate) fn cmd_remove_road(&mut self, r: RoadId) -> Result<String, String> {
@@ -1452,5 +1431,60 @@ impl World {
             ));
         }
         Ok(msg)
+    }
+}
+
+/// Who still has a way out to the towns on a network, worked out once for
+/// the whole town: by car, from the kerb by the door to the boundary's kerb
+/// on roads open now; by bus, a walk (roads closed for now counted) to a
+/// stop the bus still reaches from the boundary (closed roads counted too,
+/// as the timetable is planned on the roads as built). The same answers as
+/// a route search for each home, which at 10,000 people meant thousands of
+/// searches each time a street was taken away (T-15).
+pub(crate) struct WaysOut {
+    /// Labels: kerbs that share one can reach each other by car now.
+    car: Vec<u32>,
+    gw_kerb: Option<NodeId>,
+    /// Labels: who can walk to whom, closed or not.
+    walk: Vec<u32>,
+    /// The walk labels of stops the bus reaches.
+    served: std::collections::BTreeSet<u32>,
+}
+
+impl WaysOut {
+    pub(crate) fn new(g: &Graph, gw: NodeId, places: &[Place]) -> WaysOut {
+        let gw_kerb = crate::transport::kerb_path(g, gw).map(|r| *r.nodes.last().unwrap());
+        let car = g.components(Mode::Car);
+        let walk = g.components_built(Mode::Walk);
+        let mut served = std::collections::BTreeSet::new();
+        if let Some(b) = gw_kerb {
+            let built = g.components_built(Mode::Car);
+            for p in places.iter().filter(|p| p.kind == PlaceKind::BusStop) {
+                if crate::transport::kerb_path(g, p.node)
+                    .is_some_and(|k| built[k.nodes.last().unwrap().index()] == built[b.index()])
+                {
+                    served.insert(walk[p.node.index()]);
+                }
+            }
+        }
+        WaysOut {
+            car,
+            gw_kerb,
+            walk,
+            served,
+        }
+    }
+
+    /// Can a car get between the boundary and `home` on roads open now?
+    pub(crate) fn by_car(&self, g: &Graph, home: NodeId) -> bool {
+        self.gw_kerb.is_some_and(|b| {
+            crate::transport::kerb_path(g, home)
+                .is_some_and(|k| self.car[k.nodes.last().unwrap().index()] == self.car[b.index()])
+        })
+    }
+
+    /// Does the bus call at a stop within a walk of `home`?
+    pub(crate) fn by_bus(&self, home: NodeId) -> bool {
+        self.served.contains(&self.walk[home.index()])
     }
 }

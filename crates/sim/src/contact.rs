@@ -48,7 +48,7 @@ pub const DECEL_FIRM: i64 = 3_500;
 /// Stopping short leaves this much room.
 pub const SHORT_MM: i64 = 1_000;
 /// A vehicle within this of where someone is in the road can reach them.
-const REACH_MM: i64 = 30_000;
+pub(crate) const REACH_MM: i64 = 30_000;
 /// Roads this short next to a crossing count as part of it.
 const SHORT_EDGE_MM: i64 = 15_000;
 
@@ -118,6 +118,10 @@ struct Found {
     pair_ticks: u64,
     substeps: u64,
     layer_apart: u64,
+    /// Where on the ground each vehicle's front is at a distance along its
+    /// route, worked out once a check (a queued or held vehicle is near
+    /// many bodies and stands still).
+    lanes: std::collections::BTreeMap<(MoverId, i64), PosMm>,
 }
 
 impl World {
@@ -236,7 +240,7 @@ impl World {
     // ------------------------------------------------------- exposure
 
     /// The nodes from which a vehicle can reach someone in the road at `n`.
-    fn reach_nodes(&self, n: NodeId) -> Vec<NodeId> {
+    pub(crate) fn reach_nodes(&self, n: NodeId) -> Vec<NodeId> {
         let mut v = vec![n];
         for e in &self.graph.adjacency[n.index()] {
             let ed = self.graph.edge(*e);
@@ -251,9 +255,22 @@ impl World {
     }
 
     /// Where vehicle `id` reaches `nodes`, if its route still passes them.
-    fn near_entry(&self, id: MoverId, nodes: &[NodeId], at: Tick) -> Option<Near> {
+    fn near_entry(
+        &self,
+        id: MoverId,
+        nodes: &[NodeId],
+        at: Tick,
+        qa: &crate::traffic::QueueAhead,
+    ) -> Option<Near> {
         let (route, _) = self.mover_route_ref(id)?;
-        let front = self.mover_mm_at(id, at)?;
+        // Most vehicles never pass these nodes: leave them out before
+        // working out where they are (a queued vehicle's place is found by
+        // walking its queue). The same answer, sooner: someone stepping
+        // off a kerb in the 10k town asked it of every vehicle (T-15).
+        if !route.nodes.iter().any(|n| nodes.contains(n)) {
+            return None;
+        }
+        let front = self.mover_mm_at_in(id, at, qa)?;
         let from = front - self.body_len(id) - REACH_MM;
         let mut cum = 0;
         for (i, n) in route.nodes.iter().enumerate() {
@@ -270,13 +287,14 @@ impl World {
         None
     }
 
-    fn near_all(&self, node: NodeId, from: Tick, until: Tick) -> Vec<Near> {
+    pub(crate) fn near_all(&self, node: NodeId, from: Tick, until: Tick) -> Vec<Near> {
         let nodes = self.reach_nodes(node);
+        let qa = self.queue_ahead();
         self.traffic
             .movers
             .iter()
             .filter(|m| m.start + m.waited <= until)
-            .filter_map(|m| self.near_entry(m.id, &nodes, from))
+            .filter_map(|m| self.near_entry(m.id, &nodes, from, &qa))
             .collect()
     }
 
@@ -341,7 +359,7 @@ impl World {
         for i in 0..self.contact.exposures.len() {
             let e = &self.contact.exposures[i];
             let nodes = self.reach_nodes(e.node);
-            let entry = self.near_entry(id, &nodes, now);
+            let entry = self.near_entry(id, &nodes, now, &self.queue_ahead());
             let e = &mut self.contact.exposures[i];
             e.near.retain(|n| n.mover != id);
             if let Some(n) = entry {
@@ -409,8 +427,17 @@ impl World {
             }
         }
         let mut found = Found::default();
+        // Nothing moves while the pairs are checked: where queued vehicles
+        // stand is worked out once.
+        let qa = self.queue_ahead();
+        // Each body's track is laid out once, however many vehicles are
+        // near it.
+        let mut tracks: std::collections::BTreeMap<(Actor, Tick), Track> = Default::default();
         for (actor, mover, a, b, at) in merged {
-            self.check_pair(actor, mover, a, b, at, &mut found);
+            let tr = tracks
+                .entry((actor, a))
+                .or_insert_with(|| self.track(actor, a));
+            self.check_pair(actor, mover, a, b, at, tr, &qa, &mut found);
         }
         let s = &mut self.contact.stats;
         s.pair_ticks += found.pair_ticks;
@@ -501,6 +528,7 @@ impl World {
     }
 
     /// Sweep one vehicle against one body over ticks `a..b`.
+    #[allow(clippy::too_many_arguments)]
     fn check_pair(
         &self,
         actor: Actor,
@@ -508,6 +536,8 @@ impl World {
         a: Tick,
         b: Tick,
         at_mm: Option<i64>,
+        tr: &Track,
+        qa: &crate::traffic::QueueAhead,
         found: &mut Found,
     ) {
         let Some((route, _)) = self.mover_route_ref(id) else {
@@ -518,10 +548,11 @@ impl World {
             self.body_half_width(id),
             self.actor_radius(actor),
         );
-        let tr = self.track(actor, a);
         for t in a..b {
-            let (Some(d0), Some(d1)) = (self.mover_mm_at(id, t), self.mover_mm_at(id, t + 1))
-            else {
+            let (Some(d0), Some(d1)) = (
+                self.mover_mm_at_in(id, t, qa),
+                self.mover_mm_at_in(id, t + 1, qa),
+            ) else {
                 return;
             };
             if let Some(at) = at_mm {
@@ -537,7 +568,7 @@ impl World {
                 _ => Track::None,
             };
             let tr_now = if matches!(tr_t, Track::None) {
-                &tr
+                tr
             } else {
                 &tr_t
             };
@@ -545,8 +576,14 @@ impl World {
             else {
                 continue;
             };
-            let f0 = self.lane_pos(route, d0);
-            let f1 = self.lane_pos(route, d1);
+            let f0 = *found
+                .lanes
+                .entry((id, d0))
+                .or_insert_with(|| self.lane_pos(route, d0));
+            let f1 = *found
+                .lanes
+                .entry((id, d1))
+                .or_insert_with(|| self.lane_pos(route, d1));
             // Far apart on the map all tick: nothing to check.
             let reach = f0.dist_mm(f1) + p0.dist_mm(p1) + len + 2 * r + 2 * hw;
             let gap = |p: PosMm, q: PosMm| {
@@ -611,9 +648,21 @@ impl World {
     /// Record a touch; true if it was a new impact that hurt someone (and
     /// so changed where people and vehicles are from then on).
     fn record_hit(&mut self, h: Hit) -> bool {
-        let open = self.contact.incidents.iter().rposition(|i| {
-            i.vehicle == h.mover && i.actor == h.actor && i.last + ASSOC_TICKS >= h.t
+        // At most one incident of a pair is open at a time (a new one starts
+        // only when none is), so only the pair's latest can be: found by
+        // index rather than by searching every incident since the world
+        // began, which a busy town did hundreds of times a second (T-15).
+        let index = self.incident_of_pair.get_or_insert_with(|| {
+            let mut m = std::collections::BTreeMap::new();
+            for (i, x) in self.contact.incidents.iter().enumerate() {
+                m.insert((x.vehicle, x.actor), i);
+            }
+            m
         });
+        let open = index
+            .get(&(h.mover, h.actor))
+            .copied()
+            .filter(|&i| self.contact.incidents[i].last + ASSOC_TICKS >= h.t);
         if let Some(i) = open {
             let inc = &mut self.contact.incidents[i];
             if h.t > inc.last + 1 {
@@ -643,6 +692,9 @@ impl World {
             cause,
         };
         let line = incident_line(self, &inc);
+        if let Some(index) = self.incident_of_pair.as_mut() {
+            index.insert((inc.vehicle, inc.actor), self.contact.incidents.len());
+        }
         self.contact.incidents.push(inc);
         self.log(line);
         // Did it follow from going through a control (Section 17)?
@@ -899,7 +951,8 @@ impl World {
     /// between `a` and `b` as things stand, and its front's distance then.
     fn first_touch(&self, actor: Actor, id: MoverId, a: Tick, b: Tick) -> Option<(Tick, i64)> {
         let mut f = Found::default();
-        self.check_pair(actor, id, a, b, None, &mut f);
+        let tr = self.track(actor, a);
+        self.check_pair(actor, id, a, b, None, &tr, &self.queue_ahead(), &mut f);
         let h = f.hits.into_iter().min_by_key(|h| (h.t, h.milli))?;
         let d0 = self.mover_mm_at(id, h.t)?;
         let d1 = self.mover_mm_at(id, h.t + 1)?;

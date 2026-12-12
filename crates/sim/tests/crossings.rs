@@ -706,3 +706,57 @@ fn signal_crossings_work_in_saves_from_before_crossings_acted() {
     assert!(w.walkers.tracking && w.walkers.walker(d.hal).is_some());
     assert!(w.vehicle_violations().is_empty());
 }
+
+/// At a T-junction the pavement on the side with no road goes straight on.
+/// Someone crossing an arm from there crosses its mouth, level with the
+/// corner on the far side, not slant through the middle of the junction
+/// where traffic turning between the other two arms goes (the T-15 scale
+/// runs found people hit there, with neither side giving way: the turning
+/// car's way does not use the arm being crossed).
+#[test]
+fn at_a_t_junction_people_cross_the_mouth_of_the_arm_not_the_junction() {
+    let mut w = World::blank(7);
+    w.submit(Command::SetSettlement {
+        enabled: false,
+        max_households: 0,
+    })
+    .unwrap();
+    road(&mut w, (300, 0), (0, 0));
+    road(&mut w, (0, 0), (-300, 0));
+    road(&mut w, (0, 0), (0, -250));
+    let from = cottage(&mut w, 40, 6, 0);
+    let to = cottage(&mut w, 6, -40, 3);
+    let who = household(&mut w, from, "Ford", &[("Pat", 35)])[0];
+    household(&mut w, to, "Hale", &[("Hal", 40)]);
+    w.run_until(at(1, 1, 0));
+    let node = w.graph.nodes.iter().find(|n| n.pos == m(0, 0)).unwrap().id;
+    let j = w.junctions.junction_at(node).unwrap().id;
+    let east = leg(&w, j, (1, 0));
+    let mut c = w.clone();
+    c.walk_now(who, to, &[]).unwrap();
+    let ResState::Walking(t) = &c.resident(who).state else {
+        panic!("walking")
+    };
+    let k = c
+        .walk_kerbs(&t.route)
+        .into_iter()
+        .find(|k| k.junction == Some(j))
+        .expect("a crossing at the junction");
+    assert_eq!(k.legs, vec![east], "over Main Street east, the one road");
+    let (a, b) = (k.path[0], *k.path.last().unwrap());
+    // Over the arm square: both ends as far along it as the far corner.
+    assert_eq!(a.x, b.x, "square across the arm: {:?}", k.path);
+    assert!(
+        k.path.iter().all(|p| p.x >= 4_000),
+        "clear of the junction's middle: {:?}",
+        k.path
+    );
+    // Their body goes that way too.
+    let mut c2 = c.clone();
+    let mid = (k.kerb_mm + k.off_mm) / 2;
+    let when = c2.tick + (mid / WALK_MM_PER_TICK) as Tick;
+    let dt = when - c2.tick;
+    run_for(&mut c2, dt);
+    let body = c2.walker_body_at(who, c2.tick).expect("walking");
+    assert!(body.x >= 4_000, "on the crossing at {body:?}");
+}

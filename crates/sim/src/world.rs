@@ -232,6 +232,59 @@ pub enum Event {
     },
 }
 
+impl Event {
+    /// The event's kind, for profiles.
+    pub fn name(&self) -> &'static str {
+        match self {
+            Event::PlanDay { .. } => "PlanDay",
+            Event::PlanHousehold { .. } => "PlanHousehold",
+            Event::Replan { .. } => "Replan",
+            Event::Depart { .. } => "Depart",
+            Event::Arrive { .. } => "Arrive",
+            Event::ShipmentDue { .. } => "ShipmentDue",
+            Event::MotionDone { .. } => "MotionDone",
+            Event::CartNode { .. } => "CartNode",
+            Event::RepairStart { .. } => "RepairStart",
+            Event::RepairEnd { .. } => "RepairEnd",
+            Event::SettlementTick => "SettlementTick",
+            Event::EconomyDay { .. } => "EconomyDay",
+            Event::Payday { .. } => "Payday",
+            Event::ConsignmentDue { .. } => "ConsignmentDue",
+            Event::LifeDay { .. } => "LifeDay",
+            Event::LifeHomes { .. } => "LifeHomes",
+            Event::BusLeave { .. } => "BusLeave",
+            Event::BusStep { .. } => "BusStep",
+            Event::BusWait { .. } => "BusWait",
+            Event::TrafficStep { .. } => "TrafficStep",
+            Event::LightsStep { .. } => "LightsStep",
+            Event::WalkStep { .. } => "WalkStep",
+            Event::PelicanStep { .. } => "PelicanStep",
+            Event::GpList { .. } => "GpList",
+            Event::Consult { .. } => "Consult",
+            Event::FireStart { .. } => "FireStart",
+            Event::FireStep { .. } => "FireStep",
+            Event::FireDraw { .. } => "FireDraw",
+            Event::MedicalStart { .. } => "MedicalStart",
+            Event::MedicalStep { .. } => "MedicalStep",
+            Event::MedicalDraw { .. } => "MedicalDraw",
+            Event::TrainLeave { .. } => "TrainLeave",
+            Event::TrainStep { .. } => "TrainStep",
+            Event::RailWait { .. } => "RailWait",
+            Event::CaseStep { .. } => "CaseStep",
+            Event::ResponderStep { .. } => "ResponderStep",
+            Event::WeatherStep { .. } => "WeatherStep",
+            Event::WaterStep { .. } => "WaterStep",
+            Event::FarmStep { .. } => "FarmStep",
+            Event::Funeral { .. } => "Funeral",
+            Event::Upkeep { .. } => "Upkeep",
+            Event::RoadOpen { .. } => "RoadOpen",
+            Event::GrainCollect { .. } => "GrainCollect",
+            Event::VisitorsDraw { .. } => "VisitorsDraw",
+            Event::VisitStep { .. } => "VisitStep",
+        }
+    }
+}
+
 impl Persist for Event {
     fn save(&self, e: &mut Enc) {
         match self {
@@ -1667,6 +1720,21 @@ pub struct World {
     /// Transient: the railway laid out and its timetable's shape. Cleared
     /// on every network change and when the line is extended.
     pub(crate) rail_times: std::sync::OnceLock<std::sync::Arc<crate::rail::RailTimes>>,
+    /// Transient: when set, `step` times its work by kind (T-15 scale
+    /// report). Never saved or hashed; changes nothing the world does.
+    pub profile: Option<Box<crate::scale::Profile>>,
+    /// Transient index: the latest contact incident of each (vehicle,
+    /// body) pair, kept in step with `contact.incidents`; built from them
+    /// when absent (after a load).
+    pub(crate) incident_of_pair: Option<
+        BTreeMap<
+            (
+                ec_sim_logistics::traffic::MoverId,
+                ec_sim_logistics::contact::Actor,
+            ),
+            usize,
+        >,
+    >,
 }
 
 /// Which graph nodes can be reached on foot from one place. Index it by
@@ -1732,6 +1800,9 @@ impl World {
     /// Advance exactly one tick: process every event due at the current tick in
     /// insertion order, then move the clock forward.
     pub fn step(&mut self) {
+        if self.profile.is_some() {
+            return self.step_profiled();
+        }
         // Bodies moved since the last events: check them for contact first,
         // and bring the districts up to date.
         self.contact_sweep(self.tick);
@@ -1750,6 +1821,29 @@ impl World {
         self.partition_sweep(self.tick);
     }
 
+    /// As `step`, timing each part by kind into `profile`.
+    fn step_profiled(&mut self) {
+        self.contact_sweep_timed(self.tick);
+        self.partition_sweep_timed(self.tick);
+        loop {
+            let key = match self.events.keys().next() {
+                Some(&k) if k.0 <= self.tick => k,
+                _ => break,
+            };
+            let ev = self.events.remove(&key).unwrap();
+            let name = ev.name();
+            let t = std::time::Instant::now();
+            self.handle(ev);
+            let ns = t.elapsed().as_nanos();
+            if let Some(p) = self.profile.as_mut() {
+                p.add(name, ns);
+            }
+        }
+        self.tick += 1;
+        self.contact_sweep_timed(self.tick);
+        self.partition_sweep_timed(self.tick);
+    }
+
     /// Step until (but not including) `target` tick.
     pub fn run_until(&mut self, target: Tick) {
         while self.tick < target {
@@ -1766,13 +1860,39 @@ impl World {
             };
             if self.harm_watch() {
                 self.tick += 1;
-                self.contact_sweep(self.tick);
+                self.contact_sweep_timed(self.tick);
             } else {
                 self.tick = next;
             }
         }
-        self.contact_sweep(target);
-        self.partition_sweep(target);
+        self.contact_sweep_timed(target);
+        self.partition_sweep_timed(target);
+    }
+
+    /// `contact_sweep`, timed into `profile` when profiling.
+    fn contact_sweep_timed(&mut self, at: Tick) {
+        if self.profile.is_none() {
+            return self.contact_sweep(at);
+        }
+        let t = std::time::Instant::now();
+        self.contact_sweep(at);
+        let ns = t.elapsed().as_nanos();
+        if let Some(p) = self.profile.as_mut() {
+            p.add("contact sweep", ns);
+        }
+    }
+
+    /// `partition_sweep`, timed into `profile` when profiling.
+    fn partition_sweep_timed(&mut self, at: Tick) {
+        if self.profile.is_none() {
+            return self.partition_sweep(at);
+        }
+        let t = std::time::Instant::now();
+        self.partition_sweep(at);
+        let ns = t.elapsed().as_nanos();
+        if let Some(p) = self.profile.as_mut() {
+            p.add("district sweep", ns);
+        }
     }
 
     fn handle(&mut self, ev: Event) {
@@ -2197,6 +2317,8 @@ impl World {
             jobs_at: Default::default(),
             bus_times: Default::default(),
             rail_times: Default::default(),
+            profile: None,
+            incident_of_pair: None,
         };
         w.refresh_junctions();
         Ok(w)

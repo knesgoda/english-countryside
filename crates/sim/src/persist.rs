@@ -624,6 +624,8 @@ impl World {
             jobs_at: Default::default(),
             bus_times: Default::default(),
             rail_times: Default::default(),
+            profile: None,
+            incident_of_pair: None,
         };
         if refresh {
             // Saves from before junction records: derive them from the graph.

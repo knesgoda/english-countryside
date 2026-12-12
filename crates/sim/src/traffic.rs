@@ -28,6 +28,7 @@ use crate::model::*;
 use crate::world::{Event, World};
 use ec_sim_core::ids::*;
 use ec_sim_core::{PosMm, Route, Tick};
+use std::collections::BTreeMap;
 
 /// The stop line is this far back from the junction node.
 pub const STOP_BACK_MM: i64 = 6_000;
@@ -696,6 +697,49 @@ impl World {
         Some(m.mm_at(t).min(back.max(0)).max(0))
     }
 
+    /// A fresh record of where queued vehicles stand, filled in queue by
+    /// queue as `mover_mm_at_in` asks. Working out a queue once lets a
+    /// sweep that asks where many vehicles are answer each without walking
+    /// a long queue every time (a jam of hundreds of cars made that the
+    /// slowest thing in the simulation, T-15).
+    pub(crate) fn queue_ahead(&self) -> QueueAhead {
+        QueueAhead::default()
+    }
+
+    /// As `mover_mm_at`, with queues worked out once in `qa` (which must not
+    /// outlive a change to the traffic).
+    pub(crate) fn mover_mm_at_in(&self, id: MoverId, t: Tick, qa: &QueueAhead) -> Option<i64> {
+        let m = self.traffic.mover(id)?;
+        let Some(c) = m.control() else {
+            return Some(m.mm_at(t));
+        };
+        let mut queues = qa.queues.borrow_mut();
+        let (ahead, total) = queues.entry((c.junction, c.approach)).or_insert_with(|| {
+            let queue = self
+                .traffic
+                .at(c.junction)
+                .map(|j| j.queue(c.approach))
+                .unwrap_or(&[]);
+            let mut ahead = BTreeMap::new();
+            let mut back = 0;
+            for w in queue {
+                ahead.entry(*w).or_insert(back);
+                back += self
+                    .traffic
+                    .mover(*w)
+                    .map(|x| x.length_mm)
+                    .unwrap_or(CAR_SPACE_MM);
+            }
+            (ahead, back)
+        });
+        if let Some(a) = ahead.get(&id) {
+            return Some((c.stop_mm - a).max(0));
+        }
+        // Moving up to the back of the queue.
+        let back = c.stop_mm - *total;
+        Some(m.mm_at(t).min(back.max(0)).max(0))
+    }
+
     /// Network edits: rebuild every vehicle's junctions from where it is.
     /// A road built onto one a vehicle is following splits it; the vehicle
     /// follows the new pieces (same way, same length), so the new junction
@@ -1063,3 +1107,14 @@ impl World {
         v
     }
 }
+
+/// Each queued vehicle's place in its queue (see `World::queue_ahead`):
+/// for each (junction, approach) asked about, the length of the vehicles
+/// ahead of each one in it, and the whole queue's length.
+#[derive(Default)]
+pub(crate) struct QueueAhead {
+    queues: std::cell::RefCell<BTreeMap<(JunctionId, ApproachId), QueuePlaces>>,
+}
+
+/// One queue's places: the length ahead of each vehicle, and the whole.
+type QueuePlaces = (BTreeMap<MoverId, i64>, i64);
