@@ -513,8 +513,10 @@ pub enum FactorKind {
     Social,
     Money,
     Missed,
+    /// The state of the home: damp, cold (heritage, SYS-14).
+    Housing,
 }
-persist_unit_enum!(FactorKind { Home = 0, Food = 1, Work = 2, Commute = 3, Care = 4, Services = 5, Social = 6, Money = 7, Missed = 8 });
+persist_unit_enum!(FactorKind { Home = 0, Food = 1, Work = 2, Commute = 3, Care = 4, Services = 5, Social = 6, Money = 7, Missed = 8, Housing = 9 });
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Factor {

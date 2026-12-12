@@ -1,8 +1,27 @@
 # Status
 
-## Section 27: calendar years, eras and money of the day (heritage part 2; SYS-15 schema; G1 decision 1): in review
+## Section 28: building history and condition (heritage part 3; SYS-14 part 1): in review
 
-Branch `heritage/eras`. Design, sources, results and limits: `docs/sections/sys15_eras.md`.
+Branch `heritage/condition`. Design, sources, results and limits: `docs/sections/sys14_condition.md`.
+
+1. Every building has a record from the day it goes up: when and by whom, its style (a look, not a
+   claim to age), its parts (walls, roof, windows and doors, boiler, wiring, kitchen, bathroom),
+   who keeps it up, what has been spent and its history. Buildings standing when records begin are
+   surveyed as found.
+2. Parts last the Decent Homes Standard's lifetimes, in villager years; the night after one comes
+   due its owner replaces it (a business its premises, the parish the homes it lets and its public
+   buildings, the diocese the church), billed at a thirteenth of the 2026 trade price because a
+   villager year has four weeks of rent. A job nobody can pay for waits, with the reason.
+3. A part a year past its life fails: damp or cold homes take from their people's wellbeing; homes
+   with old key parts are not decent. Flood repairs leave a new kitchen and wiring.
+4. `ec_headless condition`: 17 of 17 over ten villager years (built new; as found and kept up, the
+   parish spending 29% of its rent; four years of no parish repairs, then recovery). 9 new tests.
+   Every earlier report and save unchanged.
+
+## Section 27: calendar years, eras and money of the day (heritage part 2; SYS-15 schema; G1 decision 1): merged
+
+Merged as PR #30 (ce40229, 12 December 2026) after two review findings fixed (the bus stop fare
+and a past harvest now read in the money of their year). Design, sources, results and limits: `docs/sections/sys15_eras.md`.
 
 1. A world can have a calendar (a new game village starts in 2026; `--year` and `--relaxed` pick
    another): dates read "Spring 2026", graves "died 2029". Each year falls in one of the PRD's eras.

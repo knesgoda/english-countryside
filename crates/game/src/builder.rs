@@ -300,6 +300,12 @@ pub fn run(out_dir: PathBuf, start: Start) {
         }) {
             eprintln!("--year {year}: {e}");
         }
+        // Heritage (SYS-14): every building has a record from the day it
+        // goes up, wears with the years, and is kept up by its owner.
+        let _ = w.submit(Command::SetBuildingCondition {
+            on: true,
+            parish_repairs: true,
+        });
     }
     if !loaded && recording.is_none() {
         w.run_until(w.tick.max(at(1, 7, 0)));
@@ -2819,6 +2825,11 @@ fn village_text(w: &SimWorld) -> String {
         s.push_str(&l);
         s.push('\n');
     }
+    // Heritage: the buildings' state and their upkeep.
+    for l in w.condition_lines() {
+        s.push_str(&l);
+        s.push('\n');
+    }
     for l in folk_ui::village_folk_lines(w) {
         s.push_str(&l);
         s.push('\n');
@@ -2868,6 +2879,10 @@ fn building_text(w: &SimWorld, b: u32) -> String {
         .cloned()
         .unwrap_or_default();
     let mut s = format!("BUILDING {}  {}\nDefinition {def}\n", b.id, b.name);
+    // Heritage: when it was built, its condition and its history.
+    for l in w.record_lines(b.id) {
+        s.push_str(&format!(" {l}\n"));
+    }
     for p in w.places.iter().filter(|p| p.building == b.id) {
         let hh = w
             .households

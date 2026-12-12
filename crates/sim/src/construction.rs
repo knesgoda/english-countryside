@@ -778,6 +778,8 @@ impl World {
             accesses: accesses.clone(),
         });
         self.building_defs.push(def.id.to_string());
+        // Heritage: its record starts today.
+        self.condition_built(bid);
         let mut unit_places = Vec::new();
         for (ui, u) in def.units.iter().enumerate() {
             let pick = |svc: bool| {
