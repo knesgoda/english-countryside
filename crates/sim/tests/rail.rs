@@ -128,6 +128,46 @@ fn the_railway_goes_over_a_road_on_a_bridge() {
     assert!(e.contains("railway") || e.contains("would sit on"), "{e}");
 }
 
+fn street(w: &mut World, a: (i64, i64), b: (i64, i64)) -> Result<String, String> {
+    w.submit(Command::BuildRoad {
+        a: m(a.0, a.1),
+        b: m(b.0, b.1),
+        kind: EdgeKind::Street,
+        bend: None,
+        raised: false,
+    })
+}
+
+#[test]
+fn a_section_ending_where_a_road_bends_does_not_cross_it_on_the_level() {
+    // Review finding: a lane in two pieces meeting at y = -230, and the
+    // line built to exactly that point and on: neither section touched
+    // the lane anywhere but at the ends of its pieces, so both were let
+    // through on the level.
+    let (mut w, _) = brookside_managed();
+    street(&mut w, (-100, -80), (-100, -230)).unwrap();
+    street(&mut w, (-100, -230), (-100, -300)).unwrap();
+    let e = rail(&mut w, -100, -230, false).unwrap_err();
+    assert!(e.contains("on the level"), "{e}");
+    // Stopping short and going over it on a bridge is still fine.
+    rail(&mut w, -40, -230, false).unwrap();
+    let ok = rail(&mut w, -160, -230, true);
+    assert!(ok.is_ok(), "{ok:?}");
+}
+
+#[test]
+fn a_road_ending_on_a_bend_in_the_line_is_a_level_crossing() {
+    let (mut w, _) = brookside_managed();
+    rail(&mut w, -100, -230, false).unwrap();
+    rail(&mut w, -300, -230, false).unwrap();
+    // A street down to exactly the point where the two sections meet.
+    let e = street(&mut w, (-100, -100), (-100, -230)).unwrap_err();
+    assert!(e.contains("on the level"), "{e}");
+    // And one running along the line on the level.
+    let e = street(&mut w, (-150, -230), (-250, -230)).unwrap_err();
+    assert!(e.contains("on the level"), "{e}");
+}
+
 #[test]
 fn trains_start_once_the_line_passes_a_platform() {
     let (mut w, _) = brookside_managed();

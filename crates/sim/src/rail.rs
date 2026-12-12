@@ -513,6 +513,57 @@ fn z_along(p: PosMm, q: PosMm, num: i128, den: i128) -> i64 {
     p.z + ((q.z - p.z) as i128 * num / den) as i64
 }
 
+/// Where the pieces p-q and r-s meet in plan, their ends included.
+/// (`segment_crossing` leaves out the first piece's ends, so a section of
+/// line ending exactly where a road bends, or a road ending exactly where
+/// the line bends, was let across on the level.) Pieces on one line meet
+/// where they overlap.
+fn pieces_meet(p: PosMm, q: PosMm, r: PosMm, s: PosMm) -> Option<PosMm> {
+    let cross = |ax: i128, ay: i128, bx: i128, by: i128| ax * by - ay * bx;
+    let (rx, ry) = ((q.x - p.x) as i128, (q.y - p.y) as i128);
+    let (sx, sy) = ((s.x - r.x) as i128, (s.y - r.y) as i128);
+    let (wx, wy) = ((r.x - p.x) as i128, (r.y - p.y) as i128);
+    let den = cross(rx, ry, sx, sy);
+    if den != 0 {
+        let (mut t, mut u, mut d) = (cross(wx, wy, sx, sy), cross(wx, wy, rx, ry), den);
+        if d < 0 {
+            (t, u, d) = (-t, -u, -d);
+        }
+        if t < 0 || t > d || u < 0 || u > d {
+            return None;
+        }
+        return Some(PosMm::new(
+            p.x + (rx * t / d) as i64,
+            p.y + (ry * t / d) as i64,
+            0,
+        ));
+    }
+    // Parallel: they meet only on one line, where they overlap.
+    if cross(wx, wy, rx, ry) != 0 || cross(wx, wy, sx, sy) != 0 {
+        return None;
+    }
+    let on = |x: PosMm, a: PosMm, b: PosMm| {
+        let (dx, dy) = ((b.x - a.x) as i128, (b.y - a.y) as i128);
+        let len2 = dx * dx + dy * dy;
+        if len2 == 0 {
+            return x.x == a.x && x.y == a.y;
+        }
+        let dot = (x.x - a.x) as i128 * dx + (x.y - a.y) as i128 * dy;
+        (0..=len2).contains(&dot)
+    };
+    [r, s]
+        .into_iter()
+        .find(|x| on(*x, p, q))
+        .or_else(|| [p, q].into_iter().find(|x| on(*x, r, s)))
+        .map(flat)
+}
+
+/// The height of the piece p-q at the point `x` on it (in plan).
+fn z_at(p: PosMm, q: PosMm, x: PosMm) -> i64 {
+    let (_, n, d) = crate::geo::closest_on_segment(x, flat(p), flat(q));
+    z_along(p, q, n, d)
+}
+
 /// One end of a rail trip: the station and the walk to or from it (None: the towns).
 type RailEnd = Option<(PlaceId, Tick)>;
 
@@ -645,8 +696,8 @@ impl World {
         }
         for b in &self.water.brooks {
             for s in b.points.windows(2) {
-                let hit = crate::geo::segment_crossing(flat(p), flat(q), flat(s[0]), flat(s[1]))
-                    .map(|(_, n, d)| z_along(p, q, n, d));
+                let hit =
+                    pieces_meet(flat(p), flat(q), flat(s[0]), flat(s[1])).map(|x| z_at(p, q, x));
                 if hit.is_some_and(|z| z <= 0) {
                     return Some(format!(
                         "would cross {} on the level: build that stretch as a bridge",
@@ -724,9 +775,8 @@ impl World {
         let pts = self.line_points();
         for w in pts.windows(2) {
             for s in points.windows(2) {
-                let hit =
-                    crate::geo::segment_crossing(flat(w[0]), flat(w[1]), flat(s[0]), flat(s[1]))
-                        .map(|(_, n, d)| z_along(w[0], w[1], n, d));
+                let hit = pieces_meet(flat(w[0]), flat(w[1]), flat(s[0]), flat(s[1]))
+                    .map(|x| z_at(w[0], w[1], x));
                 if hit.is_some_and(|z| z <= 0) {
                     return Some("would cross the railway where it is on the level".into());
                 }
@@ -1396,10 +1446,20 @@ impl World {
             .filter(|w| w.at == region && w.since + TOWN_CATCH <= leaves && calls.contains(&w.to))
             .cloned()
             .collect();
+        let mut left = Vec::new();
         for w in queue {
             if !self.train_board(id, &w) {
+                left.push(w.who);
+            }
+        }
+        // Left behind in the towns: the next train or the bus, whichever
+        // gets them there first, decided now (as on a village platform).
+        let when = fmt_clock(leaves);
+        for who in left {
+            if self.rail.waiting.iter().any(|w| w.who == who) {
                 self.rail.stats.left_behind += 1;
                 self.train_run_mut(id).left_behind += 1;
+                self.rail_rethink(who, &format!("the {when} train was full"));
             }
         }
     }
@@ -1785,8 +1845,28 @@ impl World {
         }
     }
 
+    /// Can `rid`'s household pay the train fare for them and the children
+    /// with them?
+    pub(crate) fn can_pay_train(&self, rid: ResidentId, carry: &[ResidentId]) -> bool {
+        if !self.finance.enabled {
+            return true;
+        }
+        let fare =
+            self.fare_for(rid, false) + carry.iter().map(|c| self.fare_for(*c, true)).sum::<i64>();
+        self.households[self.resident(rid).household.index()].cash_p >= fare
+    }
+
+    /// Is there a bus from `here` to `dest` that `rid`'s household can pay
+    /// for?
+    pub(crate) fn bus_they_can_pay(&self, rid: ResidentId, here: PlaceId, dest: PlaceId) -> bool {
+        self.bus.enabled
+            && (!self.finance.enabled
+                || self.households[self.resident(rid).household.index()].cash_p >= self.bus.fare_p)
+            && self.bus_only_trip(here, dest, self.tick).is_some()
+    }
+
     /// No train for them after all (they could not pay): another way, or
-    /// give up.
+    /// give up. To or from the towns, the bus if they can pay for it.
     fn rail_rethink_without_train(&mut self, rid: ResidentId, why: &str) {
         let Some(w) = self.rail.waiting.iter().find(|w| w.who == rid).cloned() else {
             return;
@@ -1807,6 +1887,15 @@ impl World {
                 self.rail_give_up(rid, why);
                 return;
             }
+            self.residents[rid.index()].last_note = note;
+            return;
+        }
+        if self.bus_they_can_pay(rid, w.at, act.dest) {
+            self.leave_rail_queue(rid);
+            self.rail.stats.by_bus += 1;
+            let note = format!("{why}: taking the bus instead");
+            self.residents[rid.index()].exception(self.tick, note.clone());
+            self.bus_depart(rid, w.at, &act);
             self.residents[rid.index()].last_note = note;
             return;
         }
@@ -2159,18 +2248,8 @@ pub fn train_chain_at(r: &TrainRun, t: Tick) -> Option<i64> {
 /// Do the pieces p-q and r-s cross at less than a bridge's clearance? The
 /// heights are each piece's own (bridges and their ramps).
 fn level_crossing(p: PosMm, q: PosMm, r: PosMm, s: PosMm) -> Option<PosMm> {
-    let hit = crate::geo::segment_crossing(flat(p), flat(q), flat(r), flat(s)).or_else(|| {
-        crate::geo::segment_crossing(flat(r), flat(s), flat(p), flat(q)).map(|(x, _, _)| {
-            // Express it along p-q.
-            let (_, n, d) = crate::geo::closest_on_segment(x, flat(p), flat(q));
-            (x, n, d)
-        })
-    })?;
-    let (x, n, d) = hit;
-    let z1 = z_along(p, q, n, d);
-    let (_, m, e) = crate::geo::closest_on_segment(x, flat(r), flat(s));
-    let z2 = z_along(r, s, m, e);
-    ((z1 - z2).abs() < CLEARANCE_MM).then_some(x)
+    let x = pieces_meet(flat(p), flat(q), flat(r), flat(s))?;
+    ((z_at(p, q, x) - z_at(r, s, x)).abs() < CLEARANCE_MM).then_some(x)
 }
 
 #[cfg(test)]

@@ -226,3 +226,120 @@ fn nobody_waits_all_night_on_a_platform() {
         w.resident(sam).last_note
     );
 }
+
+/// A bus stop in Brookside: the bus to the towns, slower from Thornley
+/// than the train (a long walk to the stop).
+fn with_a_bus_in_brookside(w: &mut World) {
+    w.submit(crate::world::Command::PlaceBuilding {
+        def: "ec.bus_stop".into(),
+        front: m(14, -120),
+        rot: 1,
+    })
+    .expect("a bus stop");
+    assert!(w.bus.enabled);
+}
+
+/// Review finding: someone going to the towns who finds on the platform
+/// that they cannot pay the train fare, but can pay the bus fare, takes
+/// the bus instead of giving up the day.
+#[test]
+fn who_cannot_pay_the_train_to_the_towns_takes_the_bus() {
+    let f = build();
+    let mut w = f.w.clone();
+    with_a_bus_in_brookside(&mut w);
+    let ruth = f.townsfolk[0];
+    let h = w.resident(ruth).household;
+    let tuesday = f.day + 1;
+    w.run_until(at(tuesday, 7, 26));
+    assert!(
+        w.rail.waiting.iter().any(|x| x.who == ruth),
+        "{}",
+        w.resident(ruth).last_note
+    );
+    // £4 left: enough for the bus (£3), not the train (£5.09).
+    let cash = w.households[h.index()].cash_p;
+    w.move_money(
+        Account::Household(h),
+        Account::External,
+        cash - 400,
+        "test: spent",
+        None,
+    );
+    w.run_until(at(tuesday, 7, 29));
+    let r = w.resident(ruth);
+    assert!(!matches!(r.state, ResState::Train { .. }));
+    assert!(!w.rail_off_work(ruth, tuesday), "{}", r.last_note);
+    assert!(r.last_note.contains("bus"), "{}", r.last_note);
+    assert!(w.rail_violations().is_empty());
+}
+
+/// And someone who can pay only the bus fare when they set off goes for
+/// the bus from the start, not to the station.
+#[test]
+fn who_can_pay_only_the_bus_sets_off_for_the_bus() {
+    let f = build();
+    let mut w = f.w.clone();
+    with_a_bus_in_brookside(&mut w);
+    let ruth = f.townsfolk[0];
+    let h = w.resident(ruth).household;
+    let tuesday = f.day + 1;
+    w.run_until(at(tuesday, 7, 0));
+    let cash = w.households[h.index()].cash_p;
+    w.move_money(
+        Account::Household(h),
+        Account::External,
+        cash - 400,
+        "test: spent",
+        None,
+    );
+    w.run_until(at(tuesday, 7, 22));
+    let r = w.resident(ruth);
+    assert!(
+        matches!(r.state, ResState::Walking(_)) && !r.last_note.contains("by train"),
+        "{:?} {}",
+        r.state,
+        r.last_note
+    );
+    assert!(!w.rail.waiting.iter().any(|x| x.who == ruth));
+}
+
+/// Review finding: people waiting in the towns whom a full train leaves
+/// behind decide again at once (the next train or the bus, whichever gets
+/// them home first), as they do on a village platform, rather than only
+/// when their wait runs out.
+#[test]
+fn left_behind_in_the_towns_decide_again_at_once() {
+    let f = build();
+    let mut w = f.w.clone();
+    w.set_train_places(1);
+    let tuesday = f.day + 1;
+    let region = w.transport.region.expect("the towns");
+    let mut checked = 0;
+    for hour in 16..=18 {
+        let leaves = at(tuesday, hour, 10);
+        w.run_until(leaves - 1);
+        let waiting: Vec<ResidentId> = w
+            .rail
+            .waiting
+            .iter()
+            .filter(|x| x.at == region && x.since + TOWN_CATCH <= leaves)
+            .map(|x| x.who)
+            .collect();
+        w.run_until(leaves + 1);
+        let left: Vec<ResidentId> = waiting
+            .into_iter()
+            .filter(|who| !matches!(w.resident(*who).state, ResState::Train { .. }))
+            .collect();
+        for who in &left {
+            let note = &w.resident(*who).last_note;
+            assert!(
+                note.contains("was full"),
+                "{} left in the towns by the {hour}:10: {note}",
+                w.resident(*who).name
+            );
+        }
+        checked += left.len();
+    }
+    assert!(checked > 0, "nobody was left behind in the towns");
+    assert!(w.rail_violations().is_empty());
+}

@@ -8,12 +8,15 @@ village, an hourly train from the towns that calls at both, and villagers who wa
 wait in the order they came, board while there is room, pay their fare and ride. Cancelled and full
 trains leave people on the platform, and each of them decides again from where they stand.
 
-Status: in review. Evidence: `evidence/sys10_rail/rail_report.md` (16 of 16),
+Status: in review (PR #38; 3 Codex findings fixed: a section of line ending exactly where a road
+bends, or a road ending exactly where the line bends, is a level crossing too; someone who can pay
+the bus fare but not the train's goes by bus; people a full train leaves behind in the towns decide
+again at once). Evidence: `evidence/sys10_rail/rail_report.md` (16 of 16),
 `evidence/sys10_rail/platform.png` (Brookside station before the first train back to the towns:
 Bertie Fairbairn on the platform, the train coming in from Thornley) and
 `evidence/sys10_rail/thornley.png` (the 07:10 standing at Thornley, the end of the line, with Sam
 aboard; the station panel says which train is in and who is on it). Tests:
-`crates/sim/tests/rail.rs` (11) and `crates/sim/src/rail_tests.rs` (8). Run it:
+`crates/sim/tests/rail.rs` (13) and `crates/sim/src/rail_tests.rs` (11). Run it:
 `cargo run --release -p ec_headless -- rail`.
 
 ## Design
@@ -26,7 +29,8 @@ unchanged.
 1. **The line.** The branch leaves the main line to the towns at the map's edge, 230 m south of
    where the county road comes in, and is built from its end a section at a time (20 m to 1 km,
    straight or curved). Where it meets a road, a footpath or a brook it must go over on a bridge
-   (4.5 m clearance), or the road must go over it: level crossings are refused for now. It cannot
+   (4.5 m clearance), or the road must go over it: level crossings are refused for now, including
+   where a section of line and a road only touch end to end or run along one another. It cannot
    run under a building or through a field, and a building or field cannot be put on it.
 2. **Who pays.** Nobody in the villages. New lines and stations in England are paid for by the
    Department for Transport and built by Network Rail (the Restoring Your Railway reopenings, such
@@ -52,7 +56,9 @@ unchanged.
    `DisruptTrain` cancels a train still to come, or short-forms it to one car (83 places).
 7. **The fare.** £5.09 a journey, the regional operators' average fare per journey in 2024-25
    (ORR), held for 2026 by the fare freeze. Children 5 to 15 pay half (£2.54), under-fives travel
-   free. It is paid from the household purse on boarding; someone who cannot pay walks instead.
+   free. It is paid from the household purse on boarding; someone who cannot pay walks instead
+   within the villages, or takes the bus to or from the towns if they can pay its fare (and sets
+   off for the bus in the first place if they can pay only that).
 8. **Who takes it.** Anyone with no car going to or from the towns takes the bus or the train,
    whichever gets them there first (from a bus stop, the bus). An adult on their own going between
    places in the villages (home, work, shopping, leisure, a visit, an appointment, a funeral; never
@@ -65,10 +71,11 @@ unchanged.
    then those waiting get on in order while there is room; nobody boards a train going the wrong way
    or past the end of the line.
 10. **Deciding again.** When a train is cancelled or full, everyone it left behind decides again
-    from the platform at that moment: the next train, the bus, or, within the villages, walking,
-    whichever gets them there first. Someone going to the towns with no way there within 75 minutes
-    of reaching the platform gives up and goes home. Someone waiting in the towns to come home always
-    waits for the next train. Nobody is moved anywhere a train did not take them.
+    from the platform (or in the towns) at that moment: the next train, the bus, or, within the
+    villages, walking, whichever gets them there first. Someone going to the towns with no way
+    there within 75 minutes of reaching the platform gives up and goes home. Someone in the towns
+    never gives up: they take the next train home, or the bus if it gets them there first. Nobody
+    is moved anywhere a train did not take them.
 11. **People aboard** are in a new state, on a given run to a given station. Their position is the
     train's, second by second; a save made aboard loads to the same hash and runs on the same.
 

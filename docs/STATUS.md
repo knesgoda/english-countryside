@@ -2,7 +2,9 @@
 
 ## Section 35: a branch line and commuter trains between two villages (SYS-10 rail; T-06): in review
 
-Design, sources, results and limits: `docs/sections/sys10_rail.md`.
+PR #38; 3 Codex findings fixed (a section of line and a road touching end to end is a level crossing;
+the bus when someone can pay its fare and not the train's; people a full train leaves behind in the
+towns decide again at once). Design, sources, results and limits: `docs/sections/sys10_rail.md`.
 
 1. A railway (`BuildRailway`, Shift+R) is built a section at a time from the main line at the map's
    edge. It goes over roads, paths and brooks on bridges (or they go over it), never on the level,
@@ -18,7 +20,7 @@ Design, sources, results and limits: `docs/sections/sys10_rail.md`.
    again from the platform: the next train, the bus, walking, or giving up after 75 minutes.
 5. Report 16 of 16 (`ec_headless rail`): the line and its refusals, an apprentice commuting from
    Thornley, two neighbours to the towns, Brookside's commuters, two days, cancelled, full and
-   short trains, four natural weeks. 19 new tests.
+   short trains, four natural weeks. 24 new tests.
 
 ## Section 34: 999 calls, the county's ambulances and shared first responders (SYS-11 shared services; T-08 part 3): merged
 

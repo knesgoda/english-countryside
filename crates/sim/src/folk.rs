@@ -214,11 +214,14 @@ impl World {
         }
         // Without a car of their own, trips to and from the towns are by bus
         // or train, whichever gets them there first (Section 35); from a
-        // bus stop, the bus.
+        // bus stop, the bus; the bus too if they can pay its fare and not
+        // the train's.
         if self.is_bus_leg(here, act.dest) && self.rides_bus(rid) {
             let train = self.rail.running
                 && !(self.bus.enabled && self.place(here).kind == PlaceKind::BusStop)
-                && self.rail_beats_bus(here, act.dest, self.tick);
+                && self.rail_beats_bus(here, act.dest, self.tick)
+                && (self.can_pay_train(rid, &act.carry)
+                    || !self.bus_they_can_pay(rid, here, act.dest));
             if train {
                 self.rail_depart(rid, here, &act);
             } else {
