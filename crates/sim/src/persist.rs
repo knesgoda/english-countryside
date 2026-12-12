@@ -192,6 +192,9 @@ fn chunks(w: &World) -> Vec<(&'static str, String)> {
     if crate::regional::wanted(w) {
         out.push(("regional", crate::regional::save_chunk(w)));
     }
+    if crate::funerals::wanted(w) {
+        out.push(("funerals", crate::funerals::save_chunk(w)));
+    }
     // Optional: only worlds split into districts (T-28).
     if w.partitions.cell_mm != 0 {
         out.push(("districts", crate::partition::save_chunk(w)));
@@ -430,6 +433,10 @@ impl World {
             Some(body) => crate::regional::load_chunk(body)?,
             None => Default::default(),
         };
+        let funerals = match bodies.get("funerals") {
+            Some(body) => crate::funerals::load_chunk(body)?,
+            None => Default::default(),
+        };
         let (partitions, district_checks) = match bodies.get("districts") {
             Some(body) => crate::partition::load_chunk(body)?,
             None => (Default::default(), vec![]),
@@ -483,6 +490,7 @@ impl World {
             damage,
             works,
             regional,
+            funerals,
             trace: Vec::new(),
             trace_enabled: false,
             rejected_motion: 0,

@@ -260,7 +260,7 @@ impl World {
     }
 
     /// Can `r` get to the towns and back: work there, a car, or the bus?
-    fn towns_reachable(&self, r: ResidentId) -> bool {
+    pub(crate) fn towns_reachable(&self, r: ResidentId) -> bool {
         let res = self.resident(r);
         let works_there = res.job.is_some_and(|j| self.is_regional_job(j));
         works_there
@@ -892,24 +892,22 @@ impl World {
         day: u64,
         people: &[ResidentId],
     ) -> Vec<(ResidentId, PlaceId, Tick, bool)> {
+        // Funerals (heritage) are booked visits too.
+        let mut v = self.funerals_on(day, people);
         if !self.health.enabled {
-            return vec![];
+            v.sort_by_key(|x| (x.2, x.0));
+            return v;
         }
-        let mut v: Vec<(ResidentId, PlaceId, Tick, bool)> = self
-            .health
-            .open
-            .iter()
-            .filter_map(|q| match q.state {
-                ReqState::Booked { at, slot, day_off }
-                    if day_of(slot) == day
-                        && people.contains(&q.who)
-                        && self.shift_at(q.who, at, day).is_none() =>
-                {
-                    Some((q.who, at, slot, day_off))
-                }
-                _ => None,
-            })
-            .collect();
+        v.extend(self.health.open.iter().filter_map(|q| match q.state {
+            ReqState::Booked { at, slot, day_off }
+                if day_of(slot) == day
+                    && people.contains(&q.who)
+                    && self.shift_at(q.who, at, day).is_none() =>
+            {
+                Some((q.who, at, slot, day_off))
+            }
+            _ => None,
+        }));
         v.sort_by_key(|x| (x.2, x.0));
         v
     }

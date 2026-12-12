@@ -161,6 +161,11 @@ pub enum Event {
     FarmStep {
         step: u64,
     },
+    /// A funeral starts (heritage): who is there, then the burial or
+    /// cremation.
+    Funeral {
+        id: u32,
+    },
 }
 
 impl Persist for Event {
@@ -285,6 +290,10 @@ impl Persist for Event {
                 e.tag("consult");
                 e.u32(*request)
             }
+            Event::Funeral { id } => {
+                e.tag("funeral");
+                e.u32(*id)
+            }
             Event::CaseStep { case, step } => {
                 e.tag("case_step");
                 e.put(case);
@@ -376,6 +385,7 @@ impl Persist for Event {
             },
             "gp_list" => Event::GpList { day: d.u64()? },
             "consult" => Event::Consult { request: d.u32()? },
+            "funeral" => Event::Funeral { id: d.u32()? },
             "case_step" => Event::CaseStep {
                 case: d.get()?,
                 step: d.u64()?,
@@ -570,6 +580,12 @@ pub enum Command {
     /// spread of savings and their own cars; work in the towns is found at
     /// the usual rate, with no fixed number of posts.
     SetRegionalEconomy {
+        on: bool,
+    },
+    /// Funerals and the churchyard (heritage, G1 decision 6): those who die
+    /// have a funeral, at the parish church or in the towns, and a grave if
+    /// they are buried.
+    SetFunerals {
         on: bool,
     },
 }
@@ -768,6 +784,10 @@ impl Persist for Command {
                 e.tag("regional");
                 e.bool(*on)
             }
+            Command::SetFunerals { on } => {
+                e.tag("funerals");
+                e.bool(*on)
+            }
         }
     }
     fn load(d: &mut Dec) -> Result<Self, DecodeError> {
@@ -878,6 +898,7 @@ impl Persist for Command {
                 grant_p: d.i64()?,
             },
             "regional" => Command::SetRegionalEconomy { on: d.bool()? },
+            "funerals" => Command::SetFunerals { on: d.bool()? },
             t => return Err(DecodeError(format!("bad command `{t}`"))),
         })
     }
@@ -989,6 +1010,9 @@ pub struct World {
     /// The regional economy (G1 decisions 5, 7, 9). Off (no `regional`
     /// chunk) until a world turns it on.
     pub regional: crate::regional::Regional,
+    /// Funerals and graves (heritage, G1 decision 6). Off (no `funerals`
+    /// chunk) until a world turns it on.
+    pub funerals: crate::funerals::Funerals,
     /// Transient human-readable trace. Not part of saved state or the hash.
     pub trace: Vec<String>,
     pub trace_enabled: bool,
@@ -1168,6 +1192,7 @@ impl World {
             Event::PelicanStep { junction, step } => self.on_pelican_step(junction, step),
             Event::GpList { day } => self.on_gp_list(day),
             Event::Consult { request } => self.on_consult(request),
+            Event::Funeral { id } => self.on_funeral(id),
             Event::CaseStep { case, step } => self.on_case_step(case, step),
             Event::ResponderStep { unit, step } => self.on_responder_step(unit, step),
             Event::WeatherStep { step } => self.on_weather_step(step),
@@ -1335,6 +1360,7 @@ impl World {
             Command::MoveFlock { farm, to } => self.cmd_move_flock(*farm, *to),
             Command::SetPublicWorks { mode, grant_p } => self.cmd_set_public_works(*mode, *grant_p),
             Command::SetRegionalEconomy { on } => self.cmd_set_regional_economy(*on),
+            Command::SetFunerals { on } => self.cmd_set_funerals(*on),
         }
     }
 
@@ -1434,6 +1460,7 @@ impl World {
             damage: Default::default(),
             works: Default::default(),
             regional: Default::default(),
+            funerals: Default::default(),
             trace: Vec::new(),
             trace_enabled: false,
             rejected_motion: 0,
@@ -1601,5 +1628,7 @@ pub fn command_label(c: &Command) -> String {
         Command::SetPublicWorks { mode, .. } => format!("public works: {}", mode.label()),
         Command::SetRegionalEconomy { on: true } => "regional economy on".into(),
         Command::SetRegionalEconomy { on: false } => "regional economy off".into(),
+        Command::SetFunerals { on: true } => "funerals on".into(),
+        Command::SetFunerals { on: false } => "funerals off".into(),
     }
 }

@@ -537,6 +537,37 @@ pub fn catalogue() -> Vec<BuildingDef> {
             ],
             opening_stock: 0,
         },
+        // Heritage (G1 decision 6): a parish church, built and paid for by
+        // the diocese, with a churchyard beside it (`funerals`).
+        BuildingDef {
+            id: "ec.church",
+            name: "Parish church",
+            width_mm: 10_000,
+            depth_mm: 24_000,
+            units: vec![UnitDef {
+                floor: 0,
+                usage: UnitUse::Workplace,
+                label: "Church",
+                place: PlaceKind::Church,
+                capacity: 0,
+            }],
+            accesses: vec![AccessDef {
+                kind: AccessKind::Public,
+                unit: 0,
+                x: 0,
+                y: 0,
+                floor: 0,
+                label: "church door",
+            }],
+            jobs: vec![JobDef {
+                unit: 0,
+                title: "Verger",
+                start: hm(9, 0),
+                end: hm(13, 0),
+                days: ALL_WEEK,
+            }],
+            opening_stock: 0,
+        },
     ]
 }
 

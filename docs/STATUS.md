@@ -1,8 +1,8 @@
 # Status
 
-## Section 25b: food from the towns (SYS-09, SYS-10): in review
+## Section 25b: food from the towns (SYS-09, SYS-10): merged
 
-Branch `economy/towns-shopping`. Design, figures, results and limits: `docs/sections/sys09_towns_shopping.md`.
+Merged as PR #28 (097f084, 12 December 2026); Codex found nothing. Design, figures, results and limits: `docs/sections/sys09_towns_shopping.md`.
 
 1. With the regional economy on, a household moving in brings a first shop from the towns (up to three
    days' food, as far as its savings go), and someone driving home from work in the towns with the
