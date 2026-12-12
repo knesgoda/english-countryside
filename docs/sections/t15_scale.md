@@ -9,11 +9,11 @@ memory, P95 route-edit response and checkpoint save/load latency". "A failed bud
 gate until the team measures the bottleneck, changes the implementation or obtains approval for a
 revised budget."
 
-Status: in review (PR to follow). Evidence: `evidence/t15_scale/scale_report.md` (RESULTS_CHECKS),
+Status: in review (PR to follow). Evidence: `evidence/t15_scale/scale_report.md` (8 of 8 checks),
 `evidence/t15_scale/scale_rungs/` (one record per size). Tests: `crates/sim/tests/scale.rs` (4),
-`crates/sim/src/scale_tests.rs` (4), and a new crossing test in `crates/sim/tests/crossings.rs`; each fix
+`crates/sim/src/scale_tests.rs` (6), and a new crossing test in `crates/sim/tests/crossings.rs`; each fix
 was checked to fail its test when undone. Run it: `cargo run --release -p ec_headless -- scale`
-(about RUN_TIME; `--sizes 100,1000` for a quick look).
+(about 13 minutes, nearly all of it the 10k town; `--sizes 100,1000` takes seconds).
 
 ## What is measured
 
@@ -68,21 +68,89 @@ The first run at 3,000 people did not finish a day in over two minutes. What it 
    killed), and 398,000 harmless bumps with queued cars were logged (a 57 MB save). Crossings now go
    square over the arm's mouth, level with the far corner (`crossing_points` in `bodies.rs`). After the
    fix: nobody hit, 78 bumps, a 6 MB save, and a day at 3k in 3 s instead of 15 s. Test:
-   `at_a_t_junction_people_cross_the_mouth_of_the_arm_not_the_junction`. A five-year-old left on their
-   own after being hit twice (once by the ambulance leaving the scene) is gone with it.
+   `at_a_t_junction_people_cross_the_mouth_of_the_arm_not_the_junction`. The one broken check in those
+   runs, a five-year-old with no responsible adult, went with it: they had been hit twice (once by the
+   ambulance leaving the scene), treated where they lay and left to walk on alone. That last part is
+   still possible and is noted under the limits.
 3. **Slow checks.** Three searches grew with the whole town rather than with what was near:
    - who might reach a street crossing: now only vehicles whose route passes that kerb;
    - where each queued vehicle stands: worked out once per queue, not once per vehicle per check
      (`QueueAhead`); test `queue_positions_worked_out_once_match_one_at_a_time`;
    - the incident a touch belongs to: an index by vehicle and person, not a search of every incident
      since the world began; test `the_incident_index_finds_what_a_search_finds`.
+   - which vehicles can reach someone stepping into the road: likewise only those whose route
+     passes there; test `vehicles_near_a_crossing_match_asking_every_vehicle`.
    The collision sweep also remembers each body's track and each lane position within a sweep.
+4. **Taking a street away searched a route home for every commuter.** Before a road goes, the game
+   checks that everyone at work in the towns can still get home and that every commuter keeps a way
+   out, by car or by bus. It searched a route for each person: 6 ms at 1k, 33 ms at 3k, 0.44 s at 10k.
+   It now works out who is connected to the boundary once for the whole town (`WaysOut`): 0.04 s at
+   10k. Test: `ways_out_worked_out_once_match_a_search_for_each_home` (every home, every road taken
+   away in turn, with a road shut for works).
 
 All 40 earlier reports were rerun. Every check still passes. Reports with T-junction crossings (the
 ten-year soak, the gateway, visitors and watching) moved slightly: hashes, and in the soak a few
 payments and boardings. Saves with people part-way over such a crossing differ.
 
-RESULTS
+## Results
+
+`ec_headless scale`, all five sizes on the final build, one after another on a quiet machine (cloud
+container, 4 cores). 8 of 8 checks pass: every size laid out by ordinary commands with nothing
+refused, people in both places, all but at most two homes filled, the world sound before and after the day,
+watching and profiling changing nothing, the noon save loading and running on to the same midnight,
+and all 20 road edits taken.
+
+| people | a weekday takes | game minutes a second | P95 busy second | worst second | save (size, save / load) | road edit P95 | memory (one world / peak) |
+|---|---|---|---|---|---|---|---|
+| 84 | 2 ms | 623,000 | 6 us | 0.1 ms | 163 KB, 1 / 1 ms | 0.2 ms | 9 / 12 MB |
+| 260 | 15 ms | 95,000 | 14 us | 0.4 ms | 476 KB, 3 / 2 ms | 0.3 ms | 9 / 16 MB |
+| 1,062 | 0.13 s | 11,100 | 29 us | 1.7 ms | 1.9 MB, 12 / 9 ms | 1 ms | 11 / 35 MB |
+| 3,225 | 2.0 s | 715 | 286 us | 21 ms | 6.2 MB, 39 / 28 ms | 5 ms | 26 / 100 MB |
+| 10,604 | 105 s | 14 | 6.6 ms | 803 ms | 20 MB, 145 / 89 ms | 57 ms | 83 / 347 MB |
+
+**At the game's speeds**, up to 3,000 people every speed keeps 100% of its pace; at 3k a handful of
+frames in the day (1 at 1x, 4 at 300x) run over their share, none for long. At 10,000 people 60x keeps
+99.7% of its pace but 300x keeps 90%, with one slow stretch of 42 s, and 1x has 222
+frames a day over 30 fps (the worst 0.8 s, at 17:00).
+
+**The curve bends between 3k and 10k.** Three times the people cost fifty times the time. The town
+has one road out to the county, so its 5,438 cars meet in one rush: 3,091 vehicles on the roads at
+the peak, against 657 at 3k. Two thirds of the 10k day is the collision sweep (checking everyone
+crossing a road against the vehicles that could reach them, and in a jam that is hundreds), and a
+quarter is people's steps on foot (each step onto a crossing asks which vehicles are near). Below 1k
+nothing stands out: departures, planning and the sweep share the little time there is.
+
+**One person was hurt in the 10k day** (none at 3k, over the measured day or the four days before
+it). Replayed with the log on: at 06:54 a car on Road 19 touched someone crossing between junctions at
+4.7 mph (just over the 4.5 mph below which a touch is harmless); a minor injury, treated at the scene
+by the ambulance 16 minutes after the call. The same day logged 4,245 harmless touches (in the 3k
+probes every one was someone walking into a car standing still). Each is kept in the collision record
+as an incident, so at 10k that record grows by about 4,000 a day; worth thinning (people stepping round
+a standing car) when the jam work is done.
+
+**Proposed budgets** (for Kevin at G2 review; G5 judges them on the reference Mac). At 100 and 1,000
+people everything is well within. At 10,000 people:
+
+| budget (proposed) | 10k here | |
+|---|---|---|
+| Save and load each within 1 s | 145 / 89 ms | within |
+| Peak memory within 2 GB | 347 MB | within |
+| Road-edit response P95 within 100 ms | 57 ms | within |
+| 60x keeps 99% of its pace | 99.7% | within |
+| 300x keeps 95% of its pace | 90.2% | over |
+| P95 frame under 33.3 ms at every speed (SYS-24) | 34.2 ms of simulation at 300x | over |
+| 1x never under 30 fps | 222 frames a day | over |
+| At least 60 game minutes a second flat out | 14 | over |
+| P95 busy second within 1 ms | 6.6 ms | over |
+
+On the G0 ladder (the same fixtures, ending in the same hashes) the reference Mac ran 2.3 to 3.2
+times as fast as this container (`evidence/bench_mac/ladder_g0.md` against
+`evidence/bench_cloud_container/ladder_runs.md`). At that ratio the 10k town would make about 30 to 45
+game minutes a second and its P95 busy second would be 2 to 3 ms: closer, not there (the frame figures
+do not scale so simply; G5 measures them). What would close it: the collision sweep and the crossing checks finding nearby vehicles from an
+index of who is on each road piece, rather than looking at every vehicle on the move, which is where
+the remaining time is; and a town layout with more than one road out (the jam is partly the test
+town's own). Both are G5 work.
 
 ## Limits
 
@@ -96,3 +164,8 @@ RESULTS
   Moving the simulation to its own thread (as SYS-24 suggests, "independent simulation backlog") would
   hide that; it is noted, not done.
 - **Budgets are proposals** for Kevin to agree at G2 review; none is a gate yet.
+- **A child treated at the scene walks on alone.** Found in the first 3k runs (now gone with the
+  crossing fix): a five-year-old, unhurt enough to be treated where they lay, carried on by themselves.
+  A child should be taken on by the crew or a parent sent for; left for the harm and emergency work.
+- **One test town shape.** A spine with side streets and one county road. Other shapes (a crossroads
+  town, several roads out, a high street of shops) will move the curve; G5 should measure two.

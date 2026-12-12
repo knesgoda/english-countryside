@@ -1,5 +1,29 @@
 # Status
 
+## Section 44: scaling curves across the Core reference sizes (T-15 G2; SYS-24): in review
+
+Design, sources, results, findings and limits: `docs/sections/t15_scale.md`.
+
+1. `ec_headless scale` lays out one region per size from a blank map (a town and a village with its
+   own council, a railway and bus stops, every new-game system on), fills its homes, and runs one
+   weekday five ways: timed with eight people watched, unwatched, profiled, saved at noon and loaded,
+   and with 20 road edits at 08:00. Sizes 100, 300, 1k, 3k and 10k; each in its own process.
+2. Results (cloud container, not the Mac): a weekday takes 2 ms at 100 people, 0.13 s at 1k, 2.0 s at
+   3k and 105 s at 10k (14 game minutes a second). 8 of 8 checks pass. At 10k saves (20 MB, 145 ms),
+   loads (89 ms), memory (347 MB), road edits (P95 57 ms) and 60x (99.7%) are within the proposed
+   budgets; 300x (90%), 1x frames, game minutes a second and the P95 busy second are over. Two thirds
+   of the 10k day is the collision sweep in the rush-hour jam on the town's one road out.
+3. Fixed on the way: cars gave way for ever to someone hurt in the road (gridlock); people crossing at
+   T-junctions walked slant through the junction where turning cars go (63 people hit in four days
+   at 3k, now none; a 57 MB save now 6 MB); slow searches over every vehicle, every incident and every
+   commuter's route home (taking a street away at 10k went from 0.44 s to 0.04 s).
+4. Budgets are proposals for the G2 review (SYS-24's list: game minutes a second, P95 busy second,
+   speed kept, P95 frame, peak memory, P95 road edit, save and load). G5 judges them on the Mac.
+5. Tests: `crates/sim/tests/scale.rs` 4, `crates/sim/src/scale_tests.rs` 6, a T-junction crossing
+   test in `crates/sim/tests/crossings.rs`; each fix checked to fail its test when undone. All 40
+   earlier reports rerun: every check passes; reports with people crossing at T-junctions moved
+   slightly. Suite 494 passed.
+
 ## Section 43: content packs and their checks (T-13; SYS-21, SYS-23): merged (PR #46, d3180ca)
 
 Design, sources, results and limits: `docs/sections/t13_packs.md`.
