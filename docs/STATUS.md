@@ -1,8 +1,10 @@
 # Status
 
-## Section 34: 999 calls, the county's ambulances and shared first responders (SYS-11 shared services; T-08 part 3): in review
+## Section 34: 999 calls, the county's ambulances and shared first responders (SYS-11 shared services; T-08 part 3): merged
 
-Design, sources, results and limits: `docs/sections/sys11_ambulance.md`.
+Merged as PR #37 (dd66fc9) after 2 Codex findings fixed (a worker taken ill at work is clocked off,
+and back on shift if treated there; someone taken ill at a bus stop, or walking away from one, leaves
+the queue). Design, sources, results and limits: `docs/sections/sys11_ambulance.md`.
 
 1. Villagers can be taken ill and call 999 (`SetMedical`, on in new games), at England's rate of
    ambulance incidents spread over the village's 28-day year: advice on the phone, or categories 1
