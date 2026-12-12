@@ -216,6 +216,9 @@ fn chunks(w: &World) -> Vec<(&'static str, String)> {
     if crate::medical::wanted(w) {
         out.push(("medical", crate::medical::save_chunk(w)));
     }
+    if crate::rail::wanted(w) {
+        out.push(("rail", crate::rail::save_chunk(w)));
+    }
     if crate::region::wanted(w) {
         out.push(("region", crate::region::save_chunk(w)));
     }
@@ -493,6 +496,10 @@ impl World {
             Some(body) => crate::medical::load_chunk(body)?,
             None => Default::default(),
         };
+        let rail = match bodies.get("rail") {
+            Some(body) => crate::rail::load_chunk(body)?,
+            None => Default::default(),
+        };
         let (partitions, district_checks) = match bodies.get("districts") {
             Some(body) => crate::partition::load_chunk(body)?,
             None => (Default::default(), vec![]),
@@ -555,6 +562,7 @@ impl World {
             shared,
             fires,
             medical,
+            rail,
             trace: Vec::new(),
             trace_enabled: false,
             rejected_motion: 0,
@@ -567,6 +575,7 @@ impl World {
             school_roll: None,
             jobs_at: Default::default(),
             bus_times: Default::default(),
+            rail_times: Default::default(),
         };
         if refresh {
             // Saves from before junction records: derive them from the graph.

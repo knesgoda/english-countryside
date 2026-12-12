@@ -358,7 +358,7 @@ impl World {
         if village {
             return true;
         }
-        if self.bus.enabled && self.stop_near(home).is_some() {
+        if self.transit_near(home) {
             return true;
         }
         match self.gateway_place() {
@@ -407,9 +407,7 @@ impl World {
         let cash = self.households[r.household.index()].cash_p;
         self.free_car_for(rid).is_some()
             || cash >= CAR_PRICE_P + CAR_BUFFER_P
-            || (self.bus.enabled
-                && cash >= 10 * self.bus.fare_p
-                && self.stop_near(r.home).is_some())
+            || self.transit_with_fares(r.home, cash)
     }
 
     /// With the regional economy on, an adult whose household has a car

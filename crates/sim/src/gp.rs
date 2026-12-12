@@ -280,6 +280,7 @@ fn watch(
         for r in &w.residents {
             let how = match r.state {
                 ResState::Riding { .. } => Some("by bus"),
+                ResState::Train { .. } => Some("by train"),
                 ResState::Driving(_) => Some("by car"),
                 _ => None,
             };
@@ -455,6 +456,7 @@ fn watch(
                     ResState::At(p) => format!("at {}", w.place(*p).name),
                     ResState::Walking(tr) => format!("walking to {}", w.place(tr.to).name),
                     ResState::Riding { .. } => "on the bus".into(),
+                    ResState::Train { .. } => "on the train".into(),
                     ResState::Driving(tr) => format!("driving to {}", w.place(tr.to).name),
                     ResState::WithCart { .. } => "with the handcart".into(),
                     ResState::Gone => "gone".into(),

@@ -47,6 +47,8 @@ pub mod partition;
 pub mod persist;
 pub mod playtest;
 pub mod police;
+pub mod rail;
+pub mod rail_report;
 pub mod region;
 pub mod regional;
 pub mod regional_report;

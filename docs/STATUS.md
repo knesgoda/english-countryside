@@ -1,8 +1,32 @@
 # Status
 
-## Section 34: 999 calls, the county's ambulances and shared first responders (SYS-11 shared services; T-08 part 3): in review
+## Section 35: a branch line and commuter trains between two villages (SYS-10 rail; T-06): in review
 
-Design, sources, results and limits: `docs/sections/sys11_ambulance.md`.
+PR #38; 3 Codex findings fixed (a section of line and a road touching end to end is a level crossing;
+the bus when someone can pay its fare and not the train's; people a full train leaves behind in the
+towns decide again at once). Design, sources, results and limits: `docs/sections/sys10_rail.md`.
+
+1. A railway (`BuildRailway`, Shift+R) is built a section at a time from the main line at the map's
+   edge. It goes over roads, paths and brooks on bridges (or they go over it), never on the level,
+   and never through a building or a field. The Department for Transport pays, not the parish.
+2. Stations (`ec.station`, named after their village) are served once the line passes the platform.
+   The train company then runs an hourly two-car train from the towns, 06:10 to 21:10 (Sundays 09:10
+   to 18:10), calling at each station out and back: 166 places, £5.09 a journey, children half.
+3. Villagers with no car going to the towns take the bus or the train, whichever is sooner; adults
+   on their own within the villages take it when it beats walking by five minutes. They wait in the
+   order they came, board while there is room, pay, ride and get off; a save aboard loads the same.
+4. 3.5% of trains are cancelled (ORR), known when they leave the towns; a train can be cancelled or
+   short-formed by command (`DisruptTrain`). Those left behind by a cancelled or full train decide
+   again from the platform: the next train, the bus, walking, or giving up after 75 minutes.
+5. Report 16 of 16 (`ec_headless rail`): the line and its refusals, an apprentice commuting from
+   Thornley, two neighbours to the towns, Brookside's commuters, two days, cancelled, full and
+   short trains, four natural weeks. 24 new tests.
+
+## Section 34: 999 calls, the county's ambulances and shared first responders (SYS-11 shared services; T-08 part 3): merged
+
+Merged as PR #37 (dd66fc9) after 2 Codex findings fixed (a worker taken ill at work is clocked off,
+and back on shift if treated there; someone taken ill at a bus stop, or walking away from one, leaves
+the queue). Design, sources, results and limits: `docs/sections/sys11_ambulance.md`.
 
 1. Villagers can be taken ill and call 999 (`SetMedical`, on in new games), at England's rate of
    ambulance incidents spread over the village's 28-day year: advice on the phone, or categories 1

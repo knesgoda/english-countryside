@@ -78,8 +78,10 @@ pub const SCHOOL_ROLL: u32 = 120;
 struct Tl {
     /// Their home: drives to and from the towns start or end there.
     home: PlaceId,
-    /// No car of their own: legs to and from the towns are by bus.
+    /// No car of their own: legs to and from the towns are by bus or train.
     rider: bool,
+    /// An adult: may take the train on their own within the villages.
+    adult: bool,
     at: PlaceId,
     t: Tick,
     legs: Vec<Activity>,
@@ -102,7 +104,7 @@ impl Tl {
         if self.rider && w.is_bus_leg(self.at, dest) {
             let dep = self.t.max(not_before);
             let (set, arr) = w
-                .bus_trip(self.at, dest, dep)
+                .transit_trip(self.at, dest, dep)
                 .unwrap_or((dep, dep + w.walk_est(self.at, dest)));
             self.legs.push(Activity {
                 depart_at: set,
@@ -113,6 +115,21 @@ impl Tl {
             self.at = dest;
             self.t = arr;
             return;
+        }
+        // Within the villages on their own: the train when it is quicker.
+        if self.adult && carry.is_empty() && crate::rail::village_train_purpose(purpose) {
+            let dep = self.t.max(not_before);
+            if let Some((set, arr)) = w.village_train(self.at, dest, dep) {
+                self.legs.push(Activity {
+                    depart_at: set,
+                    dest,
+                    purpose,
+                    carry,
+                });
+                self.at = dest;
+                self.t = arr;
+                return;
+            }
         }
         // The car is kept at home: a drive to or from the towns goes by way
         // of home, and the rest of the way is walked.
@@ -153,12 +170,21 @@ impl Tl {
             // The latest bus that gets there in time, if they can still
             // catch it; otherwise the next one.
             let set = w
-                .bus_trip_by(self.at, dest, by)
+                .transit_trip_by(self.at, dest, by)
                 .map(|x| x.0)
                 .filter(|s| *s >= self.t)
                 .unwrap_or(self.t);
             self.go(w, dest, purpose, set, carry);
             return;
+        }
+        if self.adult && carry.is_empty() && crate::rail::village_train_purpose(purpose) {
+            if let Some((set, _)) = w
+                .village_train_by(self.at, dest, by)
+                .filter(|x| x.0 >= self.t)
+            {
+                self.go(w, dest, purpose, set, carry);
+                return;
+            }
         }
         let est = w.trip_est(self.at, dest, self.home);
         self.go(w, dest, purpose, by.saturating_sub(est), carry);
@@ -290,7 +316,7 @@ impl World {
     pub fn reach_at(&self, a: PlaceId, b: PlaceId, home: PlaceId, rider: bool, dep: Tick) -> Tick {
         if rider && self.is_bus_leg(a, b) {
             return self
-                .bus_trip(a, b, dep)
+                .transit_trip(a, b, dep)
                 .map(|x| x.1)
                 .unwrap_or(Tick::MAX / 4);
         }
@@ -307,7 +333,7 @@ impl World {
         by: Tick,
     ) -> Option<Tick> {
         if rider && self.is_bus_leg(a, b) {
-            return self.bus_trip_by(a, b, by).map(|x| x.0);
+            return self.transit_trip_by(a, b, by).map(|x| x.0);
         }
         Some(by.saturating_sub(self.trip_est(a, b, home)))
     }
@@ -345,6 +371,7 @@ impl World {
             ResState::WithCart { from, .. } => (*from, self.tick + 30 * MIN),
             ResState::Gone => (r.home, self.tick),
             ResState::Riding { bus, to, .. } => (*to, self.ride_due(*bus, *to)),
+            ResState::Train { run, to, .. } => (*to, self.train_due(*run, *to)),
             ResState::Care { .. } | ResState::Patient { .. } => (r.home, self.tick + TICKS_PER_DAY),
             // Out with the fire engine: back at the station within the hour
             // or so (they plan again when they are).
@@ -865,6 +892,7 @@ impl World {
                 (j.holder == Some(*m)
                     && j.works_on(wd)
                     && !self.bus.is_off_work(*m, day)
+                    && !self.rail_off_work(*m, day)
                     && !self.shut_for_repairs(j.place))
                 .then(|| (*m, (j.place, tod(j.start_tod), tod(j.end_tod))))
             })
@@ -1361,6 +1389,7 @@ impl World {
             let mut tl = Tl {
                 home: r.home,
                 rider: rider(&m) || (self.is_region(at) && self.rides_bus(m)),
+                adult: is_adult(r.age),
                 at,
                 t: t0.max(now),
                 legs: vec![],
@@ -1848,7 +1877,10 @@ impl World {
             }
             steps.sort_by_key(|s| s.at);
             let walking = self.resident(m).state.trip().is_some()
-                || matches!(self.resident(m).state, ResState::Riding { .. });
+                || matches!(
+                    self.resident(m).state,
+                    ResState::Riding { .. } | ResState::Train { .. }
+                );
             let tick = self.tick;
             let r = &mut self.residents[m.index()];
             let mut plan = legs;
@@ -1865,6 +1897,9 @@ impl World {
                         },
                     );
                 } else if let ResState::Riding {
+                    to, since, purpose, ..
+                }
+                | ResState::Train {
                     to, since, purpose, ..
                 } = r.state
                 {

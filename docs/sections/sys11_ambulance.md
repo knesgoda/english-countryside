@@ -9,7 +9,7 @@ first responder scheme and share it with another council. A road closure is answ
 as for fire: a volunteer on foot gets there first, and the ambulance waits at the edge of the
 village until a way opens.
 
-Status: in review. Evidence: `evidence/sys11_ambulance/medical_report.md` (11 of 11),
+Status: merged as PR #37 (dd66fc9) after 2 Codex findings fixed. Evidence: `evidence/sys11_ambulance/medical_report.md` (11 of 11),
 `evidence/sys11_ambulance/cut_off_patient.png` (Joan Nettleton in Netherby with both ways in shut:
 a volunteer with her, the ambulance held on the county road) and
 `evidence/sys11_ambulance/village_panel.png` (the village panel's calls and the scheme: its

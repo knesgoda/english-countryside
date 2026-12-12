@@ -111,6 +111,10 @@ fn where_now(w: &World, r: ResidentId, t: Tick, cell_mm: i64) -> (u32, Option<Po
             Some(p) => on_map(p),
             None => (REGION, None),
         },
+        ResState::Train { run, .. } => match w.train_pos_at(*run, t) {
+            Some(p) => on_map(p),
+            None => (REGION, None),
+        },
         ResState::Driving(_) => match w.drive_pos(r, t) {
             (p, true) => on_map(p),
             _ => (REGION, None),
@@ -130,6 +134,7 @@ fn state_word(s: &ResState) -> &'static str {
         ResState::WithCart { .. } => "with the handcart",
         ResState::Driving(_) => "driving",
         ResState::Riding { .. } => "on the bus",
+        ResState::Train { .. } => "on the train",
         ResState::Care { .. } => "in an ambulance or hospital",
         ResState::Crew { .. } => "out with the fire engine",
         ResState::Patient { .. } => "in the ambulance service's care",

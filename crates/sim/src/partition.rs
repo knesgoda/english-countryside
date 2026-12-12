@@ -197,6 +197,10 @@ impl World {
                 Some(p) => Whereabouts::Map(p),
                 None => Whereabouts::Region,
             },
+            ResState::Train { run, .. } => match self.train_pos_at(*run, t) {
+                Some(p) => Whereabouts::Map(p),
+                None => Whereabouts::Region,
+            },
             ResState::Care { .. } => match self.care_pos_at(r, t) {
                 Some(p) => Whereabouts::Map(p),
                 None => Whereabouts::Region,
@@ -233,6 +237,7 @@ impl World {
             ResState::WithCart { .. } => crate::logistics::CART_MM_PER_TICK,
             ResState::Driving(_) => crate::transport::CAR_MM_PER_TICK,
             ResState::Riding { .. } => crate::bus::BUS_MM_PER_TICK,
+            ResState::Train { .. } => crate::rail::LINE_MM_PER_TICK,
             ResState::Care { .. } | ResState::Crew { .. } | ResState::Patient { .. } => {
                 crate::transport::CAR_MM_PER_TICK
             }
@@ -248,6 +253,7 @@ impl World {
             // On the bus the bus may leave the map or come back at any
             // stop: look every second (few people are on a bus at once).
             (ResState::Riding { .. }, _)
+            | (ResState::Train { .. }, _)
             | (ResState::Care { .. }, _)
             | (ResState::Crew { .. }, _)
             | (ResState::Patient { .. }, _) => t + 1,
@@ -360,6 +366,7 @@ impl World {
             ResState::WithCart { .. } => How::Cart,
             ResState::Driving(_) => How::Car,
             ResState::Riding { .. }
+            | ResState::Train { .. }
             | ResState::Care { .. }
             | ResState::Crew { .. }
             | ResState::Patient { .. } => How::Bus,

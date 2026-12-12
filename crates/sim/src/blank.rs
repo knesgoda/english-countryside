@@ -73,6 +73,7 @@ impl World {
             shared: Default::default(),
             fires: Default::default(),
             medical: Default::default(),
+            rail: Default::default(),
             trace: vec![],
             trace_enabled: false,
             rejected_motion: 0,
@@ -85,6 +86,7 @@ impl World {
             school_roll: None,
             jobs_at: Default::default(),
             bus_times: Default::default(),
+            rail_times: Default::default(),
         }
     }
 

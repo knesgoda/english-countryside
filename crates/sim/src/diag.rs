@@ -249,6 +249,7 @@ impl World {
             ResState::Gone => self.graph.node(self.place(self.resident(r).home).node).pos,
             ResState::Driving(_) => self.drive_pos(r, tick).0,
             ResState::Riding { bus, .. } => self.rider_pos_at(*bus, tick),
+            ResState::Train { run, .. } => self.train_rider_pos_at(*run, tick),
             // In an ambulance, or (in hospital in the towns) at the edge of
             // the map where the road goes to the towns.
             ResState::Care { .. } => self.care_pos_at(r, tick).unwrap_or_else(|| {
@@ -626,6 +627,18 @@ impl World {
                                 && matches!(&a.state, ResState::Walking(x) if x.depart == t.depart && x.to == t.to)
                         })
                 }
+                // On the train with one of their family.
+                ResState::Train { run, .. } => {
+                    let hh = &self.households[c.household.index()];
+                    hh.members
+                        .iter()
+                        .chain(c.kin.iter().map(|k| &k.who))
+                        .any(|a| {
+                            let a = self.resident(*a);
+                            is_adult(a.age)
+                                && matches!(&a.state, ResState::Train { run: b, .. } if b == run)
+                        })
+                }
                 // On the bus with one of their family.
                 ResState::Riding { bus, .. } => {
                     let hh = &self.households[c.household.index()];
@@ -719,13 +732,17 @@ impl World {
                 if self.is_regional_job(j)
                     && r.state != ResState::Gone
                     && self.commuter_car(r.id).is_none()
-                    && !(self.bus.enabled && self.stop_near(r.home).is_some())
+                    && !self.transit_near(r.home)
                 {
-                    v.push(format!("{} works in the region with no car or bus", r.id));
+                    v.push(format!(
+                        "{} works in the region with no car, bus or train",
+                        r.id
+                    ));
                 }
             }
         }
         v.extend(self.bus_violations());
+        v.extend(self.rail_violations());
         v.extend(self.traffic_violations());
         v.extend(self.walker_violations());
         v

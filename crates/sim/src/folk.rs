@@ -125,6 +125,7 @@ impl World {
             ResState::Walking(_)
             | ResState::Driving(_)
             | ResState::Riding { .. }
+            | ResState::Train { .. }
             | ResState::Care { .. }
             | ResState::Crew { .. }
             | ResState::Patient { .. }
@@ -211,9 +212,29 @@ impl World {
             }
             return;
         }
-        // Without a car of their own, trips to and from the towns are by bus.
+        // Without a car of their own, trips to and from the towns are by bus
+        // or train, whichever gets them there first (Section 35); from a
+        // bus stop, the bus; the bus too if they can pay its fare and not
+        // the train's.
         if self.is_bus_leg(here, act.dest) && self.rides_bus(rid) {
-            self.bus_depart(rid, here, &act);
+            let train = self.rail.running
+                && !(self.bus.enabled && self.place(here).kind == PlaceKind::BusStop)
+                && self.rail_beats_bus(here, act.dest, self.tick)
+                && (self.can_pay_train(rid, &act.carry)
+                    || !self.bus_they_can_pay(rid, here, act.dest));
+            if train {
+                self.rail_depart(rid, here, &act);
+            } else {
+                self.bus_depart(rid, here, &act);
+            }
+            return;
+        }
+        // Within the villages, on their own, by train when it is quicker.
+        if self
+            .takes_village_train(rid, here, &act, self.tick)
+            .is_some()
+        {
+            self.rail_depart(rid, here, &act);
             return;
         }
         self.leave_queue(rid);
@@ -445,14 +466,17 @@ impl World {
             *trip.route.nodes.last().unwrap(),
             self.places[trip.to.index()].node
         );
-        // On the way to the bus: wait at the stop.
-        if self.bus.enabled && self.place(trip.to).kind == PlaceKind::BusStop {
+        // On the way to the bus or the train: wait at the stop or on the
+        // platform.
+        let kind = self.place(trip.to).kind;
+        if (self.bus.enabled && kind == PlaceKind::BusStop)
+            || (self.rail.running && kind == PlaceKind::Station)
+        {
             let r = &self.residents[rid.index()];
             let (gen, idx) = (r.plan_gen, r.plan_idx);
-            let onward = r
-                .plan
-                .get(idx as usize)
-                .is_some_and(|a| a.dest != trip.to && self.is_region(a.dest));
+            let onward = r.plan.get(idx as usize).is_some_and(|a| {
+                a.dest != trip.to && (kind == PlaceKind::Station || self.is_region(a.dest))
+            });
             if onward {
                 self.residents[rid.index()].state = ResState::At(trip.to);
                 self.part_touch(rid);

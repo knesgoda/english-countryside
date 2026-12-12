@@ -167,19 +167,26 @@ impl World {
             .map(|(t, s)| (s, t))
     }
 
-    /// Does a leg between these places go by bus for someone without a car?
+    /// Does a leg between these places go by bus or train for someone
+    /// without a car?
     pub fn is_bus_leg(&self, a: PlaceId, b: PlaceId) -> bool {
-        self.bus.enabled && self.is_region(a) != self.is_region(b)
+        (self.bus.enabled || self.rail.running) && self.is_region(a) != self.is_region(b)
     }
 
-    /// Does `rid` take the bus to and from the towns (no car of their own)?
+    /// Does `rid` take the bus or the train to and from the towns (no car of
+    /// their own)?
     pub fn rides_bus(&self, rid: ResidentId) -> bool {
-        self.bus.enabled && self.commuter_car(rid).is_none() && !self.own_car_to_hand(rid)
+        (self.bus.enabled || self.rail.running)
+            && self.commuter_car(rid).is_none()
+            && !self.own_car_to_hand(rid)
     }
 
     /// By bus from `a` to `b` setting off no earlier than `dep`: when to set
     /// off, and when they get there. One of the two is the towns.
-    pub fn bus_trip(&self, a: PlaceId, b: PlaceId, dep: Tick) -> Option<(Tick, Tick)> {
+    pub fn bus_only_trip(&self, a: PlaceId, b: PlaceId, dep: Tick) -> Option<(Tick, Tick)> {
+        if !self.bus.enabled {
+            return None;
+        }
         let times = self.bus_times();
         if self.is_region(b) {
             let (stop, walk) = self.stop_near(a)?;
@@ -197,7 +204,10 @@ impl World {
 
     /// The latest bus from `a` to `b` that gets there by `by`: when to set
     /// off, and when they get there.
-    pub fn bus_trip_by(&self, a: PlaceId, b: PlaceId, by: Tick) -> Option<(Tick, Tick)> {
+    pub fn bus_only_trip_by(&self, a: PlaceId, b: PlaceId, by: Tick) -> Option<(Tick, Tick)> {
+        if !self.bus.enabled {
+            return None;
+        }
         let times = self.bus_times();
         let from = by.saturating_sub(LOOKAHEAD_DAYS * TICKS_PER_DAY / 2);
         let deps = self.bus_departures(from);
@@ -923,7 +933,14 @@ impl World {
         }
     }
 
+    /// `rid` stops waiting for a bus or a train.
     pub(crate) fn leave_queue(&mut self, rid: ResidentId) {
+        self.leave_bus_queue(rid);
+        self.leave_rail_queue(rid);
+    }
+
+    /// `rid` stops waiting for a bus.
+    pub(crate) fn leave_bus_queue(&mut self, rid: ResidentId) {
         if self.bus.enabled {
             self.bus.waiting.retain(|w| w.who != rid);
         }

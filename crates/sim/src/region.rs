@@ -130,7 +130,7 @@ pub(crate) fn wanted(w: &World) -> bool {
     w.region != Region::default()
 }
 
-fn nearest(villages: &[Village], p: PosMm) -> VillageId {
+pub(crate) fn nearest(villages: &[Village], p: PosMm) -> VillageId {
     villages
         .iter()
         .min_by_key(|v| (flat_dist(v.centre, p), v.id))
