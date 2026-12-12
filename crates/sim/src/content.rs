@@ -663,6 +663,11 @@ pub fn catalogue() -> Vec<BuildingDef> {
 /// rate, a teacher's salary spread over the hours in school, and a salaried
 /// GP's.
 pub fn wage_rate_p(title: &str) -> i64 {
+    // Work in the towns under tenure (Section 39): each trade's tenth of
+    // the pay spread.
+    if let Some(p) = crate::tenure::trade_rate_p(title) {
+        return p;
+    }
     match title {
         "Apprentice joiner" => 800,
         "GP" => 4_500,

@@ -304,6 +304,10 @@ pub fn run(out_dir: PathBuf, start: Start) {
         // and the county pay toward school places, flood defences, flood
         // guards and bus shelters, with conditions.
         let _ = w.submit(Command::SetGrants { on: true });
+        // Who owns the homes (GP-044 part 1, Section 39): homes are bought
+        // with mortgages, let by landlords, or let by the council to those
+        // the market prices out; the towns pay what jobs pay.
+        let _ = w.submit(Command::SetTenure { on: true });
         // Heritage part 2 (G1 decision 1): a calendar. The village starts
         // in 2026 (or `--year 1995`; before 2016 needs `--relaxed`, a
         // creative choice), and prices read in the money of the year.
@@ -1303,7 +1307,17 @@ fn defence_keys(keys: &ButtonInput<KeyCode>, v: &mut Village) {
         }
     }
     if keys.just_pressed(KeyCode::KeyU) {
+        let shift = keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight);
         match v.inspect {
+            // Shift+U: the council buys the building's empty homes to let
+            // at social rent (Section 39).
+            Inspect::Building(b) if shift => {
+                let r = v.w.submit(Command::BuyCouncilHomes {
+                    building: BuildingId(b),
+                });
+                let m = r.unwrap_or_else(|e| format!("No council homes: {e}"));
+                v.msg(m);
+            }
             Inspect::Building(b) => {
                 let r = v.w.submit(Command::FitFloodGuards {
                     building: BuildingId(b),
@@ -1311,6 +1325,9 @@ fn defence_keys(keys: &ButtonInput<KeyCode>, v: &mut Village) {
                 let m = r.unwrap_or_else(|e| format!("No flood guards: {e}"));
                 v.msg(m);
             }
+            _ if shift => v.msg(
+                "Click a building first, then Shift+U to buy its empty homes as council homes",
+            ),
             _ => v.msg("Click a building first, then U to fit it with flood guards"),
         }
     }
@@ -3772,6 +3789,6 @@ fn ui(
         t.0 = s;
     }
     if let Ok(mut t) = help.single_mut() {
-        t.0 = "BUILD A VILLAGE\nR road tool (again: street,\n  footpath, service lane)\nC curved road on/off\nV bridge on/off\nShift+R railway: click where the\n  line goes next (C curve, V bridge)\nB building tool (again: next type)\nX turn building   Esc/right-click stop\nBackspace bulldozer (remove a road)\nH field: click its corners near a\n  farmyard, Enter to finish\nField: G grass/arable, K buy ewes,\n  M move the flock there\nJ flood wall (again: bank): click\n  its line, Enter; [ ] lower/raise\nU flood guards on the building\nN newcomers welcome / closed\nClick (no tool) inspect a building,\n  person, handcart or junction\nP people in a building / family\nF follow the person or handcart\nI the delivery for a shop or yard\nJunction: Tab arm, G sign,\n  Z crossing, T automatic,\n  L lights, K plan, M turn,\n  Y ban/allow turn\nO sky preview (look only)\nShift+O hold the weather / let go\nF6 grit the road you point at\n  (again: take it off the route)\nF7 found a new village here, with\n  its own council (Shift: looked\n  after by the first village's)\nF8 on a school: share 10 places\n  with the other village; again:\n  propose 30 more (Shift+F8 its\n  council agrees, Ctrl+F8 declines)\nF8 on a fire station: cover the\n  other village (it pays 40%);\n  again: stop\nF11 first responders for the\n  village you point at (again:\n  wind up); Shift+F11 they cover\n  the other village (it pays 40%)\nSpace pause   1-4 speed\nWASD pan  Q/E rotate  wheel zoom\nF5 save   F9 load\n\nHow it works: the white ball in the\neast is the road to the region. New\nhouseholds arrive there on their\nown, on foot or in their own cars,\nfor an empty home they can reach.\nFront doors need a street within\n25 m. A shop's goods-in (orange)\nneeds a cart way behind it. A\nparish church holds the funerals;\nclick it to see its churchyard.".into();
+        t.0 = "BUILD A VILLAGE\nR road tool (again: street,\n  footpath, service lane)\nC curved road on/off\nV bridge on/off\nShift+R railway: click where the\n  line goes next (C curve, V bridge)\nB building tool (again: next type)\nX turn building   Esc/right-click stop\nBackspace bulldozer (remove a road)\nH field: click its corners near a\n  farmyard, Enter to finish\nField: G grass/arable, K buy ewes,\n  M move the flock there\nJ flood wall (again: bank): click\n  its line, Enter; [ ] lower/raise\nU flood guards on the building\nShift+U the council buys its\n  empty homes for social rent\nN newcomers welcome / closed\nClick (no tool) inspect a building,\n  person, handcart or junction\nP people in a building / family\nF follow the person or handcart\nI the delivery for a shop or yard\nJunction: Tab arm, G sign,\n  Z crossing, T automatic,\n  L lights, K plan, M turn,\n  Y ban/allow turn\nO sky preview (look only)\nShift+O hold the weather / let go\nF6 grit the road you point at\n  (again: take it off the route)\nF7 found a new village here, with\n  its own council (Shift: looked\n  after by the first village's)\nF8 on a school: share 10 places\n  with the other village; again:\n  propose 30 more (Shift+F8 its\n  council agrees, Ctrl+F8 declines)\nF8 on a fire station: cover the\n  other village (it pays 40%);\n  again: stop\nF11 first responders for the\n  village you point at (again:\n  wind up); Shift+F11 they cover\n  the other village (it pays 40%)\nSpace pause   1-4 speed\nWASD pan  Q/E rotate  wheel zoom\nF5 save   F9 load\n\nHow it works: the white ball in the\neast is the road to the region. New\nhouseholds arrive there on their\nown, on foot or in their own cars,\nfor an empty home they can reach.\nFront doors need a street within\n25 m. A shop's goods-in (orange)\nneeds a cart way behind it. A\nparish church holds the funerals;\nclick it to see its churchyard.".into();
     }
 }

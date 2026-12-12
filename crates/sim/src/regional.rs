@@ -369,14 +369,19 @@ impl World {
 
     /// Savings and cars for an arriving household (the `n`th arrival).
     /// Cars only where a car can reach the home.
-    pub(crate) fn regional_means(&mut self, n: u64, home: PlaceId, ages: &[u32]) -> (i64, usize) {
-        let mut rng = SimRng::stream(self.seed, "arrival_means", n);
+    /// (The `n`th arrival draws from stream "arrival_means" `n`.)
+    pub(crate) fn regional_means_from(
+        &mut self,
+        rng: &mut SimRng,
+        home: PlaceId,
+        ages: &[u32],
+    ) -> (i64, usize) {
         let retired = ages
             .iter()
             .filter(|a| is_adult(**a))
             .all(|a| is_retired(*a));
-        let savings = draw_savings(&mut rng, retired);
-        let want = draw_cars(&mut rng);
+        let savings = draw_savings(rng, retired);
+        let want = draw_cars(rng);
         let adults = ages.iter().filter(|a| is_adult(**a)).count();
         let young = ages.iter().any(|a| needs_escort(*a));
         // Someone walks in with young children.

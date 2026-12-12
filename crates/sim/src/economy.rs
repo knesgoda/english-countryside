@@ -1327,25 +1327,41 @@ impl World {
             if self.place(home).kind != PlaceKind::Home || self.households[i].members.is_empty() {
                 continue;
             }
-            let rent = content::rent_p(self.dwelling_capacity(home));
+            // Rent to the council, or (with tenure, Section 39) rent to a
+            // landlord or a mortgage payment.
+            let (rent, to, why) = self.housing_due(h);
             let hh = Account::Household(h);
             let council = self.council_of_place(home);
+            let to_council = to == council;
             // A week of food is kept back: rent never takes the meals.
             let food = self.week_of_food_at(h, food_price);
             let mut spare = (self.households[i].cash_p - food).max(0);
-            let r = self.move_money(hh, council, rent.min(spare), "rent", None);
+            let r = if rent > 0 {
+                self.move_money(hh, to, rent.min(spare), why, None)
+            } else {
+                0
+            };
             spare -= r;
             let t = self.move_money(hh, council, COUNCIL_TAX_P.min(spare), "council tax", None);
             spare -= t;
+            // A market home's missed payments are made up first.
+            let made_up = if to_council {
+                0
+            } else {
+                self.tenure_paid(h, rent, r, spare)
+            };
+            spare -= made_up;
             // Arrears back to whichever council they are owed to.
             let back = self.pay_arrears(h, hh, spare, "rent arrears");
-            let short = rent - r + COUNCIL_TAX_P - t;
+            let short = if to_council { rent - r } else { 0 } + COUNCIL_TAX_P - t;
             let p = self.book_mut(council);
-            p.rent_p += r;
+            if to_council {
+                p.rent_p += r;
+            }
             p.council_tax_p += t;
             p.arrears_p += short;
             let bg = self.budget_mut(h);
-            bg.week.rent_p += r + back;
+            bg.week.rent_p += r + back + made_up;
             bg.week.council_tax_p += t;
             bg.arrears_p += short;
         }
@@ -1452,7 +1468,7 @@ impl World {
     fn essentials_at(&self, h: HouseholdId, food_price: i64) -> i64 {
         let hh = &self.households[h.index()];
         let rent = if self.place(hh.home).kind == PlaceKind::Home {
-            content::rent_p(self.dwelling_capacity(hh.home)) + COUNCIL_TAX_P
+            self.housing_due(h).0 + COUNCIL_TAX_P
         } else {
             0
         };
@@ -1700,6 +1716,7 @@ impl World {
             out.push("First payday is Friday at 18:00".into());
         }
         out.extend(self.works_lines());
+        out.extend(self.tenure_lines());
         out
     }
 
@@ -1713,13 +1730,14 @@ impl World {
         if self.finance.paydays > 0 {
             let w = &b.last_week;
             out.push(format!(
-                "Last week: income {} (wages {}, pension {}, business {}, state support {}), spent {} (rent {}, council tax {}, food {}, pub {}){}",
+                "Last week: income {} (wages {}, pension {}, business {}, state support {}), spent {} ({} {}, council tax {}, food {}, pub {}){}",
                 self.money_of_day(w.income_p()),
                 self.money_of_day(w.wages_p),
                 self.money_of_day(w.pension_p),
                 self.money_of_day(w.drawings_p),
                 self.money_of_day(w.support_p),
                 self.money_of_day(w.spent_p()),
+                if self.tenure.on { "housing" } else { "rent" },
                 self.money_of_day(w.rent_p),
                 self.money_of_day(w.council_tax_p),
                 self.money_of_day(w.food_p),
@@ -1760,6 +1778,7 @@ impl World {
                 )
             });
         }
+        out.extend(self.tenure_line(h));
         out
     }
 }

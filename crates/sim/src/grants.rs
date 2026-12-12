@@ -79,12 +79,15 @@ pub enum Scheme {
     FloodDefence,
     FloodResilience,
     BusShelter,
+    /// Homes England, for homes a council lets at social rent (Section 39).
+    SocialRent,
 }
 persist_unit_enum!(Scheme {
     SchoolPlaces = 0,
     FloodDefence = 1,
     FloodResilience = 2,
-    BusShelter = 3
+    BusShelter = 3,
+    SocialRent = 4
 });
 
 impl Scheme {
@@ -94,6 +97,7 @@ impl Scheme {
             Scheme::SchoolPlaces => "the Department for Education",
             Scheme::FloodDefence | Scheme::FloodResilience => "Defra",
             Scheme::BusShelter => "the county",
+            Scheme::SocialRent => "Homes England",
         }
     }
 
@@ -103,6 +107,7 @@ impl Scheme {
             Scheme::FloodDefence => "flood defence grant",
             Scheme::FloodResilience => "property flood resilience grant",
             Scheme::BusShelter => "bus shelter grant",
+            Scheme::SocialRent => "social rent grant",
         }
     }
 
@@ -113,6 +118,7 @@ impl Scheme {
             Scheme::FloodDefence => 50,
             Scheme::FloodResilience => 20,
             Scheme::BusShelter => 15,
+            Scheme::SocialRent => 30,
         }
     }
 }
@@ -364,6 +370,19 @@ impl World {
                     q.p,
                     building.index() as u32,
                     "its ground floor is at risk of flooding".to_string(),
+                )
+            }
+            Command::BuyCouncilHomes { building } => {
+                let n = self.council_can_buy(*building).ok()?.len() as i64;
+                (
+                    Scheme::SocialRent,
+                    n * crate::tenure::SOCIAL_RENT_GRANT_P,
+                    building.index() as u32,
+                    format!(
+                        "{n} home{} let at social rent, {} each",
+                        if n == 1 { "" } else { "s" },
+                        self.pounds_of_day(crate::tenure::SOCIAL_RENT_GRANT_P)
+                    ),
                 )
             }
             _ => return None,

@@ -227,16 +227,21 @@ impl World {
             None
         };
         let region = self.region_place()?;
-        let job = match self
-            .transport
-            .posts
-            .iter()
-            .copied()
-            .find(|j| self.jobs[j.index()].holder.is_none())
-        {
+        // Under tenure (Section 39) the towns pay what jobs pay: the post is
+        // in the trade of the villager's tenth of the pay spread.
+        let trade = if self.tenure.on {
+            Some(self.towns_trade(rid))
+        } else {
+            None
+        };
+        let job = match self.transport.posts.iter().copied().find(|j| {
+            self.jobs[j.index()].holder.is_none()
+                && trade.is_none_or(|t| self.jobs[j.index()].title == t.0)
+        }) {
             Some(j) => j,
             None => {
-                let (title, s, e, days) = POSTS[self.transport.posts.len() % POSTS.len()];
+                let (title, s, e, days) =
+                    trade.unwrap_or(POSTS[self.transport.posts.len() % POSTS.len()]);
                 let id = JobId(self.jobs.len() as u32);
                 self.jobs.push(Job {
                     id,

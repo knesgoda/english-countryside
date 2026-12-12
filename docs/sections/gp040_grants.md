@@ -5,7 +5,7 @@ environment with tracked conditions and transfers." It also answers the G2 balan
 by Section 24: in Management a new school took a parish decades of its surplus, because nothing
 but the parish's own account paid for it.
 
-Status: in review. Evidence: `evidence/gp040_grants/grants_report.md` (13 of 13). Tests:
+Status: merged as PR #41 (72b333f); Codex had no findings. Evidence: `evidence/gp040_grants/grants_report.md` (13 of 13). Tests:
 `crates/sim/tests/grants.rs` (9, each checked to fail with its rule taken out). Run it:
 `cargo run --release -p ec_headless -- grants`.
 
