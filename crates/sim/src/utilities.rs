@@ -1278,7 +1278,7 @@ impl World {
 
     /// The county supply's rating (kW).
     pub fn power_rating_kw(&self) -> i64 {
-        self.utilities.supply.feeders.max(1) as i64 * FEEDER_KW
+        self.utilities.supply.feeders as i64 * FEEDER_KW
     }
 
     /// Nightly: note the peak, and reinforce the supply when demand nears

@@ -205,6 +205,9 @@ pub fn follow(mut p: Paired, u: Utility, t: Tick, shut_road_hours: u32) -> (Foll
             .filter(|x| w.supply_off(x.id, u) && fl.cut.binary_search(&x.id).is_err())
             .count();
         f.off_elsewhere = f.off_elsewhere.max(off);
+        if f.waited.is_empty() && !fl.waiting.is_empty() {
+            f.waited = fl.waiting.clone();
+        }
         if fl.stage == crate::utilities::Stage::OnSite && f.repair_label.is_empty() {
             // The street is shut while it is dug up: by the crew's own
             // works, or under works already closing it.
@@ -265,7 +268,6 @@ pub fn follow(mut p: Paired, u: Utility, t: Tick, shut_road_hours: u32) -> (Foll
             }
         }
     }
-    f.waited = w.utilities.faults[id as usize].waiting.clone();
     f.hash = w.state_hash();
     (f, p.w)
 }
@@ -460,6 +462,8 @@ pub struct Week {
     pub owed_p: i64,
     pub off_for_debt: usize,
     pub by_size: Vec<(usize, i64)>,
+    /// Households sent a bill this week.
+    pub billed_households: usize,
 }
 
 pub fn week_of_bills(p: &Paired) -> Week {
@@ -493,6 +497,7 @@ pub fn week_of_bills(p: &Paired) -> Week {
             .filter(|b| ALL.iter().any(|u| w.supply_off(b.id, *u)))
             .count(),
         by_size,
+        billed_households: w.utilities.bills.iter().filter(|b| b.billed_p > 0).count(),
     }
 }
 
@@ -835,12 +840,13 @@ pub fn checks(r: &UtilReport) -> Vec<Check> {
     let s = &r.shut_road;
     c.push(check(
         "With the county road shut the crew waits at the boundary saying why, and comes when it opens",
-        s.waited.is_empty()
+        !s.waited.is_empty()
             && s.on_site >= s.broke + 24 * HOUR
             && s.fixed > s.on_site,
         format!(
-            "at the boundary {}; on site {}; mended {} after {} h",
+            "at the boundary {} (\"{}\"); on site {}; mended {} after {} h",
             fmt_tick(s.at_boundary),
+            s.waited,
             fmt_tick(s.on_site),
             fmt_tick(s.fixed),
             (s.fixed - s.broke) / HOUR
@@ -889,7 +895,11 @@ pub fn checks(r: &UtilReport) -> Vec<Check> {
     let wk = &r.week;
     c.push(check(
         "A week's bills: every household billed, what is paid is in the books, what is not is owed, and nobody is cut off for it",
-        wk.billed_p > 0 && wk.paid_p == wk.ledger_p && wk.billed_p >= wk.paid_p && wk.off_for_debt == 0,
+        wk.billed_p > 0
+            && wk.billed_households == wk.households
+            && wk.paid_p == wk.ledger_p
+            && wk.billed_p == wk.paid_p + wk.owed_p
+            && wk.off_for_debt == 0,
         format!(
             "{} households; billed {}, paid {} (books {}), {} owe {}; by size {}; buildings without a supply: {}",
             wk.households,
