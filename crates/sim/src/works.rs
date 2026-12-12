@@ -208,6 +208,8 @@ pub struct Quote {
     pub crossing: Option<(CrossingId, u32)>,
     /// The council that pays: the one for the village where it is built.
     pub payer: Account,
+    /// A government grant toward it (GP-040), in Management.
+    pub grant: Option<crate::grants::GrantOffer>,
 }
 
 pub(crate) fn save_chunk(w: &World) -> String {
@@ -391,6 +393,12 @@ impl World {
     /// The price of a command, if it is public works and works are on.
     /// None for anything free (or a command that will fail anyway).
     pub fn works_quote(&self, c: &Command) -> Option<Quote> {
+        let mut q = self.works_quote_base(c)?;
+        q.grant = self.grant_offer(c, &q);
+        Some(q)
+    }
+
+    fn works_quote_base(&self, c: &Command) -> Option<Quote> {
         if self.works.mode == WorksMode::Off {
             return None;
         }
@@ -415,6 +423,7 @@ impl World {
                     lights: None,
                     crossing: None,
                     payer: self.council_at(mid),
+                    grant: None,
                 })
             }
             Command::PlaceBuilding { def, front, rot } => {
@@ -428,6 +437,7 @@ impl World {
                     lights: None,
                     crossing: None,
                     payer: self.council_at(mid),
+                    grant: None,
                 })
             }
             Command::SetCrossing { crossing, kind } => {
@@ -457,6 +467,7 @@ impl World {
                     lights: None,
                     crossing: Some((*crossing, bit)),
                     payer: self.council_at_junction(x.junction),
+                    grant: None,
                 })
             }
             Command::BuildFloodDefence {
@@ -471,6 +482,7 @@ impl World {
                     lights: None,
                     crossing: None,
                     payer: self.council_at(points[0]),
+                    grant: None,
                 })
             }
             Command::FitFloodGuards { building } => {
@@ -485,6 +497,7 @@ impl World {
                     lights: None,
                     crossing: None,
                     payer: self.council_of_building(*building),
+                    grant: None,
                 })
             }
             Command::SetJunctionLights { junction, on: true } => {
@@ -502,6 +515,7 @@ impl World {
                     lights: Some(*junction),
                     crossing: None,
                     payer: self.council_at_junction(*junction),
+                    grant: None,
                 })
             }
             _ => None,
@@ -528,13 +542,31 @@ impl World {
         }
     }
 
-    /// "would cost £X" for a preview, saying who pays.
-    pub fn works_price_note(&self, p: i64, payer: Account) -> String {
-        match self.works.mode {
-            WorksMode::Creative => {
+    /// "would cost £X" for a preview, saying who pays (and any grant).
+    pub fn works_price_note(
+        &self,
+        p: i64,
+        payer: Account,
+        grant: Option<&crate::grants::GrantOffer>,
+    ) -> String {
+        match (self.works.mode, grant) {
+            (WorksMode::Creative, _) => {
                 format!(
                     "would cost {}, paid by the Creative subsidy",
                     self.pounds_of_day(p)
+                )
+            }
+            (_, Some(g)) => {
+                let who = self.council_label(payer);
+                format!(
+                    "would cost {}, less a {} of {} from {} ({}): {who} pays {} and has {}",
+                    self.pounds_of_day(p),
+                    g.scheme.label(),
+                    self.pounds_of_day(g.p),
+                    g.scheme.funder(),
+                    g.why,
+                    self.pounds_of_day(p - g.p),
+                    self.pounds_of_day(self.balance(payer))
                 )
             }
             _ => format!(
@@ -574,14 +606,26 @@ impl World {
     pub(crate) fn works_refusal(&self, q: &Option<Quote>) -> Option<String> {
         let q = q.as_ref()?;
         let has = self.balance(q.payer);
-        (self.works.mode == WorksMode::Management && q.p > has).then(|| {
+        let grant = q.grant.as_ref().map_or(0, |g| g.p);
+        (self.works.mode == WorksMode::Management && q.p - grant > has).then(|| {
             let who = self.council_label(q.payer);
-            format!(
-                "{who} cannot afford it: {} costs {} and {who} has {}",
-                q.what,
-                self.pounds_of_day(q.p),
-                self.pounds_of_day(has)
-            )
+            match &q.grant {
+                Some(g) => format!(
+                    "{who} cannot afford it: {} costs {}, a {} from {} pays {} of it, and {who} has {}",
+                    q.what,
+                    self.pounds_of_day(q.p),
+                    g.scheme.label(),
+                    g.scheme.funder(),
+                    self.pounds_of_day(g.p),
+                    self.pounds_of_day(has)
+                ),
+                None => format!(
+                    "{who} cannot afford it: {} costs {} and {who} has {}",
+                    q.what,
+                    self.pounds_of_day(q.p),
+                    self.pounds_of_day(has)
+                ),
+            }
         })
     }
 
@@ -647,6 +691,11 @@ impl World {
     pub(crate) fn works_pay(&mut self, q: Quote) -> String {
         let creative = self.works.mode == WorksMode::Creative;
         let payer = q.payer;
+        // A grant is paid in first: the council pays the whole price.
+        let grant_note = match &q.grant {
+            Some(g) if !creative => self.grant_pay(g, &q.what, payer),
+            _ => String::new(),
+        };
         if creative {
             self.move_money(
                 Account::External,
@@ -682,7 +731,7 @@ impl World {
             levy: false,
             subsidised: creative,
         });
-        if creative {
+        let paid_note = if creative {
             format!(
                 "; public works {} (Creative: paid by the subsidy)",
                 self.pounds_of_day(paid)
@@ -700,7 +749,8 @@ impl World {
                 self.council_label(payer),
                 self.pounds_of_day(self.balance(payer))
             )
-        }
+        };
+        grant_note + &paid_note
     }
 
     pub(crate) fn cmd_set_public_works(
@@ -807,6 +857,7 @@ impl World {
     /// The week's works book closes with the parish's (Friday payday).
     pub(crate) fn works_roll_week(&mut self) {
         self.works.last_week = std::mem::take(&mut self.works.week);
+        self.grants_roll_week();
     }
 
     /// Public works lines for the village panel.
@@ -857,6 +908,7 @@ impl World {
                 has / STREET_P_PER_M
             ));
         }
+        out.extend(self.grant_lines());
         out
     }
 }

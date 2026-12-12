@@ -1,8 +1,29 @@
 # Status
 
-## Section 37: the G2 ten-year soak (G2 exit evidence; T-28 G2): in review
+## Section 38: government grants (GP-040; SYS-09, SYS-14, SYS-16): in review
 
-Design, results, findings and limits: `docs/sections/g2_soak.md`.
+Design, sources, results and limits: `docs/sections/gp040_grants.md`.
+
+1. `SetGrants { on }` (tag `grants`; on in a new game, off in older worlds). With public works in
+   Management, a work a scheme covers is offered its grant with its price, the council can build
+   it if it can afford the rest, and the grant is paid in when it goes ahead.
+2. Four schemes: the Department for Education's basic need grant for the school places a council is
+   short (new schools and its share of an expansion); Defra's flood defence grant (100% of the first
+   £3m, up to £9,405 a property better protected) and property flood resilience (flood guards for
+   a building at risk, in full); the county's bus shelter grant (up to £15,000).
+3. Conditions are tracked: each grant holds for its asset's working life; a flood defence taken down
+   early repays the rest, or stays up if its council cannot repay; once the term is up the
+   conditions are met. Capital grants are one-off money in the councils' books.
+4. `ec_headless grants` 13 of 13; `crates/sim/tests/grants.rs` 9, each checked to fail with its rule
+   taken out. Every earlier report is unchanged (grants are off in their worlds).
+5. Open G2 balance question, answered honestly: grants pay for need, not buildings. A small village
+   building a whole 120-place school still pays most of it; growing a neighbour's school by the
+   places it needs costs it nothing.
+
+## Section 37: the G2 ten-year soak (G2 exit evidence; T-28 G2): merged
+
+Merged as PR #40 (4572c06) after 1 Codex finding fixed (the gritting overlay and panel showed the
+first council's salt on every road). Design, results, findings and limits: `docs/sections/g2_soak.md`.
 
 1. `ec_headless soak` (19 of 19) runs two villages, Brookside and Thornley two kilometres west with
    its own council, with every G2 system on (shared school and fire station, first responders, the

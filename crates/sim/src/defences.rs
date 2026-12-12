@@ -281,6 +281,16 @@ fn crossings(a: PosMm, c: PosMm, line: &[PosMm]) -> u32 {
     n
 }
 
+/// A footprint's four corners.
+fn corners_of(f: &crate::geo::Footprint) -> [PosMm; 4] {
+    [
+        f.min,
+        PosMm::new(f.max.x, f.min.y, 0),
+        f.max,
+        PosMm::new(f.min.x, f.max.y, 0),
+    ]
+}
+
 /// Is `p` behind the line, from brook `b`?
 fn behind(line: &[PosMm], b: &Brook, p: PosMm) -> bool {
     crossings(p, nearest_on_line(b, p), line) % 2 == 1
@@ -548,19 +558,36 @@ impl World {
         Ok(msg)
     }
 
-    /// `RemoveFloodDefence`.
+    /// `RemoveFloodDefence`. A defence built with a grant still under its
+    /// conditions repays the rest of it (GP-040), or stays up if its council
+    /// cannot.
     pub(crate) fn cmd_remove_defence(&mut self, defence: u32) -> Result<String, String> {
         let t = self.tick;
         let Some(d) = self
             .defences
             .list
-            .get_mut(defence as usize)
+            .get(defence as usize)
             .filter(|d| !d.removed)
         else {
             return Err(format!("there is no flood defence {defence}"));
         };
-        d.removed = true;
         let name = d.name.clone();
+        let claw = self.defence_clawback(defence);
+        if let Some((i, p)) = claw {
+            let a = &self.grants.awards[i];
+            let has = self.balance(a.council);
+            if p > has {
+                let who = self.council_label(a.council);
+                return Err(format!(
+                    "{who} cannot take {name} down: it would repay {} of its {} (it was to stand until {}) and {who} has {}",
+                    self.pounds_of_day(p),
+                    a.scheme.label(),
+                    self.year_label(a.until),
+                    self.pounds_of_day(has)
+                ));
+            }
+        }
+        self.defences.list[defence as usize].removed = true;
         for o in self
             .defences
             .over
@@ -570,11 +597,15 @@ impl World {
             o.to = Some(t);
         }
         self.defences_changed();
-        Ok(format!("{name} taken down"))
+        let note = match claw {
+            Some((i, p)) => self.grant_repay(i, p),
+            None => String::new(),
+        };
+        Ok(format!("{name} taken down{note}"))
     }
 
     /// The ground-floor places of `b` that water could get into.
-    fn ground_places(&self, b: BuildingId) -> Vec<PlaceId> {
+    pub(crate) fn ground_places(&self, b: BuildingId) -> Vec<PlaceId> {
         self.places
             .iter()
             .filter(|p| {
@@ -584,6 +615,58 @@ impl World {
             })
             .map(|p| p.id)
             .collect()
+    }
+
+    /// The ground-floor places a planned defence would better protect
+    /// (GP-040): behind it from a brook it holds, on ground low enough for
+    /// water at the level it holds to be over the floor, and not already
+    /// behind a defence holding that brook as high.
+    pub(crate) fn defence_protects(&self, d: &Defence) -> Vec<PlaceId> {
+        let mut out = Vec::new();
+        for f in &self.graph.footprints {
+            let places = self.ground_places(f.building);
+            if places.is_empty() {
+                continue;
+            }
+            let corners = corners_of(f);
+            let saved = d.reaches.iter().any(|r| {
+                let bi = r.brook as usize;
+                let b = &self.water.brooks[bi];
+                corners.iter().any(|c| {
+                    b.ground_at(to_line(b, *c)).is_some_and(|g| {
+                        g + crate::damage::FLOOR_MM < r.level_mm
+                            && self.guard_level(bi, *c) < r.level_mm
+                            && behind(&d.points, b, *c)
+                    })
+                })
+            });
+            if saved {
+                out.extend(places);
+            }
+        }
+        out.sort();
+        out
+    }
+
+    /// Could a brook's flood get into `b`'s ground floor (GP-040): a corner
+    /// stands in a brook's valley with its floor below the valley's top,
+    /// and no defence holds that brook back as high as the floor.
+    pub fn at_flood_risk(&self, b: BuildingId) -> bool {
+        if self.ground_places(b).is_empty() {
+            return false;
+        }
+        let Some(f) = self.graph.footprints.iter().find(|f| f.building == b) else {
+            return false;
+        };
+        let corners = corners_of(f);
+        self.water.brooks.iter().enumerate().any(|(bi, br)| {
+            corners.iter().any(|c| {
+                br.ground_at(to_line(br, *c)).is_some_and(|g| {
+                    let floor = g + crate::damage::FLOOR_MM;
+                    floor < br.plain_mm() && self.guard_level(bi, *c) <= floor
+                })
+            })
+        })
     }
 
     /// The places flood guards would go on (those without them).
@@ -802,9 +885,16 @@ impl World {
         if !gates.is_empty() {
             s.push_str(&format!("; flood gates on {}", gates.join(", ")));
         }
-        if self.works.mode != crate::works::WorksMode::Off {
-            let payer = self.council_at(d.points[0]);
-            s.push_str(&format!("; {}", self.works_price_note(d.price_p, payer)));
+        let q = self.works_quote(&crate::world::Command::BuildFloodDefence {
+            kind,
+            points: points.to_vec(),
+            crest_mm,
+        });
+        if let Some(q) = q {
+            s.push_str(&format!(
+                "; {}",
+                self.works_price_note(q.p, q.payer, q.grant.as_ref())
+            ));
         }
         Ok(s)
     }
@@ -822,14 +912,13 @@ impl World {
                 fmt_m(GUARD_MM)
             )
         } else {
-            let price = if self.works.mode == crate::works::WorksMode::Off {
-                String::new()
-            } else {
-                let payer = self.council_of_building(b);
-                format!(
+            let q = self.works_quote(&crate::world::Command::FitFloodGuards { building: b });
+            let price = match q {
+                None => String::new(),
+                Some(q) => format!(
                     ", {}",
-                    self.works_price_note(want * guards_price_p(), payer)
-                )
+                    self.works_price_note(q.p, q.payer, q.grant.as_ref())
+                ),
             };
             format!("No flood guards (U fits door guards and airbrick covers{price})")
         })
