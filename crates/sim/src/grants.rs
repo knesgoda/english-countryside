@@ -325,12 +325,7 @@ impl World {
                 let object = self.buildings.len() as u32;
                 if has(PlaceKind::School) {
                     let p = self.school_places_grant(q.payer, SCHOOL_ROLL, q.p);
-                    (
-                        Scheme::SchoolPlaces,
-                        p,
-                        object,
-                        self.places_why(q.payer),
-                    )
+                    (Scheme::SchoolPlaces, p, object, self.places_why(q.payer))
                 } else if has(PlaceKind::BusStop) {
                     (
                         Scheme::BusShelter,
@@ -419,9 +414,7 @@ impl World {
     /// down now would repay.
     pub(crate) fn defence_clawback(&self, defence: u32) -> Option<(usize, i64)> {
         let (i, a) = self.grants.awards.iter().enumerate().find(|(_, a)| {
-            a.scheme == Scheme::FloodDefence
-                && a.object == defence
-                && a.state == AwardState::Held
+            a.scheme == Scheme::FloodDefence && a.object == defence && a.state == AwardState::Held
         })?;
         let left = a.until.saturating_sub(self.tick) as i128;
         let life = (a.until - a.at).max(1) as i128;

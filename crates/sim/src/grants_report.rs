@@ -275,7 +275,13 @@ fn school_checks(rep: &mut GrantsReport) {
     let cash = w.balance(nb);
     let r = w.submit(school(SCHOOL_AT));
     rep.messages.push(ok(&r));
-    let got = moved(&w, mark, nb, true, "capital grant: the Department for Education");
+    let got = moved(
+        &w,
+        mark,
+        nb,
+        true,
+        "capital grant: the Department for Education",
+    );
     let paid = moved(&w, mark, nb, false, "public works");
     let net = cash - w.balance(nb);
     let award = w.grants.awards.last().cloned();
@@ -310,7 +316,11 @@ fn school_checks(rep: &mut GrantsReport) {
 
     // 3. Brookside has places to spare: a second school gets nothing.
     let bn = base.places_need(bk);
-    let pv_b = base.preview_building("ec.school", m(BROOKSIDE_SCHOOL_AT.0, BROOKSIDE_SCHOOL_AT.1), 3);
+    let pv_b = base.preview_building(
+        "ec.school",
+        m(BROOKSIDE_SCHOOL_AT.0, BROOKSIDE_SCHOOL_AT.1),
+        3,
+    );
     let mut b2 = base.clone();
     let mark_b = b2.ledger.len();
     let r_b = b2.submit(Command::PlaceBuilding {
@@ -397,8 +407,14 @@ fn school_checks(rep: &mut GrantsReport) {
     // 6. The panel, the save, and the books.
     w.run_until(w.tick + 3_600);
     rep.panel = w.works_lines();
-    let panel_ok = rep.panel.iter().any(|l| l.starts_with("Government grants:"))
-        && rep.panel.iter().any(|l| l.starts_with("School places for Netherby"))
+    let panel_ok = rep
+        .panel
+        .iter()
+        .any(|l| l.starts_with("Government grants:"))
+        && rep
+            .panel
+            .iter()
+            .any(|l| l.starts_with("School places for Netherby"))
         && rep.panel.iter().any(|l| l.starts_with("Last grant:"));
     rep.checks.push(check(
         "The village panel shows the grants, what they are for and their conditions",
@@ -442,7 +458,10 @@ fn school_checks(rep: &mut GrantsReport) {
         .take_while(|l| !l.is_empty())
         .any(|l| l.starts_with("grants "))
         && off.grants == Grants::default()
-        && !off.ledger.iter().any(|e| e.reason.starts_with("capital grant"));
+        && !off
+            .ledger
+            .iter()
+            .any(|e| e.reason.starts_with("capital grant"));
     rep.checks.push(check(
         "Grants off: nothing is offered, paid or saved; every earlier world is unchanged",
         none && r_off.is_ok(),
@@ -609,7 +628,12 @@ fn flood_checks(rep: &mut GrantsReport) {
     let r_rm = g.submit(Command::RemoveFloodDefence { defence: 0 });
     rep.messages.push(ok(&r_rm));
     let repaid = moved(&g, mark_r, parish, false, "capital grant repaid");
-    let a = g.grants.awards.iter().find(|a| a.scheme == Scheme::FloodDefence).cloned();
+    let a = g
+        .grants
+        .awards
+        .iter()
+        .find(|a| a.scheme == Scheme::FloodDefence)
+        .cloned();
     let life = 50 * crate::condition::YEAR as i128;
     let expect = award.as_ref().map_or(0, |a| {
         (a.p as i128 * (a.until - (built + WALL_DAYS * 86_400)) as i128 / life) as i64

@@ -42,7 +42,10 @@ fn a_council_short_of_places_gets_the_basic_need_grant_and_pays_the_rest() {
     assert_eq!(capital(&w, mark, nb), g);
     assert_eq!(cash - w.balance(nb), school_price() - g);
     let a = w.grants.awards.last().unwrap();
-    assert_eq!((a.scheme, a.state, a.council), (Scheme::SchoolPlaces, AwardState::Held, nb));
+    assert_eq!(
+        (a.scheme, a.state, a.council),
+        (Scheme::SchoolPlaces, AwardState::Held, nb)
+    );
     // Now it has places for all: a second school gets nothing.
     assert_eq!(w.places_need(nb).short(), 0);
     let q = w.works_quote(&school((60, 406))).expect("priced");
@@ -156,7 +159,11 @@ fn defra_pays_for_properties_better_protected_and_guards_at_risk() {
     let q = w.works_quote(&tied_wall()).expect("priced");
     let g = q.grant.clone().expect("a grant");
     assert_eq!(g.scheme, Scheme::FloodDefence);
-    assert_eq!(g.p % DEFRA_PER_PROPERTY_P, 0, "a whole number of properties");
+    assert_eq!(
+        g.p % DEFRA_PER_PROPERTY_P,
+        0,
+        "a whole number of properties"
+    );
     assert!(g.p < q.p);
     w.submit(tied_wall()).expect("wall");
     // Behind the wall the home is safe to its floor: no guards grant.
@@ -182,7 +189,10 @@ fn a_wall_taken_down_early_repays_the_rest_and_a_poor_parish_cannot() {
         .submit(Command::RemoveFloodDefence { defence: 0 })
         .expect("down");
     assert!(m.contains("repaid"), "{m}");
-    assert_eq!(moved(w, mark, Account::Parish, false, "capital grant repaid"), due);
+    assert_eq!(
+        moved(w, mark, Account::Parish, false, "capital grant repaid"),
+        due
+    );
     assert_eq!(cash - w.balance(Account::Parish), due);
     let a = &w.grants.awards[0];
     assert_eq!((a.state, a.repaid_p), (AwardState::Repaid, due));

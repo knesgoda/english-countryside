@@ -58,6 +58,7 @@ cargo run --release -p ec_headless -- medical      # Section 34 999 calls and sh
 cargo run --release -p ec_headless -- rail         # Section 35 a branch line and commuter trains: Brookside and Thornley, two ordinary days, cancelled and full trains, four natural weeks (out/rail_report.md, saves)
 cargo run --release -p ec_headless -- t19          # Section 36 simulation QA (T-19): a blank map to its first sale, the managed hamlet's year with a burst main, four seeds over ten villager years (out/t19_report.md, save)
 cargo run --release -p ec_headless -- soak         # Section 37 G2 ten-year soak: two villages, every system on, three seeds over ten villager years, interrupted halfway and resumed (out/soak_report.md, halfway save)
+cargo run --release -p ec_headless -- grants       # Section 38 government grants: school places, a flood wall and guards, a bus shelter, a wall taken down early (out/grants_report.md, save)
 cargo run --release -p ec_headless -- condition    # Section 28 building history and condition: the Section 25 village built new, kept up, and left without parish repairs, ten years each (out/condition_report.md)
 cargo run --release -p ec_headless -- life         # ten villager years in a 150-home village (out/life_report.md, out/life_town.ecsave)
 cargo run --release -p ec_game -- --blank          # build a village from a blank map (Management: the parish pays for public works)
@@ -137,6 +138,7 @@ placement, recovery time and rejected attempts.
 - A branch line and commuter trains between two villages (Section 35, SYS-10 rail, T-06): `evidence/sys10_rail/rail_report.md` (16 checks), `crates/sim/tests/rail.rs`, `docs/sections/sys10_rail.md`, `evidence/sys10_rail/platform.png`, `evidence/sys10_rail/thornley.png`.
 - Simulation QA (Section 36, T-19, O-11): `evidence/t19/t19_report.md` (26 checks), `crates/sim/tests/t19.rs`, `docs/sections/t19_simulation_qa.md`, `evidence/t19/burst_main.png`.
 - G2 ten-year soak (Section 37, T-28 G2): `evidence/soak/soak_report.md` (19 checks), `crates/sim/src/soak_tests.rs`, `docs/sections/g2_soak.md`, `evidence/soak/two_villages.png`.
+- Government grants (Section 38, GP-040): `evidence/gp040_grants/grants_report.md` (13 checks), `crates/sim/tests/grants.rs`, `docs/sections/gp040_grants.md`, `evidence/gp040_grants/village_panel.png`.
 - Building history and condition (Section 28, SYS-14 part 1): `evidence/sys14_condition/condition_report.md` (17 checks), `crates/sim/tests/condition.rs`, `docs/sections/sys14_condition.md`, `evidence/sys14_condition_damp_cottage_panel.png`.
 - Flood water into buildings (Section 22, SYS-13 part 3): `evidence/sys13_flood_harm/t09e_report.md` (T-09 part 5, 14 checks) and its saves, `crates/sim/tests/damage.rs`, `docs/sections/sys13_flood_harm.md`, `evidence/sys13_flood_harm_water_in.png`, `sys13_flood_harm_caravans.png`, `sys13_flood_harm_shop_shut.png`.
 - First-session playtest (T-11 G1): `evidence/t11/` (rehearsal report, 23 checks; the session records both presets would write; `playtest_start.png`, `playtest_delivery_held.png`, `playtest_follow_cart.png`), `crates/sim/tests/playtest.rs`.
