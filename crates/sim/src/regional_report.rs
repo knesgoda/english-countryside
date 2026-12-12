@@ -138,6 +138,11 @@ pub struct Watch {
     pub emptied: Option<(PlaceId, Tick, Option<Tick>)>,
     /// Most posts held in the towns at once.
     pub posts_max: usize,
+    /// Person-days of going hungry (counted at 23:00).
+    pub hungry_days: usize,
+    /// Each day at 23:00: day, people, households, posts in the towns
+    /// held, looking for work, hungry today, village shop shelf.
+    pub days: Vec<(u64, usize, usize, usize, usize, usize, i64)>,
     pub lines: Vec<String>,
     pub hashes: Vec<(u64, u64)>,
 }
@@ -243,6 +248,28 @@ pub fn run_village(mut w: World, stop_at: Option<Tick>) -> (World, Watch) {
             }
         }
         watch.posts_max = watch.posts_max.max(posts_held(&w));
+        if w.tick % TICKS_PER_DAY == 23 * TICKS_PER_HOUR {
+            let hungry = w
+                .residents
+                .iter()
+                .filter(|r| r.state != ResState::Gone && r.today.went_hungry)
+                .count();
+            watch.hungry_days += hungry;
+            let looking = w
+                .residents
+                .iter()
+                .filter(|r| r.state != ResState::Gone && r.seeking_work && r.job.is_none())
+                .count();
+            watch.days.push((
+                w.tick / TICKS_PER_DAY + 1,
+                w.population(),
+                w.live_households(),
+                posts_held(&w),
+                looking,
+                hungry,
+                w.shops.iter().map(|s| s.shelf_units).sum(),
+            ));
+        }
         if w.tick.is_multiple_of(TICKS_PER_DAY) {
             watch.hashes.push((w.tick / TICKS_PER_DAY, w.state_hash()));
         }
@@ -587,6 +614,31 @@ pub fn run() -> RegionalReport {
             b.looked_days
         ),
     ));
+    // Shopping in the towns.
+    let (units, spent) = w
+        .ledger
+        .iter()
+        .filter(|e| e.reason == "bought in the towns" || e.reason == "shopping in the towns")
+        .fold((0, 0), |(u, p), e| match e.ledger {
+            Ledger::Stock => (u + e.amount, p),
+            _ => (u, p + e.amount),
+        });
+    let person_days: usize = watch.hashes.len() * w.population().max(1);
+    rep.checks.push(check(
+        "Drivers coming home from the towns buy the household's food there when the village shop could not",
+        b.towns_shops > 0 && units == b.towns_units && spent == b.towns_p,
+        format!(
+            "{} stops at a supermarket in the towns on the way home, {} units for {} (ledger {} units, {}); the village shop sold {} units; {} person-days of going hungry in the year (of about {})",
+            b.towns_shops,
+            b.towns_units,
+            pounds(b.towns_p),
+            units,
+            pounds(spent),
+            w.shops.iter().map(|s| s.sales_units).sum::<u64>(),
+            watch.hungry_days,
+            person_days
+        ),
+    ));
     let looking = w
         .regional_lines()
         .into_iter()
@@ -718,6 +770,12 @@ pub fn run() -> RegionalReport {
             }
         ));
     }
+    for d in &watch.days {
+        rep.days.push(format!(
+            "| {} | {} | {} | {} | {} | {} | {} |",
+            d.0, d.1, d.2, d.3, d.4, d.5, d.6
+        ));
+    }
     rep.lines = w.regional_lines();
     rep.lines.extend(w.transport_lines());
     rep.snaps.push(("village".into(), w.tick, w.save_string()));
@@ -756,6 +814,11 @@ pub fn markdown(rep: &RegionalReport, build: &str, wall: &str) -> String {
     md.push_str("\n## Every household that moved in (the villager year)\n\n| Arrived | Household | Home | Ages | Savings | Cars | Work at the end |\n|---|---|---|---|---|---|---|\n");
     for h in &rep.households {
         md.push_str(h);
+        md.push('\n');
+    }
+    md.push_str("\n## Day by day (at 23:00)\n\n| Day | People | Households | Posts held in the towns | Looking for work | Went hungry today | Village shop shelf |\n|---|---|---|---|---|---|---|\n");
+    for d in &rep.days {
+        md.push_str(d);
         md.push('\n');
     }
     md.push_str("\n## The village panel at the end of the year\n\n");

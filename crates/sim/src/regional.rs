@@ -57,6 +57,13 @@ pub const QUARTER_DAYS: u64 = 7;
 /// September 2026).
 pub const ARRIVE_EMPLOYED_PER_1000: u64 = 954;
 
+/// A unit of food (a person's day) at a supermarket in the towns: 10% over
+/// the village shop's wholesale cost (£4.00), so below the village shop's
+/// usual price, as a big supermarket is (game figure, provisional).
+pub const TOWNS_PRICE_P: i64 = 440;
+/// The stop at the supermarket on the way home.
+pub const TOWNS_SHOP_TIME: Tick = 20 * 60;
+
 /// Savings bands: (share in percent, lowest, highest) in pence, in turn.
 pub const SAVINGS_WORKING: [(u64, i64, i64); 4] = [
     (10, 0, 0),
@@ -91,6 +98,11 @@ pub struct RegionalBook {
     pub jobs_brought: u32,
     pub jobs_lost_minding: u32,
     pub jobs_lost_no_way: u32,
+    /// Stops at a supermarket in the towns on the way home, units bought
+    /// and what they cost.
+    pub towns_shops: u32,
+    pub towns_units: i64,
+    pub towns_p: i64,
 }
 persist_struct!(RegionalBook {
     households,
@@ -102,7 +114,10 @@ persist_struct!(RegionalBook {
     looked_days,
     jobs_brought,
     jobs_lost_minding,
-    jobs_lost_no_way
+    jobs_lost_no_way,
+    towns_shops,
+    towns_units,
+    towns_p
 });
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -377,6 +392,70 @@ impl World {
         found
     }
 
+    /// The regional economy: someone setting off home from the towns by
+    /// car, with the household's shopping still to get (the village shop
+    /// had none, or nobody went), stops at a supermarket there first. True
+    /// if they bought anything (they leave `TOWNS_SHOP_TIME` later).
+    pub(crate) fn towns_shop(&mut self, rid: ResidentId, here: PlaceId) -> bool {
+        let h = self.resident(rid).household;
+        let list = self.households[h.index()].shop_list;
+        if list <= 0
+            || !self
+                .transport
+                .cars_of(h)
+                .any(|v| v.state == VehicleState::Parked(here))
+        {
+            return false;
+        }
+        let cash = self.households[h.index()].cash_p;
+        let qty = list.min(cash / TOWNS_PRICE_P);
+        if qty <= 0 {
+            let note = "could not afford the shopping in the towns";
+            let tick = self.tick;
+            let r = &mut self.residents[rid.index()];
+            if r.last_note != note {
+                r.exception(tick, note);
+                r.last_note = note.into();
+            }
+            return false;
+        }
+        let price = qty * TOWNS_PRICE_P;
+        let hh = &mut self.households[h.index()];
+        hh.cash_p -= price;
+        hh.pantry_units += qty;
+        hh.shop_list = (hh.shop_list - qty).max(0);
+        self.transfer(
+            Ledger::Stock,
+            Account::External,
+            Account::Pantry(h),
+            qty,
+            "bought in the towns",
+            None,
+        );
+        self.transfer(
+            Ledger::Money,
+            Account::Household(h),
+            Account::External,
+            price,
+            "shopping in the towns",
+            None,
+        );
+        if self.finance.enabled {
+            self.budget_mut(h).week.food_p += price;
+        }
+        let b = &mut self.regional.book;
+        b.towns_shops += 1;
+        b.towns_units += qty;
+        b.towns_p += price;
+        let note = format!(
+            "shopping at a supermarket in the towns on the way home ({qty} for {})",
+            crate::works::pounds(price)
+        );
+        self.log(format!("{rid} {note}"));
+        self.residents[rid.index()].last_note = note;
+        true
+    }
+
     /// Lines for the village panel.
     pub fn regional_lines(&self) -> Vec<String> {
         if !self.regional.on {
@@ -402,6 +481,14 @@ impl World {
         }
         if let Some(n) = &self.regional.note {
             out.push(n.clone());
+        }
+        if b.towns_shops > 0 {
+            out.push(format!(
+                "Shopping in the towns on the way home from work: {} stop(s), {} units, {}",
+                b.towns_shops,
+                b.towns_units,
+                crate::works::pounds(b.towns_p)
+            ));
         }
         let (mut applying, mut no_way, mut minding, mut moving) = (0, 0, 0, 0);
         for r in &self.residents {
