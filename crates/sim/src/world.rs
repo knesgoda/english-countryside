@@ -1823,13 +1823,8 @@ impl World {
 
     /// As `step`, timing each part by kind into `profile`.
     fn step_profiled(&mut self) {
-        let mut took: Vec<(&'static str, u128)> = Vec::new();
-        let t = std::time::Instant::now();
-        self.contact_sweep(self.tick);
-        took.push(("contact sweep", t.elapsed().as_nanos()));
-        let t = std::time::Instant::now();
-        self.partition_sweep(self.tick);
-        took.push(("district sweep", t.elapsed().as_nanos()));
+        self.contact_sweep_timed(self.tick);
+        self.partition_sweep_timed(self.tick);
         loop {
             let key = match self.events.keys().next() {
                 Some(&k) if k.0 <= self.tick => k,
@@ -1839,20 +1834,14 @@ impl World {
             let name = ev.name();
             let t = std::time::Instant::now();
             self.handle(ev);
-            took.push((name, t.elapsed().as_nanos()));
-        }
-        self.tick += 1;
-        let t = std::time::Instant::now();
-        self.contact_sweep(self.tick);
-        took.push(("contact sweep", t.elapsed().as_nanos()));
-        let t = std::time::Instant::now();
-        self.partition_sweep(self.tick);
-        took.push(("district sweep", t.elapsed().as_nanos()));
-        if let Some(p) = self.profile.as_mut() {
-            for (what, ns) in took {
-                p.add(what, ns);
+            let ns = t.elapsed().as_nanos();
+            if let Some(p) = self.profile.as_mut() {
+                p.add(name, ns);
             }
         }
+        self.tick += 1;
+        self.contact_sweep_timed(self.tick);
+        self.partition_sweep_timed(self.tick);
     }
 
     /// Step until (but not including) `target` tick.
@@ -1871,13 +1860,39 @@ impl World {
             };
             if self.harm_watch() {
                 self.tick += 1;
-                self.contact_sweep(self.tick);
+                self.contact_sweep_timed(self.tick);
             } else {
                 self.tick = next;
             }
         }
-        self.contact_sweep(target);
-        self.partition_sweep(target);
+        self.contact_sweep_timed(target);
+        self.partition_sweep_timed(target);
+    }
+
+    /// `contact_sweep`, timed into `profile` when profiling.
+    fn contact_sweep_timed(&mut self, at: Tick) {
+        if self.profile.is_none() {
+            return self.contact_sweep(at);
+        }
+        let t = std::time::Instant::now();
+        self.contact_sweep(at);
+        let ns = t.elapsed().as_nanos();
+        if let Some(p) = self.profile.as_mut() {
+            p.add("contact sweep", ns);
+        }
+    }
+
+    /// `partition_sweep`, timed into `profile` when profiling.
+    fn partition_sweep_timed(&mut self, at: Tick) {
+        if self.profile.is_none() {
+            return self.partition_sweep(at);
+        }
+        let t = std::time::Instant::now();
+        self.partition_sweep(at);
+        let ns = t.elapsed().as_nanos();
+        if let Some(p) = self.profile.as_mut() {
+            p.add("district sweep", ns);
+        }
     }
 
     fn handle(&mut self, ev: Event) {

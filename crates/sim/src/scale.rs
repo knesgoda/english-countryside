@@ -1446,7 +1446,7 @@ Fixture {SCALE_NAME} v{SCALE_VERSION}, seed 0x{SEED:X}. Build: {build}. Host: {h
         }
         o.push('\n');
     }
-    o.push_str("\n## Where the time goes\n\nThe same day profiled, each event timed by kind (the contact and district sweeps run around each busy second). Top ten at each size.\n");
+    o.push_str("\n## Where the time goes\n\nThe same day profiled, each event timed by kind, and the contact and district sweeps around each busy second and through the quiet seconds between them. Top ten at each size.\n");
     for r in rungs {
         let total: f64 = r.profile.iter().map(|p| p.2).sum();
         o.push_str(&format!(

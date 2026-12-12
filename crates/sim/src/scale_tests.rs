@@ -261,3 +261,56 @@ fn ways_out_worked_out_once_match_a_search_for_each_home() {
         "{cases} {car_lost} {bus_lost}"
     );
 }
+
+/// A profiled run counts every sweep it makes, including those made while
+/// fast-forwarding over ticks with no events: one contact sweep for each
+/// tick passed a tick at a time while someone is in the road near a
+/// vehicle, and the closing sweeps at the target.
+#[test]
+fn a_profile_counts_the_sweeps_made_while_fast_forwarding() {
+    let mut w = region(300, SEED).w;
+    let start = weekday_start(w.tick);
+    w.run_until(start + 7 * 3_600);
+    // A stretch of at least three ticks with nothing due, with someone in
+    // the road near a vehicle at its start.
+    let next_due = |w: &World| w.events.keys().next().map(|k| k.0);
+    let mut found = None;
+    for _ in 0..4 * 3_600 {
+        if w.harm_watch() && next_due(&w).is_some_and(|t| t >= w.tick + 4) {
+            found = Some(w.tick);
+            break;
+        }
+        w.step();
+    }
+    let t0 = found.expect("a quiet stretch with someone near a vehicle");
+    let k = 3;
+    // The sweeps a stretch of k ticks makes, a tick at a time.
+    let mut prof = w.clone();
+    prof.profile = Some(Default::default());
+    prof.run_until(t0 + k);
+    let p = prof.profile.take().unwrap();
+    let times = |what: &str| p.by.get(what).map(|v| v.0).unwrap_or(0);
+    assert_eq!(times("contact sweep"), k + 1, "{:?}", p.by);
+    assert_eq!(times("district sweep"), 1, "{:?}", p.by);
+    // And with nobody near a vehicle, the jump itself: the closing sweeps.
+    let mut quiet = w.clone();
+    quiet.emergency.harm = false;
+    quiet.profile = Some(Default::default());
+    quiet.run_until(t0 + k);
+    let p = quiet.profile.take().unwrap();
+    assert_eq!(
+        p.by.get("contact sweep").map(|v| v.0),
+        Some(1),
+        "{:?}",
+        p.by
+    );
+    assert_eq!(
+        p.by.get("district sweep").map(|v| v.0),
+        Some(1),
+        "{:?}",
+        p.by
+    );
+    // Profiling changes nothing.
+    w.run_until(t0 + k);
+    assert_eq!(w.state_hash(), prof.state_hash());
+}
