@@ -116,6 +116,7 @@ impl World {
             | ResState::Driving(_)
             | ResState::Riding { .. }
             | ResState::Care { .. }
+            | ResState::Crew { .. }
             | ResState::Gone => return, // arrival will schedule the next leg
             ResState::WithCart { .. } => {
                 // Busy with a delivery; try again shortly.
@@ -467,7 +468,12 @@ impl World {
             if let Some(s) = r
                 .itinerary
                 .iter_mut()
-                .filter(|_| !matches!(purpose, Purpose::TurnedBack | Purpose::FarmWork))
+                .filter(|_| {
+                    !matches!(
+                        purpose,
+                        Purpose::TurnedBack | Purpose::FarmWork | Purpose::FireCall
+                    )
+                })
                 .find(|s| s.done.is_none() && s.dest == to && s.at <= depart)
             {
                 s.done = Some(tick);
@@ -497,6 +503,11 @@ impl World {
                     idx,
                 },
             );
+            return;
+        }
+        // Answering the fire pager (Section 33): in at the station.
+        if purpose == Purpose::FireCall {
+            self.fire_crew_arrived(rid, to);
             return;
         }
         // Farm work (SYS-12): out at a field, or back in the farmyard. Not

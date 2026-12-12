@@ -883,6 +883,7 @@ impl World {
             ResState::WithCart { .. } => "out with the handcart".into(),
             ResState::Gone => "gone".into(),
             ResState::Care { .. } => "in hospital after a collision".into(),
+            ResState::Crew { .. } => "out with the fire engine".into(),
         }
     }
 

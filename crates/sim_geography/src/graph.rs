@@ -573,6 +573,36 @@ impl Graph {
         seen
     }
 
+    /// Component labels over every way that is built for `mode`, closed or
+    /// not: who could reach whom once works end and water and snow go
+    /// (Section 33: a pupil cut off for a while keeps their school place).
+    pub fn components_built(&self, mode: Mode) -> Vec<u32> {
+        let mut comp = vec![u32::MAX; self.nodes.len()];
+        let mut next = 0;
+        let mut stack = Vec::new();
+        for start in 0..self.nodes.len() {
+            if comp[start] != u32::MAX {
+                continue;
+            }
+            comp[start] = next;
+            stack.push(start);
+            while let Some(u) = stack.pop() {
+                for &eid in &self.adjacency[u] {
+                    let e = &self.edges[eid.index()];
+                    if !e.removed && e.kind.allows(mode) {
+                        let v = e.other(NodeId(u as u32)).index();
+                        if comp[v] == u32::MAX {
+                            comp[v] = next;
+                            stack.push(v);
+                        }
+                    }
+                }
+            }
+            next += 1;
+        }
+        comp
+    }
+
     /// Connected-component label of every node for `mode` (nodes that can
     /// reach each other share a label). Same answer as `reachable_from`, for
     /// all nodes at once.

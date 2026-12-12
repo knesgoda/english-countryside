@@ -566,6 +566,34 @@ pub fn catalogue() -> Vec<BuildingDef> {
             from_year: 1948,
             era_note: "an NHS GP surgery: the NHS began on 5 July 1948",
         },
+        // Section 33: an on-call fire station, one appliance bay with its
+        // fire engine, a kit room and a watch room. Crewed by villagers on
+        // call (`crate::fire`), so no posts of its own.
+        BuildingDef {
+            id: "ec.fire_station",
+            name: "Fire station",
+            width_mm: 12_000,
+            depth_mm: 16_000,
+            units: vec![UnitDef {
+                floor: 0,
+                usage: UnitUse::Workplace,
+                label: "Fire station",
+                place: PlaceKind::FireStation,
+                capacity: 0,
+            }],
+            accesses: vec![AccessDef {
+                kind: AccessKind::Public,
+                unit: 0,
+                x: 0,
+                y: 0,
+                floor: 0,
+                label: "station door",
+            }],
+            jobs: vec![],
+            opening_stock: 0,
+            from_year: 1938,
+            era_note: "a fire brigade for every council: the Fire Brigades Act 1938",
+        },
         // Heritage (G1 decision 6): a parish church, built and paid for by
         // the diocese, with a churchyard beside it (`funerals`).
         BuildingDef {

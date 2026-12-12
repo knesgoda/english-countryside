@@ -32,6 +32,9 @@ pub fn mobilise(s: Service) -> Tick {
         Service::Police => 2 * MIN,
         Service::AnimalRescue => 10 * MIN,
         Service::Recovery => 15 * MIN,
+        // A wholetime crew in the towns: the average turnout to primary
+        // fires in England, 1 min 33 s (Home Office, year ending March 2026).
+        Service::Fire => crate::fire::TURNOUT_WHOLETIME,
     }
 }
 /// Collecting someone at the hospital or the vet to bring them home.
@@ -48,6 +51,8 @@ pub fn responder_size(s: Service) -> (i64, i64) {
         Service::Police => (4_800, 1_800),
         Service::AnimalRescue => (5_500, 2_000),
         Service::Recovery => (8_000, 2_500),
+        // A pumping appliance on a 2-axle truck chassis.
+        Service::Fire => (8_000, 2_500),
     }
 }
 
@@ -57,7 +62,7 @@ fn spacing(s: Service) -> i64 {
 }
 
 impl World {
-    fn responder_wake(&mut self, u: ResponderId, t: Tick) {
+    pub(crate) fn responder_wake(&mut self, u: ResponderId, t: Tick) {
         let r = &mut self.emergency.responders[u.index()];
         r.step += 1;
         let step = r.step;
@@ -161,6 +166,10 @@ impl World {
         if r.step != step {
             return;
         }
+        if r.service == Service::Fire {
+            self.on_engine_step(u);
+            return;
+        }
         let now = self.tick;
         match r.phase {
             Stage::Base => {}
@@ -242,11 +251,11 @@ impl World {
     }
 
     /// The node where the county road meets the village roads.
-    fn boundary(&self) -> Option<NodeId> {
+    pub(crate) fn boundary(&self) -> Option<NodeId> {
         self.bus_times().boundary
     }
 
-    fn home_kerb(&self, p: PlaceId) -> Option<NodeId> {
+    pub(crate) fn home_kerb(&self, p: PlaceId) -> Option<NodeId> {
         kerb_path(&self.graph, self.place(p).node).map(|r| *r.nodes.last().unwrap())
     }
 
@@ -308,7 +317,7 @@ impl World {
     }
 
     /// A route between two nodes (an empty one if they are the same).
-    fn route_from(&mut self, a: NodeId, b: NodeId) -> Option<Route> {
+    pub(crate) fn route_from(&mut self, a: NodeId, b: NodeId) -> Option<Route> {
         if a == b {
             return Some(Route {
                 nodes: vec![a],
@@ -376,7 +385,7 @@ impl World {
     }
 
     /// Set off on the village roads along `route`.
-    fn responder_drive(&mut self, u: ResponderId, route: Route, dest: Dest) {
+    pub(crate) fn responder_drive(&mut self, u: ResponderId, route: Route, dest: Dest) {
         let now = self.tick;
         let r = &mut self.emergency.responders[u.index()];
         r.phase = Stage::Driving;
@@ -461,6 +470,8 @@ impl World {
             }
             Service::AnimalRescue => VAN_AT_SCENE,
             Service::Recovery => crate::police::LOAD_CAR,
+            // Fire engines are run by `crate::fire`, never sent to a case.
+            Service::Fire => 5 * MIN,
         };
         let reported = c.reported.unwrap_or(c.at);
         let n = &mut self.emergency.cases[ci].needs[job.need as usize];
@@ -566,6 +577,8 @@ impl World {
                 self.responder_wake(u, now + HANDOVER_HOME);
             }
             Dest::Boundary => self.responder_out(u),
+            // Fire engines are stepped by `crate::fire`.
+            Dest::Fire(_) | Dest::Station(_) => {}
         }
     }
 
@@ -724,6 +737,9 @@ impl World {
 
     /// "On its way to CASE-0001 (blue lights)" and the like.
     pub fn responder_doing(&self, r: &Responder) -> String {
+        if r.service == Service::Fire {
+            return self.engine_doing(r);
+        }
         // The job as a task ("a call to CASE-0001", "bringing Robin home")
         // and who it is for.
         let (task, who) = match &r.job {

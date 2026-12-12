@@ -255,6 +255,10 @@ impl World {
                 let p = self.gateway_place().unwrap_or(self.resident(r).home);
                 self.graph.node(self.place(p).node).pos
             }),
+            // Aboard the fire engine.
+            ResState::Crew { .. } => self
+                .crew_pos_at(r, tick)
+                .unwrap_or_else(|| self.graph.node(self.place(self.resident(r).home).node).pos),
         }
     }
 
@@ -475,6 +479,7 @@ impl World {
         }
         v.extend(self.region_violations());
         v.extend(self.shared_violations());
+        v.extend(self.fire_violations());
         for s in &self.shops {
             if bal.get(&Account::ShopTill(s.id)).copied().unwrap_or(0) != s.till_p {
                 v.push(format!("{} till disagrees with ledger", s.id));
@@ -625,6 +630,8 @@ impl World {
                 ResState::WithCart { .. } | ResState::Driving(_) => false,
                 // In an ambulance or in hospital: looked after there.
                 ResState::Care { .. } => true,
+                // Children are never on call.
+                ResState::Crew { .. } => false,
             };
             if !ok {
                 v.push(format!(

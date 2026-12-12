@@ -210,6 +210,9 @@ fn chunks(w: &World) -> Vec<(&'static str, String)> {
     if crate::shared::wanted(w) {
         out.push(("shared", crate::shared::save_chunk(w)));
     }
+    if crate::fire::wanted(w) {
+        out.push(("fires", crate::fire::save_chunk(w)));
+    }
     if crate::region::wanted(w) {
         out.push(("region", crate::region::save_chunk(w)));
     }
@@ -479,6 +482,10 @@ impl World {
             Some(body) => crate::shared::load_chunk(body)?,
             None => Default::default(),
         };
+        let fires = match bodies.get("fires") {
+            Some(body) => crate::fire::load_chunk(body)?,
+            None => Default::default(),
+        };
         let (partitions, district_checks) = match bodies.get("districts") {
             Some(body) => crate::partition::load_chunk(body)?,
             None => (Default::default(), vec![]),
@@ -539,10 +546,12 @@ impl World {
             winter,
             region,
             shared,
+            fires,
             trace: Vec::new(),
             trace_enabled: false,
             rejected_motion: 0,
             walk_comp: Default::default(),
+            walk_comp_built: Default::default(),
             walk_routes: Default::default(),
             walk_kerb_cache: Default::default(),
             dog_index: Default::default(),
