@@ -7,7 +7,7 @@ after interruption". The blank start and hamlet recovery are Section 36 (T-19); 
 services are Sections 32 to 34 (T-08). This section is the soak, and T-28's G2 half.
 
 Status: in review. Evidence: `evidence/soak/soak_report.md` and `evidence/soak/two_villages.png`.
-Tests: `crates/sim/src/soak_tests.rs` (14, one for each fix, each checked to fail with its fix
+Tests: `crates/sim/src/soak_tests.rs` (15, one for each fix, each checked to fail with its fix
 taken out). Run it: `cargo run --release -p ec_headless -- soak` (about two and a quarter minutes);
 it also writes `soak_halfway.ecsave` (the first seed at the start of year 7) for the game.
 

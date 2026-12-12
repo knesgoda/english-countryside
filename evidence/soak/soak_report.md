@@ -1,13 +1,13 @@
 # G2 ten-year soak (g2-ten-year-soak v1)
 
-Build: ec_headless 0.1.0 (438118d, release, linux x86_64). Wall time: 127.03s.
+Build: ec_headless 0.1.0 (aab547a, release, linux x86_64). Wall time: 132.84s.
 
 G2 exit evidence: "Ten-year soak, scale and fidelity evidence, behavioral T-28, and successful blank start, shared service and small-hamlet recovery fixtures (T-08/T-19)." T-28 at G2: "verifies reconciled transfers and ledger, consistent time and access, and recovery after interruption." Two villages, Brookside and Thornley two kilometres west, with every G2 system on, run for ten villager years (28 game days each) with nobody touching them. Run it: `cargo run --release -p ec_headless -- soak`.
 
 ## Checks: 19 of 19
 
 - **PASS** setup: both villages, the lane, the shared school and fire station, the railway and the spring flock built with nothing refused: 74 commands per seed accepted
-- **PASS** 3 seeds each ran 10 villager years: 0xec370001: 10 years in 38.8 s; 0xec370002: 10 years in 32.8 s; 0xec370003: 10 years in 34.1 s
+- **PASS** 3 seeds each ran 10 villager years: 0xec370001: 10 years in 39.7 s; 0xec370002: 10 years in 34.6 s; 0xec370003: 10 years in 36.1 s
 - **PASS** every home stays lived in and both villages keep their people: 0xec370001: Brookside 104 -> 118, Thornley 93 -> 100 people; households 74..74 of 74 homes; 0xec370002: Brookside 94 -> 112, Thornley 87 -> 94 people; households 73..74 of 74 homes; 0xec370003: Brookside 96 -> 110, Thornley 83 -> 87 people; households 74..74 of 74 homes
 - **PASS** every hour: nobody on the move for more than 5 hours (12 with a handcart): 0 of 4066872 looks
 - **PASS** every hour: nobody away from home for more than 36 hours, outside hospital: 0 found
@@ -24,7 +24,7 @@ G2 exit evidence: "Ten-year soak, scale and fidelity evidence, behavioral T-28, 
 - **PASS** each council's ordinary income covers its ordinary bills every year: 0xec370001: Brookside Parish Council worst year £9,663.90, Thornley Parish Council worst year £3,601.08; 0xec370002: Brookside Parish Council worst year £12,129.09, Thornley Parish Council worst year £534.75; 0xec370003: Brookside Parish Council worst year £7,999.16, Thornley Parish Council worst year £2,750.28
 - **PASS** wheat yields sit in Defra's range: 30 field-years, mean 8.15 t/ha (7-9), lowest 7.22, highest 8.50
 - **PASS** the villages trade: wages, shopping, carriage and the shared school's places are paid between them every run: 0xec370001: 10728 payments, £321,782.22; 0xec370002: 10134 payments, £223,546.42; 0xec370003: 10160 payments, £212,033.67
-- **PASS** speed: no villager year takes more than 15 s with the hourly checks: slowest 4.0 s; about 218 people
+- **PASS** speed: no villager year takes more than 15 s with the hourly checks: slowest 4.1 s; about 218 people
 
 ## How it was set up (seed 0xec370001)
 
@@ -107,15 +107,15 @@ G2 exit evidence: "Ten-year soak, scale and fidelity evidence, behavioral T-28, 
 
 | Year | People (B / T) | Households | Births | Deaths | Moved away | Hungry days (B / T) | Seeking work | Councils' ordinary surplus | Wheat t/ha | Save | Wall |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| 2 | 106 / 96 | 40 / 34 | 2 | 3 | 0 | 9 / 6 | 4.9% | £15,508.02 / £4,024.57 | 7.49 | 2.3 MB | 3.0 s |
-| 3 | 107 / 97 | 40 / 34 | 2 | 0 | 0 | 0 / 0 | 3.2% | £12,384.10 / £5,897.20 | 8.39 | 3.4 MB | 3.3 s |
+| 2 | 106 / 96 | 40 / 34 | 2 | 3 | 0 | 9 / 6 | 4.9% | £15,508.02 / £4,024.57 | 7.49 | 2.3 MB | 3.1 s |
+| 3 | 107 / 97 | 40 / 34 | 2 | 0 | 0 | 0 / 0 | 3.2% | £12,384.10 / £5,897.20 | 8.39 | 3.4 MB | 3.2 s |
 | 4 | 109 / 97 | 40 / 34 | 4 | 2 | 0 | 0 / 0 | 2.2% | £10,018.58 / £8,364.01 | 8.44 | 4.4 MB | 3.7 s |
 | 5 | 112 / 96 | 40 / 34 | 2 | 3 | 0 | 0 / 10 | 1.7% | £13,745.09 / £9,380.90 | 8.50 | 5.6 MB | 3.7 s |
-| 6 | 113 / 98 | 40 / 34 | 4 | 0 | 1 | 0 / 0 | 3.2% | £12,244 / £5,633.34 | 8.06 | 6.7 MB | 3.5 s |
-| 7 | 113 / 101 | 40 / 34 | 4 | 1 | 0 | 3 / 4 | 3.4% | £12,363.49 / £10,537.71 | 7.35 | 7.9 MB | 3.5 s |
-| 8 | 114 / 100 | 40 / 34 | 2 | 1 | 1 | 0 / 0 | 4.9% | £13,771.20 / £6,340.06 | 8.50 | 9.0 MB | 3.7 s |
-| 9 | 117 / 102 | 40 / 34 | 5 | 0 | 0 | 0 / 0 | 4.0% | £10,964.60 / £7,868.57 | 7.22 | 10.2 MB | 4.0 s |
-| 10 | 117 / 101 | 40 / 34 | 3 | 1 | 3 | 0 / 8 | 4.4% | £15,101.76 / £5,374.12 | 8.21 | 11.4 MB | 3.9 s |
+| 6 | 113 / 98 | 40 / 34 | 4 | 0 | 1 | 0 / 0 | 3.2% | £12,244 / £5,633.34 | 8.06 | 6.7 MB | 3.7 s |
+| 7 | 113 / 101 | 40 / 34 | 4 | 1 | 0 | 3 / 4 | 3.4% | £12,363.49 / £10,537.71 | 7.35 | 7.9 MB | 3.8 s |
+| 8 | 114 / 100 | 40 / 34 | 2 | 1 | 1 | 0 / 0 | 4.9% | £13,771.20 / £6,340.06 | 8.50 | 9.0 MB | 3.8 s |
+| 9 | 117 / 102 | 40 / 34 | 5 | 0 | 0 | 0 / 0 | 4.0% | £10,964.60 / £7,868.57 | 7.22 | 10.2 MB | 4.1 s |
+| 10 | 117 / 101 | 40 / 34 | 3 | 1 | 3 | 0 / 8 | 4.4% | £15,101.76 / £5,374.12 | 8.21 | 11.4 MB | 4.0 s |
 | 11 | 118 / 100 | 40 / 34 | 1 | 0 | 1 | 0 / 4 | 4.3% | £9,663.90 / £3,601.08 | 8.20 | 12.6 MB | 3.9 s |
 
 What happened:
@@ -159,16 +159,16 @@ Each council's books in the last year:
 
 | Year | People (B / T) | Households | Births | Deaths | Moved away | Hungry days (B / T) | Seeking work | Councils' ordinary surplus | Wheat t/ha | Save | Wall |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| 2 | 102 / 92 | 40 / 34 | 2 | 1 | 0 | 0 / 0 | 8.7% | £12,129.09 / £13,698.64 | 8.23 | 2.1 MB | 2.7 s |
-| 3 | 107 / 91 | 39 / 34 | 2 | 2 | 0 | 0 / 3 | 6.1% | £12,902.65 / £12,099.47 | 8.50 | 3.2 MB | 2.7 s |
-| 4 | 109 / 90 | 40 / 34 | 0 | 1 | 0 | 0 / 4 | 4.0% | £19,300.66 / £9,868.71 | 8.37 | 4.2 MB | 2.9 s |
-| 5 | 109 / 90 | 40 / 33 | 1 | 1 | 0 | 0 / 0 | 2.8% | £14,170.05 / £10,345.65 | 8.42 | 5.3 MB | 2.9 s |
-| 6 | 110 / 95 | 40 / 34 | 4 | 0 | 0 | 0 / 3 | 6.2% | £17,337.34 / £534.75 | 8.38 | 6.4 MB | 2.9 s |
-| 7 | 111 / 94 | 40 / 34 | 2 | 2 | 0 | 0 / 0 | 3.7% | £14,142.35 / £7,503.44 | 8.46 | 7.5 MB | 2.9 s |
-| 8 | 115 / 93 | 40 / 34 | 2 | 1 | 2 | 0 / 0 | 3.9% | £15,472.33 / £10,220.23 | 8.50 | 8.5 MB | 2.9 s |
+| 2 | 102 / 92 | 40 / 34 | 2 | 1 | 0 | 0 / 0 | 8.7% | £12,129.09 / £13,698.64 | 8.23 | 2.1 MB | 2.8 s |
+| 3 | 107 / 91 | 39 / 34 | 2 | 2 | 0 | 0 / 3 | 6.1% | £12,902.65 / £12,099.47 | 8.50 | 3.2 MB | 2.9 s |
+| 4 | 109 / 90 | 40 / 34 | 0 | 1 | 0 | 0 / 4 | 4.0% | £19,300.66 / £9,868.71 | 8.37 | 4.2 MB | 3.1 s |
+| 5 | 109 / 90 | 40 / 33 | 1 | 1 | 0 | 0 / 0 | 2.8% | £14,170.05 / £10,345.65 | 8.42 | 5.3 MB | 3.0 s |
+| 6 | 110 / 95 | 40 / 34 | 4 | 0 | 0 | 0 / 3 | 6.2% | £17,337.34 / £534.75 | 8.38 | 6.4 MB | 3.1 s |
+| 7 | 111 / 94 | 40 / 34 | 2 | 2 | 0 | 0 / 0 | 3.7% | £14,142.35 / £7,503.44 | 8.46 | 7.5 MB | 3.2 s |
+| 8 | 115 / 93 | 40 / 34 | 2 | 1 | 2 | 0 / 0 | 3.9% | £15,472.33 / £10,220.23 | 8.50 | 8.5 MB | 3.4 s |
 | 9 | 114 / 95 | 40 / 34 | 1 | 0 | 0 | 0 / 0 | 5.6% | £14,779.44 / £9,550.91 | 7.82 | 9.7 MB | 3.3 s |
-| 10 | 112 / 96 | 40 / 34 | 1 | 1 | 1 | 2 / 0 | 4.4% | £15,692.18 / £12,014.12 | 8.38 | 10.8 MB | 3.4 s |
-| 11 | 112 / 94 | 40 / 34 | 2 | 3 | 1 | 0 / 1 | 4.7% | £15,948.41 / £12,730.09 | 7.65 | 12.0 MB | 3.5 s |
+| 10 | 112 / 96 | 40 / 34 | 1 | 1 | 1 | 2 / 0 | 4.4% | £15,692.18 / £12,014.12 | 8.38 | 10.8 MB | 3.6 s |
+| 11 | 112 / 94 | 40 / 34 | 2 | 3 | 1 | 0 / 1 | 4.7% | £15,948.41 / £12,730.09 | 7.65 | 12.0 MB | 3.7 s |
 
 What happened:
 
@@ -213,15 +213,15 @@ Each council's books in the last year:
 
 | Year | People (B / T) | Households | Births | Deaths | Moved away | Hungry days (B / T) | Seeking work | Councils' ordinary surplus | Wheat t/ha | Save | Wall |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| 2 | 96 / 86 | 40 / 34 | 1 | 0 | 0 | 3 / 2 | 10.1% | £15,695.77 / £2,750.28 | 7.94 | 2.1 MB | 2.6 s |
-| 3 | 101 / 86 | 40 / 34 | 1 | 1 | 0 | 9 / 4 | 4.3% | £10,202.30 / £4,514.38 | 8.34 | 3.1 MB | 3.0 s |
-| 4 | 105 / 88 | 40 / 34 | 4 | 1 | 0 | 1 / 0 | 4.5% | £7,999.16 / £3,118.67 | 8.14 | 4.2 MB | 3.1 s |
-| 5 | 106 / 87 | 40 / 34 | 2 | 2 | 0 | 0 / 0 | 4.5% | £13,754.74 / £10,172.27 | 8.32 | 5.2 MB | 3.1 s |
+| 2 | 96 / 86 | 40 / 34 | 1 | 0 | 0 | 3 / 2 | 10.1% | £15,695.77 / £2,750.28 | 7.94 | 2.1 MB | 2.7 s |
+| 3 | 101 / 86 | 40 / 34 | 1 | 1 | 0 | 9 / 4 | 4.3% | £10,202.30 / £4,514.38 | 8.34 | 3.1 MB | 3.1 s |
+| 4 | 105 / 88 | 40 / 34 | 4 | 1 | 0 | 1 / 0 | 4.5% | £7,999.16 / £3,118.67 | 8.14 | 4.2 MB | 3.4 s |
+| 5 | 106 / 87 | 40 / 34 | 2 | 2 | 0 | 0 / 0 | 4.5% | £13,754.74 / £10,172.27 | 8.32 | 5.2 MB | 3.3 s |
 | 6 | 105 / 88 | 40 / 34 | 3 | 1 | 2 | 2 / 0 | 3.0% | £12,755.82 / £8,588.14 | 8.34 | 6.3 MB | 3.3 s |
-| 7 | 106 / 88 | 40 / 34 | 1 | 3 | 0 | 0 / 2 | 4.1% | £11,710.83 / £12,009.12 | 8.16 | 7.4 MB | 3.2 s |
-| 8 | 108 / 90 | 40 / 34 | 2 | 1 | 1 | 0 / 0 | 2.6% | £9,804.39 / £6,324.61 | 8.22 | 8.5 MB | 3.3 s |
-| 9 | 110 / 89 | 40 / 34 | 3 | 2 | 0 | 0 / 0 | 3.4% | £14,685.77 / £9,474.31 | 8.50 | 9.6 MB | 3.2 s |
-| 10 | 111 / 87 | 40 / 34 | 1 | 2 | 0 | 0 / 0 | 3.3% | £11,366.51 / £10,738.49 | 8.09 | 10.8 MB | 3.5 s |
+| 7 | 106 / 88 | 40 / 34 | 1 | 3 | 0 | 0 / 2 | 4.1% | £11,710.83 / £12,009.12 | 8.16 | 7.4 MB | 3.4 s |
+| 8 | 108 / 90 | 40 / 34 | 2 | 1 | 1 | 0 / 0 | 2.6% | £9,804.39 / £6,324.61 | 8.22 | 8.5 MB | 3.7 s |
+| 9 | 110 / 89 | 40 / 34 | 3 | 2 | 0 | 0 / 0 | 3.4% | £14,685.77 / £9,474.31 | 8.50 | 9.6 MB | 3.5 s |
+| 10 | 111 / 87 | 40 / 34 | 1 | 2 | 0 | 0 / 0 | 3.3% | £11,366.51 / £10,738.49 | 8.09 | 10.8 MB | 3.7 s |
 | 11 | 110 / 87 | 40 / 34 | 0 | 1 | 0 | 0 / 0 | 2.9% | £12,747.35 / £5,462.89 | 7.65 | 11.9 MB | 3.4 s |
 
 What happened:
