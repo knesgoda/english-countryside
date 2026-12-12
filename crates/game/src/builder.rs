@@ -300,6 +300,10 @@ pub fn run(out_dir: PathBuf, start: Start) {
         // Heritage (G1 decision 6): those who die have a funeral, at the
         // parish church once one is built, and a grave if they are buried.
         let _ = w.submit(Command::SetFunerals { on: true });
+        // Government grants (GP-040): the Department for Education, Defra
+        // and the county pay toward school places, flood defences, flood
+        // guards and bus shelters, with conditions.
+        let _ = w.submit(Command::SetGrants { on: true });
         // Heritage part 2 (G1 decision 1): a calendar. The village starts
         // in 2026 (or `--year 1995`; before 2016 needs `--relaxed`, a
         // creative choice), and prices read in the money of the year.
@@ -1110,7 +1114,10 @@ fn input(
                 // (or is paid its levy).
                 let council = v.w.council_at(c);
                 if p.cost_p > 0 {
-                    money.push_str(&format!("; {}", v.w.works_price_note(p.cost_p, council)));
+                    money.push_str(&format!(
+                        "; {}",
+                        v.w.works_price_note(p.cost_p, council, p.grant.as_ref())
+                    ));
                 }
                 if p.levy_p > 0 {
                     money.push_str(&format!(

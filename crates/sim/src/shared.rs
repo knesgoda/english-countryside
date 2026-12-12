@@ -152,6 +152,18 @@ persist_struct!(Expansion {
     decided
 });
 
+impl Expansion {
+    /// The new places that share `i` pays for: the school's council's,
+    /// then the partner's.
+    pub fn share_seats(&self, i: usize) -> u32 {
+        if i == 0 {
+            self.seats - self.partner_seats
+        } else {
+            self.partner_seats
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Shared {
     pub agreements: Vec<Agreement>,
@@ -467,13 +479,26 @@ impl World {
         };
         let what = format!("{name}: {seats} more places");
         if mode == WorksMode::Management {
-            let mine = x.shares[0].1;
+            // Less the basic need grant for the places it is short.
+            let share = x.shares[0].1;
+            let grant = self.school_places_grant(host, seats - partner_seats, share);
+            let mine = share - grant;
             if mine > self.balance(host) {
                 let who = self.council_label(host);
+                let less = if grant > 0 {
+                    format!(
+                        " ({} after a {} of {})",
+                        self.pounds_of_day(mine),
+                        crate::grants::Scheme::SchoolPlaces.label(),
+                        self.pounds_of_day(grant)
+                    )
+                } else {
+                    String::new()
+                };
                 return Err(format!(
-                    "{who} cannot afford its share: {what} costs {}, its share is {} and {who} has {}",
+                    "{who} cannot afford its share: {what} costs {}, its share is {}{less} and {who} has {}",
                     self.pounds_of_day(price),
-                    self.pounds_of_day(mine),
+                    self.pounds_of_day(share),
                     self.pounds_of_day(self.balance(host))
                 ));
             }
@@ -523,12 +548,13 @@ impl World {
             ));
         }
         if self.works.mode == WorksMode::Management {
-            for (c, share) in &x.shares {
-                if *share > self.balance(*c) {
+            for (i, (c, share)) in x.shares.iter().enumerate() {
+                let mine = *share - self.school_places_grant(*c, x.share_seats(i), *share);
+                if mine > self.balance(*c) {
                     let w = self.council_label(*c);
                     return Err(format!(
                         "{w} cannot afford its share now: {} of {}, and {w} has {}",
-                        self.pounds_of_day(*share),
+                        self.pounds_of_day(mine),
                         self.pounds_of_day(x.price_p),
                         self.pounds_of_day(self.balance(*c))
                     ));
@@ -555,18 +581,30 @@ impl World {
         let name = self.place(x.school).name.clone();
         let mut note = String::new();
         if self.works.mode != WorksMode::Off {
-            for (c, share) in x.shares.clone() {
+            let building = self.place(x.school).building.index() as u32;
+            for (i, (c, share)) in x.shares.clone().into_iter().enumerate() {
                 let whose = if x.shares.len() > 1 {
                     format!(" ({}'s share)", self.council_label(c))
                 } else {
                     String::new()
                 };
+                // The basic need grant for the places this council is
+                // short (GP-040).
+                let seats = x.share_seats(i);
+                let g = self.school_places_grant(c, seats, share);
+                let grant = (g > 0).then(|| crate::grants::GrantOffer {
+                    scheme: crate::grants::Scheme::SchoolPlaces,
+                    p: g,
+                    object: building,
+                    why: self.places_why(c),
+                });
                 note.push_str(&self.works_pay(Quote {
                     what: format!("{name}: {} more places{whose}", x.seats),
                     p: share,
                     lights: None,
                     crossing: None,
                     payer: c,
+                    grant,
                 }));
             }
         }

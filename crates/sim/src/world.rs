@@ -825,6 +825,11 @@ pub enum Command {
         leaves: Tick,
         cancel: bool,
     },
+    /// Government grants toward public works (GP-040): school places,
+    /// flood defences, flood guards and bus shelters, with conditions.
+    SetGrants {
+        on: bool,
+    },
 }
 
 impl Persist for Command {
@@ -1154,6 +1159,10 @@ impl Persist for Command {
                 e.u64(*leaves);
                 e.bool(*cancel)
             }
+            Command::SetGrants { on } => {
+                e.tag("grants");
+                e.bool(*on)
+            }
         }
     }
     fn load(d: &mut Dec) -> Result<Self, DecodeError> {
@@ -1332,6 +1341,7 @@ impl Persist for Command {
                 leaves: d.u64()?,
                 cancel: d.bool()?,
             },
+            "grants" => Command::SetGrants { on: d.bool()? },
             "calendar" => Command::SetCalendar {
                 start_year: d.get()?,
                 mode: d.get()?,
@@ -1474,6 +1484,9 @@ pub struct World {
     pub medical: crate::medical::Medical,
     /// The railway and its trains (Section 35).
     pub rail: crate::rail::Rail,
+    /// Government grants and their conditions (GP-040). Off, with none (no
+    /// `grants` chunk), until a world turns them on.
+    pub grants: crate::grants::Grants,
     /// Transient human-readable trace. Not part of saved state or the hash.
     pub trace: Vec<String>,
     pub trace_enabled: bool,
@@ -1901,6 +1914,7 @@ impl World {
                 self.cmd_build_railway(*to, *bend, *raised)
             }
             Command::DisruptTrain { leaves, cancel } => self.cmd_disrupt_train(*leaves, *cancel),
+            Command::SetGrants { on } => self.cmd_set_grants(*on),
         }
     }
 
@@ -2010,6 +2024,7 @@ impl World {
             fires: Default::default(),
             medical: Default::default(),
             rail: Default::default(),
+            grants: Default::default(),
             trace: Vec::new(),
             trace_enabled: false,
             rejected_motion: 0,
@@ -2273,5 +2288,7 @@ pub fn command_label(c: &Command) -> String {
             "run the {} train with one car",
             ec_sim_core::time::fmt_clock(*leaves)
         ),
+        Command::SetGrants { on: true } => "grants on".into(),
+        Command::SetGrants { on: false } => "grants off".into(),
     }
 }

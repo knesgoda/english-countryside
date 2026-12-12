@@ -299,10 +299,13 @@ pub fn parish_flows(w: &World, from: usize) -> BTreeMap<(bool, String), (i64, u3
     by
 }
 
-/// One-off money: the county's start-up grant and what the parish built
-/// with it. Everything else is the parish's ordinary books.
+/// One-off money: the county's start-up grant, government capital grants
+/// (and any repaid) and what the parish built with them. Everything else is
+/// the parish's ordinary books.
 pub fn one_off(reason: &str) -> bool {
-    reason.starts_with("county start-up grant") || reason.starts_with("public works")
+    reason.starts_with("county start-up grant")
+        || reason.starts_with("public works")
+        || reason.starts_with("capital grant")
 }
 
 /// Ordinary income and outgoings in pence.

@@ -247,6 +247,8 @@ pub struct BuildingPreview {
     /// shop), in pence.
     pub cost_p: i64,
     pub levy_p: i64,
+    /// A government grant toward it (GP-040).
+    pub grant: Option<crate::grants::GrantOffer>,
 }
 
 impl World {
@@ -285,7 +287,10 @@ impl World {
             return Err(why);
         }
         Ok(match q {
-            Some(q) => format!("{msg}; {}", self.works_price_note(q.p, q.payer)),
+            Some(q) => format!(
+                "{msg}; {}",
+                self.works_price_note(q.p, q.payer, q.grant.as_ref())
+            ),
             None => msg,
         })
     }
@@ -570,6 +575,7 @@ impl World {
                 warnings: vec![],
                 cost_p: 0,
                 levy_p: 0,
+                grant: None,
             },
             Some(def) => {
                 let (min, max) = footprint_of(&def, front, rot);
@@ -580,6 +586,7 @@ impl World {
                     rot,
                 });
                 let cost_p = q.as_ref().map_or(0, |q| q.p);
+                let grant = q.as_ref().and_then(|q| q.grant.clone());
                 let levy_p = if self.works.mode == crate::works::WorksMode::Off {
                     0
                 } else {
@@ -603,6 +610,7 @@ impl World {
                         warnings,
                         cost_p,
                         levy_p,
+                        grant: grant.clone(),
                     },
                     Err(r) => BuildingPreview {
                         min,
@@ -612,6 +620,7 @@ impl World {
                         warnings: vec![],
                         cost_p,
                         levy_p,
+                        grant: grant.clone(),
                     },
                 }
             }

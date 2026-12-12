@@ -74,6 +74,7 @@ impl World {
             fires: Default::default(),
             medical: Default::default(),
             rail: Default::default(),
+            grants: Default::default(),
             trace: vec![],
             trace_enabled: false,
             rejected_motion: 0,

@@ -32,6 +32,8 @@ pub mod fire_report;
 pub mod fixture;
 pub mod folk;
 pub mod funerals;
+pub mod grants;
+pub mod grants_report;
 pub mod funerals_report;
 pub mod geo;
 pub mod gp;
