@@ -1,8 +1,9 @@
 # Status
 
-## Section 38: government grants (GP-040; SYS-09, SYS-14, SYS-16): in review
+## Section 38: government grants (GP-040; SYS-09, SYS-14, SYS-16): merged
 
-Design, sources, results and limits: `docs/sections/gp040_grants.md`.
+Merged as PR #41 (72b333f); Codex had no findings. Design, sources, results and limits:
+`docs/sections/gp040_grants.md`.
 
 1. `SetGrants { on }` (tag `grants`; on in a new game, off in older worlds). With public works in
    Management, a work a scheme covers is offered its grant with its price, the council can build
