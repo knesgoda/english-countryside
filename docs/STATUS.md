@@ -1,8 +1,10 @@
 # Status
 
-## Section 29: flood defences (SYS-13 part 4; T-09 part 6): in review
+## Section 29: flood defences (SYS-13 part 4; T-09 part 6): merged
 
-Branch `water/defences`. Design, sources, results and limits: `docs/sections/sys13_defences.md`.
+Merged as PR #32 (b20600d) after 2 Codex findings fixed (a way that only grazes a defence's corner
+no longer counts as crossing it; the game's meadow picture no longer overflows with many defences).
+Design, sources, results and limits: `docs/sections/sys13_defences.md`.
 
 1. Flood walls and flood banks drawn as lines on the ground (`BuildFloodDefence`), priced from the
    Environment Agency's unit costs and built as public works. A defence holds the brook back from

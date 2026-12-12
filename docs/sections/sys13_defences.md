@@ -6,9 +6,9 @@ mitigate with drainage and flood defenses; player may disable disasters. No unex
 flooding after weather clears." T-09 (G2): rainfall affects water, travel and field conditions;
 disabled flood harm respected.
 
-Status: in review. Evidence: `evidence/sys13_defences/defences_report.md` (13 of 13) and
+Status: merged as PR #32 (b20600d) after 2 review findings fixed. Evidence: `evidence/sys13_defences/defences_report.md` (13 of 13) and
 `evidence/sys13_defences_wall_holds.png` (Water Lane behind its flood wall at the storm's peak: the
-meadow under water outside the wall, dry inside). Tests: `crates/sim/tests/defences.rs` (7) and two
+meadow under water outside the wall, dry inside). Tests: `crates/sim/tests/defences.rs` (7) and three
 unit tests in `crates/sim/src/defences.rs`. Run it: `cargo run --release -p ec_headless --
 defences`.
 
