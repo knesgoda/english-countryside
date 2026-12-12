@@ -1,6 +1,6 @@
 # Status
 
-## Section 42: watching a distant resident (T-16; SYS-06, SYS-08): in review
+## Section 42: watching a distant resident (T-16; SYS-06, SYS-08): merged (PR #45, dbb58d8)
 
 Design, sources, results and limits: `docs/sections/t16_watch.md`.
 

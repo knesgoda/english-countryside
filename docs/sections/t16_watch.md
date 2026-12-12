@@ -9,9 +9,11 @@ away they are, and that a person's home, work, family, whereabouts, cash or comp
 never change merely because of distance. The acceptance list adds: "watch/fidelity transitions
 preserve itinerary, cash, and schedule."
 
-Status: in review. Evidence: `evidence/t16_watch/watch_report.md` (8 of 8). Tests:
-`crates/sim/tests/fidelity.rs` (8); each one that covers a rule was checked to fail when the rule is
-broken. Run it: `cargo run --release -p ec_headless -- watch`.
+Status: merged (PR #45, dbb58d8) after 2 Codex findings were fixed (riders on a bus or train beyond the
+map, and people in hospital in the towns, are shown beyond the map rather than at its edge; F on a
+ninth person says they are not watched). Evidence: `evidence/t16_watch/watch_report.md` (8 of 8).
+Tests: `crates/sim/tests/fidelity.rs` (9) and one in the game; each one that covers a rule was checked
+to fail when the rule is broken. Run it: `cargo run --release -p ec_headless -- watch`.
 
 ## Where this build stands on the three levels
 
