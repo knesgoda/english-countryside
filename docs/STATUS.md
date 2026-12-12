@@ -1,8 +1,8 @@
 # Status
 
-## Section 35: a branch line and commuter trains between two villages (SYS-10 rail; T-06): in review
+## Section 35: a branch line and commuter trains between two villages (SYS-10 rail; T-06): merged
 
-PR #38; 3 Codex findings fixed (a section of line and a road touching end to end is a level crossing;
+Merged as PR #38 (5000e77) after 3 Codex findings fixed (a section of line and a road touching end to end is a level crossing;
 the bus when someone can pay its fare and not the train's; people a full train leaves behind in the
 towns decide again at once). Design, sources, results and limits: `docs/sections/sys10_rail.md`.
 
