@@ -353,6 +353,69 @@ fn each_council_grits_its_own_roads_and_the_save_keeps_when() {
     assert_eq!(back.state_hash(), w.state_hash());
 }
 
+/// Review finding: the gritting overlay and the panel showed the first
+/// council's salt on every road; each road now shows its own council's.
+#[test]
+fn each_road_shows_its_own_councils_salt() {
+    let mut w = base();
+    let on_route = |w: &World, v: VillageId| {
+        let r = *w
+            .winter
+            .gritted
+            .iter()
+            .find(|r| w.village_of_road(**r) == v)
+            .unwrap();
+        w.graph
+            .edges
+            .iter()
+            .find(|e| !e.removed && e.road == Some(r))
+            .unwrap()
+            .id
+    };
+    let (brookside, thornley) = (on_route(&w, FIRST), on_route(&w, THORNLEY_V));
+    let (parish, council) = (
+        w.council_label(Account::Parish),
+        w.council_label(Account::Council(1)),
+    );
+    // Brookside's salt down, Thornley's not.
+    w.winter.salted_until = w.tick + HOUR;
+    w.winter.councils_salted = vec![0];
+    assert_eq!(w.edge_salted(brookside), Some(true));
+    assert_eq!(w.edge_salted(thornley), Some(false));
+    let lines = w.winter_lines().join("\n");
+    assert!(
+        lines.contains(&format!("{parish}'s roads salted until")),
+        "{lines}"
+    );
+    assert!(
+        lines.contains(&format!("no salt down on {council}'s roads")),
+        "{lines}"
+    );
+    // And the other way round.
+    w.winter.salted_until = 0;
+    w.winter.councils_salted = vec![w.tick + HOUR];
+    assert_eq!(w.edge_salted(brookside), Some(false));
+    assert_eq!(w.edge_salted(thornley), Some(true));
+    let lines = w.winter_lines().join("\n");
+    assert!(
+        lines.contains(&format!("no salt down on {parish}'s roads")),
+        "{lines}"
+    );
+    assert!(
+        lines.contains(&format!("{council}'s roads salted until")),
+        "{lines}"
+    );
+    // Off the route: not drawn.
+    let off = w
+        .graph
+        .edges
+        .iter()
+        .find(|e| !e.removed && e.road.is_none_or(|r| !w.on_grit_route(r)))
+        .unwrap()
+        .id;
+    assert_eq!(w.edge_salted(off), None);
+}
+
 #[test]
 fn a_carter_back_after_their_shift_goes_home() {
     let mut w = base();

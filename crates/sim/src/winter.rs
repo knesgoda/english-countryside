@@ -587,10 +587,12 @@ impl World {
     /// Salt is down on this road now: it is on its council's gritting
     /// route and that council's last run is still working.
     pub fn road_salted(&self, road: RoadId) -> bool {
-        if !self.on_grit_route(road) {
-            return false;
-        }
-        let until = match self.council_of_road(road) {
+        self.on_grit_route(road) && self.tick < self.salted_until_of(self.council_of_road(road))
+    }
+
+    /// Until when salt is down on `council`'s roads (0: never salted).
+    pub fn salted_until_of(&self, council: Account) -> Tick {
+        match council {
             Account::Council(n) => self
                 .winter
                 .councils_salted
@@ -598,8 +600,28 @@ impl World {
                 .copied()
                 .unwrap_or(0),
             _ => self.winter.salted_until,
-        };
-        self.tick < until
+        }
+    }
+
+    /// How a gritting-route edge is drawn: `None` off the route, else
+    /// whether its own council's salt is down now (the overlay; Section 37
+    /// review: one council's salt is not another's).
+    pub fn edge_salted(&self, e: EdgeId) -> Option<bool> {
+        let road = self.graph.edge(e).road?;
+        self.on_grit_route(road).then(|| self.road_salted(road))
+    }
+
+    /// The councils with roads on the gritting route, first council first.
+    fn route_councils(&self) -> Vec<Account> {
+        let mut v: Vec<Account> = self
+            .winter
+            .gritted
+            .iter()
+            .map(|r| self.council_of_road(*r))
+            .collect();
+        v.sort();
+        v.dedup();
+        v
     }
 
     /// Length of one council's part of the gritting route, mm.
@@ -725,11 +747,22 @@ impl World {
         }
         if self.winter.surface != before {
             let s = self.winter.surface;
+            let salted = self
+                .winter
+                .gritted
+                .iter()
+                .filter(|r| self.road_salted(**r))
+                .count();
             let gritted = if self.winter.gritted.is_empty() {
                 String::new()
-            } else if self.salted_now() {
+            } else if salted == self.winter.gritted.len() {
                 format!(
                     "; the gritted roads are {}",
+                    s.treated(self.snowing()).label()
+                )
+            } else if salted > 0 {
+                format!(
+                    "; the gritted roads with salt down are {}, the rest not salted",
                     s.treated(self.snowing()).label()
                 )
             } else {
@@ -1159,14 +1192,32 @@ impl World {
                 "No gritting route (point at a road with no tool and press F6 to add it)".into(),
             );
         } else {
-            let salt = if self.salted_now() {
-                format!(
-                    "salt down until {}; the route is {}",
-                    fmt_hm(w.salted_until),
-                    w.surface.treated(self.snowing()).label()
-                )
+            let councils = self.route_councils();
+            let salt = if councils.iter().all(|c| *c == Account::Parish) {
+                if self.salted_now() {
+                    format!(
+                        "salt down until {}; the route is {}",
+                        fmt_hm(w.salted_until),
+                        w.surface.treated(self.snowing()).label()
+                    )
+                } else {
+                    "no salt down".into()
+                }
             } else {
-                "no salt down".into()
+                // Each council's part of the route has its own salt.
+                councils
+                    .iter()
+                    .map(|c| {
+                        let until = self.salted_until_of(*c);
+                        let whose = self.council_label(*c);
+                        if self.tick < until {
+                            format!("{whose}'s roads salted until {}", fmt_hm(until))
+                        } else {
+                            format!("no salt down on {whose}'s roads")
+                        }
+                    })
+                    .collect::<Vec<_>>()
+                    .join("; ")
             };
             v.push(format!(
                 "Gritting route: {} road{}, {} m; {salt}",
