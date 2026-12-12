@@ -64,6 +64,8 @@ pub struct SharedReport {
     pub list: Vec<String>,
     pub messages: Vec<String>,
     pub final_hash: u64,
+    /// The village with the expansion waiting for Netherby's answer.
+    pub save: String,
 }
 
 /// The first school in Brookside.
@@ -324,6 +326,7 @@ pub fn run() -> SharedReport {
     ));
 
     // 5 and 6. The same village, two answers.
+    rep.save = w.save_string();
     let mark2 = w.ledger.len();
     let t0 = w.tick;
     let mut no = w.clone();

@@ -680,6 +680,9 @@ fn shared_cmd(out: &Path) -> ExitCode {
     let path = out.join("shared_report.md");
     fs::write(&path, &md).expect("write Section 32 report");
     println!("Wrote {}", path.display());
+    let p = out.join("shared_waiting.ecsave");
+    fs::write(&p, &rep.save).expect("write Section 32 save");
+    println!("Wrote {}", p.display());
     for c in &rep.checks {
         println!("{} {}", if c.pass { "PASS" } else { "FAIL" }, c.name);
     }
