@@ -314,6 +314,10 @@ pub fn run(out_dir: PathBuf, start: Start) {
         // Friends and relatives come from the towns for the day, over the
         // county road (T-25 part 2, Section 41).
         let _ = w.submit(Command::SetVisitors { on: true });
+        // Water, sewer, power, gas and broadband along the streets from the
+        // county: mains break and are mended, bills are paid weekly
+        // (T-22 G2 part 1, Section 45).
+        let _ = w.submit(Command::SetUtilities { on: true });
         // Heritage part 2 (G1 decision 1): a calendar. The village starts
         // in 2026 (or `--year 1995`; before 2016 needs `--relaxed`, a
         // creative choice), and prices read in the money of the year.
@@ -3341,6 +3345,7 @@ fn village_text(w: &SimWorld) -> String {
         .chain(w.emergency_lines())
         .chain(w.fire_lines())
         .chain(w.medical_lines())
+        .chain(w.utility_lines())
     {
         s.push_str(&l);
         s.push('\n');
@@ -3525,6 +3530,10 @@ fn building_text(w: &SimWorld, b: u32) -> String {
     }
     // Heritage: when it was built, its condition and its history.
     for l in w.record_lines(b.id) {
+        s.push_str(&format!(" {l}\n"));
+    }
+    // Its water, power and the rest (Section 45).
+    for l in w.supply_lines(b.id) {
         s.push_str(&format!(" {l}\n"));
     }
     for p in w.places.iter().filter(|p| p.building == b.id) {

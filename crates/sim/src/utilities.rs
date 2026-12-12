@@ -36,8 +36,9 @@
 //!   £45 (£40) for each further 12 hours.
 //! - **What a cut does**: a shop, pub, post office, school, surgery or
 //!   workshop without power or water shuts (no tills, lights, toilets or
-//!   hand-washing), and people are turned away saying why; a school still
-//!   without either when families plan the day stays shut that day. A home
+//!   hand-washing), and people are turned away saying why; a school
+//!   without either at 03:59:59, when the head decides and before families
+//!   plan, stays shut all that day even if the supply comes back. A home
 //!   without power on a heating day has no heating (its boiler needs power)
 //!   and is cold; a home without water for two hours or more is hard to
 //!   live in. Both take from the household's wellbeing.

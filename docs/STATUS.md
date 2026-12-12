@@ -1,5 +1,25 @@
 # Status
 
+## Section 45: water, sewers, power, gas and broadband (T-22 G2 part 1; SYS-07): in review
+
+Design, sources, results, findings and limits: `docs/sections/t22_utilities.md`.
+
+1. With utilities on (new games; off in older worlds) every street carries water, sewer, power, gas
+   and fibre from the county. Buildings take supply from the street by their door; a stopped-up road
+   keeps its mains. Demand is measured against the county feeder, reinforced free at 80%.
+2. Water mains burst (150 a year per 1,000 km) and power cables fail (0.376 interruptions a customer
+   a year) at the industry's rates. Crews are told, drive in over the county road (or wait at the
+   boundary saying why), dig bursts up with the street closed, and pay the Guaranteed Standards past
+   12 hours.
+3. Without power or water a shop, pub, post office, school, surgery or workshop shuts and turns
+   people away saying why; a school dark at the morning call stays shut all day; homes cut for two
+   hours on a heating day are cold.
+4. Each household pays a week of water, electricity, gas and broadband on payday at this winter's
+   price cap (£41 to £65 a week); what it cannot pay is owed, never lost, and nobody is cut off.
+5. `ec_headless utilities` 17 of 17 in both reference worlds; `crates/sim/tests/utilities.rs` 15,
+   each checked to fail when its rule is taken out. Finding: households with nobody in work and no
+   benefits (no Universal Credit yet) run up utility debt as they already do rent arrears.
+
 ## Section 44: scaling curves across the Core reference sizes (T-15 G2; SYS-24): merged (PR #47, bec4b2c)
 
 Design, sources, results, findings and limits: `docs/sections/t15_scale.md`.
