@@ -656,7 +656,10 @@ fn winter_cmd(out: &Path) -> ExitCode {
     let path = out.join("winter_report.md");
     fs::write(&path, &md).expect("write Section 30 report");
     println!("Wrote {}", path.display());
-    for (name, save) in [("winter_icy_morning", &rep.ice_save), ("winter_snow_day", &rep.snow_save)] {
+    for (name, save) in [
+        ("winter_icy_morning", &rep.ice_save),
+        ("winter_snow_day", &rep.snow_save),
+    ] {
         if save.is_empty() {
             continue;
         }

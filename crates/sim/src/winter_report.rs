@@ -6,7 +6,7 @@
 //! first frosty evening again in Management with an empty parish account,
 //! in Creative and with public works off. A snow day: a day of held snow
 //! with and without the streets gritted. Braking on each surface (the T-31
-//! street, someone stepping out 30 m ahead of the car). A save and load in
+//! street, someone stepping out 40 m ahead of the car). A save and load in
 //! the deep snow. And winter roads off: nothing changes.
 
 use crate::acceptance::Check;
@@ -237,7 +237,9 @@ pub struct Brake {
     pub contact_mm_s: Option<i64>,
 }
 
-fn braking(surface: Surface) -> Brake {
+/// A resident steps out in front of a car on the T-31 street with the
+/// roads held at `surface`.
+pub fn braking(surface: Surface) -> Brake {
     let mut f = t31::build(t31::T31_SEED);
     f.w.submit(Command::SetWinterRoads { on: true })
         .expect("winter roads");
@@ -293,7 +295,7 @@ pub struct SnowDay {
     pub violations: Vec<String>,
 }
 
-fn snow_day(mut w: World, day: u64) -> SnowDay {
+pub fn snow_day(mut w: World, day: u64) -> SnowDay {
     w.run_until(at(day, 7, 0));
     w.submit(Command::HoldWeather {
         sky: Some(Sky::Snow),
@@ -302,7 +304,6 @@ fn snow_day(mut w: World, day: u64) -> SnowDay {
     let release = at(day, 7, 0) + SNOW_HOURS * HOUR;
     let end = at(day + 1, 12, 0);
     let mut out = SnowDay::default();
-    let failed_before = w.transport.failed_drives;
     let mut s = (w.tick / STEP + 1) * STEP;
     let mut released = false;
     while s <= end {
@@ -336,7 +337,6 @@ fn snow_day(mut w: World, day: u64) -> SnowDay {
             }
         }
     }
-    let _ = failed_before;
     if let Some(d) = w.winter.days.iter().find(|d| d.day == day_of(from)) {
         out.drives_next_morning = d.drives_slowed;
         out.drive_extra = d.drive_extra;
@@ -713,7 +713,9 @@ pub fn run() -> WinterReport {
             })
             .count();
         (
-            same_now && a.state_hash() == b.state_hash() && !a.winter.closed.is_empty() == !b.winter.closed.is_empty(),
+            same_now
+                && a.state_hash() == b.state_hash()
+                && !a.winter.closed.is_empty() == !b.winter.closed.is_empty(),
             a.winter.paces.len(),
             ours,
             a.state_hash(),

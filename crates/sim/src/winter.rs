@@ -395,7 +395,11 @@ pub fn road_temp_dc(t: Tick, sky: Sky, air_dc: i64, wind_kph: u32) -> i64 {
         Sky::Cloudy => CLOUDY_NIGHT_DC,
         _ => 0,
     };
-    let cool = if wind_kph >= WINDY_KPH { cool / 2 } else { cool };
+    let cool = if wind_kph >= WINDY_KPH {
+        cool / 2
+    } else {
+        cool
+    };
     air_dc - cool
 }
 
@@ -509,10 +513,9 @@ impl World {
                 "a run costs {}, paid by the Creative subsidy",
                 self.pounds_of_day(p)
             ),
-            WorksMode::Management => format!(
-                "a run costs {} from the parish",
-                self.pounds_of_day(p)
-            ),
+            WorksMode::Management => {
+                format!("a run costs {} from the parish", self.pounds_of_day(p))
+            }
         }
     }
 
@@ -771,9 +774,7 @@ impl World {
         self.graph
             .edges
             .iter()
-            .filter(|e| {
-                !e.removed && wheeled(e.kind) && self.edge_surface(e.id) == Surface::Deep
-            })
+            .filter(|e| !e.removed && wheeled(e.kind) && self.edge_surface(e.id) == Surface::Deep)
             .map(|e| e.id)
             .collect()
     }
@@ -1129,7 +1130,10 @@ impl World {
         if w.paces.windows(2).any(|p| p[0].who >= p[1].who) {
             v.push("winter: paces out of order".into());
         }
-        if w.paces.iter().any(|p| p.permille == 0 || p.permille >= 1000) {
+        if w.paces
+            .iter()
+            .any(|p| p.permille == 0 || p.permille >= 1000)
+        {
             v.push("winter: a pace of nothing or of the usual speed kept".into());
         }
         if w.gritted.windows(2).any(|g| g[0] >= g[1]) {
