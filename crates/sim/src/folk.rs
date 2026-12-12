@@ -578,9 +578,10 @@ impl World {
             }
             return;
         }
-        // Shut after a flood (SYS-13): turned away at the door, saying why.
-        // Fetching children from a shut place is let in.
-        if !matches!(purpose, Purpose::Home | Purpose::Collect) && self.shut_for_repairs(to) {
+        // Shut after a flood (SYS-13), or without power or water (Section
+        // 45): turned away at the door, saying why. Fetching children from
+        // a shut place is let in.
+        if !matches!(purpose, Purpose::Home | Purpose::Collect) && self.shut_now(to) {
             let note = format!("turned away: {}", self.shut_reason(to).unwrap_or_default());
             let r = &mut self.residents[rid.index()];
             r.today.missed += 1;
@@ -824,7 +825,7 @@ impl World {
             .iter()
             .map(|s| (s.place, s.opens, s.closes))
             .filter(|(p, ..)| *p != here && key(self, *p) > this)
-            .filter(|(p, ..)| reach[self.place(*p).node.index()] && !self.shut_for_repairs(*p))
+            .filter(|(p, ..)| reach[self.place(*p).node.index()] && !self.shut_now(*p))
             .filter_map(|(p, opens, closes)| {
                 let est = self.walk_est(here, p);
                 let at = self.tick + est;

@@ -29,7 +29,9 @@ pub const HOME_STOP: Tick = 5 * MIN;
 /// Staff wait with a child collected late, but not beyond this.
 pub const LATE_CARE_END: Tick = 18 * HOUR + 30 * MIN;
 /// Households plan between 04:00 and 05:00.
-const PLAN_BASE: Tick = 4 * HOUR;
+pub(crate) const PLAN_BASE: Tick = 4 * HOUR;
+/// Every household has planned by now.
+pub(crate) const PLAN_END: Tick = PLAN_BASE + HOUR;
 /// Walking routes kept before the cache starts again (memory bound).
 const ROUTE_CACHE_MAX: usize = 200_000;
 
@@ -427,7 +429,7 @@ impl World {
                 .iter()
                 .filter(|s| tod >= s.opens && tod + 15 * MIN <= s.closes)
                 .filter(|s| self.staffed_at(s.place, at))
-                .filter(|s| !self.shut_for_repairs(s.place))
+                .filter(|s| !self.shut_now(s.place))
                 .map(|s| self.place(s.place))
                 .filter(|p| p.kind == kind && reach[p.node.index()])
                 .min_by_key(|p| key(p))
@@ -440,7 +442,7 @@ impl World {
             .map(|p| self.place(*p))
             .filter(|p| reach[p.node.index()])
             .filter(|_| tod.is_none_or(|t| t >= opens && t < closes))
-            .filter(|p| !self.shut_for_repairs(p.id))
+            .filter(|p| !self.shut_now(p.id))
             .min_by_key(|p| key(p))
             .map(|p| p.id)
     }
@@ -860,15 +862,27 @@ impl World {
             if b.arrears_p > 0 {
                 m -= 80;
             }
+            // Owing the utility companies (Section 45).
+            if self.utility_owed(hid) > 0 {
+                m -= 40;
+            }
             add(FactorKind::Money, m);
         } else if is_adult(r.age) && cash < 5_000 {
             add(FactorKind::Money, -(40 + r.traits.thrifty as i64 * 8));
         }
         add(FactorKind::Missed, -40 * lg.missed.min(3) as i64);
-        // Heritage: a damp or cold home (building records on).
-        if self.condition.on {
+        // Heritage: a damp or cold home (building records on); and a home
+        // left without power on a heating day or without water yesterday
+        // (utilities on, Section 45).
+        if self.condition.on || self.utilities.on {
             let home = self.households[hid.index()].home;
-            add(FactorKind::Housing, self.housing_score(home));
+            let mut score = 0;
+            if self.condition.on {
+                score += self.housing_score(home);
+            }
+            let yesterday = self.tick / TICKS_PER_DAY;
+            score += self.utility_home_score(home, yesterday);
+            add(FactorKind::Housing, score);
         }
         let target = (500 + f.iter().map(|x| x.score).sum::<i64>()).clamp(0, 1000);
         f.sort_by_key(|x| (-x.score.abs(), x.kind));
@@ -913,7 +927,7 @@ impl World {
                     && j.works_on(wd)
                     && !self.bus.is_off_work(*m, day)
                     && !self.rail_off_work(*m, day)
-                    && !self.shut_for_repairs(j.place))
+                    && !self.shut_now(j.place))
                 .then(|| (*m, (j.place, tod(j.start_tod), tod(j.end_tod))))
             })
             .collect();
@@ -1056,7 +1070,7 @@ impl World {
                         needs_escort(r.age)
                             && school_age(r.age)
                             && r.school.is_some_and(|s| {
-                                (!self.shut_for_repairs(s)
+                                (!self.shut_now(s)
                                     // Cut off from school for now: kept at
                                     // home (Section 33).
                                     && reach_of[&r.household][self.place(s).node.index()])
@@ -1076,7 +1090,7 @@ impl World {
                     .push(*p);
             }
             for (school, kids) in by_school {
-                let shut = self.shut_for_repairs(school);
+                let shut = self.shut_now(school);
                 let at_home: Vec<ResidentId> = kids
                     .iter()
                     .copied()
@@ -1495,7 +1509,7 @@ impl World {
                 continue;
             }
             // In a place a flood has shut (SYS-13): home first.
-            if at != r.home && self.shut_for_repairs(at) {
+            if at != r.home && self.shut_now(at) {
                 tl.go(self, r.home, Purpose::Home, tl.t, with(&[]));
             }
             if !is_adult(r.age) {
@@ -1509,9 +1523,10 @@ impl World {
                     tl.rider = true;
                 }
                 if school_day && !funeral_today {
-                    if let Some(s) = r.school.filter(|s| {
-                        !self.shut_for_repairs(*s) && reach[self.place(*s).node.index()]
-                    }) {
+                    if let Some(s) = r
+                        .school
+                        .filter(|s| !self.shut_now(*s) && reach[self.place(*s).node.index()])
+                    {
                         if tl.t < tod(SCHOOL_START) {
                             tl.arrive_by(
                                 self,
@@ -1862,8 +1877,7 @@ impl World {
                                 needs_escort(kr.age)
                                     && !needs_constant_care(kr.age)
                                     && pos.get(k).is_some_and(|p| p.0 == r.home)
-                                    && (!school_day
-                                        || kr.school.is_none_or(|s| self.shut_for_repairs(s)))
+                                    && (!school_day || kr.school.is_none_or(|s| self.shut_now(s)))
                             })
                             .collect()
                     } else {

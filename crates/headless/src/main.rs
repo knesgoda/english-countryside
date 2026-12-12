@@ -95,6 +95,7 @@ fn main() -> ExitCode {
             scale_cmd(&out, &sizes, run)
         }
         Some("scale-rung") => scale_rung_cmd(&args[2..]),
+        Some("utilities") => utilities_cmd(&out),
         Some("eras") => eras_cmd(&out),
         Some("condition") => condition_cmd(&out),
         Some("defences") => defences_cmd(&out),
@@ -764,6 +765,25 @@ fn watch_cmd(out: &Path) -> ExitCode {
     let p = out.join("watch_mid.ecsave");
     fs::write(&p, &rep.save).expect("write Section 42 save");
     println!("Wrote {}", p.display());
+    for c in &rep.checks {
+        println!("{} {}", if c.pass { "PASS" } else { "FAIL" }, c.name);
+    }
+    if rep.all_pass() {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
+}
+
+fn utilities_cmd(out: &Path) -> ExitCode {
+    use ec_sim::utilities_report as ur;
+    let t0 = Instant::now();
+    let rep = ur::run();
+    let wall = format!("{:.2?}", t0.elapsed());
+    let md = ur::markdown(&rep, &build_id(), &wall);
+    let path = out.join("utilities_report.md");
+    fs::write(&path, &md).expect("write Section 45 report");
+    println!("Wrote {}", path.display());
     for c in &rep.checks {
         println!("{} {}", if c.pass { "PASS" } else { "FAIL" }, c.name);
     }

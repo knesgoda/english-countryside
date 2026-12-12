@@ -9,7 +9,7 @@ memory, P95 route-edit response and checkpoint save/load latency". "A failed bud
 gate until the team measures the bottleneck, changes the implementation or obtains approval for a
 revised budget."
 
-Status: in review (PR to follow). Evidence: `evidence/t15_scale/scale_report.md` (8 of 8 checks),
+Status: merged (PR #47, bec4b2c). Evidence: `evidence/t15_scale/scale_report.md` (8 of 8 checks),
 `evidence/t15_scale/scale_rungs/` (one record per size). Tests: `crates/sim/tests/scale.rs` (4),
 `crates/sim/src/scale_tests.rs` (7), and a new crossing test in `crates/sim/tests/crossings.rs`; each fix
 was checked to fail its test when undone. Run it: `cargo run --release -p ec_headless -- scale`

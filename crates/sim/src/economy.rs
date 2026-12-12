@@ -1360,6 +1360,8 @@ impl World {
             spare -= made_up;
             // Arrears back to whichever council they are owed to.
             let back = self.pay_arrears(h, hh, spare, "rent arrears");
+            // Utility bills (Section 45), then debts to the companies.
+            self.utility_bills(h, spare - back);
             let short = if to_council { rent - r } else { 0 } + COUNCIL_TAX_P - t;
             let p = self.book_mut(council);
             if to_council {

@@ -195,6 +195,7 @@ pub fn new_game_systems() -> Vec<Command> {
         Command::SetTenure { on: true },
         Command::SetGateways { on: true },
         Command::SetVisitors { on: true },
+        Command::SetUtilities { on: true },
         Command::SetCalendar {
             start_year: crate::eras::BASE_YEAR,
             mode: crate::eras::EraMode::Historical,
