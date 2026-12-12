@@ -8,7 +8,7 @@
 use crate::model::{AccessKind, PlaceKind, UnitUse, ALL_WEEK, MON_SAT, WEEKDAYS};
 use ec_sim_core::{Tick, TICKS_PER_HOUR, TICKS_PER_MINUTE};
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct UnitDef {
     pub floor: u32,
     pub usage: UnitUse,
@@ -19,7 +19,7 @@ pub struct UnitDef {
     pub capacity: u32,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AccessDef {
     pub kind: AccessKind,
     /// Index into `units`.
@@ -32,7 +32,7 @@ pub struct AccessDef {
     pub label: &'static str,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct JobDef {
     pub unit: usize,
     pub title: &'static str,
@@ -42,7 +42,7 @@ pub struct JobDef {
     pub days: u32,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BuildingDef {
     pub id: &'static str,
     pub name: &'static str,

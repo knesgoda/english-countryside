@@ -1,0 +1,55 @@
+# An example content pack for English Countryside (T-13).
+# Lines starting with # are notes. Lengths take m, cm or mm.
+# Units are numbered from 1 in the order they are listed.
+ecpack 1
+pack custom.almshouses
+version 1
+title Almshouses and a bakery
+author English Countryside example
+licence CC0, free to copy and change
+
+# A row of four one-room almshouses, each for two people.
+building custom.almshouses.building.almshouse_row
+name Almshouse row
+width 24 m
+depth 7 m
+from 1600
+era almshouses were endowed for the poor of a parish from the 1500s
+style a row of almshouses under one long roof
+materials limestone walls, stone slate roof
+unit home floor=0 people=2 label="First almshouse"
+unit home floor=0 people=2 label="Second almshouse"
+unit home floor=0 people=2 label="Third almshouse"
+unit home floor=0 people=2 label="Fourth almshouse"
+door residential unit=1 x=-9m y=0m label="first door"
+door residential unit=2 x=-3m y=0m label="second door"
+door residential unit=3 x=3m y=0m label="third door"
+door residential unit=4 x=9m y=0m label="fourth door"
+
+# The game's cottage, a little bigger and later.
+building custom.almshouses.building.stone_cottage
+like ec.cottage
+name Stone cottage
+width 9 m
+depth 8.5 m
+from 1700
+style a two-up two-down stone cottage
+
+# A bakery with the baker's flat over it.
+building custom.almshouses.building.bakery
+name Bakery
+width 10 m
+depth 11 m
+from 1300
+era bakers sold bread from their own houses in medieval towns
+style a bakery with a flat over, bow window to the street
+materials brick walls, clay tile roof
+stock 40
+unit shop floor=0 label="Bakery"
+unit home floor=1 people=3 label="Flat over the bakery"
+door public unit=1 x=-2m y=0m label="bakery door"
+door residential unit=2 x=4m y=0m label="flat door"
+door residential unit=2 x=4m y=0m floor=1 label="flat landing"
+door service unit=1 x=0m y=11m label="flour store"
+job unit=1 title="Baker" from=05:00 to=13:00 days=mon-sat
+job unit=1 title="Counter assistant" from=07:00 to=17:00 days=mon-sat

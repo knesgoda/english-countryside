@@ -82,6 +82,8 @@ fn main() -> ExitCode {
         Some("gateway") => gateway_cmd(&out),
         Some("visitors") => visitors_cmd(&out),
         Some("watch") => watch_cmd(&out),
+        Some("packs") => packs_cmd(&out),
+        Some("checkpack") => checkpack_cmd(&args[2..]),
         Some("eras") => eras_cmd(&out),
         Some("condition") => condition_cmd(&out),
         Some("defences") => defences_cmd(&out),
@@ -119,7 +121,7 @@ fn main() -> ExitCode {
             ladder_cmd(&out, &sizes)
         }
         _ => {
-            eprintln!("usage: ec-headless acceptance | t04 | t05 | t07 | t11 | t22 | t28 | gp | t30 | t31 | t31g2 | t31g2b | t31g2c | t31g2d | t09 | t09b | t09c | t09d | t09e | works | regional | funerals | eras | condition | defences | winter | villages | shared | fire | medical | rail | t19 | soak | grants | tenure | gateway | visitors | watch | life [--years N] | bench [--days N] | ladder [--sizes A,B] [--out DIR]");
+            eprintln!("usage: ec-headless acceptance | t04 | t05 | t07 | t11 | t22 | t28 | gp | t30 | t31 | t31g2 | t31g2b | t31g2c | t31g2d | t09 | t09b | t09c | t09d | t09e | works | regional | funerals | eras | condition | defences | winter | villages | shared | fire | medical | rail | t19 | soak | grants | tenure | gateway | visitors | watch | packs | checkpack FILE... | life [--years N] | bench [--days N] | ladder [--sizes A,B] [--out DIR]");
             ExitCode::from(2)
         }
     }
@@ -643,6 +645,91 @@ fn visitors_cmd(out: &Path) -> ExitCode {
     println!("Wrote {}", path.display());
     let p = out.join("visitors_weekend.ecsave");
     fs::write(&p, &rep.save).expect("write Section 41 save");
+    println!("Wrote {}", p.display());
+    for c in &rep.checks {
+        println!("{} {}", if c.pass { "PASS" } else { "FAIL" }, c.name);
+    }
+    if rep.all_pass() {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
+}
+
+/// Check content packs the way the game will read them (T-13): each
+/// against the ones named before it. Prints every problem by line, record
+/// and field; fails if any pack would be refused.
+fn checkpack_cmd(files: &[String]) -> ExitCode {
+    use ec_sim::packs;
+    let files: Vec<&String> = files.iter().filter(|f| !f.starts_with("--")).collect();
+    if files.is_empty() {
+        eprintln!("usage: ec-headless checkpack FILE.ecpack [MORE.ecpack ...]");
+        return ExitCode::from(2);
+    }
+    let mut before: Vec<packs::Pack> = vec![];
+    let mut ok = true;
+    for f in files {
+        let text = match fs::read_to_string(f) {
+            Ok(t) => t,
+            Err(e) => {
+                println!("{f}: cannot read: {e}");
+                ok = false;
+                continue;
+            }
+        };
+        match packs::check(&text, &before) {
+            Ok(p) => {
+                println!(
+                    "{f}: OK {} version {} ({}): {} building(s)",
+                    p.id,
+                    p.version,
+                    p.title,
+                    p.defs.len()
+                );
+                for d in &p.defs {
+                    println!(
+                        "  {}  {}  {} m x {} m, {} unit(s), {} door(s), {} job(s), from {}",
+                        d.def.id,
+                        d.def.name,
+                        d.def.width_mm as f64 / 1000.0,
+                        d.def.depth_mm as f64 / 1000.0,
+                        d.def.units.len(),
+                        d.def.accesses.len(),
+                        d.def.jobs.len(),
+                        d.def.from_year
+                    );
+                }
+                before.push(p);
+            }
+            Err(diags) => {
+                ok = false;
+                println!("{f}: REFUSED, {} problem(s):", diags.len());
+                for d in diags {
+                    println!("  {d}");
+                }
+            }
+        }
+    }
+    if ok {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
+}
+
+fn packs_cmd(out: &Path) -> ExitCode {
+    use ec_sim::packs_report as pr;
+    let t0 = Instant::now();
+    let dir = out.join("packs_saves");
+    fs::create_dir_all(&dir).expect("create packs_saves");
+    let rep = pr::run_in(&dir);
+    let wall = format!("{:.2?}", t0.elapsed());
+    let md = pr::markdown(&rep, &build_id(), &wall);
+    let path = out.join("packs_report.md");
+    fs::write(&path, &md).expect("write Section 43 report");
+    println!("Wrote {}", path.display());
+    let p = out.join("packs_village.ecsave");
+    fs::write(&p, &rep.save).expect("write Section 43 save");
     println!("Wrote {}", p.display());
     for c in &rep.checks {
         println!("{} {}", if c.pass { "PASS" } else { "FAIL" }, c.name);

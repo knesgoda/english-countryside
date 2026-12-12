@@ -1,6 +1,26 @@
 # Status
 
-## Section 42: watching a distant resident (T-16; SYS-06, SYS-08): in review
+## Section 43: content packs and their checks (T-13; SYS-21, SYS-23): in review
+
+Design, sources, results and limits: `docs/sections/t13_packs.md`.
+
+1. Content packs are text files (`.ecpack`) of building definitions in their own namespace
+   (`custom.<name>`), with a format version, a pack version, title, author and licence; buildings
+   are homes, shops, workshops and pubs made of units, doors and jobs, or copies (`like`) of the
+   game's or a required pack's. Example: `packs/almshouses.ecpack`.
+2. `check` reads a pack whole and refuses it whole, listing every problem by line, record and field:
+   unsupported versions, invalid definitions (ranges, negative stock, feet, doors off the building),
+   duplicate ids, missing references and oversized packs. `ec_headless checkpack` runs it for authors.
+3. `UsePack { text }` (tag `usepack`) and `DropPack { pack }` (tag `droppack`); the pack text is kept
+   in the journal and an optional `packs` chunk. A newer version may not change or drop a definition
+   a standing building was built from; a pack goes only when nothing stands from it or needs it.
+   Loading refuses a pack the build cannot read or a building with no definition, leaving the file
+   untouched.
+4. Game: Shift+B uses the `packs` folder; pack buildings join the B list; the village and building
+   panels name the packs.
+5. `ec_headless packs` 9 of 9; `crates/sim/tests/packs.rs` 14, each rule checked to fail when broken.
+
+## Section 42: watching a distant resident (T-16; SYS-06, SYS-08): merged (PR #45, dbb58d8)
 
 Design, sources, results and limits: `docs/sections/t16_watch.md`.
 

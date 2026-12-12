@@ -1727,6 +1727,7 @@ impl World {
         out.extend(self.gateway_lines());
         out.extend(self.visitor_lines());
         out.extend(self.watch_lines());
+        out.extend(self.pack_lines());
         out
     }
 

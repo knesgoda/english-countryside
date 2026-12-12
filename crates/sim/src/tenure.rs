@@ -548,6 +548,26 @@ impl World {
         match self.building_defs.get(b.index()).map(String::as_str) {
             Some("ec.cottage") => HomeType::Detached,
             Some("ec.terrace_pair") => HomeType::Terraced,
+            Some(d) if self.packs.def(d).is_some() => {
+                // A pack's home: by how its homes stand. One home on the
+                // ground is a house; several side by side are terraced;
+                // any above the ground are flats.
+                let homes: Vec<u32> = self.packs.def(d).map_or(vec![], |p| {
+                    p.def
+                        .units
+                        .iter()
+                        .filter(|u| u.usage == UnitUse::Dwelling)
+                        .map(|u| u.floor)
+                        .collect()
+                });
+                if homes.iter().any(|f| *f > 0) {
+                    HomeType::Flat
+                } else if homes.len() > 1 {
+                    HomeType::Terraced
+                } else {
+                    HomeType::Detached
+                }
+            }
             Some(_) => HomeType::Flat,
             None => match self.dwelling_capacity(home) {
                 5.. => HomeType::Detached,

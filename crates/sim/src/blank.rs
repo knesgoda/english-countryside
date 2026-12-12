@@ -79,6 +79,7 @@ impl World {
             gateway: Default::default(),
             visitors: Default::default(),
             fidelity: Default::default(),
+            packs: Default::default(),
             trace: vec![],
             trace_enabled: false,
             rejected_motion: 0,

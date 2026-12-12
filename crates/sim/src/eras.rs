@@ -681,13 +681,30 @@ impl World {
     pub(crate) fn era_refusal(&self, c: &Command) -> Option<String> {
         let year = self.era_year()?;
         let id = command_definition(c)?;
-        available_in(&id, year, self.calendar.mode).err()
+        self.available_in_year(&id, year).err()
+    }
+
+    /// `available_in`, knowing this world's content packs.
+    fn available_in_year(&self, id: &str, year: u32) -> Result<(), String> {
+        let Some(p) = self.packs.def(id) else {
+            return available_in(id, year, self.calendar.mode);
+        };
+        if self.calendar.mode == EraMode::Relaxed || p.def.from_year <= year {
+            return Ok(());
+        }
+        Err(format!(
+            "{}: not until {} ({}); it is {year}, {} era",
+            p.def.name,
+            p.def.from_year,
+            p.def.era_note,
+            era_of(year).name
+        ))
     }
 
     /// Whether `id` can be built now (always, with no calendar).
     pub fn available_now(&self, id: &str) -> Result<(), String> {
         match self.era_year() {
-            Some(y) => available_in(id, y, self.calendar.mode),
+            Some(y) => self.available_in_year(id, y),
             None => Ok(()),
         }
     }

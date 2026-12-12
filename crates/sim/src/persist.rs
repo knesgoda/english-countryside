@@ -234,6 +234,9 @@ fn chunks(w: &World) -> Vec<(&'static str, String)> {
     if crate::fidelity::wanted(w) {
         out.push(("fidelity", crate::fidelity::save_chunk(w)));
     }
+    if crate::packs::wanted(w) {
+        out.push(("packs", crate::packs::save_chunk(w)));
+    }
     if crate::region::wanted(w) {
         out.push(("region", crate::region::save_chunk(w)));
     }
@@ -535,6 +538,10 @@ impl World {
             Some(body) => crate::fidelity::load_chunk(body)?,
             None => Default::default(),
         };
+        let packs = match bodies.get("packs") {
+            Some(body) => crate::packs::load_chunk(body)?,
+            None => Default::default(),
+        };
         let (partitions, district_checks) = match bodies.get("districts") {
             Some(body) => crate::partition::load_chunk(body)?,
             None => (Default::default(), vec![]),
@@ -603,6 +610,7 @@ impl World {
             gateway,
             visitors,
             fidelity,
+            packs,
             trace: Vec::new(),
             trace_enabled: false,
             rejected_motion: 0,
@@ -637,6 +645,8 @@ impl World {
             w.walkers_from_section9_save();
         }
         crate::partition::check_digests(&w, &district_checks)?;
+        // Every building's definition is known (content packs, T-13).
+        w.check_definitions()?;
         // Look at everyone from the tick the save was made, not from
         // whenever the next event happens to be.
         w.partitions_after_load();
