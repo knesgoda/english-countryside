@@ -166,8 +166,16 @@ pub fn build() -> Fixture {
         x = nx;
     }
     msgs.push(said(street(&mut w, LANE_TO, (LANE_TO.0, STREET_Y))));
-    msgs.push(said(street(&mut w, (LANE_TO.0, STREET_Y), (-2250, STREET_Y))));
-    msgs.push(said(street(&mut w, (-2250, STREET_Y), (STREET_WEST, STREET_Y))));
+    msgs.push(said(street(
+        &mut w,
+        (LANE_TO.0, STREET_Y),
+        (-2250, STREET_Y),
+    )));
+    msgs.push(said(street(
+        &mut w,
+        (-2250, STREET_Y),
+        (STREET_WEST, STREET_Y),
+    )));
     // Thornley's homes, both sides of its street.
     let mut bad = Vec::new();
     for (side_y, rot) in [(STREET_Y + 6, 0u32), (STREET_Y - 6, 2u32)] {
@@ -372,7 +380,11 @@ fn follow(w: &mut World, until: Tick, who: &[ResidentId], notes: &mut Vec<String
             let now = doing(w, *r);
             if now != last[k] {
                 let note = &w.resident(*r).last_note;
-                notes.push(format!("{} {}: {now} ({note})", fmt_hm(w.tick), first(w, *r)));
+                notes.push(format!(
+                    "{} {}: {now} ({note})",
+                    fmt_hm(w.tick),
+                    first(w, *r)
+                ));
                 last[k] = now;
             }
         }
@@ -456,7 +468,10 @@ pub fn run() -> RailReport {
     rep.checks.push(check(
         "A footpath crosses the railway on a bridge, never on the level",
         f.refusals[2].contains("build a bridge") && f.bridge.starts_with("built"),
-        format!("On the level: \"{}\". On a bridge: \"{}\"", f.refusals[2], f.bridge),
+        format!(
+            "On the level: \"{}\". On a bridge: \"{}\"",
+            f.refusals[2], f.bridge
+        ),
     ));
     rep.checks.push(check(
         "The train company starts running trains when the line reaches the first station",
@@ -522,14 +537,17 @@ pub fn run() -> RailReport {
     let first_in = deps[0] + times.calls[2].3;
     let bad1 = follow(&mut w, first_in - 10, &everyone, &mut notes);
     rep.save_platform = w.save_string();
+    let mut bad2 = follow(&mut w, first_in + DWELL + 2, &everyone, &mut notes);
     let on_platform: Vec<ResidentId> = w
         .rail
-        .waiting
+        .runs
         .iter()
-        .filter(|x| x.at == f.brookside_station)
+        .filter(|r| r.leaves == deps[0])
+        .flat_map(|r| r.riders.iter())
+        .filter(|x| x.from == f.brookside_station)
         .map(|x| x.who)
         .collect();
-    let bad2 = follow(&mut w, at(d0, 7, 30), &everyone, &mut notes);
+    bad2.extend(follow(&mut w, at(d0, 7, 30), &everyone, &mut notes));
     // Sam aboard at Thornley: a save, loaded and run on, matches.
     let sam_on = matches!(w.resident(sam).state, ResState::Train { .. });
     rep.save_on_board = w.save_string();
@@ -576,7 +594,7 @@ pub fn run() -> RailReport {
         .iter()
         .any(|n| n.contains(" Tom: walking to Joiner's workshop"));
     let tom_trains = boarded_by_train(&notes, "Tom");
-    let monday: Vec<String> = notes.drain(..).collect();
+    let monday: Vec<String> = std::mem::take(&mut notes);
     let tue0 = w.clone();
     let mut bad5 = follow(&mut w, at(d0 + 1, 10, 0), &everyone, &mut notes);
     let late_normal: Vec<ResidentId> = w
@@ -586,7 +604,7 @@ pub fn run() -> RailReport {
         .map(|r| r.id)
         .collect();
     bad5.extend(follow(&mut w, at(d0 + 2, 0, 0), &everyone, &mut notes));
-    let tuesday: Vec<String> = notes.drain(..).collect();
+    let tuesday: Vec<String> = std::mem::take(&mut notes);
     let ruth_ok = boarded_by_train(&tuesday, "Ruth")
         && tuesday.iter().any(|n| n.contains(" Ruth: at the towns"));
     let owen_ok = boarded_by_train(&tuesday, "Owen")
@@ -645,7 +663,7 @@ pub fn run() -> RailReport {
         "Brookside's commuters without a car of their own take the train to the towns",
         !brookside_riders.is_empty() && on_platform.iter().all(|r| brookside_riders.contains(r)) && !on_platform.is_empty(),
         format!(
-            "{} of Brookside's commuters to the towns have no car of their own; {} on Brookside's platform for the first train on Monday: {}",
+            "{} of Brookside's commuters to the towns have no car of their own; {} board the first train at Brookside on Monday: {}",
             brookside_riders.len(),
             on_platform.len(),
             on_platform.iter().map(|r| name(&w0, *r)).collect::<Vec<_>>().join(", ")
@@ -699,19 +717,23 @@ pub fn run() -> RailReport {
         .iter()
         .filter(|r| r.leaves == am || r.leaves == pm)
         .collect();
-    let empty = gone.len() == 2 && gone.iter().all(|r| !r.ran() && r.boarded == 0 && r.riders.is_empty());
+    let empty = gone.len() == 2
+        && gone
+            .iter()
+            .all(|r| !r.ran() && r.boarded == 0 && r.riders.is_empty());
     let sam_walked = cn
         .iter()
         .any(|n| n.starts_with("07:") && n.contains(" Sam: walking to Joiner's workshop"));
     let ruth_next = cn
         .iter()
         .any(|n| n.contains(" Ruth: on the 08:10 train to the towns"));
-    let ruth_eve = cn.iter().any(|n| {
-        n.contains(" Ruth: ") && n.contains("the 16:10 train was cancelled")
-    }) || c.residents[ruth.index()]
-        .exceptions
+    let ruth_eve = cn
         .iter()
-        .any(|e| e.1.contains("the 16:10 train was cancelled"));
+        .any(|n| n.contains(" Ruth: ") && n.contains("the 16:10 train was cancelled"))
+        || c.residents[ruth.index()]
+            .exceptions
+            .iter()
+            .any(|e| e.1.contains("the 16:10 train was cancelled"));
     let ruth_home = cn
         .iter()
         .any(|n| n.contains(" Ruth: on the 17:10 train to Brookside station"));
@@ -755,7 +777,11 @@ pub fn run() -> RailReport {
     for leaves in [at(d0 + 1, 6, 10), at(d0 + 1, 7, 10), at(d0 + 1, 8, 10)] {
         for (k, call) in times.calls.iter().enumerate() {
             let due = leaves + call.3;
-            let stay = if call.1 == Half::End { TURNAROUND } else { DWELL };
+            let stay = if call.1 == Half::End {
+                TURNAROUND
+            } else {
+                DWELL
+            };
             // Those waiting here for somewhere this call goes, in the order
             // they came: before it arrives, and those who come while it
             // stands.
@@ -774,7 +800,11 @@ pub fn run() -> RailReport {
                         });
                 }
                 for q in x.rail.waiting.iter().filter(|q| q.at == call.0) {
-                    let to = if Some(q.to) == region { None } else { Some(q.to) };
+                    let to = if Some(q.to) == region {
+                        None
+                    } else {
+                        Some(q.to)
+                    };
                     let goes = times
                         .board_off(Some(call.0), to)
                         .is_some_and(|(i, _)| i == Some(k));
@@ -812,8 +842,19 @@ pub fn run() -> RailReport {
                 place_name(&x, call.0),
                 ["out", "end of the line", "back"][k],
                 room,
-                queue.iter().map(|q| first(&x, *q)).collect::<Vec<_>>().join(", "),
-                if on.is_empty() { "nobody".into() } else { on.iter().map(|q| first(&x, *q)).collect::<Vec<_>>().join(", ") },
+                queue
+                    .iter()
+                    .map(|q| first(&x, *q))
+                    .collect::<Vec<_>>()
+                    .join(", "),
+                if on.is_empty() {
+                    "nobody".into()
+                } else {
+                    on.iter()
+                        .map(|q| first(&x, *q))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                },
                 if left.is_empty() {
                     "nobody".into()
                 } else {

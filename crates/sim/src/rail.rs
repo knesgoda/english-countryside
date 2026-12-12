@@ -124,12 +124,7 @@ pub struct Section {
     /// On a bridge (ramps at each end).
     pub raised: bool,
 }
-persist_struct!(Section {
-    a,
-    b,
-    bend,
-    raised
-});
+persist_struct!(Section { a, b, bend, raised });
 
 /// Which way the train is going at a call.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -495,7 +490,10 @@ pub fn village_train_purpose(p: Purpose) -> bool {
 fn same_way(a: Half, b: Half) -> bool {
     matches!(
         (a, b),
-        (Half::Out, Half::Out) | (Half::Out, Half::End) | (Half::End, Half::In) | (Half::In, Half::In)
+        (Half::Out, Half::Out)
+            | (Half::Out, Half::End)
+            | (Half::End, Half::In)
+            | (Half::In, Half::In)
     )
 }
 
@@ -514,6 +512,9 @@ fn z_along(p: PosMm, q: PosMm, num: i128, den: i128) -> i64 {
     }
     p.z + ((q.z - p.z) as i128 * num / den) as i64
 }
+
+/// One end of a rail trip: the station and the walk to or from it (None: the towns).
+type RailEnd = Option<(PlaceId, Tick)>;
 
 impl World {
     // ------------------------------------------------------------ the line
@@ -671,9 +672,7 @@ impl World {
         let pts = self.line_points();
         for w in pts.windows(2) {
             if level_crossing(w[0], w[1], p, q).is_some() {
-                return Some(
-                    "would cross the railway on the level: build a bridge over it".into(),
-                );
+                return Some("would cross the railway on the level: build a bridge over it".into());
             }
         }
         None
@@ -725,8 +724,9 @@ impl World {
         let pts = self.line_points();
         for w in pts.windows(2) {
             for s in points.windows(2) {
-                let hit = crate::geo::segment_crossing(flat(w[0]), flat(w[1]), flat(s[0]), flat(s[1]))
-                    .map(|(_, n, d)| z_along(w[0], w[1], n, d));
+                let hit =
+                    crate::geo::segment_crossing(flat(w[0]), flat(w[1]), flat(s[0]), flat(s[1]))
+                        .map(|(_, n, d)| z_along(w[0], w[1], n, d));
                 if hit.is_some_and(|z| z <= 0) {
                     return Some("would cross the railway where it is on the level".into());
                 }
@@ -735,12 +735,14 @@ impl World {
         None
     }
 
-    pub(crate) fn cmd_build_railway(
-        &mut self,
+    /// Where a new section to `to` would start, and its length, or why it
+    /// cannot be built.
+    fn plan_railway(
+        &self,
         to: PosMm,
         bend: Option<PosMm>,
         raised: bool,
-    ) -> Result<String, String> {
+    ) -> Result<(PosMm, i64), String> {
         let Some(from) = self.line_end() else {
             return Err("no railway reaches the map here (no county road comes in)".into());
         };
@@ -779,6 +781,33 @@ impl World {
                 return Err(why);
             }
         }
+        Ok((from, len))
+    }
+
+    /// What building the next section to `to` would do (the rail tool's
+    /// preview).
+    pub fn preview_railway(
+        &self,
+        to: PosMm,
+        bend: Option<PosMm>,
+        raised: bool,
+    ) -> Result<String, String> {
+        let (_, len) = self.plan_railway(to, bend, raised)?;
+        Ok(format!(
+            "would build {} m of railway{} (paid for by the Department for Transport)",
+            len / 1000,
+            if raised { " on a bridge" } else { "" }
+        ))
+    }
+
+    pub(crate) fn cmd_build_railway(
+        &mut self,
+        to: PosMm,
+        bend: Option<PosMm>,
+        raised: bool,
+    ) -> Result<String, String> {
+        let (from, len) = self.plan_railway(to, bend, raised)?;
+        let to = PosMm::new(to.x, to.y, 0);
         self.rail.sections.push(Section {
             a: from,
             b: to,
@@ -817,21 +846,35 @@ impl World {
         self.schedule_train_leave(now);
     }
 
-    pub(crate) fn cmd_disrupt_train(&mut self, leaves: Tick, cancel: bool) -> Result<String, String> {
+    pub(crate) fn cmd_disrupt_train(
+        &mut self,
+        leaves: Tick,
+        cancel: bool,
+    ) -> Result<String, String> {
         if !self.rail.running {
             return Err("no trains run yet".into());
         }
         if leaves <= self.tick {
             return Err("that train has already left".into());
         }
-        if !self.rail_departures(leaves).first().is_some_and(|d| *d == leaves) {
-            return Err(format!("no train leaves the towns at {}", fmt_clock(leaves)));
+        if !self
+            .rail_departures(leaves)
+            .first()
+            .is_some_and(|d| *d == leaves)
+        {
+            return Err(format!(
+                "no train leaves the towns at {}",
+                fmt_clock(leaves)
+            ));
         }
         self.rail.disrupt.retain(|d| d.leaves != leaves);
         self.rail.disrupt.push(Disruption { leaves, cancel });
         self.rail.disrupt.sort_by_key(|d| d.leaves);
         Ok(if cancel {
-            format!("the {} train from the towns will be cancelled", fmt_clock(leaves))
+            format!(
+                "the {} train from the towns will be cancelled",
+                fmt_clock(leaves)
+            )
         } else {
             format!(
                 "the {} train from the towns will run with one car instead of two",
@@ -904,7 +947,7 @@ impl World {
     }
 
     /// The stations a trip from `a` to `b` would use (None: the towns).
-    fn rail_ends(&self, a: PlaceId, b: PlaceId) -> Option<(Option<(PlaceId, Tick)>, Option<(PlaceId, Tick)>)> {
+    fn rail_ends(&self, a: PlaceId, b: PlaceId) -> Option<(RailEnd, RailEnd)> {
         let from = if self.is_region(a) {
             None
         } else {
@@ -1387,8 +1430,8 @@ impl World {
         if r.riders.len() as u32 + 1 + kids.len() as u32 > r.places {
             return false;
         }
-        let fare = self.fare_for(w.who, false)
-            + kids.iter().map(|c| self.fare_for(*c, true)).sum::<i64>();
+        let fare =
+            self.fare_for(w.who, false) + kids.iter().map(|c| self.fare_for(*c, true)).sum::<i64>();
         let h = self.resident(w.who).household;
         if self.finance.enabled && self.households[h.index()].cash_p < fare {
             self.rail_rethink_without_train(w.who, "could not pay the train fare");
@@ -1515,8 +1558,11 @@ impl World {
         for w in waiting {
             let when = if Some(w.at) == region {
                 (w.since + TOWN_CATCH <= run.leaves
-                    && run.calls.iter().any(|c| c.station == w.to && c.half != Half::In))
-                    .then_some(run.leaves)
+                    && run
+                        .calls
+                        .iter()
+                        .any(|c| c.station == w.to && c.half != Half::In))
+                .then_some(run.leaves)
             } else {
                 run.calls.iter().enumerate().find_map(|(k, c)| {
                     let goes = if Some(w.to) == region {
@@ -1586,7 +1632,13 @@ impl World {
         }
     }
 
-    fn join_rail_queue(&mut self, rid: ResidentId, at: PlaceId, to: PlaceId, carry: Vec<ResidentId>) {
+    fn join_rail_queue(
+        &mut self,
+        rid: ResidentId,
+        at: PlaceId,
+        to: PlaceId,
+        carry: Vec<ResidentId>,
+    ) {
         let now = self.tick;
         if let Some(w) = self.rail.waiting.iter_mut().find(|w| w.who == rid) {
             if w.at == at {
@@ -1882,6 +1934,19 @@ impl World {
                 break;
             }
         }
+        for r in &self.rail.runs {
+            if r.phase == TrainPhase::AtStation
+                && r.calls
+                    .get(r.next as usize)
+                    .is_some_and(|c| c.station == station)
+            {
+                v.push(format!(
+                    "In the platform now: the {} from the towns, {} aboard",
+                    fmt_clock(r.leaves),
+                    r.riders.len()
+                ));
+            }
+        }
         v.push(format!("Next trains: {}", next.join("; ")));
         let waiting: Vec<String> = self
             .rail
@@ -2034,7 +2099,10 @@ impl World {
                     .iter()
                     .any(|r| r.id == run && r.unit == Some(u.id))
                 {
-                    v.push(format!("unit {} is out on train {run}, which is not running", u.id));
+                    v.push(format!(
+                        "unit {} is out on train {run}, which is not running",
+                        u.id
+                    ));
                 }
             }
         }
@@ -2091,12 +2159,13 @@ pub fn train_chain_at(r: &TrainRun, t: Tick) -> Option<i64> {
 /// Do the pieces p-q and r-s cross at less than a bridge's clearance? The
 /// heights are each piece's own (bridges and their ramps).
 fn level_crossing(p: PosMm, q: PosMm, r: PosMm, s: PosMm) -> Option<PosMm> {
-    let hit = crate::geo::segment_crossing(flat(p), flat(q), flat(r), flat(s))
-        .or_else(|| crate::geo::segment_crossing(flat(r), flat(s), flat(p), flat(q)).map(|(x, _, _)| {
+    let hit = crate::geo::segment_crossing(flat(p), flat(q), flat(r), flat(s)).or_else(|| {
+        crate::geo::segment_crossing(flat(r), flat(s), flat(p), flat(q)).map(|(x, _, _)| {
             // Express it along p-q.
             let (_, n, d) = crate::geo::closest_on_segment(x, flat(p), flat(q));
             (x, n, d)
-        }))?;
+        })
+    })?;
     let (x, n, d) = hit;
     let z1 = z_along(p, q, n, d);
     let (_, m, e) = crate::geo::closest_on_segment(x, flat(r), flat(s));

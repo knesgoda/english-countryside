@@ -2263,7 +2263,10 @@ pub fn command_label(c: &Command) -> String {
             to.y as f64 / 1000.0,
             if *raised { " on a bridge" } else { "" }
         ),
-        Command::DisruptTrain { leaves, cancel: true } => {
+        Command::DisruptTrain {
+            leaves,
+            cancel: true,
+        } => {
             format!("cancel the {} train", ec_sim_core::time::fmt_clock(*leaves))
         }
         Command::DisruptTrain { leaves, .. } => format!(

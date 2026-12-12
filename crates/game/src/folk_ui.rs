@@ -64,6 +64,7 @@ pub fn person_text(w: &SimWorld, rid: ResidentId) -> String {
     let now = match &r.state {
         ResState::At(p) => match w.bus.waiter(rid) {
             Some(_) => r.last_note.clone(),
+            None if w.rail.waiting.iter().any(|x| x.who == rid) => r.last_note.clone(),
             None => format!("at {}", w.place(*p).name),
         },
         ResState::Walking(t) => {
@@ -100,6 +101,7 @@ pub fn person_text(w: &SimWorld, rid: ResidentId) -> String {
                 .map(|l| format!("\n  {l}"))
                 .unwrap_or_default()
         ),
+        ResState::Train { run, to, .. } => w.train_line(*run, *to),
         ResState::WithCart { .. } => "working with a cart".into(),
         ResState::Gone => "no longer in the village".into(),
         ResState::Care { .. } => w
@@ -362,7 +364,7 @@ pub fn village_folk_lines(w: &SimWorld) -> Vec<String> {
                 }
             }
             ResState::Driving(_) => driving += 1,
-            ResState::Riding { .. } => on_bus += 1,
+            ResState::Riding { .. } | ResState::Train { .. } => on_bus += 1,
             _ => walking += 1,
         }
     }
@@ -394,7 +396,7 @@ pub fn village_folk_lines(w: &SimWorld) -> Vec<String> {
         .count();
     vec![
         if driving > 0 || on_bus > 0 {
-            format!("People: {home} at home, {work} at work, {school} at school, {out} out, {walking} walking, {driving} driving, {on_bus} on the bus")
+            format!("People: {home} at home, {work} at work, {school} at school, {out} out, {walking} walking, {driving} driving, {on_bus} on the bus or train")
         } else {
             format!("People: {home} at home, {work} at work, {school} at school, {out} out, {walking} walking")
         },

@@ -734,7 +734,10 @@ impl World {
                     && self.commuter_car(r.id).is_none()
                     && !self.transit_near(r.home)
                 {
-                    v.push(format!("{} works in the region with no car, bus or train", r.id));
+                    v.push(format!(
+                        "{} works in the region with no car, bus or train",
+                        r.id
+                    ));
                 }
             }
         }

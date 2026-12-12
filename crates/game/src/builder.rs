@@ -52,6 +52,8 @@ enum Tool {
     Field,
     /// Drawing a flood wall or bank: click along its line (SYS-13).
     Defence(DefenceKind),
+    /// Extending the railway from its end (Section 35).
+    Rail,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -744,17 +746,29 @@ fn input(
         }
     }
     if keys.just_pressed(KeyCode::KeyR) {
+        let shift = keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight);
         v.tool = match v.tool {
+            _ if shift => Tool::Rail,
             Tool::Road(i) => Tool::Road((i + 1) % ROAD_KINDS.len()),
             _ => Tool::Road(0),
         };
         v.road_start = None;
         v.road_bend = None;
+        if shift {
+            let m = match v.w.line_end() {
+                Some(_) if v.w.rail.sections.is_empty() => {
+                    "Railway: click where the line from the main line should go (yellow ball: its start)"
+                }
+                Some(_) => "Railway: click where the line should go next from its end",
+                None => "No railway can reach this map: there is no county road",
+            };
+            v.msg(m);
+        }
     }
     if keys.just_pressed(KeyCode::KeyC) {
         v.curve = !v.curve;
         v.road_bend = None;
-        if !matches!(v.tool, Tool::Road(_)) {
+        if !matches!(v.tool, Tool::Road(_) | Tool::Rail) {
             v.tool = Tool::Road(0);
             v.road_start = None;
         }
@@ -767,7 +781,7 @@ fn input(
     }
     if keys.just_pressed(KeyCode::KeyV) {
         v.raised = !v.raised;
-        if !matches!(v.tool, Tool::Road(_)) {
+        if !matches!(v.tool, Tool::Road(_) | Tool::Rail) {
             v.tool = Tool::Road(0);
             v.road_start = None;
             v.road_bend = None;
@@ -1083,6 +1097,10 @@ fn input(
                 _ => None,
             },
             (Tool::Bulldoze, Some(_)) => v.hover_road.map(|r| removal_text(&v.w, r)),
+            (Tool::Rail, Some(c)) => match (v.curve, v.road_bend) {
+                (true, None) => None,
+                _ => Some(v.w.preview_railway(c, v.road_bend, v.raised)),
+            },
             (Tool::Building(i), Some(c)) => {
                 let p = v.w.preview_building(v.defs[i].id, c, v.rot);
                 let mut money = String::new();
@@ -1200,6 +1218,21 @@ fn input(
             } else {
                 v.defence_points.push(c);
                 v.field_gen += 1;
+            }
+        }
+        Tool::Rail => {
+            if v.curve && v.road_bend.is_none() {
+                v.road_bend = Some(c);
+            } else {
+                let (bend, raised) = (v.road_bend, v.raised);
+                let r = v.w.submit(Command::BuildRailway {
+                    to: c,
+                    bend,
+                    raised,
+                });
+                let m = r.unwrap_or_else(|e| format!("Not built: {e}"));
+                v.msg(m);
+                v.road_bend = None;
             }
         }
         Tool::None => pick(&mut v, c),
@@ -2099,7 +2132,11 @@ fn spawn_new(
     let (_, buildings, accesses) = scenery(&v.w);
     for b in buildings.iter().skip(v.spawned_buildings) {
         let (min, max) = (to_bevy(b.min), to_bevy(b.max));
-        let h = 3.2 * b.storeys as f32 + 1.5;
+        let h = if b.platform {
+            ec_placeholder_view::PLATFORM_HEIGHT_M
+        } else {
+            3.2 * b.storeys as f32 + 1.5
+        };
         let size = Vec3::new((max.x - min.x).abs(), h, (max.z - min.z).abs());
         let centre = Vec3::new((min.x + max.x) / 2.0, h / 2.0, (min.z + max.z) / 2.0);
         let colour = if b.is_shop {
@@ -2470,6 +2507,41 @@ fn draw(v: Res<Village>, mut gizmos: Gizmos) {
         );
         gizmos.line(at, at + Vec3::Y * 4.0, colour);
     }
+    // The railway: two rails on a brown bed (on a bridge, at its height),
+    // and its trains (placeholder boxes, a car each, 20 m long).
+    for w2 in f.rail.windows(2) {
+        let (a, b) = (to_bevy(w2[0]), to_bevy(w2[1]));
+        let side = (b - a).cross(Vec3::Y).normalize_or_zero();
+        let lift = Vec3::Y * 0.15;
+        gizmos.line(a + lift, b + lift, Color::srgb(0.42, 0.33, 0.25));
+        for off in [-0.75, 0.75] {
+            gizmos.line(
+                a + side * off + lift * 2.0,
+                b + side * off + lift * 2.0,
+                Color::srgb(0.55, 0.55, 0.6),
+            );
+        }
+        if w2[0].z > 0.05 || w2[1].z > 0.05 {
+            gizmos.line(a, Vec3::new(a.x, 0.0, a.z), Color::srgb(0.5, 0.5, 0.5));
+        }
+    }
+    for train in &f.trains {
+        for (k, (pos, heading)) in train.cars.iter().enumerate() {
+            let c = to_bevy(*pos) + Vec3::new(0.0, 2.0, 0.0);
+            let turn = Quat::from_rotation_y(heading.1.atan2(heading.0));
+            let colour = if k == 0 {
+                Color::srgb(0.18, 0.3, 0.55)
+            } else {
+                Color::srgb(0.22, 0.36, 0.62)
+            };
+            gizmos.cube(
+                Transform::from_translation(c)
+                    .with_rotation(turn)
+                    .with_scale(Vec3::new(19.5, 3.6, 2.8)),
+                colour,
+            );
+        }
+    }
     // The county bus (placeholder box, a long green single-decker).
     for bus in &f.buses {
         let c = to_bevy(bus.pos) + Vec3::new(0.0, 1.6, 0.0);
@@ -2635,6 +2707,30 @@ fn draw(v: Res<Village>, mut gizmos: Gizmos) {
                         mm3(b, 0.3),
                         mm3(snapped, 0.3),
                         Color::srgba(1.0, 0.6, 0.1, 0.4),
+                    );
+                }
+            }
+        }
+        Tool::Rail => {
+            if let Some(s) = v.w.line_end() {
+                gizmos.sphere(
+                    Isometry3d::from_translation(mm3(s, 0.6)),
+                    1.6,
+                    Color::srgb(1.0, 1.0, 0.3),
+                );
+                if v.curve && v.road_bend.is_none() {
+                    gizmos.line(mm3(s, 0.4), mm3(c, 0.4), Color::srgb(1.0, 1.0, 0.3));
+                } else {
+                    let pts = road_points(s, c, v.road_bend, v.raised);
+                    for w in pts.windows(2) {
+                        gizmos.line(mmz(w[0], 0.4), mmz(w[1], 0.4), colour);
+                    }
+                }
+                if let Some(b) = v.road_bend {
+                    gizmos.sphere(
+                        Isometry3d::from_translation(mm3(b, 0.4)),
+                        1.0,
+                        Color::srgb(1.0, 0.6, 0.1),
                     );
                 }
             }
@@ -3107,6 +3203,7 @@ fn village_text(w: &SimWorld) -> String {
         .chain(w.regional_lines())
         .chain(w.funeral_lines())
         .chain(w.bus_lines())
+        .chain(w.rail_lines())
         .chain(w.contact_lines())
         .chain(w.emergency_lines())
         .chain(w.fire_lines())
@@ -3313,6 +3410,9 @@ fn building_text(w: &SimWorld, b: u32) -> String {
                 ),
                 (PlaceKind::Home, None) => "empty".into(),
                 (PlaceKind::BusStop, _) => format!("\n  {}", w.stop_lines(p.id).join("\n  ")),
+                (PlaceKind::Station, _) => {
+                    format!("\n  {}", w.rail_station_lines(p.id).join("\n  "))
+                }
                 (PlaceKind::Surgery, _) => {
                     format!("\n  {}", w.surgery_lines(p.id).join("\n  "))
                 }
@@ -3533,6 +3633,16 @@ fn ui(
                 }
             ),
             Tool::Bulldoze => "TOOL: bulldozer (click a road you built to remove it)".to_string(),
+            Tool::Rail => format!(
+                "TOOL: {}railway{} ({})",
+                if v.curve { "curved " } else { "" },
+                if v.raised { " on a bridge" } else { "" },
+                if v.curve && v.road_bend.is_none() {
+                    "click where it should bend"
+                } else {
+                    "click where the next section ends"
+                }
+            ),
             Tool::Field => format!(
                 "TOOL: field, {} corners ({})",
                 v.field_corners.len(),
@@ -3629,6 +3739,6 @@ fn ui(
         t.0 = s;
     }
     if let Ok(mut t) = help.single_mut() {
-        t.0 = "BUILD A VILLAGE\nR road tool (again: street,\n  footpath, service lane)\nC curved road on/off\nV bridge on/off\nB building tool (again: next type)\nX turn building   Esc/right-click stop\nBackspace bulldozer (remove a road)\nH field: click its corners near a\n  farmyard, Enter to finish\nField: G grass/arable, K buy ewes,\n  M move the flock there\nJ flood wall (again: bank): click\n  its line, Enter; [ ] lower/raise\nU flood guards on the building\nN newcomers welcome / closed\nClick (no tool) inspect a building,\n  person, handcart or junction\nP people in a building / family\nF follow the person or handcart\nI the delivery for a shop or yard\nJunction: Tab arm, G sign,\n  Z crossing, T automatic,\n  L lights, K plan, M turn,\n  Y ban/allow turn\nO sky preview (look only)\nShift+O hold the weather / let go\nF6 grit the road you point at\n  (again: take it off the route)\nF7 found a new village here, with\n  its own council (Shift: looked\n  after by the first village's)\nF8 on a school: share 10 places\n  with the other village; again:\n  propose 30 more (Shift+F8 its\n  council agrees, Ctrl+F8 declines)\nF8 on a fire station: cover the\n  other village (it pays 40%);\n  again: stop\nF11 first responders for the\n  village you point at (again:\n  wind up); Shift+F11 they cover\n  the other village (it pays 40%)\nSpace pause   1-4 speed\nWASD pan  Q/E rotate  wheel zoom\nF5 save   F9 load\n\nHow it works: the white ball in the\neast is the road to the region. New\nhouseholds arrive there on their\nown, on foot or in their own cars,\nfor an empty home they can reach.\nFront doors need a street within\n25 m. A shop's goods-in (orange)\nneeds a cart way behind it. A\nparish church holds the funerals;\nclick it to see its churchyard.".into();
+        t.0 = "BUILD A VILLAGE\nR road tool (again: street,\n  footpath, service lane)\nC curved road on/off\nV bridge on/off\nShift+R railway: click where the\n  line goes next (C curve, V bridge)\nB building tool (again: next type)\nX turn building   Esc/right-click stop\nBackspace bulldozer (remove a road)\nH field: click its corners near a\n  farmyard, Enter to finish\nField: G grass/arable, K buy ewes,\n  M move the flock there\nJ flood wall (again: bank): click\n  its line, Enter; [ ] lower/raise\nU flood guards on the building\nN newcomers welcome / closed\nClick (no tool) inspect a building,\n  person, handcart or junction\nP people in a building / family\nF follow the person or handcart\nI the delivery for a shop or yard\nJunction: Tab arm, G sign,\n  Z crossing, T automatic,\n  L lights, K plan, M turn,\n  Y ban/allow turn\nO sky preview (look only)\nShift+O hold the weather / let go\nF6 grit the road you point at\n  (again: take it off the route)\nF7 found a new village here, with\n  its own council (Shift: looked\n  after by the first village's)\nF8 on a school: share 10 places\n  with the other village; again:\n  propose 30 more (Shift+F8 its\n  council agrees, Ctrl+F8 declines)\nF8 on a fire station: cover the\n  other village (it pays 40%);\n  again: stop\nF11 first responders for the\n  village you point at (again:\n  wind up); Shift+F11 they cover\n  the other village (it pays 40%)\nSpace pause   1-4 speed\nWASD pan  Q/E rotate  wheel zoom\nF5 save   F9 load\n\nHow it works: the white ball in the\neast is the road to the region. New\nhouseholds arrive there on their\nown, on foot or in their own cars,\nfor an empty home they can reach.\nFront doors need a street within\n25 m. A shop's goods-in (orange)\nneeds a cart way behind it. A\nparish church holds the funerals;\nclick it to see its churchyard.".into();
     }
 }

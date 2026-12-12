@@ -113,7 +113,10 @@ fn the_railway_goes_over_a_road_on_a_bridge() {
     let e = rail(&mut w, -160, -230, false).unwrap_err();
     assert!(e.contains("on the level"), "{e}");
     let ok = rail(&mut w, -160, -230, true);
-    assert!(ok.as_ref().is_ok_and(|s| s.contains("on a bridge")), "{ok:?}");
+    assert!(
+        ok.as_ref().is_ok_and(|s| s.contains("on a bridge")),
+        "{ok:?}"
+    );
     // A building may not stand on the line.
     let e = w
         .submit(Command::PlaceBuilding {
@@ -219,7 +222,9 @@ fn the_planner_takes_the_train_only_when_it_is_quicker_than_walking() {
         .find(|p| p.kind == PlaceKind::Shop && w.village_of_place(p.id) == ec_sim::region::FIRST)
         .unwrap()
         .id;
-    assert!(w.village_train(f.workshop, shop, at(f.day, 10, 0)).is_none());
+    assert!(w
+        .village_train(f.workshop, shop, at(f.day, 10, 0))
+        .is_none());
 }
 
 #[test]

@@ -227,7 +227,10 @@ impl World {
             return;
         }
         // Within the villages, on their own, by train when it is quicker.
-        if self.takes_village_train(rid, here, &act, self.tick).is_some() {
+        if self
+            .takes_village_train(rid, here, &act, self.tick)
+            .is_some()
+        {
             self.rail_depart(rid, here, &act);
             return;
         }

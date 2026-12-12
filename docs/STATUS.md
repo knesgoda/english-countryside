@@ -1,5 +1,25 @@
 # Status
 
+## Section 35: a branch line and commuter trains between two villages (SYS-10 rail; T-06): in review
+
+Design, sources, results and limits: `docs/sections/sys10_rail.md`.
+
+1. A railway (`BuildRailway`, Shift+R) is built a section at a time from the main line at the map's
+   edge. It goes over roads, paths and brooks on bridges (or they go over it), never on the level,
+   and never through a building or a field. The Department for Transport pays, not the parish.
+2. Stations (`ec.station`, named after their village) are served once the line passes the platform.
+   The train company then runs an hourly two-car train from the towns, 06:10 to 21:10 (Sundays 09:10
+   to 18:10), calling at each station out and back: 166 places, £5.09 a journey, children half.
+3. Villagers with no car going to the towns take the bus or the train, whichever is sooner; adults
+   on their own within the villages take it when it beats walking by five minutes. They wait in the
+   order they came, board while there is room, pay, ride and get off; a save aboard loads the same.
+4. 3.5% of trains are cancelled (ORR), known when they leave the towns; a train can be cancelled or
+   short-formed by command (`DisruptTrain`). Those left behind by a cancelled or full train decide
+   again from the platform: the next train, the bus, walking, or giving up after 75 minutes.
+5. Report 16 of 16 (`ec_headless rail`): the line and its refusals, an apprentice commuting from
+   Thornley, two neighbours to the towns, Brookside's commuters, two days, cancelled, full and
+   short trains, four natural weeks. 19 new tests.
+
 ## Section 34: 999 calls, the county's ambulances and shared first responders (SYS-11 shared services; T-08 part 3): merged
 
 Merged as PR #37 (dd66fc9) after 2 Codex findings fixed (a worker taken ill at work is clocked off,

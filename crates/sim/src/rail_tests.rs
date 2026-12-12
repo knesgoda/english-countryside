@@ -45,7 +45,13 @@ fn the_train_is_where_the_timetable_says() {
     let mut w = f.w.clone();
     let leaves = at(f.day, 7, 10);
     w.run_until(leaves + 1);
-    let r = w.rail.runs.iter().find(|r| r.leaves == leaves).unwrap().clone();
+    let r = w
+        .rail
+        .runs
+        .iter()
+        .find(|r| r.leaves == leaves)
+        .unwrap()
+        .clone();
     assert_eq!(train_chain_at(&r, r.at_line - 1), None);
     assert_eq!(train_chain_at(&r, r.at_line), Some(0));
     for c in &r.calls {
@@ -57,7 +63,10 @@ fn the_train_is_where_the_timetable_says() {
     let mut last = train_chain_at(&r, r.at_line).unwrap();
     for t in r.at_line + 1..r.off_line {
         let c = train_chain_at(&r, t).unwrap();
-        assert!((c - last).abs() <= LINE_MM_PER_TICK + 1, "{t}: {last} to {c}");
+        assert!(
+            (c - last).abs() <= LINE_MM_PER_TICK + 1,
+            "{t}: {last} to {c}"
+        );
         last = c;
     }
 }
@@ -89,7 +98,10 @@ fn the_brook_is_crossed_on_a_bridge() {
     })
     .unwrap();
     let e = rail(&mut w, -300, -230, false).unwrap_err();
-    assert!(e.contains("Brook on the level") && e.contains("bridge"), "{e}");
+    assert!(
+        e.contains("Brook on the level") && e.contains("bridge"),
+        "{e}"
+    );
     rail(&mut w, 160, -230, false).unwrap();
     let e = rail(&mut w, 40, -230, false).unwrap_err();
     assert!(e.contains("on the level"), "{e}");
@@ -155,14 +167,26 @@ fn who_cannot_pay_walks_instead() {
     let sam = f.joiners[1];
     let h = w.resident(sam).household;
     w.run_until(at(f.day, 7, 26));
-    assert!(w.rail.waiting.iter().any(|x| x.who == sam), "{}", w.resident(sam).last_note);
+    assert!(
+        w.rail.waiting.iter().any(|x| x.who == sam),
+        "{}",
+        w.resident(sam).last_note
+    );
     let cash = w.households[h.index()].cash_p;
-    w.move_money(Account::Household(h), Account::External, cash, "test: spent", None);
+    w.move_money(
+        Account::Household(h),
+        Account::External,
+        cash,
+        "test: spent",
+        None,
+    );
     w.run_until(at(f.day, 7, 29));
     assert!(!matches!(w.resident(sam).state, ResState::Train { .. }));
     assert!(matches!(w.resident(sam).state, ResState::Walking(_)));
     assert!(
-        w.resident(sam).last_note.contains("could not pay the train fare"),
+        w.resident(sam)
+            .last_note
+            .contains("could not pay the train fare"),
         "{}",
         w.resident(sam).last_note
     );

@@ -60,6 +60,8 @@ pub struct BuildingVisual {
     pub max: P3,
     pub name: String,
     pub storeys: u32,
+    /// A railway platform: drawn as a low slab people stand on.
+    pub platform: bool,
     pub is_shop: bool,
 }
 
@@ -157,6 +159,16 @@ pub struct BusVisual {
     pub at_stop: bool,
 }
 
+/// A train on the branch line: each car's middle and heading, front first.
+#[derive(Clone, Debug)]
+pub struct TrainVisual {
+    pub run: u32,
+    pub cars: Vec<(P3, (f32, f32))>,
+    pub riders: usize,
+    /// Standing at a platform.
+    pub at_station: bool,
+}
+
 #[derive(Clone, Debug)]
 pub struct ResidentVisual {
     pub id: ResidentId,
@@ -192,6 +204,9 @@ pub struct VisualFrame {
     /// are not drawn.
     pub cars: Vec<CarVisual>,
     pub buses: Vec<BusVisual>,
+    /// The railway's line (with bridge heights) and the trains on it.
+    pub rail: Vec<P3>,
+    pub trains: Vec<TrainVisual>,
     pub dogs: Vec<DogVisual>,
     pub incidents: Vec<IncidentVisual>,
     pub services: Vec<ServiceVisual>,
@@ -242,6 +257,10 @@ pub fn scenery(w: &World) -> (Vec<EdgeVisual>, Vec<BuildingVisual>, Vec<AccessVi
                     .max()
                     .unwrap_or(1)
                     .max(1),
+                platform: w
+                    .places
+                    .iter()
+                    .any(|p| p.building == b.id && p.kind == PlaceKind::Station),
                 is_shop: w
                     .shops
                     .iter()
@@ -264,6 +283,59 @@ pub fn scenery(w: &World) -> (Vec<EdgeVisual>, Vec<BuildingVisual>, Vec<AccessVi
 /// Where someone waiting at a bus stop stands: spread 0.7 m apart along the
 /// kerb either side of the stop (across the line from the kerb to the
 /// shelter), earliest arrivals nearest, half a metre back. Display only.
+/// The railway's line and its trains between two ticks.
+fn rail_visuals(w: &World, t0: u64, t1: u64, alpha: f32) -> (Vec<P3>, Vec<TrainVisual>) {
+    if w.rail.sections.is_empty() {
+        return (vec![], vec![]);
+    }
+    let times = w.rail_times();
+    let line: Vec<P3> = times.pts.iter().map(|p| p3(*p)).collect();
+    let mut trains = Vec::new();
+    for r in &w.rail.runs {
+        let (Some(a), Some(b)) = (
+            ec_sim::rail::train_chain_at(r, t0),
+            ec_sim::rail::train_chain_at(r, t1),
+        ) else {
+            continue;
+        };
+        let chain = a as f32 + (b - a) as f32 * alpha;
+        // Which way it is going: out along the line until the end, then
+        // back.
+        let back = r
+            .calls
+            .iter()
+            .position(|c| c.half == ec_sim::rail::Half::End)
+            .is_some_and(|e| (r.next as usize) > e || r.calls[e].departed.is_some());
+        let dir = if back { -1.0 } else { 1.0 };
+        let car_m = ec_sim::rail::CAR_LEN_MM as f32;
+        let len = times.length() as f32;
+        // The train's place on the line is its middle, so a train standing
+        // at a platform fills it from the middle out.
+        let half = r.cars as f32 / 2.0;
+        let cars = (0..r.cars)
+            .map(|k| {
+                let mid = (chain - dir * car_m * (k as f32 + 0.5 - half)).clamp(0.0, len);
+                let at = |c: f32| p3(times.pos(c.clamp(0.0, len) as i64));
+                let (p, q) = (at(mid - 1000.0), at(mid + 1000.0));
+                let (dx, dy) = ((q.x - p.x) * dir, (q.y - p.y) * dir);
+                let n = (dx * dx + dy * dy).sqrt().max(1e-3);
+                (at(mid), (dx / n, dy / n))
+            })
+            .collect();
+        trains.push(TrainVisual {
+            run: r.id,
+            cars,
+            riders: r.riders.len(),
+            at_station: r.phase == ec_sim::rail::TrainPhase::AtStation,
+        });
+    }
+    (line, trains)
+}
+
+/// How high a platform stands above the rails (Network Rail's standard
+/// 915 mm).
+pub const PLATFORM_HEIGHT_M: f32 = 0.915;
+
 /// Where someone waiting for a train stands: spread along the platform in
 /// the order they came, from its middle outwards.
 fn platform_spot(w: &World, station: PlaceId, who: ResidentId, entrance: P3) -> P3 {
@@ -280,7 +352,11 @@ fn platform_spot(w: &World, station: PlaceId, who: ResidentId, entrance: P3) -> 
     };
     let (lo, hi) = (p3(f.min), p3(f.max));
     let (cx, cy) = ((lo.x + hi.x) / 2.0, (lo.y + hi.y) / 2.0);
-    let side = if (i as u32).is_multiple_of(2) { 1.0 } else { -1.0 };
+    let side = if (i as u32).is_multiple_of(2) {
+        1.0
+    } else {
+        -1.0
+    };
     let along = side * 1.2 * ((i + 1.0) / 2.0).floor();
     let (dx, dy) = (hi.x - lo.x, hi.y - lo.y);
     let (x, y) = if dx >= dy {
@@ -291,7 +367,7 @@ fn platform_spot(w: &World, station: PlaceId, who: ResidentId, entrance: P3) -> 
     P3 {
         x,
         y,
-        z: entrance.z,
+        z: entrance.z + PLATFORM_HEIGHT_M,
     }
 }
 
@@ -568,6 +644,7 @@ pub fn frame(w: &World, alpha: f32) -> VisualFrame {
             at_stop: run.phase == RunPhase::AtStop,
         });
     }
+    let (rail, trains) = rail_visuals(w, t0, t1, alpha);
     let mut services = Vec::new();
     for r in &w.emergency.responders {
         let id = MoverId::Service(r.id);
@@ -595,6 +672,8 @@ pub fn frame(w: &World, alpha: f32) -> VisualFrame {
         payloads,
         cars,
         buses,
+        rail,
+        trains,
         dogs,
         incidents,
         services,
