@@ -1,6 +1,6 @@
 # Status
 
-## Section 44: scaling curves across the Core reference sizes (T-15 G2; SYS-24): in review
+## Section 44: scaling curves across the Core reference sizes (T-15 G2; SYS-24): merged (PR #47, bec4b2c)
 
 Design, sources, results, findings and limits: `docs/sections/t15_scale.md`.
 
