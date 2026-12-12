@@ -270,3 +270,47 @@ fn a_unit_needs_a_door_and_a_trade_needs_staff_and_a_goods_door() {
         "is off the building",
     );
 }
+
+#[test]
+fn a_pack_id_written_after_a_tab_is_still_the_same_pack() {
+    // The checker splits `pack<TAB>id` like `pack id`; so must the lookup
+    // that decides whether a pack replaces one in use.
+    let tabbed = |version: u32, body: &str| {
+        pack("custom.tabbed", version, body).replacen(
+            "pack custom.tabbed",
+            "pack\tcustom.tabbed",
+            1,
+        )
+    };
+    assert_eq!(
+        packs::declared_id(&tabbed(1, "")).as_deref(),
+        Some("custom.tabbed")
+    );
+    let mut w = World::blank(0xEC43_7AB1);
+    let shed = hut("custom.tabbed", "shed");
+    w.submit(Command::UsePack {
+        text: tabbed(1, &shed),
+    })
+    .unwrap();
+    // A newer version with the same buildings replaces it.
+    let r = w.submit(Command::UsePack {
+        text: tabbed(2, &shed),
+    });
+    assert!(r.is_ok(), "{r:?}");
+    // A newer version with other buildings replaces it too, not beside it.
+    let barn = hut("custom.tabbed", "barn");
+    w.submit(Command::UsePack {
+        text: tabbed(3, &barn),
+    })
+    .unwrap();
+    let lines = w.pack_lines().join("\n");
+    assert_eq!(lines.matches("custom.tabbed v").count(), 1, "{lines}");
+    assert!(lines.contains("custom.tabbed v3"), "{lines}");
+    // The same version again is refused.
+    let again = w
+        .submit(Command::UsePack {
+            text: tabbed(3, &barn),
+        })
+        .unwrap_err();
+    assert!(again.contains("only a newer version"), "{again}");
+}

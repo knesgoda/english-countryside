@@ -317,10 +317,33 @@ fn good_name(s: &str) -> bool {
 /// The pack id a text declares, if it has a `pack` line (for refusals
 /// before it is read).
 pub fn declared_id(text: &str) -> Option<String> {
+    let lines = content_lines(text);
+    lines
+        .iter()
+        .skip(1)
+        .map(|&(_, l)| key_rest(l))
+        .take_while(|&(k, _)| k != "building")
+        .find(|&(k, _)| k == "pack")
+        .map(|(_, v)| v.to_string())
+}
+
+/// The lines `check` reads, numbered from 1: trimmed, without blank lines
+/// or comments.
+fn content_lines(text: &str) -> Vec<(usize, &str)> {
     text.lines()
-        .map(str::trim)
-        .find_map(|l| l.strip_prefix("pack "))
-        .map(|s| s.trim().to_string())
+        .enumerate()
+        .map(|(i, l)| (i + 1, l.trim()))
+        .filter(|(_, l)| !l.is_empty() && !l.starts_with('#'))
+        .collect()
+}
+
+/// A line's key and the rest of it, split at the first whitespace of any
+/// kind.
+fn key_rest(l: &str) -> (&str, &str) {
+    match l.split_once(char::is_whitespace) {
+        Some((k, v)) => (k, v.trim()),
+        None => (l, ""),
+    }
 }
 
 // ---------------------------------------------------------------- reading
@@ -382,12 +405,7 @@ pub fn check(text: &str, before: &[Pack]) -> Result<Pack, Vec<Diagnostic>> {
         );
         return Err(r.diags);
     }
-    let lines: Vec<(usize, &str)> = text
-        .lines()
-        .enumerate()
-        .map(|(i, l)| (i + 1, l.trim()))
-        .filter(|(_, l)| !l.is_empty() && !l.starts_with('#'))
-        .collect();
+    let lines = content_lines(text);
     // The format first: nothing else can be read without it.
     match lines.first() {
         None => {
@@ -430,10 +448,7 @@ pub fn check(text: &str, before: &[Pack]) -> Result<Pack, Vec<Diagnostic>> {
     let mut requires: Vec<(usize, String, u32)> = vec![];
     let mut raws: Vec<Raw> = vec![];
     for &(n, l) in &lines[1..] {
-        let (key, rest) = match l.split_once(char::is_whitespace) {
-            Some((k, v)) => (k, v.trim()),
-            None => (l, ""),
-        };
+        let (key, rest) = key_rest(l);
         let record = raws
             .last()
             .map(|b| b.id.clone())
