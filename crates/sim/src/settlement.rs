@@ -6,6 +6,7 @@ use crate::fixture::{GIVEN, SURNAMES};
 use crate::folk::WALK_MM_PER_TICK;
 use crate::geo::Mode;
 use crate::model::*;
+use crate::regional::arrives_employed;
 use crate::world::{Event, World};
 use ec_sim_core::ids::*;
 use ec_sim_core::{persist_struct, SimRng, Tick, TICKS_PER_MINUTE};
@@ -91,6 +92,9 @@ impl World {
     pub(crate) fn on_settlement_tick(&mut self) {
         let next = self.tick + SETTLE_INTERVAL;
         self.schedule(next, Event::SettlementTick);
+        if self.regional.on {
+            self.regional_look();
+        }
         if !self.settlement.enabled {
             return;
         }
@@ -121,6 +125,21 @@ impl World {
             ));
             return;
         }
+        // The regional economy (G1 decision 5): a home that falls empty
+        // waits the usual gap between tenants before it is let again.
+        let open = if self.regional.on {
+            let (open, held) = self.regional_open(open);
+            if open.is_empty() {
+                let why = format!(
+                    "{held} empty home(s) between tenants (re-let after about 44 hours, the usual 24 days)"
+                );
+                self.settlement.last_block = Some(why);
+                return;
+            }
+            open
+        } else {
+            open
+        };
         self.settlement.last_block = None;
         // More empty homes draw more people: 1 + 1 per 20 reachable vacancies.
         let room = (self.settlement.max_households as usize).saturating_sub(households);
@@ -142,6 +161,11 @@ impl World {
         // (given name, age, wants work)
         let mut people: Vec<(String, u32, bool)> = Vec::new();
         let mut grand_of: Option<HouseholdId> = None;
+        // The regional economy: working people come only while work is
+        // within reach of the home; otherwise only retired people do.
+        let regional = self.regional.on;
+        let work = !regional || self.work_within_reach(home);
+        let roll = if work { roll } else { 80 + roll % 20 };
         match roll {
             0..=14 => people.push((given(&mut rng), 22 + rng.below(39) as u32, true)),
             15..=34 => {
@@ -219,11 +243,53 @@ impl World {
             Some(h) => family_surname(&self.households[h.index()].name),
             None => SURNAMES[rng.below(SURNAMES.len() as u64) as usize].to_string(),
         };
+        let (cash, cars) = if regional {
+            let ages: Vec<u32> = people.iter().map(|p| p.1).collect();
+            self.regional_means(n, home, &ages)
+        } else {
+            (ARRIVAL_CASH_P, 0)
+        };
         let specs: Vec<Arrival> = people
             .into_iter()
             .map(|(g, a, w)| (g, a, w, None, None))
             .collect();
-        let hid = self.arrive(gw, home, route, &surname, specs);
+        let relet = regional
+            && self
+                .regional
+                .empty
+                .binary_search_by_key(&home, |e| e.0)
+                .is_ok();
+        let hid = self.arrive(gw, home, route, &surname, specs, cash, cars);
+        if regional {
+            let today = self.tick / ec_sim_core::TICKS_PER_DAY;
+            self.regional.moving.push((hid, today));
+            // Most working people move with their job (in the towns).
+            let members = self.households[hid.index()].members.clone();
+            for m in members {
+                if self.resident(m).seeking_work && arrives_employed(self.seed, m) {
+                    self.regional.bringing.push(m);
+                }
+            }
+            let b = &mut self.regional.book;
+            b.households += 1;
+            b.retired_only += u32::from(!work);
+            b.cars += cars as u32;
+            b.savings_p += cash;
+            b.relets += u32::from(relet);
+            // Lived in from now: no longer between tenants.
+            if let Ok(i) = self.regional.empty.binary_search_by_key(&home, |e| e.0) {
+                self.regional.empty.remove(i);
+            }
+            self.regional.note = Some(if work {
+                "Housing demand: homes within reach of work are taken as soon as they are ready"
+                    .into()
+            } else {
+                format!(
+                    "Only retired people are moving in to {}: no work within reach (no free job in the village, no road to the towns, no bus stop near)",
+                    self.place(home).name
+                )
+            });
+        }
         if let Some(fam) = grand_of {
             let parent = self.households[fam.index()]
                 .members
@@ -244,6 +310,7 @@ impl World {
 
     /// A household walks in from the region: residents exist from the gateway
     /// onwards, never inside the house.
+    #[allow(clippy::too_many_arguments)]
     fn arrive(
         &mut self,
         gw: PlaceId,
@@ -251,20 +318,32 @@ impl World {
         route: ec_sim_core::Route,
         surname: &str,
         people: Vec<Arrival>,
+        cash_p: i64,
+        cars: usize,
     ) -> HouseholdId {
         let hid = HouseholdId(self.households.len() as u32);
         let dur = ((route.length_mm + WALK_MM_PER_TICK - 1) / WALK_MM_PER_TICK) as Tick;
         let arrive = self.tick + dur;
+        // Those who drive their own car in from the towns: the first adults,
+        // one per car (the regional economy; nobody else rides yet).
+        let region = if cars > 0 { self.region_place() } else { None };
+        let mut driving: Vec<bool> = vec![false; people.len()];
+        if region.is_some() {
+            let mut left = cars;
+            for (i, p) in people.iter().enumerate() {
+                if left > 0 && is_adult(p.1) {
+                    driving[i] = true;
+                    left -= 1;
+                }
+            }
+        }
         let mut members = Vec::new();
-        for (given, age, wants_work, job_title, sociable) in &people {
+        let mut drivers = Vec::new();
+        for (i, (given, age, wants_work, job_title, sociable)) in people.iter().enumerate() {
             let rid = ResidentId(self.residents.len() as u32);
-            let mut r = Resident::new(
-                rid,
-                format!("{given} {surname}"),
-                *age,
-                hid,
-                home,
-                ResState::Walking(Trip {
+            let state = match region {
+                Some(towns) if driving[i] => ResState::At(towns),
+                _ => ResState::Walking(Trip {
                     from: gw,
                     to: home,
                     route: route.clone(),
@@ -272,8 +351,9 @@ impl World {
                     arrive,
                     purpose: Purpose::Home,
                 }),
-            );
-            r.trip_seq = 1;
+            };
+            let mut r = Resident::new(rid, format!("{given} {surname}"), *age, hid, home, state);
+            r.trip_seq = u64::from(!driving[i] || region.is_none());
             r.last_note = format!("moving in to {}", self.place(home).name);
             r.traits = seed_traits(self.seed, rid);
             if let Some(s) = sociable {
@@ -293,18 +373,27 @@ impl World {
             }
             self.residents.push(r);
             self.part_touch(rid);
-            self.schedule(
-                arrive,
-                Event::Arrive {
-                    resident: rid,
-                    seq: 1,
-                },
-            );
+            if driving[i] && region.is_some() {
+                drivers.push(rid);
+            } else {
+                self.schedule(
+                    arrive,
+                    Event::Arrive {
+                        resident: rid,
+                        seq: 1,
+                    },
+                );
+            }
             members.push(rid);
         }
-        // They walk in together.
-        for m in &members {
-            self.walk_changed(*m, Some(members[0]));
+        // Those on foot walk in together.
+        let walkers: Vec<ResidentId> = members
+            .iter()
+            .copied()
+            .filter(|m| !drivers.contains(m))
+            .collect();
+        for m in &walkers {
+            self.walk_changed(*m, Some(walkers[0]));
         }
         // Family links inside the household: the first two adults are
         // partners (or parent and grown-up child, when a generation apart);
@@ -347,7 +436,7 @@ impl World {
             name: format!("The {surname} household"),
             home,
             members,
-            cash_p: ARRIVAL_CASH_P,
+            cash_p,
             pantry_units: size,
             planned_day: 0,
             shop_list: 0,
@@ -358,10 +447,49 @@ impl World {
             Ledger::Money,
             Account::External,
             Account::Household(hid),
-            ARRIVAL_CASH_P,
+            cash_p,
             "household arrived with savings",
             None,
         );
+        // Their cars, driven in from the towns.
+        if let Some(towns) = region {
+            for d in &drivers {
+                let id = self.bring_car(hid, towns);
+                let act = Activity {
+                    depart_at: self.tick,
+                    dest: home,
+                    purpose: Purpose::Home,
+                    carry: vec![],
+                };
+                if let Err(e) = self.start_drive(*d, towns, &act) {
+                    // A road to the home was checked a moment ago, so this
+                    // should not happen; if it does, the driver walks in
+                    // with the others and the car waits in the towns.
+                    self.log(format!("{hid}: arriving car {id} could not set off ({e})"));
+                    self.transport.vehicles[id.index()].note =
+                        "came with the household; left in the towns".into();
+                    let r = &mut self.residents[d.index()];
+                    r.state = ResState::Walking(Trip {
+                        from: gw,
+                        to: home,
+                        route: route.clone(),
+                        depart: self.tick,
+                        arrive,
+                        purpose: Purpose::Home,
+                    });
+                    r.trip_seq = 1;
+                    self.part_touch(*d);
+                    self.schedule(
+                        arrive,
+                        Event::Arrive {
+                            resident: *d,
+                            seq: 1,
+                        },
+                    );
+                    self.walk_changed(*d, walkers.first().copied());
+                }
+            }
+        }
         self.transfer(
             Ledger::Stock,
             Account::External,
@@ -503,7 +631,7 @@ impl World {
             .iter()
             .map(|m| (m.given.clone(), m.age, true, m.job.clone(), m.sociable))
             .collect();
-        let hid = self.arrive(gw, home, route, surname, specs);
+        let hid = self.arrive(gw, home, route, surname, specs, ARRIVAL_CASH_P, 0);
         if let Some(k) = kin {
             self.link_kin(hid, k);
         }

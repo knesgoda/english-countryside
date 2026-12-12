@@ -1,8 +1,26 @@
 # Status
 
-## Section 24: public works and the parish's budget (SYS-09, SYS-16; G1 decision 3): in review
+## Section 25: the regional economy, part 1 (SYS-08, SYS-09, SYS-10; G1 decisions 5, 7, 9): in review
 
-Branch `parish/works`. Design, prices with sources, results, questions and limits: `docs/sections/sys09_public_works.md`.
+Branch `economy/regional`. Design, figures with sources, results and limits: `docs/sections/sys09_regional_economy.md`.
+
+1. Households move in on their own once the regional economy is on (a new game village has it on):
+   new homes within reach of work are taken as soon as they are finished, a home that falls empty is
+   re-let after the usual gap between tenants (24 days, 44 game hours), and where no work is within
+   reach only retired people come. `N` now closes the village to newcomers.
+2. Newcomers bring savings from the FCA's spread and none, one or two cars by the rural spread
+   (Defra). Each car is driven in from the towns by its driver and parked at home; the rest walk in
+   from the boundary. A car that is nobody's commuter car takes the household's adults to the towns
+   (the towns' GP, for example) instead of the bus.
+3. Most working newcomers move with a job in the towns (ONS: 4.6% unemployed) and start it the day
+   after moving in. There is no longer a cap of one post in the towns per four homes: those looking
+   for work with a way there find a post at the UK rate (27.8% a quarter, Bank of England), and the
+   village panel shows who is looking and what keeps the rest from it.
+4. `ec_headless regional`: 15 of 15. 9 new tests. Every earlier report and save unchanged with it off.
+
+## Section 24: public works and the parish's budget (SYS-09, SYS-16; G1 decision 3): merged
+
+Merged as PR #26 (dce4040, 11 December 2026) after 2 Codex findings, both reproduced and fixed (lights for a junction that is not there were a crash in the price quote; hardware fitted while works were off is now remembered when they are switched on, so it is free to put back). Design, prices with sources, results, questions and limits: `docs/sections/sys09_public_works.md`.
 
 1. Building costs money once a parish keeps a budget. In Management the parish pays for its public
    works (roads by kind and length, bridges by deck area, zebra and signal crossings, traffic lights,

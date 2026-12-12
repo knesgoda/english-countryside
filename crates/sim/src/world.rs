@@ -565,6 +565,13 @@ pub enum Command {
         mode: crate::works::WorksMode,
         grant_p: i64,
     },
+    /// Turn the regional economy on or off (G1 decisions 5, 7, 9):
+    /// households move in on their own while the region wants homes, with a
+    /// spread of savings and their own cars; work in the towns is found at
+    /// the usual rate, with no fixed number of posts.
+    SetRegionalEconomy {
+        on: bool,
+    },
 }
 
 impl Persist for Command {
@@ -757,6 +764,10 @@ impl Persist for Command {
                 e.put(mode);
                 e.i64(*grant_p)
             }
+            Command::SetRegionalEconomy { on } => {
+                e.tag("regional");
+                e.bool(*on)
+            }
         }
     }
     fn load(d: &mut Dec) -> Result<Self, DecodeError> {
@@ -866,6 +877,7 @@ impl Persist for Command {
                 mode: d.get()?,
                 grant_p: d.i64()?,
             },
+            "regional" => Command::SetRegionalEconomy { on: d.bool()? },
             t => return Err(DecodeError(format!("bad command `{t}`"))),
         })
     }
@@ -974,6 +986,9 @@ pub struct World {
     /// Public works and what they cost the parish (SYS-09/SYS-16). Off (no
     /// `works` chunk) until a world turns it on.
     pub works: crate::works::Works,
+    /// The regional economy (G1 decisions 5, 7, 9). Off (no `regional`
+    /// chunk) until a world turns it on.
+    pub regional: crate::regional::Regional,
     /// Transient human-readable trace. Not part of saved state or the hash.
     pub trace: Vec<String>,
     pub trace_enabled: bool,
@@ -1319,6 +1334,7 @@ impl World {
             Command::BuyFlock { farm, ewes } => self.cmd_buy_flock(*farm, *ewes),
             Command::MoveFlock { farm, to } => self.cmd_move_flock(*farm, *to),
             Command::SetPublicWorks { mode, grant_p } => self.cmd_set_public_works(*mode, *grant_p),
+            Command::SetRegionalEconomy { on } => self.cmd_set_regional_economy(*on),
         }
     }
 
@@ -1417,6 +1433,7 @@ impl World {
             sheep: Default::default(),
             damage: Default::default(),
             works: Default::default(),
+            regional: Default::default(),
             trace: Vec::new(),
             trace_enabled: false,
             rejected_motion: 0,
@@ -1582,5 +1599,7 @@ pub fn command_label(c: &Command) -> String {
         Command::BuyFlock { ewes, .. } => format!("buy {ewes} ewes"),
         Command::MoveFlock { to, .. } => format!("move the flock to field {to}"),
         Command::SetPublicWorks { mode, .. } => format!("public works: {}", mode.label()),
+        Command::SetRegionalEconomy { on: true } => "regional economy on".into(),
+        Command::SetRegionalEconomy { on: false } => "regional economy off".into(),
     }
 }

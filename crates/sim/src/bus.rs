@@ -174,7 +174,7 @@ impl World {
 
     /// Does `rid` take the bus to and from the towns (no car of their own)?
     pub fn rides_bus(&self, rid: ResidentId) -> bool {
-        self.bus.enabled && self.commuter_car(rid).is_none()
+        self.bus.enabled && self.commuter_car(rid).is_none() && !self.own_car_to_hand(rid)
     }
 
     /// By bus from `a` to `b` setting off no earlier than `dep`: when to set

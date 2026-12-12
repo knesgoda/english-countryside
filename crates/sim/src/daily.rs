@@ -568,6 +568,37 @@ impl World {
             if !(r.seeking_work && r.job.is_none() && is_adult(r.age) && !is_retired(r.age)) {
                 continue;
             }
+            // The regional economy: newcomers spend moving day moving in,
+            // and look for work from the next day.
+            if self.regional.on && self.moving_day(h) {
+                let why = "moving in today; looking for work from tomorrow";
+                let r = &mut self.residents[m.index()];
+                if r.last_note != why {
+                    r.last_note = why.into();
+                }
+                continue;
+            }
+            // The day after moving in, those who moved with a job in the
+            // towns start it, if they can get there (and nobody is left
+            // minding a young child alone).
+            let brought = self.regional.on
+                && match self.regional.bringing.binary_search(m) {
+                    Ok(i) => {
+                        self.regional.bringing.remove(i);
+                        true
+                    }
+                    Err(_) => false,
+                };
+            if brought {
+                if self.cannot_leave_children(*m).is_some() {
+                    self.regional.book.jobs_lost_minding += 1;
+                } else if self.take_regional_post_as(*m, true).is_some() {
+                    self.regional.book.jobs_brought += 1;
+                    continue;
+                } else {
+                    self.regional.book.jobs_lost_no_way += 1;
+                }
+            }
             // Nobody takes work that would leave a young child alone at home
             // in the day.
             if let Some(why) = self.cannot_leave_children(*m) {

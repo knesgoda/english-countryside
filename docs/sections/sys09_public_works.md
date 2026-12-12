@@ -7,7 +7,7 @@ balance" and construction that costs money, and Creative with an "unlimited, exp
 (SYS-16, modes table). In Management the player "commissions public works and authorizes projects
 within the budget"; private households and businesses make their own choices.
 
-Status: in review. Evidence: `evidence/sys09_public_works/works_report.md` (12 of 12), the save
+Status: merged as PR #26 (dce4040). Evidence: `evidence/sys09_public_works/works_report.md` (12 of 12), the save
 `evidence/sys09_public_works/works_management.ecsave`, `evidence/sys09_public_works_panel.png` and
 `evidence/sys09_public_works_junction.png`. Tests: `crates/sim/tests/works.rs` (10). Run it:
 `cargo run --release -p ec_headless -- works`.

@@ -35,6 +35,8 @@ pub mod partition;
 pub mod persist;
 pub mod playtest;
 pub mod police;
+pub mod regional;
+pub mod regional_report;
 pub mod responders;
 pub mod settlement;
 pub mod sheep;

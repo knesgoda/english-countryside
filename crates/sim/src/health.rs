@@ -265,6 +265,7 @@ impl World {
         let works_there = res.job.is_some_and(|j| self.is_regional_job(j));
         works_there
             || self.commuter_car(r).is_some()
+            || self.own_car_to_hand(r)
             || (self.bus.enabled && self.stop_near(res.home).is_some())
     }
 

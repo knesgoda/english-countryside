@@ -152,6 +152,16 @@ impl World {
     /// household has a car for them (or can buy one), they take a post
     /// there. Returns the job.
     pub(crate) fn take_regional_post(&mut self, rid: ResidentId) -> Option<JobId> {
+        self.take_regional_post_as(rid, false)
+    }
+
+    /// As `take_regional_post`; `moved_with_it`: a newcomer starting the
+    /// job they moved with (the regional economy), who need not look.
+    pub(crate) fn take_regional_post_as(
+        &mut self,
+        rid: ResidentId,
+        moved_with_it: bool,
+    ) -> Option<JobId> {
         if !self.transport.enabled {
             return None;
         }
@@ -161,7 +171,9 @@ impl World {
             .iter()
             .filter(|j| self.jobs[j.index()].holder.is_some())
             .count();
-        if held >= self.regional_capacity() {
+        // The regional economy has no fixed number of posts: people find
+        // them at the usual rate instead (below).
+        if !self.regional.on && held >= self.regional_capacity() {
             return None;
         }
         let r = self.resident(rid);
@@ -178,7 +190,28 @@ impl World {
             && cash >= 10 * self.bus.fare_p
             && self.stop_near(home).is_some();
         if !by_car && !by_bus {
+            if self.regional.on {
+                let note =
+                    "looking for work: no car, not the savings for one, and no bus to the towns";
+                let r = &mut self.residents[rid.index()];
+                if r.last_note != note {
+                    r.last_note = note.into();
+                }
+            }
             return None;
+        }
+        if self.regional.on {
+            // There must be a road out for a car, or the bus, before anyone
+            // applies.
+            if by_car {
+                let gw = self.gateway_place()?;
+                if self.drive_route(home, gw).is_err() {
+                    return None;
+                }
+            }
+            if !moved_with_it && !self.regional_search(rid) {
+                return None;
+            }
         }
         let car = if by_car {
             // There must be a road out for a car.
@@ -234,6 +267,24 @@ impl World {
         r.seeking_work = false;
         r.last_note = format!("started work as {title} in the towns, {how}");
         Some(job)
+    }
+
+    /// A car an arriving household already owns, parked in the towns for
+    /// its driver to bring in (the regional economy).
+    pub(crate) fn bring_car(&mut self, h: HouseholdId, towns: PlaceId) -> VehicleId {
+        let id = VehicleId(self.transport.vehicles.len() as u32);
+        let day = self.tick / TICKS_PER_DAY + 1;
+        self.transport.vehicles.push(Vehicle {
+            id,
+            owner: h,
+            state: VehicleState::Parked(towns),
+            commuter: None,
+            driven_m: 0,
+            bought_at: day,
+            note: "came with the household".into(),
+        });
+        self.log(format!("{h} arrived with its own car ({id})"));
+        id
     }
 
     /// A household buys a used car from savings; it is parked at home.
@@ -562,6 +613,11 @@ impl World {
             .iter()
             .filter(|r| matches!(r.state, ResState::Driving(_)))
             .count();
+        if self.regional.on {
+            return vec![format!(
+                "Cars: {cars} ({driving} on the road)   work in the region: {held} post(s) held"
+            )];
+        }
         vec![format!(
             "Cars: {cars} ({driving} on the road)   work in the region: {held} of {} posts",
             self.regional_capacity()
