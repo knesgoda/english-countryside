@@ -865,7 +865,27 @@ fn input(
     if keys.just_pressed(KeyCode::KeyP) {
         next_person(&mut v);
     }
-    if keys.just_pressed(KeyCode::KeyF) {
+    let shift_f = keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight);
+    if keys.just_pressed(KeyCode::KeyF) && shift_f {
+        // Watch (or stop watching) the person in the panel without the
+        // camera following them (T-16): they stay in full detail on the
+        // watch list, however far away they are.
+        if let Inspect::Resident(r) = v.inspect {
+            let rid = ResidentId(r);
+            let cmd = if v.w.is_watched(rid) {
+                Command::Unwatch { resident: rid }
+            } else {
+                Command::Watch { resident: rid }
+            };
+            let said = match v.w.submit(cmd) {
+                Ok(m) => m,
+                Err(e) => e,
+            };
+            v.msg(&said);
+        } else {
+            v.msg("Click a person first, then Shift+F to watch them");
+        }
+    } else if keys.just_pressed(KeyCode::KeyF) {
         let target = match v.inspect {
             Inspect::Resident(r) => Some(Follow::Resident(r)),
             Inspect::Delivery(sid) => {
@@ -876,9 +896,24 @@ fn input(
             _ => None,
         };
         if v.follow.is_some() && (target.is_none() || target == v.follow) {
+            // Following someone watches them; stopping lets them go.
+            if let Some(Follow::Resident(r)) = v.follow {
+                if v.w.is_watched(ResidentId(r)) {
+                    let _ = v.w.submit(Command::Unwatch {
+                        resident: ResidentId(r),
+                    });
+                }
+            }
             v.follow = None;
             v.msg("Stopped following");
         } else if let Some(t) = target {
+            if let Follow::Resident(r) = t {
+                if !v.w.is_watched(ResidentId(r)) {
+                    let _ = v.w.submit(Command::Watch {
+                        resident: ResidentId(r),
+                    });
+                }
+            }
             v.follow = Some(t);
             let v2 = &mut *v;
             if let Some(rec) = v2.recording.as_mut() {
@@ -3778,6 +3813,22 @@ fn ui(
             Inspect::Building(b) => building_text(w, b),
             Inspect::Resident(r) => {
                 let mut s = folk_ui::person_text(w, ResidentId(r));
+                if w.is_watched(ResidentId(r)) {
+                    s.push_str("WATCHED (Shift+F to stop)\n");
+                    // The panel already lists today's plan above, so
+                    // only the position lines are added here.
+                    for l in w
+                        .watch_detail(ResidentId(r))
+                        .iter()
+                        .skip(2)
+                        .take_while(|l| !l.starts_with("Today ("))
+                    {
+                        s.push_str(l);
+                        s.push('\n');
+                    }
+                } else {
+                    s.push_str("Shift+F watch in full detail\n");
+                }
                 s.push_str(if v.people_of.is_some() {
                     "P next person here\n"
                 } else {
@@ -3802,6 +3853,6 @@ fn ui(
         t.0 = s;
     }
     if let Ok(mut t) = help.single_mut() {
-        t.0 = "BUILD A VILLAGE\nR road tool (again: street,\n  footpath, service lane)\nC curved road on/off\nV bridge on/off\nShift+R railway: click where the\n  line goes next (C curve, V bridge)\nB building tool (again: next type)\nX turn building   Esc/right-click stop\nBackspace bulldozer (remove a road)\nH field: click its corners near a\n  farmyard, Enter to finish\nField: G grass/arable, K buy ewes,\n  M move the flock there\nJ flood wall (again: bank): click\n  its line, Enter; [ ] lower/raise\nU flood guards on the building\nShift+U the council buys its\n  empty homes for social rent\nN newcomers welcome / closed\nShift+N shut the county road for\n  a day (again: open it)\nClick (no tool) inspect a building,\n  person, handcart or junction\nP people in a building / family\nF follow the person or handcart\nI the delivery for a shop or yard\nJunction: Tab arm, G sign,\n  Z crossing, T automatic,\n  L lights, K plan, M turn,\n  Y ban/allow turn\nO sky preview (look only)\nShift+O hold the weather / let go\nF6 grit the road you point at\n  (again: take it off the route)\nF7 found a new village here, with\n  its own council (Shift: looked\n  after by the first village's)\nF8 on a school: share 10 places\n  with the other village; again:\n  propose 30 more (Shift+F8 its\n  council agrees, Ctrl+F8 declines)\nF8 on a fire station: cover the\n  other village (it pays 40%);\n  again: stop\nF11 first responders for the\n  village you point at (again:\n  wind up); Shift+F11 they cover\n  the other village (it pays 40%)\nSpace pause   1-4 speed\nWASD pan  Q/E rotate  wheel zoom\nF5 save   F9 load\n\nHow it works: the white ball in the\neast is the road to the region. New\nhouseholds arrive there on their\nown, on foot or in their own cars,\nfor an empty home they can reach.\nFront doors need a street within\n25 m. A shop's goods-in (orange)\nneeds a cart way behind it. A\nparish church holds the funerals;\nclick it to see its churchyard.".into();
+        t.0 = "BUILD A VILLAGE\nR road tool (again: street,\n  footpath, service lane)\nC curved road on/off\nV bridge on/off\nShift+R railway: click where the\n  line goes next (C curve, V bridge)\nB building tool (again: next type)\nX turn building   Esc/right-click stop\nBackspace bulldozer (remove a road)\nH field: click its corners near a\n  farmyard, Enter to finish\nField: G grass/arable, K buy ewes,\n  M move the flock there\nJ flood wall (again: bank): click\n  its line, Enter; [ ] lower/raise\nU flood guards on the building\nShift+U the council buys its\n  empty homes for social rent\nN newcomers welcome / closed\nShift+N shut the county road for\n  a day (again: open it)\nClick (no tool) inspect a building,\n  person, handcart or junction\nP people in a building / family\nF follow the person or handcart\n  (a person is watched: panning\n  away keeps them on the watch list)\nShift+F watch the person only\n  (again: stop watching)\nI the delivery for a shop or yard\nJunction: Tab arm, G sign,\n  Z crossing, T automatic,\n  L lights, K plan, M turn,\n  Y ban/allow turn\nO sky preview (look only)\nShift+O hold the weather / let go\nF6 grit the road you point at\n  (again: take it off the route)\nF7 found a new village here, with\n  its own council (Shift: looked\n  after by the first village's)\nF8 on a school: share 10 places\n  with the other village; again:\n  propose 30 more (Shift+F8 its\n  council agrees, Ctrl+F8 declines)\nF8 on a fire station: cover the\n  other village (it pays 40%);\n  again: stop\nF11 first responders for the\n  village you point at (again:\n  wind up); Shift+F11 they cover\n  the other village (it pays 40%)\nSpace pause   1-4 speed\nWASD pan  Q/E rotate  wheel zoom\nF5 save   F9 load\n\nHow it works: the white ball in the\neast is the road to the region. New\nhouseholds arrive there on their\nown, on foot or in their own cars,\nfor an empty home they can reach.\nFront doors need a street within\n25 m. A shop's goods-in (orange)\nneeds a cart way behind it. A\nparish church holds the funerals;\nclick it to see its churchyard.".into();
     }
 }
