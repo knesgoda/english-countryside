@@ -658,6 +658,9 @@ fn defences_cmd(out: &Path) -> ExitCode {
     let p = out.join("defences_storm.ecsave");
     fs::write(&p, &rep.storm_save).expect("write Section 29 save");
     println!("Wrote {}", p.display());
+    let p = out.join("defences_wall_peak.ecsave");
+    fs::write(&p, &rep.peak_save).expect("write Section 29 save");
+    println!("Wrote {}", p.display());
     for c in &rep.checks {
         println!("{} {}", if c.pass { "PASS" } else { "FAIL" }, c.name);
     }

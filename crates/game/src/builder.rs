@@ -23,6 +23,7 @@ use bevy::window::{PrimaryWindow, WindowResolution};
 use ec_placeholder_view::{frame, scenery, EdgeLook, ResidentLook, PLACEHOLDER_BANNER};
 use ec_sim::construction::{footprint_of, road_points};
 use ec_sim::content;
+use ec_sim::defences::DefenceKind;
 use ec_sim::emergency::Service;
 use ec_sim::geo::{closest_on_segment, CrossingKind, EdgeKind, Sign, Turn};
 use ec_sim::model::{AccessKind, Aspect, Phase, PlaceKind, ResState, Support};
@@ -47,6 +48,8 @@ enum Tool {
     Bulldoze,
     /// Drawing a field: click its corners (SYS-12).
     Field,
+    /// Drawing a flood wall or bank: click along its line (SYS-13).
+    Defence(DefenceKind),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -110,6 +113,8 @@ struct PreviewKey {
     tick: Tick,
     /// The field tool's corners so far (changes count up).
     field_gen: u32,
+    /// The flood defence tool's height.
+    crest_mm: u32,
 }
 
 #[derive(Resource)]
@@ -131,6 +136,9 @@ struct Village {
     /// Field tool: the corners clicked so far, and a count of changes.
     field_corners: Vec<PosMm>,
     field_gen: u32,
+    /// Flood defence tool: the points clicked so far, and its height.
+    defence_points: Vec<PosMm>,
+    crest_mm: u32,
     /// Road under the cursor for the bulldozer.
     hover_road: Option<RoadId>,
     cursor: Option<PosMm>,
@@ -188,7 +196,8 @@ struct SheepVis {
 struct BrookVis {
     brook: usize,
     meadow: bool,
-    /// What the mesh and colour show now (mm from the middle; shade step).
+    /// What the mesh and colour show now (the meadow's signature; shade
+    /// step).
     reach_mm: i64,
     shade: i64,
 }
@@ -412,6 +421,8 @@ pub fn run(out_dir: PathBuf, start: Start) {
             raised: false,
             field_corners: Vec::new(),
             field_gen: 0,
+            defence_points: Vec::new(),
+            crest_mm: 1_000,
             hover_road: None,
             cursor: None,
             preview: None,
@@ -786,6 +797,7 @@ fn input(
     {
         finish_field(&mut v);
     }
+    defence_keys(&keys, &mut v);
     if keys.just_pressed(KeyCode::Backspace) || keys.just_pressed(KeyCode::Delete) {
         v.tool = Tool::Bulldoze;
         v.road_start = None;
@@ -802,6 +814,9 @@ fn input(
         } else if v.tool == Tool::Field && !v.field_corners.is_empty() {
             // Back one corner.
             v.field_corners.pop();
+            v.field_gen += 1;
+        } else if matches!(v.tool, Tool::Defence(_)) && !v.defence_points.is_empty() {
+            v.defence_points.pop();
             v.field_gen += 1;
         } else {
             v.tool = Tool::None;
@@ -969,6 +984,7 @@ fn input(
             0
         },
         field_gen: v.field_gen,
+        crest_mm: v.crest_mm,
     });
     if key != v.preview_key {
         v.preview_key = key;
@@ -1014,6 +1030,15 @@ fn input(
                     }
                     None => Err("fields are worked from a farmyard: build one first".into()),
                 })
+            }
+            (Tool::Defence(kind), Some(c)) if !v.defence_points.is_empty() => {
+                let mut pts = v.defence_points.clone();
+                if closes_ring(&pts, c) {
+                    pts.push(pts[0]);
+                } else {
+                    pts.push(c);
+                }
+                Some(v.w.preview_defence(kind, &pts, v.crest_mm))
             }
             _ => None,
         };
@@ -1075,7 +1100,114 @@ fn input(
                 v.field_gen += 1;
             }
         }
+        Tool::Defence(kind) => {
+            if closes_ring(&v.defence_points, c) {
+                let first = v.defence_points[0];
+                v.defence_points.push(first);
+                finish_defence(&mut v, kind);
+            } else if v.defence_points.len() >= ec_sim::defences::MAX_POINTS - 1 {
+                v.msg("That is as many points as a defence takes: Enter to build it");
+            } else {
+                v.defence_points.push(c);
+                v.field_gen += 1;
+            }
+        }
         Tool::None => pick(&mut v, c),
+    }
+}
+
+/// A click this close to the first point closes a defence into a ring.
+fn closes_ring(points: &[PosMm], c: PosMm) -> bool {
+    points.len() >= 3 && points[0].dist_mm(c) < 3_000
+}
+
+/// The flood defence tool's keys: J (again: wall or bank), [ and ] its
+/// height, Enter to build; U fits flood guards to the building looked at.
+fn defence_keys(keys: &ButtonInput<KeyCode>, v: &mut Village) {
+    if keys.just_pressed(KeyCode::KeyJ) {
+        let kind = match v.tool {
+            Tool::Defence(DefenceKind::Wall) => DefenceKind::Bank,
+            _ => DefenceKind::Wall,
+        };
+        v.tool = Tool::Defence(kind);
+        v.road_start = None;
+        v.road_bend = None;
+        v.crest_mm = v.crest_mm.min(kind.max_crest_mm() as u32);
+        v.field_gen += 1;
+        let m = format!(
+            "{}: click along its line, Enter to build it (or click the first point to close a ring); [ and ] lower or raise it ({:.1} m); J again for a {}",
+            match kind {
+                DefenceKind::Wall => "Flood wall",
+                DefenceKind::Bank => "Flood bank",
+            },
+            v.crest_mm as f64 / 1000.0,
+            match kind {
+                DefenceKind::Wall => "flood bank",
+                DefenceKind::Bank => "flood wall",
+            }
+        );
+        v.msg(m);
+    }
+    if let Tool::Defence(kind) = v.tool {
+        let max = kind.max_crest_mm() as u32;
+        let step = |up: bool, c: u32| -> u32 {
+            if up {
+                (c + 100).min(max)
+            } else {
+                c.saturating_sub(100)
+                    .max(ec_sim::defences::MIN_CREST_MM as u32)
+            }
+        };
+        for (key, up) in [(KeyCode::BracketLeft, false), (KeyCode::BracketRight, true)] {
+            if keys.just_pressed(key) {
+                v.crest_mm = step(up, v.crest_mm);
+                v.field_gen += 1;
+                let m = format!("{} {:.1} m high", kind.label(), v.crest_mm as f64 / 1000.0);
+                v.msg(m);
+            }
+        }
+        if keys.just_pressed(KeyCode::Enter) || keys.just_pressed(KeyCode::NumpadEnter) {
+            finish_defence(v, kind);
+        }
+    }
+    if keys.just_pressed(KeyCode::KeyU) {
+        match v.inspect {
+            Inspect::Building(b) => {
+                let r = v.w.submit(Command::FitFloodGuards {
+                    building: BuildingId(b),
+                });
+                let m = r.unwrap_or_else(|e| format!("No flood guards: {e}"));
+                v.msg(m);
+            }
+            _ => v.msg("Click a building first, then U to fit it with flood guards"),
+        }
+    }
+}
+
+/// Builds the defence drawn so far.
+fn finish_defence(v: &mut Village, kind: DefenceKind) {
+    if v.defence_points.len() < 2 {
+        v.msg("A defence needs at least 2 points");
+        return;
+    }
+    let points = v.defence_points.clone();
+    match v.w.submit(Command::BuildFloodDefence {
+        kind,
+        points,
+        crest_mm: v.crest_mm,
+    }) {
+        Ok(m) => {
+            v.msg(m);
+            v.defence_points.clear();
+            v.field_gen += 1;
+        }
+        Err(e) => {
+            // A ring closed by the click: open it again to keep drawing.
+            if v.defence_points.len() >= 4 && v.defence_points.first() == v.defence_points.last() {
+                v.defence_points.pop();
+            }
+            v.msg(format!("Not built: {e}"))
+        }
     }
 }
 
@@ -2330,6 +2462,22 @@ fn draw(v: Res<Village>, mut gizmos: Gizmos) {
     };
     let Some(c) = v.cursor else { return };
     match v.tool {
+        Tool::Defence(kind) => {
+            let k = &v.defence_points;
+            let h = v.crest_mm as f32 / 1000.0;
+            gizmos.sphere(
+                Isometry3d::from_translation(mm3(c, 0.4)),
+                0.8,
+                Color::srgb(1.0, 1.0, 0.3),
+            );
+            let mut pts = k.clone();
+            if closes_ring(k, c) {
+                pts.push(k[0]);
+            } else if !k.is_empty() {
+                pts.push(c);
+            }
+            water_view::defence_lines(&mut gizmos, &pts, kind, h, colour);
+        }
         Tool::Field => {
             let k = &v.field_corners;
             gizmos.sphere(
@@ -2561,18 +2709,24 @@ fn brook_view(
         }
         for (i, b) in brooks.iter().enumerate() {
             for meadow in [false, true] {
-                let reach = if meadow {
-                    water_view::reach_mm(b)
-                } else {
-                    b.width_mm / 2
-                };
                 let (y, colour) = if meadow {
                     (water_view::MEADOW_Y, Color::srgba(0.36, 0.46, 0.52, 0.85))
                 } else {
                     (water_view::CHANNEL_Y, water_view::water_colour(b))
                 };
+                let (mesh, reach) = if meadow {
+                    (
+                        water_view::meadow_mesh(&v.w, i),
+                        water_view::meadow_sig(&v.w, i),
+                    )
+                } else {
+                    (
+                        water_view::ribbon(&b.points, b.width_mm as f32 / 2000.0, y),
+                        b.width_mm / 2,
+                    )
+                };
                 commands.spawn((
-                    Mesh3d(meshes.add(water_view::ribbon(&b.points, reach as f32 / 1000.0, y))),
+                    Mesh3d(meshes.add(mesh)),
                     MeshMaterial3d(mats.add(StandardMaterial {
                         base_color: colour,
                         perceptual_roughness: 0.3,
@@ -2615,13 +2769,14 @@ fn brook_view(
             if *vis != want {
                 *vis = want;
             }
-            let reach = water_view::reach_mm(b);
-            // A new mesh only when the edge of the water moves 20 cm.
-            if over && (reach - bv.reach_mm).abs() >= 200 {
+            // A new mesh only when the edge of the water moves 20 cm, or a
+            // defence is built, taken down, held or over-run.
+            let sig = water_view::meadow_sig(&v.w, bv.brook);
+            if over && sig != bv.reach_mm {
                 if let Some(mut m) = meshes.get_mut(&mesh.0) {
-                    *m = water_view::ribbon(&b.points, reach as f32 / 1000.0, water_view::MEADOW_Y);
+                    *m = water_view::meadow_mesh(&v.w, bv.brook);
                 }
-                bv.reach_mm = reach;
+                bv.reach_mm = sig;
             }
         } else {
             let shade = water_view::shade(b);
@@ -2845,6 +3000,7 @@ fn village_text(w: &SimWorld) -> String {
         .weather_lines()
         .into_iter()
         .chain(w.water_lines())
+        .chain(w.defence_lines())
         .chain(w.damage_lines().into_iter().map(|l| format!("Flood: {l}")))
         .chain(w.farm_lines())
         .chain(w.transport_lines())
@@ -2924,6 +3080,9 @@ fn building_text(w: &SimWorld, b: u32) -> String {
                 }
             }
         ));
+    }
+    if let Some(l) = w.guards_line(b.id) {
+        s.push_str(&format!(" {l}\n"));
     }
     for p in w.places.iter().filter(|p| p.building == b.id) {
         let lines = damage_view::place_lines(w, p.id);
@@ -3112,6 +3271,17 @@ fn ui(
                     "click the next corner; Enter or the first corner to finish"
                 }
             ),
+            Tool::Defence(kind) => format!(
+                "TOOL: {}, {:.1} m high, {} points ({})",
+                kind.label(),
+                v.crest_mm as f64 / 1000.0,
+                v.defence_points.len(),
+                if v.defence_points.len() < 2 {
+                    "click along its line"
+                } else {
+                    "click the next point; Enter to build, or the first point for a ring"
+                }
+            ),
             Tool::Building(i) => format!(
                 "TOOL: {} ({}x{} m, turned {})",
                 v.defs[i].name,
@@ -3179,6 +3349,6 @@ fn ui(
         t.0 = s;
     }
     if let Ok(mut t) = help.single_mut() {
-        t.0 = "BUILD A VILLAGE\nR road tool (again: street,\n  footpath, service lane)\nC curved road on/off\nV bridge on/off\nB building tool (again: next type)\nX turn building   Esc/right-click stop\nBackspace bulldozer (remove a road)\nH field: click its corners near a\n  farmyard, Enter to finish\nField: G grass/arable, K buy ewes,\n  M move the flock there\nN newcomers welcome / closed\nClick (no tool) inspect a building,\n  person, handcart or junction\nP people in a building / family\nF follow the person or handcart\nI the delivery for a shop or yard\nJunction: Tab arm, G sign,\n  Z crossing, T automatic,\n  L lights, K plan, M turn,\n  Y ban/allow turn\nO sky preview (look only)\nShift+O hold the weather / let go\nSpace pause   1-4 speed\nWASD pan  Q/E rotate  wheel zoom\nF5 save   F9 load\n\nHow it works: the white ball in the\neast is the road to the region. New\nhouseholds arrive there on their\nown, on foot or in their own cars,\nfor an empty home they can reach.\nFront doors need a street within\n25 m. A shop's goods-in (orange)\nneeds a cart way behind it. A\nparish church holds the funerals;\nclick it to see its churchyard.".into();
+        t.0 = "BUILD A VILLAGE\nR road tool (again: street,\n  footpath, service lane)\nC curved road on/off\nV bridge on/off\nB building tool (again: next type)\nX turn building   Esc/right-click stop\nBackspace bulldozer (remove a road)\nH field: click its corners near a\n  farmyard, Enter to finish\nField: G grass/arable, K buy ewes,\n  M move the flock there\nJ flood wall (again: bank): click\n  its line, Enter; [ ] lower/raise\nU flood guards on the building\nN newcomers welcome / closed\nClick (no tool) inspect a building,\n  person, handcart or junction\nP people in a building / family\nF follow the person or handcart\nI the delivery for a shop or yard\nJunction: Tab arm, G sign,\n  Z crossing, T automatic,\n  L lights, K plan, M turn,\n  Y ban/allow turn\nO sky preview (look only)\nShift+O hold the weather / let go\nSpace pause   1-4 speed\nWASD pan  Q/E rotate  wheel zoom\nF5 save   F9 load\n\nHow it works: the white ball in the\neast is the road to the region. New\nhouseholds arrive there on their\nown, on foot or in their own cars,\nfor an empty home they can reach.\nFront doors need a street within\n25 m. A shop's goods-in (orange)\nneeds a cart way behind it. A\nparish church holds the funerals;\nclick it to see its churchyard.".into();
     }
 }

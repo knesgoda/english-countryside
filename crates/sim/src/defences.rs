@@ -772,6 +772,58 @@ impl World {
         v
     }
 
+    /// What building a defence along `points` would do, before it is
+    /// built: what it holds, where its gates go and what it would cost.
+    pub fn preview_defence(
+        &self,
+        kind: DefenceKind,
+        points: &[PosMm],
+        crest_mm: u32,
+    ) -> Result<String, String> {
+        let d = self.plan_defence(kind, points, crest_mm)?;
+        let mut s = format!("would build {}", Self::defence_what(&d));
+        for r in &d.reaches {
+            let b = &self.water.brooks[r.brook as usize];
+            s.push_str(&format!("; holds {} to {}", b.name, fmt_m(r.level_mm)));
+            if r.level_mm < r.top_mm {
+                s.push_str(&format!(
+                    " (its open ends stand on low ground: tie them into higher ground to hold it to {})",
+                    fmt_m(r.top_mm)
+                ));
+            }
+        }
+        let gates = self.ways_across(&d.points);
+        if !gates.is_empty() {
+            s.push_str(&format!("; flood gates on {}", gates.join(", ")));
+        }
+        if self.works.mode != crate::works::WorksMode::Off {
+            s.push_str(&format!("; {}", self.works_price_note(d.price_p)));
+        }
+        Ok(s)
+    }
+
+    /// A building's flood guards, for its panel (None: no ground floor).
+    pub fn guards_line(&self, b: BuildingId) -> Option<String> {
+        let all = self.ground_places(b);
+        if all.is_empty() {
+            return None;
+        }
+        let want = self.guards_wanted(b).len() as i64;
+        Some(if want == 0 {
+            format!(
+                "Flood guards fitted: door guards and airbrick covers keep out water to {} against the walls",
+                fmt_m(GUARD_MM)
+            )
+        } else {
+            let price = if self.works.mode == crate::works::WorksMode::Off {
+                String::new()
+            } else {
+                format!(", {}", self.works_price_note(want * guards_price_p()))
+            };
+            format!("No flood guards (U fits door guards and airbrick covers{price})")
+        })
+    }
+
     /// The defence a building with this footprint would stand on, if any.
     pub(crate) fn defence_under(&self, f: &crate::geo::Footprint) -> Option<String> {
         self.defences.standing().find_map(|(_, d)| {

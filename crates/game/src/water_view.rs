@@ -5,6 +5,7 @@
 use bevy::asset::RenderAssetUsages;
 use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
+use ec_sim::defences::{DefenceKind, BANK_SIDE, BANK_TOP_MM};
 use ec_sim::geo::{WATER_WALK, WATER_WHEELS};
 use ec_sim::water::{Brook, MEADOW_RISE, SIDE_MM, SIDE_RISE};
 use ec_sim::World as SimWorld;
@@ -87,10 +88,167 @@ pub fn shade(b: &Brook) -> i64 {
     b.depth_mm * 20 / b.bank_mm.max(1)
 }
 
+/// A flood defence along `pts`, `h` m high: a wall as its top and foot
+/// with posts every 2 m; a bank as its two crest lines and its two toes.
+pub fn defence_lines(gizmos: &mut Gizmos, pts: &[PosMm], kind: DefenceKind, h: f32, colour: Color) {
+    for s in pts.windows(2) {
+        let (a, c) = (flat(s[0], 0.0), flat(s[1], 0.0));
+        let side = (c - a).cross(Vec3::Y).normalize_or_zero();
+        let up = Vec3::Y * h;
+        match kind {
+            DefenceKind::Wall => {
+                for k in [-0.2f32, 0.2] {
+                    gizmos.line(a + side * k + up, c + side * k + up, colour);
+                }
+                gizmos.line(a, c, colour.with_alpha(0.5));
+                let n = ((c - a).length() / 2.0).ceil().max(1.0) as usize;
+                for i in 0..=n {
+                    let p = a.lerp(c, i as f32 / n as f32);
+                    gizmos.line(p, p + up, colour);
+                }
+            }
+            DefenceKind::Bank => {
+                let top = BANK_TOP_MM as f32 / 2000.0;
+                let toe = top + BANK_SIDE as f32 * h;
+                for k in [-1.0f32, 1.0] {
+                    gizmos.line(a + side * top * k + up, c + side * top * k + up, colour);
+                    gizmos.line(
+                        a + side * toe * k,
+                        c + side * toe * k,
+                        colour.with_alpha(0.6),
+                    );
+                    gizmos.line(
+                        a + side * top * k + up,
+                        a + side * toe * k,
+                        colour.with_alpha(0.6),
+                    );
+                    gizmos.line(
+                        c + side * top * k + up,
+                        c + side * toe * k,
+                        colour.with_alpha(0.6),
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// The meadow's flood water where it stands, square by square (2 m), when
+/// a flood defence keeps it off some of the land; None with no defence
+/// (the plain ribbon is drawn instead).
+pub fn flood_cells(w: &SimWorld, bi: usize, y: f32) -> Option<Mesh> {
+    w.defences.standing().next()?;
+    let b = w.water.brooks.get(bi)?;
+    let reach = reach_mm(b);
+    const CELL: i64 = 2_000;
+    let mut pos: Vec<[f32; 3]> = Vec::new();
+    let mut idx: Vec<u32> = Vec::new();
+    for s in b.points.windows(2) {
+        let (a, c) = (s[0], s[1]);
+        let len = PosMm::new(a.x, a.y, 0).dist_mm(PosMm::new(c.x, c.y, 0));
+        if len == 0 {
+            continue;
+        }
+        let (ux, uy) = (
+            (c.x - a.x) as f64 / len as f64,
+            (c.y - a.y) as f64 / len as f64,
+        );
+        let (nx, ny) = (-uy, ux);
+        let along = (len + CELL - 1) / CELL;
+        let across = (reach + CELL - 1) / CELL;
+        for i in 0..along {
+            for j in -across..across {
+                let (d, l) = ((i * CELL + CELL / 2) as f64, (j * CELL + CELL / 2) as f64);
+                let p = PosMm::new(
+                    a.x + (ux * d + nx * l) as i64,
+                    a.y + (uy * d + ny * l) as i64,
+                    0,
+                );
+                if w.water_from(bi, p) <= 0 {
+                    continue;
+                }
+                let centre = flat(p, y);
+                // Half a square along and across (1 m).
+                let u = Vec3::new(ux as f32, 0.0, -(uy as f32));
+                let n = Vec3::new(nx as f32, 0.0, -(ny as f32));
+                let n0 = pos.len() as u32;
+                // Wound as the ribbon is, so it faces up.
+                pos.extend(
+                    [
+                        centre - u - n,
+                        centre - u + n,
+                        centre + u + n,
+                        centre + u - n,
+                    ]
+                    .map(|p| p.to_array()),
+                );
+                idx.extend([n0, n0 + 2, n0 + 1, n0, n0 + 3, n0 + 2]);
+            }
+        }
+    }
+    let normals = vec![[0.0, 1.0, 0.0]; pos.len()];
+    Some(
+        Mesh::new(
+            PrimitiveTopology::TriangleList,
+            RenderAssetUsages::default(),
+        )
+        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, pos)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, normals)
+        .with_inserted_indices(Indices::U32(idx)),
+    )
+}
+
+/// What the meadow's water shows depends on: how far it reaches (20 cm
+/// steps), how many defences stand, and which of them hold the brook now.
+pub fn meadow_sig(w: &SimWorld, bi: usize) -> i64 {
+    let Some(b) = w.water.brooks.get(bi) else {
+        return 0;
+    };
+    let mut sig = reach_mm(b) / 200;
+    for (i, d) in w.defences.standing() {
+        sig = sig * 31 + i as i64 + 1;
+        if let Some(r) = d.reach(bi as u32) {
+            sig = sig * 2 + (b.depth_mm <= r.level_mm) as i64;
+        }
+    }
+    sig
+}
+
+/// The meadow's water: squares where it stands with a defence about,
+/// else the plain ribbon out to its reach.
+pub fn meadow_mesh(w: &SimWorld, bi: usize) -> Mesh {
+    let b = &w.water.brooks[bi];
+    flood_cells(w, bi, MEADOW_Y)
+        .unwrap_or_else(|| ribbon(&b.points, reach_mm(b) as f32 / 1000.0, MEADOW_Y))
+}
+
 /// Banks, water over the ways that cross the valley, and a post where the
 /// water has closed a way (amber: closed to people on foot; red: to
 /// vehicles too).
 pub fn draw(w: &SimWorld, gizmos: &mut Gizmos) {
+    // Flood defences: grey walls and green banks; red while the brook is
+    // over them.
+    for (i, d) in w.defences.standing() {
+        let over = w
+            .defences
+            .over
+            .iter()
+            .any(|o| o.defence == i as u32 && o.to.is_none());
+        let colour = if over {
+            Color::srgb(0.9, 0.2, 0.15)
+        } else if d.kind == DefenceKind::Wall {
+            Color::srgb(0.72, 0.70, 0.66)
+        } else {
+            Color::srgb(0.35, 0.55, 0.25)
+        };
+        defence_lines(
+            gizmos,
+            &d.points,
+            d.kind,
+            d.crest_mm as f32 / 1000.0,
+            colour,
+        );
+    }
     let bank = Color::srgb(0.25, 0.33, 0.18);
     for b in &w.water.brooks {
         let half = b.width_mm as f32 / 2000.0 + 0.3;

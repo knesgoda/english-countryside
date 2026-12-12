@@ -1,5 +1,21 @@
 # Status
 
+## Section 29: flood defences (SYS-13 part 4; T-09 part 6): in review
+
+Branch `water/defences`. Design, sources, results and limits: `docs/sections/sys13_defences.md`.
+
+1. Flood walls and flood banks drawn as lines on the ground (`BuildFloodDefence`), priced from the
+   Environment Agency's unit costs and built as public works. A defence holds the brook back from
+   the land behind it to its top, or only to the ground at an open end (water goes round): tie its
+   ends into higher ground or close it into a ring.
+2. Over the top, the land behind floods; as the brook falls back it drains, with nothing left
+   standing. Ways behind a defence stay open; a road across it has a flood gate.
+3. Flood guards (`FitFloodGuards`): door guards and airbrick covers keep water out of a ground floor
+   until it stands 60 cm against the walls.
+4. Report 13 of 13 (`ec_headless defences`): Water Lane dry behind a 1 m wall through the storm that
+   flooded 5 places; the same wall stopping short holds nothing; a low wall over-run by a bigger
+   storm; flood guards; a field of wheat kept dry behind a flood bank.
+
 ## Section 28: building history and condition (heritage part 3; SYS-14 part 1): merged
 
 Merged as PR #31 (12a9832) after 1 Codex finding fixed (a flood in a two-home building renewed the shared kitchen and wiring twice; now once per building per flood). Design, sources, results and limits: `docs/sections/sys14_condition.md`.

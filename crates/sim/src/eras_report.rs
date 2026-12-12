@@ -246,6 +246,19 @@ pub fn run() -> ErasReport {
     cmds.push(Command::SetHealthcare { on: true });
     cmds.push(Command::SetHarm { on: true });
     cmds.push(Command::SetFunerals { on: true });
+    for kind in [
+        crate::defences::DefenceKind::Wall,
+        crate::defences::DefenceKind::Bank,
+    ] {
+        cmds.push(Command::BuildFloodDefence {
+            kind,
+            points: vec![],
+            crest_mm: 0,
+        });
+    }
+    cmds.push(Command::FitFloodGuards {
+        building: BuildingId(0),
+    });
     let untagged: Vec<String> = cmds
         .iter()
         .filter_map(command_definition)

@@ -142,6 +142,7 @@ fn corners(w: &World, b: BuildingId) -> [PosMm; 4] {
 #[derive(Clone, Debug, Default)]
 pub struct StormRun {
     pub peak_mm: i64,
+    pub peak_at: Tick,
     /// Places flooded: (place, water in, water out, deepest over the floor).
     pub flooded: Vec<(PlaceId, Tick, Option<Tick>, i64)>,
     /// The deepest water on the ground at Water Lane's buildings.
@@ -192,6 +193,7 @@ pub fn storm_on(l: &mut LaneWorld, hours: u64) -> StormRun {
             .unwrap_or(0);
         if depth > r.peak_mm {
             r.peak_mm = depth;
+            r.peak_at = t;
             r.peak_lines = w.defence_lines();
         }
         r.lane_water_mm = r.lane_water_mm.max(ground);
@@ -308,6 +310,8 @@ pub struct DefencesReport {
     pub runs: Vec<(String, StormRun)>,
     pub hash: u64,
     pub storm_save: String,
+    /// Water Lane behind the wall at the storm's peak.
+    pub peak_save: String,
 }
 
 impl DefencesReport {
@@ -771,6 +775,22 @@ pub fn run() -> DefencesReport {
         },
     ));
 
+    // Water Lane behind the wall at the peak, for a look.
+    let mut look = base.clone();
+    look.w.submit(wall(true, WALL_CREST_MM)).expect("wall");
+    look.w.run_until(at(STORM_DAY, 0, 0));
+    look.w
+        .submit(Command::HoldWeather {
+            sky: Some(Sky::HeavyRain),
+        })
+        .expect("hold");
+    look.w
+        .run_until(at(STORM_DAY, 0, 0) + STORM_HOURS * TICKS_PER_HOUR);
+    look.w
+        .submit(Command::HoldWeather { sky: None })
+        .expect("go");
+    look.w.run_until(r_none.peak_at);
+    let peak_save = look.w.save_string();
     runs.push(("no defence".into(), r_none));
     runs.push(("wall 1.0 m, tied in".into(), r_wall));
     runs.push(("wall 1.0 m, stopping short".into(), r_short));
@@ -786,6 +806,7 @@ pub fn run() -> DefencesReport {
         runs,
         hash: a.w.state_hash(),
         storm_save,
+        peak_save,
     }
 }
 
