@@ -3898,51 +3898,6 @@ fn ui(
     }
 }
 
-/// Following a person watches them (T-16): what F says. A watch the sim
-/// refuses (the list is full) is said, so the player knows panning away
-/// will not keep this person on the list.
-fn follow_watch(w: &mut SimWorld, rid: ResidentId) -> String {
-    if w.is_watched(rid) {
-        return "Following (F again, or pan, to stop)".into();
-    }
-    match w.submit(Command::Watch { resident: rid }) {
-        Ok(_) => "Following and watching (F again, or pan, to stop)".into(),
-        Err(e) => format!("Following, but not watching: {e}. F again, or pan, to stop"),
-    }
-}
-
-#[cfg(test)]
-mod follow_tests {
-    use super::*;
-    use ec_sim::town::{build_town, Mix};
-
-    /// Codex review of PR 45: F on a ninth person said nothing of the
-    /// refused watch.
-    #[test]
-    fn following_a_ninth_person_says_they_are_not_watched() {
-        let (mut w, _) = build_town(0xEC42_0F01, 12, Mix::Village, 6);
-        let people: Vec<ResidentId> = w.residents.iter().map(|r| r.id).take(9).collect();
-        assert_eq!(people.len(), 9);
-        for r in &people[..8] {
-            w.submit(Command::Watch { resident: *r }).unwrap();
-        }
-        let said = follow_watch(&mut w, people[8]);
-        assert!(!w.is_watched(people[8]));
-        assert!(
-            said.contains("not watching") && said.contains("at most 8"),
-            "{said}"
-        );
-        // A ninth is watched once a place is free, and following says so.
-        w.submit(Command::Unwatch {
-            resident: people[0],
-        })
-        .unwrap();
-        let said = follow_watch(&mut w, people[8]);
-        assert!(w.is_watched(people[8]), "{said}");
-        assert!(said.contains("watching"), "{said}");
-    }
-}
-
 /// Where the game looks for content packs: EC_PACKS, else `packs` in the
 /// folder the game runs from.
 fn packs_dir() -> std::path::PathBuf {
@@ -4000,4 +3955,81 @@ fn use_packs(w: &mut SimWorld, dir: &std::path::Path) -> Vec<String> {
         });
     }
     said
+}
+
+/// Following a person watches them (T-16): what F says. A watch the sim
+/// refuses (the list is full) is said, so the player knows panning away
+/// will not keep this person on the list.
+fn follow_watch(w: &mut SimWorld, rid: ResidentId) -> String {
+    if w.is_watched(rid) {
+        return "Following (F again, or pan, to stop)".into();
+    }
+    match w.submit(Command::Watch { resident: rid }) {
+        Ok(_) => "Following and watching (F again, or pan, to stop)".into(),
+        Err(e) => format!("Following, but not watching: {e}. F again, or pan, to stop"),
+    }
+}
+
+#[cfg(test)]
+mod follow_tests {
+    use super::*;
+    use ec_sim::town::{build_town, Mix};
+
+    /// Codex review of PR 45: F on a ninth person said nothing of the
+    /// refused watch.
+    #[test]
+    fn following_a_ninth_person_says_they_are_not_watched() {
+        let (mut w, _) = build_town(0xEC42_0F01, 12, Mix::Village, 6);
+        let people: Vec<ResidentId> = w.residents.iter().map(|r| r.id).take(9).collect();
+        assert_eq!(people.len(), 9);
+        for r in &people[..8] {
+            w.submit(Command::Watch { resident: *r }).unwrap();
+        }
+        let said = follow_watch(&mut w, people[8]);
+        assert!(!w.is_watched(people[8]));
+        assert!(
+            said.contains("not watching") && said.contains("at most 8"),
+            "{said}"
+        );
+        // A ninth is watched once a place is free, and following says so.
+        w.submit(Command::Unwatch {
+            resident: people[0],
+        })
+        .unwrap();
+        let said = follow_watch(&mut w, people[8]);
+        assert!(w.is_watched(people[8]), "{said}");
+        assert!(said.contains("watching"), "{said}");
+    }
+}
+
+#[cfg(test)]
+mod packs_tests {
+    use super::*;
+
+    /// Shift+B: every pack in the folder is used or refused, and said.
+    #[test]
+    fn using_the_packs_folder_says_what_each_pack_did() {
+        let dir = std::env::temp_dir().join(format!("ec_game_packs_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let good = include_str!("../../../packs/almshouses.ecpack");
+        std::fs::write(dir.join("a_good.ecpack"), good).unwrap();
+        std::fs::write(dir.join("b_bad.ecpack"), "ecpack 2\npack custom.x\n").unwrap();
+        std::fs::write(dir.join("notes.txt"), "not a pack").unwrap();
+        let mut w = SimWorld::blank(3);
+        let said = use_packs(&mut w, &dir);
+        assert_eq!(said.len(), 2, "{said:?}");
+        assert!(
+            said[0].starts_with("a_good.ecpack: using custom.almshouses"),
+            "{said:?}"
+        );
+        assert!(said[1].contains("format 2 is newer"), "{said:?}");
+        assert_eq!(w.all_defs().len(), content::catalogue().len() + 3);
+        // Again: the pack in use is left as it is.
+        let again = use_packs(&mut w, &dir);
+        assert!(again[0].ends_with("already in use"), "{again:?}");
+        assert_eq!(w.packs.list.len(), 1);
+        let none = use_packs(&mut w, &dir.join("missing"));
+        assert!(none[0].starts_with("No packs folder"), "{none:?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

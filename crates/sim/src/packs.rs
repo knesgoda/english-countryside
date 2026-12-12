@@ -156,8 +156,8 @@ fn intern(s: &str) -> &'static str {
         .get_or_init(Default::default)
         .lock()
         .unwrap_or_else(|e| e.into_inner());
-    if let Some(x) = t.get(s) {
-        return *x;
+    if let Some(&x) = t.get(s) {
+        return x;
     }
     let x: &'static str = Box::leak(s.to_string().into_boxed_str());
     t.insert(x);

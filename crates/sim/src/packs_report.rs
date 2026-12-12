@@ -622,9 +622,7 @@ pub fn run_in(dir: &Path) -> PacksReport {
     let needs = pack(
         "custom.more",
         1,
-        &format!(
-            "requires custom.sheds 1\n\nbuilding custom.more.building.big_shed\nlike custom.sheds.building.shed\nname Big shed\nwidth 8 m\n"
-        ),
+        "requires custom.sheds 1\n\nbuilding custom.more.building.big_shed\nlike custom.sheds.building.shed\nname Big shed\nwidth 8 m\n",
     );
     let un = w.submit(Command::UsePack {
         text: needs.clone(),

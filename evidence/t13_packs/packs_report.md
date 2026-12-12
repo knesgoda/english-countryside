@@ -1,6 +1,6 @@
 # Section 43: content packs and their checks
 
-Build: ec_headless 0.1.0 (a91b8f0, release, linux x86_64). Wall time: 149.99ms. Final hash 84651e3593f7e1b3.
+Build: ec_headless 0.1.0 (cab964a, release, linux x86_64). Wall time: 145.84ms. Final hash 84651e3593f7e1b3.
 
 T-13 (G2): "rejects invalid definitions, duplicate IDs, missing references and unsupported versions without damaging the originating save." A village of 40 homes (with a shop, a pub and a carrier's yard) is laid out on a blank map; before newcomers arrive it uses the example pack (`packs/almshouses.ecpack`) and builds its almshouse row, bakery and stone cottage. After a week every kind of bad pack is offered to it. Run it: `cargo run --release -p ec_headless -- packs`. Check a pack: `cargo run --release -p ec_headless -- checkpack FILE.ecpack`.
 
