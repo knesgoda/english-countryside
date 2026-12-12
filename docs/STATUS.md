@@ -16,10 +16,10 @@ Design, sources, results and limits: `docs/sections/t25_visitors.md`.
    (one turned back at the boundary goes back to its hosts), buying sheep is refused, fat lambs,
    the market days and scanning wait for it to open, and the flock eats its hay store and then goes
    short.
-4. `ec_headless visitors` 11 of 11; `crates/sim/tests/visitors.rs` 12, each rule's test checked to
-   fail when the rule is taken out. Suite 458. Every earlier report gives the same results; only
-   the county road report's save hashes moved, because its books now hold eight more counts (all
-   zero there: it has no flock and no visitors).
+4. `ec_headless visitors` 11 of 11; `crates/sim/tests/visitors.rs` 13, each rule's test checked to
+   fail when the rule is taken out, and a save made by the Section 40 build still loads (the sheep
+   and hay counts are saved on a line of their own, only once something has crossed). Suite 459.
+   Every earlier report is byte-identical apart from timings.
 
 ## Section 40: the way in from outside (T-25 part 1; SYS-09, SYS-10): merged
 

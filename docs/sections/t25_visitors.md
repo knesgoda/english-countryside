@@ -7,8 +7,9 @@ around it: the farm's sheep and hay, which came and went by ledger entry, and vi
 not exist. This section puts both through the county road.
 
 Status: in review. Evidence: `evidence/t25_visitors/visitors_report.md` (11 of 11). Tests:
-`crates/sim/tests/visitors.rs` (12); each one that covers a rule was checked to fail when the rule
-is taken out. Run it: `cargo run --release -p ec_headless -- visitors`.
+`crates/sim/tests/visitors.rs` (13); each one that covers a rule was checked to fail when the rule
+is taken out, and one loads a save made by the Section 40 build
+(`crates/sim/tests/fixtures/v9_s40_gateway.ecsave`). Run it: `cargo run --release -p ec_headless -- visitors`.
 
 ## Design
 
@@ -37,7 +38,9 @@ by hour against the road's capacity, with every other vehicle.
 
 Each trip and load has a numbered receipt (what, how many head or kilograms, from where, to where,
 when, which vehicle), and the village panel adds a line: sheep in and out and what they cost and
-fetched, and tonnes of hay in.
+fetched, and tonnes of hay in. These counts are saved on a line of their own at the end of the
+county road's chunk, only once something has crossed, so a game saved by the Section 40 build
+(where new games already kept the county road's books) still loads.
 
 **While the road is shut** none of it crosses:
 

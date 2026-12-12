@@ -209,7 +209,7 @@ fn a_party_on_its_way_out_when_it_shuts_turns_back_to_its_hosts() {
 fn every_sheep_and_load_of_hay_crosses_with_a_receipt() {
     let b = base();
     let w = &b.w;
-    let g = &w.gateway.book;
+    let g = &w.gateway.stock;
     let (bought, sold, hay) = sheep_ledger(w, b.start.ledger, w.ledger.len());
     assert!(bought > 0 && sold > 0 && hay > 0, "{bought} {sold} {hay}");
     assert_eq!(bought, g.sheep_in as i64);
@@ -407,9 +407,34 @@ fn a_flock_bought_after_the_september_sale_waits_for_next_years() {
     w.run_until(at(44, 8, 0));
     let said = ec_sim::soak::pasture_pub(&mut w);
     assert!(said.iter().all(|s| !s.contains("REFUSED")), "{said:?}");
-    let trips = w.gateway.book.sheep_trips;
+    let trips = w.gateway.stock.sheep_trips;
     assert_eq!(trips, 1, "{said:?}");
     w.run_until(at(46, 8, 0));
-    let g = &w.gateway.book;
+    let g = &w.gateway.stock;
     assert_eq!((g.sheep_trips, g.sheep_out), (1, 0), "{:?}", w.gateway.log);
+}
+
+#[test]
+fn a_save_from_section_40_with_the_county_roads_books_still_loads() {
+    // Made by the Section 40 build: the county road's books on and the road
+    // shut, before the books counted sheep and hay.
+    let s = include_str!("fixtures/v9_s40_gateway.ecsave");
+    let mut w = World::load_string(s).expect("a Section 40 save loads");
+    assert!(w.gateway.on);
+    assert!(w.gateway.shut_until.is_some());
+    assert_eq!(w.gateway.book.crates_in, 4);
+    assert_eq!(w.gateway.log.len(), 2);
+    assert_eq!(w.gateway.receipts.len(), 4);
+    assert!(!w.visitors.on);
+    assert_eq!(w.gateway.stock, StockBook::default());
+    let t = w.tick;
+    w.run_until(t + 12 * TICKS_PER_HOUR);
+    assert!(w.gateway.shut_until.is_none(), "the road opened");
+    assert!(
+        w.check_invariants().is_empty(),
+        "{:?}",
+        w.check_invariants()
+    );
+    let again = World::load_string(&w.save_string()).expect("reloads");
+    assert_eq!(again.state_hash(), w.state_hash());
 }

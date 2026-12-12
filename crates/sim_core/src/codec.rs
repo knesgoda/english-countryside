@@ -284,6 +284,24 @@ macro_rules! persist_struct {
             }
         }
     };
+    // As above, for a struct with more fields than are saved on its line:
+    // the rest take their defaults (and are saved elsewhere, or not).
+    ($name:ident { $($field:ident),* $(,)? } rest_default) => {
+        impl $crate::codec::Persist for $name {
+            fn save(&self, e: &mut $crate::codec::Enc) {
+                e.tag(stringify!($name));
+                $( $crate::codec::Persist::save(&self.$field, e); )*
+                e.nl();
+            }
+            fn load(d: &mut $crate::codec::Dec) -> Result<Self, $crate::codec::DecodeError> {
+                d.expect(stringify!($name))?;
+                Ok($name {
+                    $( $field: $crate::codec::Persist::load(d)?, )*
+                    ..Default::default()
+                })
+            }
+        }
+    };
 }
 
 /// Implements `Persist` for a field-less enum via explicit codes.

@@ -171,17 +171,6 @@ pub struct GatewayBook {
     pub peak_hour: u64,
     pub shuts: u32,
     pub shut_ticks: Tick,
-    /// Sheep the haulier brought in, and what the farms paid for them.
-    pub sheep_in: u32,
-    pub sheep_in_p: i64,
-    /// Sheep the haulier took to market, and what the farms were paid.
-    pub sheep_out: u32,
-    pub sheep_out_p: i64,
-    pub hay_kg_in: i64,
-    pub hay_p: i64,
-    /// The haulier's trips and the hay merchant's loads.
-    pub sheep_trips: u32,
-    pub hay_loads: u32,
 }
 persist_struct!(GatewayBook {
     calls,
@@ -209,7 +198,28 @@ persist_struct!(GatewayBook {
     peak,
     peak_hour,
     shuts,
-    shut_ticks,
+    shut_ticks
+});
+
+/// Sheep and hay over the county road (Section 41). Kept apart from
+/// [`GatewayBook`] and saved on a line of its own after the rest of the
+/// gateway chunk, only once anything has crossed, so saves made before
+/// Section 41 still load.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct StockBook {
+    /// Sheep the haulier brought in, and what the farms paid for them.
+    pub sheep_in: u32,
+    pub sheep_in_p: i64,
+    /// Sheep the haulier took to market, and what the farms were paid.
+    pub sheep_out: u32,
+    pub sheep_out_p: i64,
+    pub hay_kg_in: i64,
+    pub hay_p: i64,
+    /// The haulier's trips and the hay merchant's loads.
+    pub sheep_trips: u32,
+    pub hay_loads: u32,
+}
+persist_struct!(StockBook {
     sheep_in,
     sheep_in_p,
     sheep_out,
@@ -248,6 +258,8 @@ pub struct Gateway {
     pub receipts: Vec<Receipt>,
     pub book: GatewayBook,
     pub log: Vec<(Tick, String)>,
+    /// Sheep and hay (saved apart: see [`StockBook`]).
+    pub stock: StockBook,
 }
 persist_struct!(Gateway {
     on,
@@ -265,17 +277,26 @@ persist_struct!(Gateway {
     receipts,
     book,
     log
-});
+} rest_default);
 
 pub(crate) fn save_chunk(w: &World) -> String {
     let mut e = Enc::new();
     e.put(&w.gateway);
     e.nl();
+    if w.gateway.stock != StockBook::default() {
+        e.put(&w.gateway.stock);
+        e.nl();
+    }
     e.finish()
 }
 
 pub(crate) fn load_chunk(s: &str) -> Result<Gateway, DecodeError> {
-    Dec::new(s).get()
+    let mut d = Dec::new(s);
+    let mut g: Gateway = d.get()?;
+    if !d.at_end() {
+        g.stock = d.get()?;
+    }
+    Ok(g)
 }
 
 pub(crate) fn wanted(w: &World) -> bool {
@@ -797,8 +818,8 @@ impl World {
         }
         self.gateway_vehicle(inward);
         self.gateway_vehicle(!inward);
-        let b = &mut self.gateway.book;
-        b.goods_vehicles += 2;
+        self.gateway.book.goods_vehicles += 2;
+        let b = &mut self.gateway.stock;
         if inward {
             b.sheep_in += heads;
             b.sheep_in_p += pence;
@@ -842,8 +863,8 @@ impl World {
         }
         self.gateway_vehicle(true);
         self.gateway_vehicle(false);
-        let b = &mut self.gateway.book;
-        b.goods_vehicles += 2;
+        self.gateway.book.goods_vehicles += 2;
+        let b = &mut self.gateway.stock;
         b.hay_kg_in += kg;
         b.hay_p += pence;
         b.hay_loads += 1;
@@ -1043,15 +1064,16 @@ impl World {
             b.buses_in,
             b.buses_out
         ));
-        if b.sheep_trips + b.hay_loads > 0 {
+        let st = &g.stock;
+        if st.sheep_trips + st.hay_loads > 0 {
             v.push(format!(
                 "Livestock by road: {} sheep in ({}), {} out to market ({}); {:.1} t of hay in ({})",
-                b.sheep_in,
-                self.pounds_of_day(b.sheep_in_p),
-                b.sheep_out,
-                self.pounds_of_day(b.sheep_out_p),
-                b.hay_kg_in as f64 / 1000.0,
-                self.pounds_of_day(b.hay_p)
+                st.sheep_in,
+                self.pounds_of_day(st.sheep_in_p),
+                st.sheep_out,
+                self.pounds_of_day(st.sheep_out_p),
+                st.hay_kg_in as f64 / 1000.0,
+                self.pounds_of_day(st.hay_p)
             ));
         }
         if !g.lots.is_empty() && g.shut_until.is_none() {

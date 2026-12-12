@@ -1,6 +1,6 @@
 # Section 41: visitors and livestock over the county road (t25-visitors v1)
 
-Build: ec_headless 0.1.0 (62fc7d1, release, linux x86_64). Wall time: 1.76s.
+Build: ec_headless 0.1.0 (2ff235e, release, linux x86_64). Wall time: 1.83s.
 
 T-25 (part 2): "External road/rail gateway imports goods, carries visitors/migrants/freight, accounts for capacity and receipts; interruption/recovery no duplicate deliveries or inflow." Brookside and Thornley's second and third villager years run twice from the same start, with the county road's books and visitors on and a flock of 30 ewes bought in the spring: as they come, and with the county road shut three times. Run it: `cargo run --release -p ec_headless -- visitors`.
 
@@ -15,7 +15,7 @@ T-25 (part 2): "External road/rail gateway imports goods, carries visitors/migra
 - **PASS** fat lambs and the September sale wait for the haulier, and go once it opens: 31 lamb(s) fit for sale were waiting just before it opened; then 31 lambs sold fit (1405 kg live) Day 74 08:00:00; the September purchase: 2 shearling ewes (140 kg live) Day 73 12:30:00 (as it comes: 2 shearling ewes (140 kg live) Day 71 08:00:00); buying 2 more ewes while it was shut: REFUSED the livestock haulier cannot bring them: the county road is shut beyond the boundary until Wednesday 12:30; as it comes the first sale was 19 lambs sold fit (774 kg live)
 - **PASS** scanning waits for the contractor and the barren ewes for the haulier: not scanned while it was shut; Day 81 10:00:00: scanned: 30 ewes carrying 53 lambs (176%); 2 barren sold for £286.00 (as it comes: Day 80 12:00:00: scanned: 30 ewes carrying 53 lambs (176%); 2 barren sold for £286.00)
 - **PASS** the books balance: invariants as it comes [] and with the shuts []; every sheep that left (sold or died) left the ledger once
-- **PASS** a save made while visitors wait for the road replays the same: loaded at Day 71 18:30:00 with 2 visitor(s) staying on, the later shut put in again at the same moment, ran to the end: 699036d0ece93d47 = 699036d0ece93d47
+- **PASS** a save made while visitors wait for the road replays the same: loaded at Day 71 18:30:00 with 2 visitor(s) staying on, the later shut put in again at the same moment, ran to the end: 172e73a794391113 = 172e73a794391113
 - **PASS** off unless switched on, and not switched off with visitors here: a world without visitors saves no visitors chunk (true); visitors without the county road's books: REFUSED visitors need the county road's books (the gateway contract is off); switching them off with visitors in the village: REFUSED 4 visitor(s) are in the village: let them go home first
 
 ## The flock (as it comes)

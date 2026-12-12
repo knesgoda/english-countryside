@@ -81,6 +81,7 @@ pub struct Look {
     pub tick: Tick,
     pub ledger: usize,
     pub book: GatewayBook,
+    pub stock: StockBook,
     pub visits: VisitBook,
     pub here: u32,
     pub parties_here: Vec<u32>,
@@ -96,6 +97,7 @@ fn look(w: &World) -> Look {
         tick: t,
         ledger: w.ledger.len(),
         book: w.gateway.book.clone(),
+        stock: w.gateway.stock.clone(),
         visits: w.visitors.book.clone(),
         here: w.visitors_here(),
         parties_here: w
@@ -429,7 +431,7 @@ fn visitor_checks(rep: &mut VisitorsReport, b: &Run) {
 
 fn livestock_checks(rep: &mut VisitorsReport, b: &Run) {
     let w = &b.w;
-    let g = &w.gateway.book;
+    let g = &w.gateway.stock;
     let (bought, sold, hay) = sheep_moves(w, b.start.ledger, w.ledger.len());
     let receipts_in: i64 = b
         .crossings
@@ -523,7 +525,7 @@ fn shut_checks(rep: &mut VisitorsReport, base: &Run, t: &Run) {
         .map(|n| n.text.clone());
     rep.checks.push(check(
         "no hay comes over a shut road: the flock eats what is in store, then goes short",
-        h1.book.hay_loads == h0.book.hay_loads && hay_after.is_some(),
+        h1.stock.hay_loads == h0.stock.hay_loads && hay_after.is_some(),
         format!(
             "{:.1} t in store when it shut, {:.1} t just before it opened; {}; the next load came {}",
             h0.hay_kg as f64 / 1000.0,
