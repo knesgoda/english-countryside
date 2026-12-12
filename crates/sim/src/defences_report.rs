@@ -54,7 +54,7 @@ fn m(x: i64, y: i64) -> PosMm {
 }
 
 fn money(p: i64) -> String {
-    crate::economy::money(p)
+    crate::works::pounds(p)
 }
 
 fn when(t: Tick) -> String {
@@ -67,7 +67,12 @@ pub fn wall_line(tied: bool) -> Vec<PosMm> {
     let (s, n) = (WALL_SOUTH_Y * 1000, WALL_NORTH_Y * 1000);
     let along = [PosMm::new(WALL_X_MM, s, 0), PosMm::new(WALL_X_MM, n, 0)];
     if tied {
-        vec![m(TIE_X, WALL_SOUTH_Y), along[0], along[1], m(TIE_X, WALL_NORTH_Y)]
+        vec![
+            m(TIE_X, WALL_SOUTH_Y),
+            along[0],
+            along[1],
+            m(TIE_X, WALL_NORTH_Y),
+        ]
     } else {
         along.to_vec()
     }
@@ -173,7 +178,8 @@ pub fn storm_on(l: &mut LaneWorld, hours: u64) -> StormRun {
         t += STEP;
         w.run_until(t);
         if held && t >= stop {
-            w.submit(Command::HoldWeather { sky: None }).expect("let go");
+            w.submit(Command::HoldWeather { sky: None })
+                .expect("let go");
             held = false;
         }
         let depth = w.water.brooks[0].depth_mm;
@@ -493,7 +499,9 @@ pub fn run() -> DefencesReport {
     let rich_paid = rich_had - rich.w.balance(Account::Parish);
     let mut cre = lane(WorksMode::Creative, 0);
     let cre_had = cre.w.balance(Account::Parish);
-    cre.w.submit(wall(true, WALL_CREST_MM)).expect("creative wall");
+    cre.w
+        .submit(wall(true, WALL_CREST_MM))
+        .expect("creative wall");
     checks.push(check(
         "Built as public works: the parish pays, or it is refused before anything is built",
         poor_r.as_ref().is_err_and(|e| e.contains("cannot afford"))
@@ -551,7 +559,10 @@ pub fn run() -> DefencesReport {
 
     // 6. Stopping short.
     let mut short = base.clone();
-    let short_msg = short.w.submit(wall(false, WALL_CREST_MM)).expect("short wall");
+    let short_msg = short
+        .w
+        .submit(wall(false, WALL_CREST_MM))
+        .expect("short wall");
     let r_short = storm_on(&mut short, STORM_HOURS);
     let sr = short.w.defences.list[0].reaches[0].clone();
     let round = short.w.defences.over.first().cloned();
@@ -579,23 +590,42 @@ pub fn run() -> DefencesReport {
     let r_low = storm_on(&mut low, BIG_STORM_HOURS);
     let lr = low.w.defences.list[0].reaches[0].clone();
     let over = low.w.defences.over.clone();
-    let spell = |r: &StormRun| -> Option<(Tick, Tick)> {
-        let i = r.flooded.iter().map(|x| x.1).min()?;
-        let o = r.flooded.iter().filter_map(|x| x.2).max()?;
-        Some((i, o))
+    // The first water in, and the last out (None: still in at the end).
+    let first_in = |r: &StormRun| r.flooded.iter().map(|x| x.1).min();
+    let last_out = |r: &StormRun| -> Option<Option<Tick>> {
+        if r.flooded.is_empty() {
+            return None;
+        }
+        Some(if r.flooded.iter().any(|x| x.2.is_none()) {
+            None
+        } else {
+            r.flooded.iter().filter_map(|x| x.2).max()
+        })
     };
-    let (sn, sl) = (spell(&r_big_none), spell(&r_low));
+    let out_text = |o: Option<Option<Tick>>| match o {
+        Some(Some(t)) => format!("out by {}", when(t)),
+        Some(None) => "still in at the end of the watch".to_string(),
+        None => "none in".to_string(),
+    };
+    let (in_none, in_low) = (first_in(&r_big_none), first_in(&r_low));
+    let (out_none, out_low) = (last_out(&r_big_none), last_out(&r_low));
+    let earlier = match (out_low, out_none) {
+        (Some(Some(a)), Some(Some(b))) => a <= b,
+        (Some(Some(_)), Some(None)) => true,
+        _ => false,
+    };
     checks.push(check(
         "A bigger storm comes over a low wall: the land behind floods later, drains as the brook falls, and nothing is left standing",
         over.len() == 1
             && !over[0].round_end
             && over[0].to.is_some()
             && !r_low.flooded.is_empty()
-            && matches!((sn, sl), (Some(a), Some(b)) if b.0 > a.0 && b.1 <= a.1)
+            && matches!((in_none, in_low), (Some(a), Some(b)) if b > a)
+            && earlier
             && r_low.behind_wet == 0
             && r_low.end_water_mm == 0,
         format!(
-            "{} hours of heavy rain took Hazel Brook to {}. A wall 0.30 m high holds it to {}: the brook came over from {} to {} (at most {} over), and {} places flooded; the first water in at {} against {} with no wall, the water off the floors by {} against {}. Whenever the brook stood below the wall's top no water stood behind it; at the end the brook was {} deep and the lane's ground dry",
+            "{} hours of heavy rain took Hazel Brook to {}. A wall 0.30 m high holds it to {}: the brook came over from {} to {} (at most {} over) and {} places flooded behind it, the first at {} (with no wall: {}), the water {} (with no wall: {}). Whenever the brook stood below the wall's top no water stood behind it; at the end the brook was {} deep and the ground behind the wall dry ({} at the lane's buildings with no wall)",
             BIG_STORM_HOURS,
             fmt_m(r_low.peak_mm),
             fmt_m(lr.level_mm),
@@ -603,11 +633,12 @@ pub fn run() -> DefencesReport {
             over[0].to.map(when).unwrap_or_default(),
             fmt_mm(over[0].deepest_mm),
             r_low.flooded.len(),
-            sl.map(|x| when(x.0)).unwrap_or_default(),
-            sn.map(|x| when(x.0)).unwrap_or_default(),
-            sl.map(|x| when(x.1)).unwrap_or_default(),
-            sn.map(|x| when(x.1)).unwrap_or_default(),
-            fmt_m(r_low.end_depth_mm)
+            in_low.map(when).unwrap_or_default(),
+            in_none.map(when).unwrap_or_default(),
+            out_text(out_low),
+            out_text(out_none),
+            fmt_m(r_low.end_depth_mm),
+            fmt_mm(r_big_none.end_water_mm)
         ),
     ));
 
@@ -651,7 +682,7 @@ pub fn run() -> DefencesReport {
         "A flood bank keeps a spring flood off a field of wheat",
         dead_open > 0 && dead_bank == 0 && d_open == d_bank && bank.deepest_held_mm > 0,
         format!(
-            "Long Meadow (wheat, {} ha, its west end on the meadow) through T-09's spring flood (Hazel Brook to {}): with no bank {} of its 10 m squares drowned ({:.2} ha lost); behind {} ({}, holds the brook to {}) none, the water held back up to {} deep",
+            "Long Meadow (wheat, {:.2} ha, its west end on the meadow) through T-09's spring flood (Hazel Brook to {}): with no bank {} of its 10 m squares drowned ({:.2} ha lost); behind {} ({}, holds the brook to {}) none, the water held back up to {} deep",
             open.farm.fields[fi].area_m2 as f64 / 10_000.0,
             fmt_m(d_open),
             dead_open,
@@ -670,7 +701,10 @@ pub fn run() -> DefencesReport {
             .peak_lines
             .first()
             .is_some_and(|l| l.contains("holds Hazel Brook") && l.contains("holding back")),
-        format!("At the storm's peak: \"{}\"", r_wall.peak_lines.join("\"; \"")),
+        format!(
+            "At the storm's peak: \"{}\"",
+            r_wall.peak_lines.join("\"; \"")
+        ),
     ));
 
     // 11. Saved and loaded mid-storm.
@@ -741,10 +775,7 @@ pub fn run() -> DefencesReport {
     runs.push(("wall 1.0 m, tied in".into(), r_wall));
     runs.push(("wall 1.0 m, stopping short".into(), r_short));
     runs.push(("flood guards".into(), r_guard));
-    runs.push((
-        format!("no defence, {BIG_STORM_HOURS} h storm"),
-        r_big_none,
-    ));
+    runs.push((format!("no defence, {BIG_STORM_HOURS} h storm"), r_big_none));
     runs.push((
         format!("wall 0.3 m, tied in, {BIG_STORM_HOURS} h storm"),
         r_low,

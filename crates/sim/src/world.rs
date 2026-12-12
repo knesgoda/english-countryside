@@ -978,9 +978,7 @@ impl Persist for Command {
                 crest_mm: d.u32()?,
             },
             "rmdefence" => Command::RemoveFloodDefence { defence: d.u32()? },
-            "floodguards" => Command::FitFloodGuards {
-                building: d.get()?,
-            },
+            "floodguards" => Command::FitFloodGuards { building: d.get()? },
             "calendar" => Command::SetCalendar {
                 start_year: d.get()?,
                 mode: d.get()?,

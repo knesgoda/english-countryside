@@ -381,9 +381,7 @@ impl World {
         }
         let points: Vec<PosMm> = points.iter().map(|p| flat(*p)).collect();
         if points.len() < 2 || points.len() > MAX_POINTS {
-            return Err(format!(
-                "a {label} is drawn with 2 to {MAX_POINTS} points"
-            ));
+            return Err(format!("a {label} is drawn with 2 to {MAX_POINTS} points"));
         }
         if points.windows(2).any(|s| s[0] == s[1]) {
             return Err("two points of the line are the same".into());
@@ -448,12 +446,7 @@ impl World {
         if let Some(f) = self.field_by_line(&points, half) {
             return Err(format!("would run through {f}"));
         }
-        let n = self
-            .defences
-            .list
-            .iter()
-            .filter(|d| d.kind == kind)
-            .count();
+        let n = self.defences.list.iter().filter(|d| d.kind == kind).count();
         let name = match kind {
             DefenceKind::Wall => format!("Flood wall {}", n + 1),
             DefenceKind::Bank => format!("Flood bank {}", n + 1),
@@ -538,7 +531,10 @@ impl World {
             }
         }
         if !gates.is_empty() {
-            msg.push_str(&format!("; flood gates where it crosses {}", gates.join(", ")));
+            msg.push_str(&format!(
+                "; flood gates where it crosses {}",
+                gates.join(", ")
+            ));
         }
         self.log(msg.clone());
         self.defences.list.push(d);
@@ -679,11 +675,10 @@ impl World {
                 let r = self.defences.list[di].reaches[ri].clone();
                 let b = &self.water.brooks[r.brook as usize];
                 let (depth, bname) = (b.depth_mm, b.name.clone());
-                let open = self
-                    .defences
-                    .over
-                    .iter()
-                    .rposition(|o| o.defence == di as u32 && o.brook == r.brook && o.to.is_none());
+                let open =
+                    self.defences.over.iter().rposition(|o| {
+                        o.defence == di as u32 && o.brook == r.brook && o.to.is_none()
+                    });
                 let name = self.defences.list[di].name.clone();
                 if depth > r.level_mm {
                     let over = depth - r.level_mm;
@@ -811,5 +806,36 @@ impl World {
             }
         }
         v
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn m(x: i64, y: i64) -> PosMm {
+        PosMm::new(x * 1000, y * 1000, 0)
+    }
+
+    #[test]
+    fn a_way_through_a_corner_crosses_once() {
+        let line = [m(10, 0), m(0, 0), m(0, 10), m(10, 10)];
+        // Straight through the corner at (0, 0) along y = 0 is along the
+        // first stretch (no crossing) and through the second's start.
+        assert_eq!(crossings(m(5, 0), m(-5, 0), &line), 1);
+        // Through the middle stretch.
+        assert_eq!(crossings(m(5, 5), m(-5, 5), &line), 1);
+        // Above and below the arms: none.
+        assert_eq!(crossings(m(5, 20), m(-5, 20), &line), 0);
+        // In at one arm and out at the other.
+        assert_eq!(crossings(m(5, -5), m(5, 15), &line), 2);
+    }
+
+    #[test]
+    fn a_closed_ring_counts_each_point_once() {
+        let ring = [m(0, 0), m(10, 0), m(10, 10), m(0, 10), m(0, 0)];
+        assert_eq!(crossings(m(5, 5), m(-5, 5), &ring), 1);
+        assert_eq!(crossings(m(5, 5), m(-5, -5), &ring), 1, "through (0, 0)");
+        assert_eq!(crossings(m(-5, 5), m(-10, 5), &ring), 0);
     }
 }
