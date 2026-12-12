@@ -84,6 +84,106 @@ fn main() -> ExitCode {
         Some("watch") => watch_cmd(&out),
         Some("packs") => packs_cmd(&out),
         Some("checkpack") => checkpack_cmd(&args[2..]),
+        Some("scaleprobe") => {
+            for a in &args[2..] {
+                let n: usize = a.parse().unwrap();
+                let mut r = ec_sim::scale::lay_out(n, ec_sim::scale::SEED);
+                let start = r.w.tick;
+                for d in 1..=ec_sim::scale::FILL_DAYS {
+                    if r.w.vacant_homes().is_empty() {
+                        break;
+                    }
+                    r.w.profile = Some(Default::default());
+                    let t = Instant::now();
+                    let end = start + d * TICKS_PER_DAY;
+                    while r.w.tick < end {
+                        let hour = (r.w.tick / 3600 + 1) * 3600;
+                        let th = Instant::now();
+                        r.w.run_until(hour.min(end));
+                        let s = th.elapsed().as_secs_f64();
+                        if s > 2.0 {
+                            let d: Vec<u64> = ec_sim::scale::DBG.iter().map(|x| x.swap(0, std::sync::atomic::Ordering::Relaxed)).collect();
+                            println!("  dbg calls {} scanned {} passing {} qa {} | sweeps {} exposures {} watch {} watched_ms {} pairs {} merged {} pairticks {} check_ms {} hits {} hit_ms {} changed {}", d[0], d[1], d[2], d[3], d[11], d[9], d[10], d[4] / 1_000_000, d[5], d[6], d[12], d[7] / 1_000_000, d[14], d[13] / 1_000_000, d[15]);
+                            let movers = r.w.traffic.movers.len();
+                            println!("  slow hour to {} {s:.1}s movers {movers} pop {}", ec_sim_core::time::fmt_tick(r.w.tick), r.w.population());
+                        }
+                        if t.elapsed().as_secs_f64() > 400.0 {
+                            break;
+                        }
+                    }
+                    let p = r.w.profile.take().unwrap();
+                    println!("fill day {d}: {:.2}s pop {} vacant {}", t.elapsed().as_secs_f64(), r.w.population(), r.w.vacant_homes().len());
+                    for (k, c, ns) in p.ranked().into_iter().take(8) {
+                        println!("  {k:<20} {c:>9} {:>9.1} ms", ns as f64 / 1e6);
+                    }
+                    r.fill_days = d;
+                    if t.elapsed().as_secs_f64() > 400.0 {
+                        println!("  (stopped: over 400 s)");
+                        break;
+                    }
+                }
+                let w = &r.w;
+                let by_v = |v: u32| {
+                    w.households
+                        .iter()
+                        .filter(|h| !h.members.is_empty() && w.village_of_household(h.id).0 == v)
+                        .map(|h| h.members.len())
+                        .sum::<usize>()
+                };
+                println!(
+                    "target {n}: residents {} households {} homes {}+{} vacant {} fill {} days build {:.2}s refused {} stations {} line {} town {} village {} inv {}",
+                    w.population(),
+                    w.households.len(),
+                    r.town_homes,
+                    r.village_homes,
+                    w.vacant_homes().len(),
+                    r.fill_days,
+                    r.build_s,
+                    r.refused.len(),
+                    r.stations.len(),
+                    r.line_y,
+                    by_v(0),
+                    by_v(1),
+                    w.check_invariants().len()
+                );
+                for x in r.refused.iter().take(5) {
+                    println!("  REFUSED {x}");
+                }
+                let inv = w.check_invariants();
+                let mut kinds: std::collections::BTreeMap<String, usize> = Default::default();
+                for i in &inv {
+                    let k: String = i.chars().take(60).collect();
+                    *kinds.entry(k).or_default() += 1;
+                }
+                for (k, c) in kinds.iter().take(10) {
+                    println!("  INV x{c}: {k}");
+                }
+                for i in inv.iter().take(3) {
+                    println!("  INV {i}");
+                }
+                let mut whys: std::collections::BTreeMap<String, usize> = Default::default();
+                for wk in w.walkers.walkers.iter().filter(|x| x.held) {
+                    let k = wk.kerbs.get(wk.next as usize);
+                    let key = format!("{} @ {:?} jct {:?}", wk.why, k.map(|k| w.graph.node(k.node).pos), k.and_then(|k| k.junction));
+                    *whys.entry(key).or_default() += 1;
+                }
+                for (k, c) in whys.iter().take(12) {
+                    println!("  HELD x{c}: {k}");
+                }
+                for (j, jt) in w.traffic.junctions.iter().enumerate().take(4) {
+                    let jn = &w.junctions.junctions[j];
+                    println!("  JCT {j} at {:?} inside {} coming {}", w.graph.node(jn.node).pos, jt.inside.len(), jt.coming.len());
+                    for q in &jt.queues {
+                        let head = q.waiting.first().and_then(|id| w.traffic.mover(*id));
+                        println!("    approach {:?} label {} queue {} head why: {}", q.approach, w.approach_label(q.approach), q.waiting.len(), head.map(|m| m.why.as_str()).unwrap_or("-"));
+                    }
+                    for i in &jt.inside {
+                        println!("    inside {:?} until {}", i.who, i.until);
+                    }
+                }
+            }
+            ExitCode::SUCCESS
+        }
         Some("eras") => eras_cmd(&out),
         Some("condition") => condition_cmd(&out),
         Some("defences") => defences_cmd(&out),

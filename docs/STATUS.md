@@ -1,6 +1,6 @@
 # Status
 
-## Section 43: content packs and their checks (T-13; SYS-21, SYS-23): in review
+## Section 43: content packs and their checks (T-13; SYS-21, SYS-23): merged (PR #46, d3180ca)
 
 Design, sources, results and limits: `docs/sections/t13_packs.md`.
 

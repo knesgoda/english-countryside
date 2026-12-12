@@ -118,6 +118,10 @@ struct Found {
     pair_ticks: u64,
     substeps: u64,
     layer_apart: u64,
+    /// Where on the ground each vehicle's front is at a distance along its
+    /// route, worked out once a check (a queued or held vehicle is near
+    /// many bodies and stands still).
+    lanes: std::collections::BTreeMap<(MoverId, i64), PosMm>,
 }
 
 impl World {
@@ -391,9 +395,15 @@ impl World {
                 pairs.push((e.actor, n.mover, a, b, Some(n.at_mm)));
             }
         }
+        let t_w = std::time::Instant::now();
         if !self.contact.watch.is_empty() {
             pairs.extend(self.watched_pairs(from, to));
         }
+        crate::scale::DBG[4].fetch_add(t_w.elapsed().as_nanos() as u64, std::sync::atomic::Ordering::Relaxed);
+        crate::scale::DBG[5].fetch_add(pairs.len() as u64, std::sync::atomic::Ordering::Relaxed);
+        crate::scale::DBG[9].fetch_add(self.contact.exposures.len() as u64, std::sync::atomic::Ordering::Relaxed);
+        crate::scale::DBG[10].fetch_add(self.contact.watch.len() as u64, std::sync::atomic::Ordering::Relaxed);
+        crate::scale::DBG[11].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         pairs.sort_by_key(|p| (p.0, p.1, p.2));
         let mut merged: Vec<(Actor, MoverId, Tick, Tick, Option<i64>)> = Vec::new();
         for p in pairs {
@@ -409,15 +419,30 @@ impl World {
             }
         }
         let mut found = Found::default();
+        // Nothing moves while the pairs are checked: where queued vehicles
+        // stand is worked out once.
+        let t_c = std::time::Instant::now();
+        let qa = self.queue_ahead();
+        crate::scale::DBG[6].fetch_add(merged.len() as u64, std::sync::atomic::Ordering::Relaxed);
+        // Each body's track is laid out once, however many vehicles are
+        // near it.
+        let mut tracks: std::collections::BTreeMap<(Actor, Tick), Track> = Default::default();
         for (actor, mover, a, b, at) in merged {
-            self.check_pair(actor, mover, a, b, at, &mut found);
+            crate::scale::DBG[12].fetch_add(b - a, std::sync::atomic::Ordering::Relaxed);
+            let tr = tracks
+                .entry((actor, a))
+                .or_insert_with(|| self.track(actor, a));
+            self.check_pair(actor, mover, a, b, at, tr, &qa, &mut found);
         }
+        crate::scale::DBG[7].fetch_add(t_c.elapsed().as_nanos() as u64, std::sync::atomic::Ordering::Relaxed);
         let s = &mut self.contact.stats;
         s.pair_ticks += found.pair_ticks;
         s.substeps += found.substeps;
         s.layer_apart += found.layer_apart;
         found.hits.sort_by_key(|h| (h.t, h.milli, h.actor, h.mover));
         let mut changed_at: Option<Tick> = None;
+        let t_h = std::time::Instant::now();
+        crate::scale::DBG[14].fetch_add(found.hits.len() as u64, std::sync::atomic::Ordering::Relaxed);
         for h in found.hits {
             if changed_at.is_some_and(|t| h.t > t) {
                 // An impact earlier in this check stopped people and
@@ -428,7 +453,9 @@ impl World {
                 changed_at = Some(h.t);
             }
         }
+        crate::scale::DBG[13].fetch_add(t_h.elapsed().as_nanos() as u64, std::sync::atomic::Ordering::Relaxed);
         if let Some(t) = changed_at {
+            crate::scale::DBG[15].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             if t + 1 < to {
                 self.contact.swept_to = t + 1;
                 self.contact_sweep(to);
@@ -508,6 +535,8 @@ impl World {
         a: Tick,
         b: Tick,
         at_mm: Option<i64>,
+        tr: &Track,
+        qa: &crate::traffic::QueueAhead,
         found: &mut Found,
     ) {
         let Some((route, _)) = self.mover_route_ref(id) else {
@@ -518,10 +547,11 @@ impl World {
             self.body_half_width(id),
             self.actor_radius(actor),
         );
-        let tr = self.track(actor, a);
         for t in a..b {
-            let (Some(d0), Some(d1)) = (self.mover_mm_at(id, t), self.mover_mm_at(id, t + 1))
-            else {
+            let (Some(d0), Some(d1)) = (
+                self.mover_mm_at_in(id, t, qa),
+                self.mover_mm_at_in(id, t + 1, qa),
+            ) else {
                 return;
             };
             if let Some(at) = at_mm {
@@ -545,8 +575,14 @@ impl World {
             else {
                 continue;
             };
-            let f0 = self.lane_pos(route, d0);
-            let f1 = self.lane_pos(route, d1);
+            let f0 = *found
+                .lanes
+                .entry((id, d0))
+                .or_insert_with(|| self.lane_pos(route, d0));
+            let f1 = *found
+                .lanes
+                .entry((id, d1))
+                .or_insert_with(|| self.lane_pos(route, d1));
             // Far apart on the map all tick: nothing to check.
             let reach = f0.dist_mm(f1) + p0.dist_mm(p1) + len + 2 * r + 2 * hw;
             let gap = |p: PosMm, q: PosMm| {
@@ -611,9 +647,21 @@ impl World {
     /// Record a touch; true if it was a new impact that hurt someone (and
     /// so changed where people and vehicles are from then on).
     fn record_hit(&mut self, h: Hit) -> bool {
-        let open = self.contact.incidents.iter().rposition(|i| {
-            i.vehicle == h.mover && i.actor == h.actor && i.last + ASSOC_TICKS >= h.t
+        // At most one incident of a pair is open at a time (a new one starts
+        // only when none is), so only the pair's latest can be: found by
+        // index rather than by searching every incident since the world
+        // began, which a busy town did hundreds of times a second (T-15).
+        let index = self.incident_of_pair.get_or_insert_with(|| {
+            let mut m = std::collections::BTreeMap::new();
+            for (i, x) in self.contact.incidents.iter().enumerate() {
+                m.insert((x.vehicle, x.actor), i);
+            }
+            m
         });
+        let open = index
+            .get(&(h.mover, h.actor))
+            .copied()
+            .filter(|&i| self.contact.incidents[i].last + ASSOC_TICKS >= h.t);
         if let Some(i) = open {
             let inc = &mut self.contact.incidents[i];
             if h.t > inc.last + 1 {
@@ -643,6 +691,9 @@ impl World {
             cause,
         };
         let line = incident_line(self, &inc);
+        if let Some(index) = self.incident_of_pair.as_mut() {
+            index.insert((inc.vehicle, inc.actor), self.contact.incidents.len());
+        }
         self.contact.incidents.push(inc);
         self.log(line);
         // Did it follow from going through a control (Section 17)?
@@ -899,7 +950,8 @@ impl World {
     /// between `a` and `b` as things stand, and its front's distance then.
     fn first_touch(&self, actor: Actor, id: MoverId, a: Tick, b: Tick) -> Option<(Tick, i64)> {
         let mut f = Found::default();
-        self.check_pair(actor, id, a, b, None, &mut f);
+        let tr = self.track(actor, a);
+        self.check_pair(actor, id, a, b, None, &tr, &self.queue_ahead(), &mut f);
         let h = f.hits.into_iter().min_by_key(|h| (h.t, h.milli))?;
         let d0 = self.mover_mm_at(id, h.t)?;
         let d1 = self.mover_mm_at(id, h.t + 1)?;

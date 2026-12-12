@@ -93,6 +93,8 @@ impl World {
             jobs_at: Default::default(),
             bus_times: Default::default(),
             rail_times: Default::default(),
+            profile: None,
+            incident_of_pair: None,
         }
     }
 

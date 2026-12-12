@@ -786,11 +786,25 @@ impl World {
         let cross_t = ((k.off_mm - k.kerb_mm + w.speed - 1) / w.speed) as Tick;
         let horizon = now + cross_t + STREET_GAP;
         let road = self.street_name(k);
+        let mut qa = None;
+        crate::scale::DBG[0].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         for m in &self.traffic.movers {
+            crate::scale::DBG[1].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             let Some((route, _)) = self.mover_route_ref(m.id) else {
                 continue;
             };
-            let front = self.mover_mm_at(m.id, now).unwrap_or(0);
+            // Most vehicles never pass this kerb: leave them out before
+            // working out where they are (a queued vehicle's place is found
+            // by walking its queue). The same answer, sooner (T-15).
+            if !route.nodes.contains(&k.node) {
+                continue;
+            }
+            crate::scale::DBG[2].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            if qa.is_none() {
+                crate::scale::DBG[3].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            }
+            let qa = qa.get_or_insert_with(|| self.queue_ahead());
+            let front = self.mover_mm_at_in(m.id, now, qa).unwrap_or(0);
             let rear = front - self.body_len(m.id);
             let Some(at) = node_mm_on(&self.graph, route, k.node, rear - STREET_ZONE_MM) else {
                 continue;
@@ -913,6 +927,14 @@ impl World {
                         format!("{FOR_PEOPLE} waiting to cross {road} (turning)")
                     };
                     if w.held {
+                        // Someone down in the road, or staying with them, is
+                        // not waiting to cross: the scene's own cordon keeps
+                        // traffic off them. Giving way to them held turning
+                        // traffic, and the ambulance queued behind it, for
+                        // ever (found by the T-15 scale runs).
+                        if w.down_mm.is_some() {
+                            continue;
+                        }
                         return Some((Some(now + 1), what, Some(cid)));
                     }
                     let at = w.time_to(k.kerb_mm);

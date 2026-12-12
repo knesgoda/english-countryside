@@ -11,8 +11,8 @@ version, namespace and manifest, no executable code, and "missing mods should su
 protect saves". SYS-22 adds: "Explicit warning for unsupported saves/mod dependencies; safe read-only or
 recovery path, not silent deletion."
 
-Status: in review. Evidence: `evidence/t13_packs/packs_report.md` (9 of 9),
-`evidence/t13_packs/pack_buildings.png`. Tests: `crates/sim/tests/packs.rs` (14); each rule was checked
+Status: merged to main (PR #46, d3180ca) after one Codex finding was fixed (a tab after `pack` hid the id from the update check; the checker and the lookup now read lines the same way). Evidence: `evidence/t13_packs/packs_report.md` (9 of 9),
+`evidence/t13_packs/pack_buildings.png`. Tests: `crates/sim/tests/packs.rs` (15); each rule was checked
 to fail its test when broken. Run it: `cargo run --release -p ec_headless -- packs`. Check a pack:
 `cargo run --release -p ec_headless -- checkpack packs/almshouses.ecpack`.
 
