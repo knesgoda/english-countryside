@@ -803,6 +803,7 @@ impl World {
             // Waiting for the bus with children: they would be left at the
             // stop (a design call, as for someone out with the dog).
             || self.bus.waiter(rid).is_some_and(|w| !w.carry.is_empty())
+            || self.rail.waiting.iter().any(|w| w.who == rid && !w.carry.is_empty())
         {
             return None;
         }

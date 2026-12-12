@@ -266,7 +266,7 @@ impl World {
         works_there
             || self.commuter_car(r).is_some()
             || self.own_car_to_hand(r)
-            || (self.bus.enabled && self.stop_near(res.home).is_some())
+            || self.transit_near(res.home)
     }
 
     /// The towns' practice: the region place.
@@ -880,6 +880,7 @@ impl World {
                 format!("still on the way to {}", self.place(t.to).name)
             }
             ResState::Riding { .. } => "still on the bus".into(),
+            ResState::Train { .. } => "still on the train".into(),
             ResState::WithCart { .. } => "out with the handcart".into(),
             ResState::Gone => "gone".into(),
             ResState::Care { .. } => "in hospital after a collision".into(),

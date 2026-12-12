@@ -164,6 +164,20 @@ pub enum Event {
     MedicalDraw {
         day: u64,
     },
+    /// A train is due to leave the towns for the villages (Section 35).
+    TrainLeave {
+        leaves: Tick,
+    },
+    /// A train's clock: into a station, away from it, back in the towns.
+    TrainStep {
+        run: u32,
+        step: u64,
+    },
+    /// Someone has waited a long time for a train.
+    RailWait {
+        resident: ResidentId,
+        since: Tick,
+    },
     /// A collision case's clock: the 999 call, calls waiting for a vehicle,
     /// someone ready to leave hospital (SYS-27 COL-03).
     CaseStep {
@@ -353,6 +367,20 @@ impl Persist for Event {
                 e.tag("med_draw");
                 e.u64(*day)
             }
+            Event::TrainLeave { leaves } => {
+                e.tag("train_leave");
+                e.u64(*leaves)
+            }
+            Event::TrainStep { run, step } => {
+                e.tag("train_step");
+                e.u32(*run);
+                e.u64(*step)
+            }
+            Event::RailWait { resident, since } => {
+                e.tag("rail_wait");
+                e.put(resident);
+                e.u64(*since)
+            }
             Event::Funeral { id } => {
                 e.tag("funeral");
                 e.u32(*id)
@@ -462,6 +490,15 @@ impl Persist for Event {
                 step: d.u64()?,
             },
             "med_draw" => Event::MedicalDraw { day: d.u64()? },
+            "train_leave" => Event::TrainLeave { leaves: d.u64()? },
+            "train_step" => Event::TrainStep {
+                run: d.u32()?,
+                step: d.u64()?,
+            },
+            "rail_wait" => Event::RailWait {
+                resident: d.get()?,
+                since: d.u64()?,
+            },
             "case_step" => Event::CaseStep {
                 case: d.get()?,
                 step: d.u64()?,
@@ -774,6 +811,19 @@ pub enum Command {
         village: VillageId,
         partner: VillageId,
         share_pct: u32,
+    },
+    /// Extend the railway from its end (or from the main line at the map's
+    /// edge) to `to` (Section 35). `raised` carries it on a bridge.
+    BuildRailway {
+        to: PosMm,
+        bend: Option<PosMm>,
+        raised: bool,
+    },
+    /// Cancel the train leaving the towns at `leaves`, or (not `cancel`)
+    /// run it with one car instead of two.
+    DisruptTrain {
+        leaves: Tick,
+        cancel: bool,
     },
 }
 
@@ -1093,6 +1143,17 @@ impl Persist for Command {
                 e.put(partner);
                 e.put(share_pct)
             }
+            Command::BuildRailway { to, bend, raised } => {
+                e.tag("railway");
+                e.put(to);
+                e.put(bend);
+                e.bool(*raised)
+            }
+            Command::DisruptTrain { leaves, cancel } => {
+                e.tag("disrupt");
+                e.u64(*leaves);
+                e.bool(*cancel)
+            }
         }
     }
     fn load(d: &mut Dec) -> Result<Self, DecodeError> {
@@ -1262,6 +1323,15 @@ impl Persist for Command {
                 partner: d.get()?,
                 share_pct: d.get()?,
             },
+            "railway" => Command::BuildRailway {
+                to: d.get()?,
+                bend: d.get()?,
+                raised: d.bool()?,
+            },
+            "disrupt" => Command::DisruptTrain {
+                leaves: d.u64()?,
+                cancel: d.bool()?,
+            },
             "calendar" => Command::SetCalendar {
                 start_year: d.get()?,
                 mode: d.get()?,
@@ -1402,6 +1472,8 @@ pub struct World {
     /// Medical emergencies, the ambulance service and first responders
     /// (Section 34).
     pub medical: crate::medical::Medical,
+    /// The railway and its trains (Section 35).
+    pub rail: crate::rail::Rail,
     /// Transient human-readable trace. Not part of saved state or the hash.
     pub trace: Vec<String>,
     pub trace_enabled: bool,
@@ -1438,6 +1510,9 @@ pub struct World {
     /// Transient: the bus timetable's shape (stops in calling order and their
     /// times after leaving the towns). Cleared on every network change.
     pub(crate) bus_times: std::sync::OnceLock<std::sync::Arc<crate::bus::BusTimes>>,
+    /// Transient: the railway laid out and its timetable's shape. Cleared
+    /// on every network change and when the line is extended.
+    pub(crate) rail_times: std::sync::OnceLock<std::sync::Arc<crate::rail::RailTimes>>,
 }
 
 /// Which graph nodes can be reached on foot from one place. Index it by
@@ -1591,6 +1666,9 @@ impl World {
             Event::MedicalStart { resident } => self.on_medical_start(resident),
             Event::MedicalStep { call, step } => self.on_call_step(call, step),
             Event::MedicalDraw { day } => self.on_medical_draw(day),
+            Event::TrainLeave { leaves } => self.on_train_leave(leaves),
+            Event::TrainStep { run, step } => self.on_train_step(run, step),
+            Event::RailWait { resident, since } => self.on_rail_wait(resident, since),
             Event::CaseStep { case, step } => self.on_case_step(case, step),
             Event::ResponderStep { unit, step } => self.on_responder_step(unit, step),
             Event::WeatherStep { step } => self.on_weather_step(step),
@@ -1819,6 +1897,10 @@ impl World {
                 partner,
                 share_pct,
             } => self.cmd_share_responders(*village, *partner, *share_pct),
+            Command::BuildRailway { to, bend, raised } => {
+                self.cmd_build_railway(*to, *bend, *raised)
+            }
+            Command::DisruptTrain { leaves, cancel } => self.cmd_disrupt_train(*leaves, *cancel),
         }
     }
 
@@ -1927,6 +2009,7 @@ impl World {
             shared: Default::default(),
             fires: Default::default(),
             medical: Default::default(),
+            rail: Default::default(),
             trace: Vec::new(),
             trace_enabled: false,
             rejected_motion: 0,
@@ -1939,6 +2022,7 @@ impl World {
             school_roll: None,
             jobs_at: Default::default(),
             bus_times: Default::default(),
+            rail_times: Default::default(),
         };
         w.refresh_junctions();
         Ok(w)
@@ -2173,5 +2257,18 @@ pub fn command_label(c: &Command) -> String {
             partner,
             share_pct,
         } => format!("{village}'s first responders cover {partner} for {share_pct}%"),
+        Command::BuildRailway { to, raised, .. } => format!(
+            "railway to ({:.1}, {:.1}) m{}",
+            to.x as f64 / 1000.0,
+            to.y as f64 / 1000.0,
+            if *raised { " on a bridge" } else { "" }
+        ),
+        Command::DisruptTrain { leaves, cancel: true } => {
+            format!("cancel the {} train", ec_sim_core::time::fmt_clock(*leaves))
+        }
+        Command::DisruptTrain { leaves, .. } => format!(
+            "run the {} train with one car",
+            ec_sim_core::time::fmt_clock(*leaves)
+        ),
     }
 }

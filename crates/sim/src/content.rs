@@ -594,6 +594,34 @@ pub fn catalogue() -> Vec<BuildingDef> {
             from_year: 1938,
             era_note: "a fire brigade for every council: the Fire Brigades Act 1938",
         },
+        // Section 35: a country station, one platform long enough for a
+        // two-car train with a shelter on it, beside the railway (`rail`).
+        // Built with the line by the railway, not the parish.
+        BuildingDef {
+            id: "ec.station",
+            name: "Station",
+            width_mm: 45_000,
+            depth_mm: 5_000,
+            units: vec![UnitDef {
+                floor: 0,
+                usage: UnitUse::Shelter,
+                label: "Platform",
+                place: PlaceKind::Station,
+                capacity: 0,
+            }],
+            accesses: vec![AccessDef {
+                kind: AccessKind::Public,
+                unit: 0,
+                x: 0,
+                y: 0,
+                floor: 0,
+                label: "station entrance",
+            }],
+            jobs: vec![],
+            opening_stock: 0,
+            from_year: 1830,
+            era_note: "the first passenger railway, the Liverpool and Manchester, opened in 1830",
+        },
         // Heritage (G1 decision 6): a parish church, built and paid for by
         // the diocese, with a churchyard beside it (`funerals`).
         BuildingDef {

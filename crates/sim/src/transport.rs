@@ -185,14 +185,14 @@ impl World {
         let by_car = car.is_some() || cash >= CAR_PRICE_P + CAR_BUFFER_P;
         // Otherwise the bus, from a stop within walking distance, with a
         // week of fares in hand.
-        let by_bus = !by_car
-            && self.bus.enabled
-            && cash >= 10 * self.bus.fare_p
-            && self.stop_near(home).is_some();
+        let by_bus = !by_car && self.transit_with_fares(home, cash);
         if !by_car && !by_bus {
             if self.regional.on {
-                let note =
-                    "looking for work: no car, not the savings for one, and no bus to the towns";
+                let note = if self.rail.running {
+                    "looking for work: no car, not the savings for one, and no bus or train to the towns"
+                } else {
+                    "looking for work: no car, not the savings for one, and no bus to the towns"
+                };
                 let r = &mut self.residents[rid.index()];
                 if r.last_note != note {
                     r.last_note = note.into();

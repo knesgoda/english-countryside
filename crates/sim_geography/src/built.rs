@@ -109,12 +109,14 @@ pub enum PlaceKind {
     Field,
     /// An on-call fire station with one fire engine (SYS-11 fire).
     FireStation,
+    /// A railway station's platform, where trains call (SYS-10 rail).
+    Station,
 }
-persist_unit_enum!(PlaceKind { Home = 0, Shop = 1, Depot = 2, Pub = 3, PostOffice = 4, School = 5, Farm = 6, Church = 7, Gateway = 8, Workshop = 9, Region = 10, BusStop = 11, Surgery = 12, Field = 13, FireStation = 14 });
+persist_unit_enum!(PlaceKind { Home = 0, Shop = 1, Depot = 2, Pub = 3, PostOffice = 4, School = 5, Farm = 6, Church = 7, Gateway = 8, Workshop = 9, Region = 10, BusStop = 11, Surgery = 12, Field = 13, FireStation = 14, Station = 15 });
 
 impl PlaceKind {
     /// How many kinds there are (for tables indexed by kind).
-    pub const COUNT: usize = PlaceKind::FireStation as usize + 1;
+    pub const COUNT: usize = PlaceKind::Station as usize + 1;
 }
 
 /// A destination residents can travel to: one unit entered through one access.

@@ -866,6 +866,9 @@ impl World {
         if let Some(f) = self.farm.fields.iter().find(|f| polys_meet(&f.corners, &c)) {
             return Err(format!("it overlaps {}", f.name));
         }
+        if let Some(why) = self.rail_through_field(&c) {
+            return Err(why);
+        }
         for fp in &self.graph.footprints {
             let r = [
                 PosMm::new(fp.min.x, fp.min.y, 0),

@@ -424,6 +424,10 @@ impl World {
                     self.buildings[f.building.index()].name
                 ));
             }
+            // The railway is crossed on a bridge (Section 35).
+            if let Some(why) = self.rail_in_way_of_road(w[0], w[1]) {
+                return Err(why);
+            }
             // A farm's field keeps its land (SYS-12); a footpath may cross it.
             if kind != EdgeKind::Footpath {
                 if let Some(why) = self.field_in_way(w[0], w[1]) {
@@ -660,6 +664,9 @@ impl World {
         if let Some(d) = self.defence_under(&fp) {
             return Err(format!("would stand on {d}"));
         }
+        if let Some(why) = self.rail_under(min, max) {
+            return Err(why);
+        }
         g.footprints.push(fp);
         let mut nodes = Vec::new();
         let mut warnings = Vec::new();
@@ -736,6 +743,19 @@ impl World {
         Ok((nodes, warnings))
     }
 
+    /// A new building's name: "Cottage 3"; a station takes its village's
+    /// name ("Thornley station").
+    fn new_building_name(&self, def: &content::BuildingDef, front: PosMm, same: usize) -> String {
+        if def.id == "ec.station" && !self.region.villages.is_empty() {
+            let v = crate::region::nearest(&self.region.villages, front);
+            let base = format!("{} station", self.village_name(v));
+            if !self.buildings.iter().any(|b| b.name == base) {
+                return base;
+            }
+        }
+        format!("{} {}", def.name, same + 1)
+    }
+
     pub(crate) fn cmd_place_building(
         &mut self,
         def_id: &str,
@@ -748,7 +768,7 @@ impl World {
         self.graph = g;
         let bid = BuildingId(self.buildings.len() as u32);
         let same = self.building_defs.iter().filter(|d| *d == def.id).count();
-        let name = format!("{} {}", def.name, same + 1);
+        let name = self.new_building_name(&def, front, same);
         let mut units = Vec::new();
         for u in &def.units {
             let id = UnitId(self.units.len() as u32);

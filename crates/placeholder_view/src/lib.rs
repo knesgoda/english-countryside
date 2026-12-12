@@ -264,6 +264,37 @@ pub fn scenery(w: &World) -> (Vec<EdgeVisual>, Vec<BuildingVisual>, Vec<AccessVi
 /// Where someone waiting at a bus stop stands: spread 0.7 m apart along the
 /// kerb either side of the stop (across the line from the kerb to the
 /// shelter), earliest arrivals nearest, half a metre back. Display only.
+/// Where someone waiting for a train stands: spread along the platform in
+/// the order they came, from its middle outwards.
+fn platform_spot(w: &World, station: PlaceId, who: ResidentId, entrance: P3) -> P3 {
+    let i = w
+        .rail
+        .waiting
+        .iter()
+        .filter(|x| x.at == station)
+        .position(|x| x.who == who)
+        .unwrap_or(0) as f32;
+    let building = w.place(station).building;
+    let Some(f) = w.graph.footprints.iter().find(|f| f.building == building) else {
+        return entrance;
+    };
+    let (lo, hi) = (p3(f.min), p3(f.max));
+    let (cx, cy) = ((lo.x + hi.x) / 2.0, (lo.y + hi.y) / 2.0);
+    let side = if (i as u32).is_multiple_of(2) { 1.0 } else { -1.0 };
+    let along = side * 1.2 * ((i + 1.0) / 2.0).floor();
+    let (dx, dy) = (hi.x - lo.x, hi.y - lo.y);
+    let (x, y) = if dx >= dy {
+        (cx + along.clamp(-dx / 2.0 + 0.5, dx / 2.0 - 0.5), cy)
+    } else {
+        (cx, cy + along.clamp(-dy / 2.0 + 0.5, dy / 2.0 - 0.5))
+    };
+    P3 {
+        x,
+        y,
+        z: entrance.z,
+    }
+}
+
 fn queue_spot(w: &World, stop: PlaceId, who: ResidentId, kerb: P3) -> P3 {
     let i = w
         .bus
@@ -358,7 +389,10 @@ pub fn frame(w: &World, alpha: f32) -> VisualFrame {
                 ResState::Crew { .. } | ResState::Patient { .. } => ResidentLook::Away,
                 ResState::At(p) if w.is_region(p) => ResidentLook::Away,
                 ResState::At(p) if w.place(p).kind == PlaceKind::BusStop => ResidentLook::Waiting,
+                ResState::At(p) if w.place(p).kind == PlaceKind::Station => ResidentLook::Waiting,
                 ResState::Riding { .. } => ResidentLook::Riding,
+                // On a train: the train is drawn.
+                ResState::Train { .. } => ResidentLook::Away,
                 ResState::At(_) => ResidentLook::Indoors,
                 ResState::Walking(_) => ResidentLook::Walking,
                 ResState::Driving(_) => ResidentLook::Driving,
@@ -366,6 +400,11 @@ pub fn frame(w: &World, alpha: f32) -> VisualFrame {
                 ResState::Gone => ResidentLook::Gone,
             };
             let pos = match (look, &r.state) {
+                (ResidentLook::Waiting, ResState::At(st))
+                    if w.place(*st).kind == PlaceKind::Station =>
+                {
+                    platform_spot(w, *st, r.id, a)
+                }
                 (ResidentLook::Waiting, ResState::At(stop)) => queue_spot(w, *stop, r.id, a),
                 _ => lerp(a, b),
             };
