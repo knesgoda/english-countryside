@@ -6,7 +6,8 @@ historical / era metadata in every data definition now so no retrofit requires r
 simulation", with four era modes (historically bounded, relaxed creative, era lock, advance
 historical time) and continuity tests for "currency/price semantics and conversion".
 
-Status: in review. Evidence: `evidence/sys15_eras/eras_report.md` (13 of 13) and
+Status: merged as PR #30 (ce40229, 12 December 2026) after two review findings fixed (the bus
+stop fare and a past harvest now read in the money of their year). Evidence: `evidence/sys15_eras/eras_report.md` (13 of 13) and
 `evidence/sys15_eras_1995_panel.png` (a relaxed 1995 village's panel). Tests:
 `crates/sim/tests/eras.rs` (8). Run it: `cargo run --release -p ec_headless -- eras`.
 

@@ -1,8 +1,9 @@
 # Status
 
-## Section 27: calendar years, eras and money of the day (heritage part 2; SYS-15 schema; G1 decision 1): in review
+## Section 27: calendar years, eras and money of the day (heritage part 2; SYS-15 schema; G1 decision 1): merged
 
-Branch `heritage/eras`. Design, sources, results and limits: `docs/sections/sys15_eras.md`.
+Merged as PR #30 (ce40229, 12 December 2026) after two review findings fixed (the bus stop fare
+and a past harvest now read in the money of their year). Design, sources, results and limits: `docs/sections/sys15_eras.md`.
 
 1. A world can have a calendar (a new game village starts in 2026; `--year` and `--relaxed` pick
    another): dates read "Spring 2026", graves "died 2029". Each year falls in one of the PRD's eras.
