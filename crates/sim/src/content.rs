@@ -53,6 +53,11 @@ pub struct BuildingDef {
     pub jobs: Vec<JobDef>,
     /// Opening shelf stock for retail units, supplied from the region.
     pub opening_stock: i64,
+    /// Era metadata (SYS-15): the first year a building like this, with
+    /// these uses, stood in England as far as the game is concerned
+    /// (illustrative; historians to validate), and why.
+    pub from_year: u32,
+    pub era_note: &'static str,
 }
 
 const fn hm(h: u64, m: u64) -> Tick {
@@ -87,6 +92,8 @@ pub fn catalogue() -> Vec<BuildingDef> {
             }],
             jobs: vec![],
             opening_stock: 0,
+            from_year: 1066,
+            era_note: "village cottages, from the Middle Ages",
         },
         BuildingDef {
             id: "ec.terrace_pair",
@@ -114,6 +121,8 @@ pub fn catalogue() -> Vec<BuildingDef> {
             ],
             jobs: vec![],
             opening_stock: 0,
+            from_year: 1700,
+            era_note: "terraced houses spread from the late 1600s (provisional)",
         },
         BuildingDef {
             id: "ec.shop_with_flat",
@@ -181,6 +190,8 @@ pub fn catalogue() -> Vec<BuildingDef> {
                 },
             ],
             opening_stock: 40,
+            from_year: 1154,
+            era_note: "medieval shops had living rooms over them",
         },
         BuildingDef {
             id: "ec.pub",
@@ -229,6 +240,8 @@ pub fn catalogue() -> Vec<BuildingDef> {
                 },
             ],
             opening_stock: 0,
+            from_year: 1154,
+            era_note: "alehouses and inns, from the Middle Ages",
         },
         BuildingDef {
             id: "ec.workshop",
@@ -267,6 +280,8 @@ pub fn catalogue() -> Vec<BuildingDef> {
                 },
             ],
             opening_stock: 0,
+            from_year: 1066,
+            era_note: "craft workshops, from the Middle Ages",
         },
         BuildingDef {
             id: "ec.school",
@@ -305,6 +320,8 @@ pub fn catalogue() -> Vec<BuildingDef> {
                 },
             ],
             opening_stock: 0,
+            from_year: 1870,
+            era_note: "a school place for every child: the Elementary Education Act 1870",
         },
         BuildingDef {
             id: "ec.flats_block",
@@ -338,6 +355,8 @@ pub fn catalogue() -> Vec<BuildingDef> {
                 .collect(),
             jobs: vec![],
             opening_stock: 0,
+            from_year: 1864,
+            era_note: "blocks of flats: Peabody's first, Spitalfields, 1864",
         },
         BuildingDef {
             id: "ec.shop_with_flats",
@@ -405,6 +424,8 @@ pub fn catalogue() -> Vec<BuildingDef> {
                 days: MON_SAT,
             }],
             opening_stock: 40,
+            from_year: 1864,
+            era_note: "shops under flats, from the Victorian blocks of the 1860s (provisional)",
         },
         BuildingDef {
             id: "ec.yard",
@@ -435,6 +456,8 @@ pub fn catalogue() -> Vec<BuildingDef> {
                 days: MON_SAT,
             }],
             opening_stock: 0,
+            from_year: 1066,
+            era_note: "carriers' and service yards",
         },
         BuildingDef {
             id: "ec.bus_stop",
@@ -458,6 +481,8 @@ pub fn catalogue() -> Vec<BuildingDef> {
             }],
             jobs: vec![],
             opening_stock: 0,
+            from_year: 1919,
+            era_note: "country motor buses spread after the First World War (provisional)",
         },
         BuildingDef {
             id: "ec.farmyard",
@@ -498,6 +523,8 @@ pub fn catalogue() -> Vec<BuildingDef> {
                 },
             ],
             opening_stock: 0,
+            from_year: 1066,
+            era_note: "farmyards",
         },
         BuildingDef {
             id: "ec.surgery",
@@ -536,6 +563,8 @@ pub fn catalogue() -> Vec<BuildingDef> {
                 },
             ],
             opening_stock: 0,
+            from_year: 1948,
+            era_note: "an NHS GP surgery: the NHS began on 5 July 1948",
         },
         // Heritage (G1 decision 6): a parish church, built and paid for by
         // the diocese, with a churchyard beside it (`funerals`).
@@ -567,6 +596,8 @@ pub fn catalogue() -> Vec<BuildingDef> {
                 days: ALL_WEEK,
             }],
             opening_stock: 0,
+            from_year: 1066,
+            era_note: "parish churches stood before 1066",
         },
     ]
 }

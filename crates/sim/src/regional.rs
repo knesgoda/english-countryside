@@ -472,7 +472,7 @@ impl World {
         b.spent_p += price;
         let note = format!(
             "shopping at a supermarket in the towns on the way home ({qty} for {})",
-            crate::works::pounds(price)
+            self.pounds_of_day(price)
         );
         self.log(format!("{rid} {note}"));
         self.residents[rid.index()].last_note = note;
@@ -537,7 +537,7 @@ impl World {
             "Newcomers from the region: {} household(s), {} car(s), {} in savings; {} home(s) re-let",
             b.households,
             b.cars,
-            crate::works::pounds(b.savings_p),
+            self.pounds_of_day(b.savings_p),
             b.relets
         )];
         let waiting = self.regional.empty.len();
@@ -559,7 +559,7 @@ impl World {
                 "First shop on the way in: {} household(s), {} units, {}",
                 t.moving_shops,
                 t.moving_units,
-                crate::works::pounds(t.moving_p)
+                self.pounds_of_day(t.moving_p)
             ));
         }
         if t.stops > 0 {
@@ -567,7 +567,7 @@ impl World {
                 "Shopping in the towns on the way home from work: {} stop(s), {} units, {}",
                 t.stops,
                 t.units,
-                crate::works::pounds(t.spent_p)
+                self.pounds_of_day(t.spent_p)
             ));
         }
         let (mut applying, mut no_way, mut minding, mut moving) = (0, 0, 0, 0);

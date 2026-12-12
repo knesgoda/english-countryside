@@ -1,8 +1,22 @@
 # Status
 
-## Section 26: funerals and the churchyard (heritage part 1; SYS-08, SYS-14; G1 decision 6): in review
+## Section 27: calendar years, eras and money of the day (heritage part 2; SYS-15 schema; G1 decision 1): in review
 
-Branch `heritage/funerals`. Design, sources, results and limits: `docs/sections/sys14_funerals.md`.
+Branch `heritage/eras`. Design, sources, results and limits: `docs/sections/sys15_eras.md`.
+
+1. A world can have a calendar (a new game village starts in 2026; `--year` and `--relaxed` pick
+   another): dates read "Spring 2026", graves "died 2029". Each year falls in one of the PRD's eras.
+2. Every definition (43: buildings, roads, signs, crossings, lights, crops, stock, services and
+   institutions) carries the first year it existed. Historical mode builds nothing before its
+   time and starts no earlier than 2016; relaxed mode allows 1988 on as a creative choice; era
+   lock holds the year.
+3. The books stay in 2026 pence; everything people read is in the money of the year, by the ONS
+   consumer prices index. `ec_headless eras`: 13 of 13. 6 new tests. Every earlier report and save
+   unchanged.
+
+## Section 26: funerals and the churchyard (heritage part 1; SYS-08, SYS-14; G1 decision 6): merged (PR #29, 6250c4a)
+
+Merged 12 December 2026 after one review finding fixed. Design, sources, results and limits: `docs/sections/sys14_funerals.md`.
 
 1. A parish church can be built (B; paid for by the diocese, so free to the parish). With funerals
    on (a new game village has them on), everyone who dies has a funeral about three weeks later at

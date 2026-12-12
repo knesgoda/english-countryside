@@ -117,9 +117,9 @@ pub fn place_lines(w: &SimWorld, place: PlaceId) -> Vec<String> {
             .map(|x| {
                 vec![format!(
                     "  flooded {} ({} at its deepest), repaired {}",
-                    ec_sim::farm::when(x.water_in),
+                    w.when(x.water_in),
                     ec_sim::damage::fmt_cm(x.deepest_mm),
-                    x.until.map(ec_sim::farm::when).unwrap_or_default()
+                    x.until.map(|u| w.when(u)).unwrap_or_default()
                 )]
             })
             .unwrap_or_default();
@@ -140,14 +140,14 @@ pub fn place_lines(w: &SimWorld, place: PlaceId) -> Vec<String> {
                 } else {
                     "SHUT for flood repairs"
                 },
-                ec_sim::farm::when(u)
+                w.when(u)
             ));
             v.push(format!(
                 "  damage {} ({} m² at {}), owner paid {}",
-                ec_sim::economy::money(x.damage_p),
+                w.money_at(x.damage_p, x.water_in),
                 x.area_m2,
                 ec_sim::damage::fmt_cm(x.deepest_mm),
-                ec_sim::economy::money(x.excess_p)
+                w.money_at(x.excess_p, x.water_in)
             ));
         }
     }

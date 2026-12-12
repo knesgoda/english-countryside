@@ -1459,8 +1459,8 @@ impl World {
                 if can < bill {
                     return Err(format!(
                         "the farm cannot pay for the seed and fertiliser ({} wanted, {} to spend)",
-                        crate::economy::money(bill),
-                        crate::economy::money(can.max(0))
+                        self.money_of_day(bill),
+                        self.money_of_day(can.max(0))
                     ));
                 }
                 let paid = self.move_money(
@@ -1558,7 +1558,7 @@ impl World {
             kg as f64 / 1000.0,
             fmt_ha(f.crop_m2),
             fmt_t_ha(kg, f.crop_m2),
-            crate::economy::money(pence)
+            self.money_of_day(pence)
         );
         self.farm_note(fi, text);
         self.record_crop(fi, pence);
@@ -1653,10 +1653,10 @@ impl World {
             let name = &self.farm.fields[h.field as usize].name;
             v.push(format!(
                 "Harvest {}: {name} gave {:.1} t ({}), sold for {}",
-                when(h.done_at),
+                self.when(h.done_at),
                 h.kg as f64 / 1000.0,
                 fmt_t_ha(h.kg, h.area_m2 - h.lost_m2),
-                crate::economy::money(h.pence)
+                self.money_of_day(h.pence)
             ));
         }
         v

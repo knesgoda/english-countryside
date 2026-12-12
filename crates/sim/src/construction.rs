@@ -581,12 +581,15 @@ impl World {
                 } else {
                     crate::works::building_levy(&def)
                 };
-                let planned = self.plan_building(&mut g, &def, front, rot).and_then(
-                    |(_, warnings)| match self.works_refusal(&q) {
+                // Nothing before its time (SYS-15), then the site, then the
+                // money.
+                let planned = self
+                    .available_now(def_id)
+                    .and_then(|_| self.plan_building(&mut g, &def, front, rot))
+                    .and_then(|(_, warnings)| match self.works_refusal(&q) {
                         Some(why) => Err(why),
                         None => Ok(warnings),
-                    },
-                );
+                    });
                 match planned {
                     Ok(warnings) => BuildingPreview {
                         min,

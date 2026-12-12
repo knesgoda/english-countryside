@@ -491,12 +491,15 @@ impl World {
     pub fn works_price_note(&self, p: i64) -> String {
         match self.works.mode {
             WorksMode::Creative => {
-                format!("would cost {}, paid by the Creative subsidy", pounds(p))
+                format!(
+                    "would cost {}, paid by the Creative subsidy",
+                    self.pounds_of_day(p)
+                )
             }
             _ => format!(
                 "would cost {} (the parish has {})",
-                pounds(p),
-                pounds(self.balance(Account::Parish))
+                self.pounds_of_day(p),
+                self.pounds_of_day(self.balance(Account::Parish))
             ),
         }
     }
@@ -508,12 +511,12 @@ impl World {
         }
         Some(format!(
             "Prices: zebra {}, signal crossing {}, traffic lights {} (once fitted, free to put back){}",
-            pounds(ZEBRA_P),
-            pounds(SIGNAL_CROSSING_P),
-            pounds(JUNCTION_LIGHTS_P),
+            self.pounds_of_day(ZEBRA_P),
+            self.pounds_of_day(SIGNAL_CROSSING_P),
+            self.pounds_of_day(JUNCTION_LIGHTS_P),
             match self.works.mode {
                 WorksMode::Creative => "; Creative: paid by the subsidy".to_string(),
-                _ => format!("; the parish has {}", pounds(self.balance(Account::Parish))),
+                _ => format!("; the parish has {}", self.pounds_of_day(self.balance(Account::Parish))),
             }
         ))
     }
@@ -527,8 +530,8 @@ impl World {
             format!(
                 "the parish cannot afford it: {} costs {} and the parish has {}",
                 q.what,
-                pounds(q.p),
-                pounds(has)
+                self.pounds_of_day(q.p),
+                self.pounds_of_day(has)
             )
         })
     }
@@ -571,8 +574,8 @@ impl World {
                 });
                 return format!(
                     "; levy {} paid to the parish by the builder (parish now {})",
-                    pounds(got),
-                    pounds(self.balance(Account::Parish))
+                    self.pounds_of_day(got),
+                    self.pounds_of_day(self.balance(Account::Parish))
                 );
             }
         }
@@ -619,13 +622,13 @@ impl World {
         if creative {
             format!(
                 "; public works {} (Creative: paid by the subsidy)",
-                pounds(paid)
+                self.pounds_of_day(paid)
             )
         } else {
             format!(
                 "; public works {} from the parish (parish now {})",
-                pounds(paid),
-                pounds(self.balance(Account::Parish))
+                self.pounds_of_day(paid),
+                self.pounds_of_day(self.balance(Account::Parish))
             )
         }
     }
@@ -662,11 +665,14 @@ impl World {
             self.works.granted = true;
             self.works.week.grant_p += got;
             self.works.total.grant_p += got;
-            msg.push_str(&format!("; county start-up grant {}", pounds(got)));
+            msg.push_str(&format!(
+                "; county start-up grant {}",
+                self.pounds_of_day(got)
+            ));
         }
         msg.push_str(&format!(
             "; parish account {}",
-            pounds(self.balance(Account::Parish))
+            self.pounds_of_day(self.balance(Account::Parish))
         ));
         Ok(msg)
     }
@@ -730,32 +736,36 @@ impl World {
         let mut out = vec![format!(
             "Public works ({}): this week {}, last week {}, in all {} on {} job(s)",
             w.mode.label(),
-            pounds(w.week.spent_p),
-            pounds(w.last_week.spent_p),
-            pounds(w.total.spent_p),
+            self.pounds_of_day(w.week.spent_p),
+            self.pounds_of_day(w.last_week.spent_p),
+            self.pounds_of_day(w.total.spent_p),
             w.projects.iter().filter(|p| !p.levy).count()
         )];
         if w.total.subsidy_p > 0 {
             out.push(format!(
                 "Paid by the Creative subsidy: {}",
-                pounds(w.total.subsidy_p)
+                self.pounds_of_day(w.total.subsidy_p)
             ));
         }
         if w.total.levy_p > 0 {
             out.push(format!(
                 "Infrastructure levy from new homes and shops: this week {}, in all {}",
-                pounds(w.week.levy_p),
-                pounds(w.total.levy_p)
+                self.pounds_of_day(w.week.levy_p),
+                self.pounds_of_day(w.total.levy_p)
             ));
         }
         if w.total.grant_p > 0 {
             out.push(format!(
                 "County start-up grant: {}",
-                pounds(w.total.grant_p)
+                self.pounds_of_day(w.total.grant_p)
             ));
         }
         if let Some(p) = w.projects.iter().rev().find(|p| !p.levy) {
-            out.push(format!("Last job: {} for {}", p.what, pounds(p.p)));
+            out.push(format!(
+                "Last job: {} for {}",
+                p.what,
+                self.pounds_of_day(p.p)
+            ));
         }
         if w.mode == WorksMode::Management {
             let has = self.balance(Account::Parish).max(0);

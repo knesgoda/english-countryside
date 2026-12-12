@@ -701,8 +701,8 @@ impl World {
         if can < bill {
             return Err(format!(
                 "the farm cannot pay for {what} ({} wanted, {} to spend)",
-                crate::economy::money(bill),
-                crate::economy::money(can.max(0))
+                self.money_of_day(bill),
+                self.money_of_day(can.max(0))
             ));
         }
         let paid = self.move_money(a, Account::External, bill, what, None);
@@ -772,13 +772,13 @@ impl World {
             });
             let text = format!(
                 "put down to grass: ploughed and a new ley drilled ({})",
-                crate::economy::money(paid)
+                self.money_of_day(paid)
             );
             self.sheep_note(farm, format!("{name}: {text}"));
             Ok(format!(
                 "{name} put down to grass: {} of new ley for {}",
                 fmt_ha(area),
-                crate::economy::money(paid)
+                self.money_of_day(paid)
             ))
         } else {
             let Some(p) = self.sheep.pasture_of(i) else {
@@ -892,7 +892,7 @@ impl World {
         let pname = self.farm.fields[on as usize].name.clone();
         let text = format!(
             "bought {what} for {}, onto {pname}",
-            crate::economy::money(paid)
+            self.money_of_day(paid)
         );
         self.sheep_note(farm, text.clone());
         Ok(format!("{fname} {text}"))
@@ -1311,7 +1311,7 @@ impl World {
             },
             if n == 1 { "" } else { "s" },
             kg as f64 / n as f64 / 1000.0,
-            crate::economy::money(total)
+            self.money_of_day(total)
         );
         self.sheep_note(farm, text);
     }
@@ -1342,7 +1342,7 @@ impl World {
                     "{} cull{} sold for {}",
                     old.len(),
                     if old.len() == 1 { "" } else { "s" },
-                    crate::economy::money(got)
+                    self.money_of_day(got)
                 ),
             );
         }
@@ -1399,7 +1399,7 @@ impl World {
                     "bought in {be} shearling ewe{}{} for {}",
                     if be == 1 { "" } else { "s" },
                     rams_text(br),
-                    crate::economy::money(paid)
+                    self.money_of_day(paid)
                 ),
             );
         }
@@ -1501,7 +1501,7 @@ impl World {
                     format!(
                         "{} barren sold for {}",
                         barren.len(),
-                        crate::economy::money(got)
+                        self.money_of_day(got)
                     )
                 }
             ),
@@ -2025,7 +2025,7 @@ impl World {
             v.push(s);
         }
         for n in self.sheep.notes.iter().rev().take(3) {
-            v.push(format!("{}: {}", crate::farm::when(n.t), n.text));
+            v.push(format!("{}: {}", self.when(n.t), n.text));
         }
         v
     }
