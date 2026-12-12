@@ -775,7 +775,7 @@ impl World {
 
     /// Next time the wholesaler's wagon calls at the county road (06:00,
     /// Monday to Saturday).
-    fn next_consignment(&self) -> Tick {
+    pub(crate) fn next_consignment(&self) -> Tick {
         let mut day = self.tick / TICKS_PER_DAY + 2;
         if weekday(day) == 6 {
             day += 1;
@@ -997,6 +997,12 @@ impl World {
             self.schedule(next, Event::ConsignmentDue { order: oid });
             return;
         };
+        // The gateway contract (T-25): the van cannot come over a shut
+        // county road, and carries so many crates a call.
+        let next = self.next_consignment();
+        if self.van_holds(oid, next) {
+            return;
+        }
         let biz = self.business_of_shop(s);
         let wholesale = biz
             .and_then(|b| self.business(b).retail.as_ref().map(|r| r.wholesale_p))
@@ -1069,6 +1075,7 @@ impl World {
         let o = &mut self.finance.orders[oid.index()];
         o.shipment = Some(sid);
         o.bought = units;
+        self.gateway_goods_in(oid, sid, units, cost);
         let gw_name = self.place(gw).name.clone();
         let msg = format!(
             "{units} units for {shop_name} left at {gw_name} by the regional wholesaler ({oid})"
@@ -1717,6 +1724,7 @@ impl World {
         }
         out.extend(self.works_lines());
         out.extend(self.tenure_lines());
+        out.extend(self.gateway_lines());
         out
     }
 

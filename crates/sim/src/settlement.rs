@@ -124,6 +124,11 @@ impl World {
         let Some(gw) = self.gateway_place() else {
             return;
         };
+        // The gateway contract (T-25): nobody moves in over a shut road.
+        if let Some(why) = self.road_shut_why() {
+            self.settlement.last_block = Some(format!("{why}: nobody can move in until it opens"));
+            return;
+        }
         let gnode = self.place(gw).node;
         let vacant = self.vacant_homes();
         if vacant.is_empty() {
@@ -246,6 +251,7 @@ impl World {
                 .binary_search_by_key(&home, |e| e.0)
                 .is_ok();
         let hid = self.arrive(gw, home, route, &surname, specs, cash, cars);
+        self.gateway_arrived(hid, cars);
         if regional {
             let today = self.tick / ec_sim_core::TICKS_PER_DAY;
             self.regional.moving.push((hid, today));

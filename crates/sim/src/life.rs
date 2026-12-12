@@ -583,7 +583,7 @@ impl World {
     /// Children left with no adult. A relative in the village with room
     /// walks over now and takes them home; otherwise a relative comes from
     /// the region to live with them.
-    fn care_for_children(&mut self, h: HouseholdId) {
+    pub(crate) fn care_for_children(&mut self, h: HouseholdId) {
         let kids = self.present_members(h);
         let home = self.households[h.index()].home;
         let reach = self.walk_reach(self.place(home).node);
@@ -705,6 +705,11 @@ impl World {
         let Some(gw) = self.gateway_place() else {
             return;
         };
+        // The gateway contract (T-25): over a shut county road the relative
+        // comes when it opens.
+        if self.relative_waits(h) {
+            return;
+        }
         let home = self.households[h.index()].home;
         let Ok(route) = self.walk_route(self.place(gw).node, self.place(home).node) else {
             let tick = self.tick;
@@ -745,6 +750,7 @@ impl World {
             self.place(home).name
         );
         self.residents.push(r);
+        self.gateway_relative_in();
         self.part_touch(rid);
         self.households[h.index()].members.push(rid);
         self.schedule(
@@ -1430,6 +1436,11 @@ impl World {
         {
             return false;
         }
+        // The gateway contract (T-25): over a shut county road they wait at
+        // home and set off when it opens.
+        if self.leaving_waits(rid, reason) {
+            return false;
+        }
         self.give_up_job(rid);
         let r = &mut self.residents[rid.index()];
         r.seeking_work = false;
@@ -1463,6 +1474,10 @@ impl World {
         if !self.life.is_leaving(rid) {
             return;
         }
+        // At a shut boundary they wait there for it to open (T-25).
+        if self.place(at).kind == PlaceKind::Gateway && self.boundary_holds(rid) {
+            return;
+        }
         self.life.leaving.retain(|x| *x != rid);
         if self.place(at).kind != PlaceKind::Gateway {
             // Turned back (the way out was cut): they stay, go home if they
@@ -1493,6 +1508,7 @@ impl World {
             self.tenure_release(h);
         }
         self.share_out(h, Account::External, 1, "moved away with savings");
+        self.gateway_left();
         self.households[h.index()].members.retain(|m| *m != rid);
         let reason = self
             .resident(rid)
