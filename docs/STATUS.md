@@ -1,8 +1,32 @@
 # Status
 
-## Section 33: a shared fire station after a road closure (SYS-11 shared services; T-08 part 2): in review
+## Section 34: 999 calls, the county's ambulances and shared first responders (SYS-11 shared services; T-08 part 3): in review
 
-Design, sources, results and limits: `docs/sections/sys11_fire.md`.
+Design, sources, results and limits: `docs/sections/sys11_ambulance.md`.
+
+1. Villagers can be taken ill and call 999 (`SetMedical`, on in new games), at England's rate of
+   ambulance incidents spread over the village's 28-day year: advice on the phone, or categories 1
+   to 4 answered by the county's ambulances from the towns at England's mean response times;
+   treated where they are, or taken to hospital, seen or admitted, and brought home.
+2. A council can run a community first responder scheme (`SetFirstResponders`, F11): up to four
+   volunteers in each village it covers, one evening a week each, with kit and upkeep at real
+   parish-council prices. The volunteer on duty walks to category 1 and 2 calls and stays until the
+   crew come.
+3. Another council's villages can be covered (`ShareResponders`, Shift+F11), that council paying an
+   agreed share of what the scheme spends each week.
+4. Road closures: the ambulance waits on the county road at the edge of a cut-off village and goes
+   in when a way opens; the village's own volunteer still gets there on foot. A patient coming home
+   from hospital waits the same way.
+5. Report 11 of 11 (`ec_headless medical`): one Netherby evening call several ways (no scheme,
+   Brookside's alone, shared, cut off), a weekday morning with nobody on duty, two paydays and
+   Netherby's share, a natural week, and a save mid-call. 18 new tests.
+
+## Section 33: a shared fire station after a road closure (SYS-11 shared services; T-08 part 2): merged
+
+Merged as PR #36 (14d7087) after 3 Codex findings fixed (a fire drawn before fires were turned off no
+longer starts; a firefighter waiting at the station for the engine is held there; crew pay a council
+could not afford is paid on a later Friday). Design, sources, results and limits:
+`docs/sections/sys11_fire.md`.
 
 1. Homes can catch fire (`SetFires`), at England's rate of dwelling fires spread over the village's
    28-day year; how far a fire goes depends on when the first engine arrives (the published shares

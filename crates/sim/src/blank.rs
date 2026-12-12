@@ -72,6 +72,7 @@ impl World {
             region: Default::default(),
             shared: Default::default(),
             fires: Default::default(),
+            medical: Default::default(),
             trace: vec![],
             trace_enabled: false,
             rejected_motion: 0,

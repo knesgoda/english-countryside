@@ -110,6 +110,12 @@ pub fn person_text(w: &SimWorld, rid: ResidentId) -> String {
             w.emergency.responders[unit.index()].name,
             w.engine_doing(&w.emergency.responders[unit.index()])
         ),
+        ResState::Patient { call } => w
+            .medical
+            .calls
+            .get(*call as usize)
+            .map(|c| w.call_line(c))
+            .unwrap_or_else(|| "in the ambulance service's care".into()),
     };
     // Stopped at the scene of a collision, or out in the road on a scripted
     // fault (T-31): that, before anything.
@@ -159,6 +165,17 @@ pub fn person_text(w: &SimWorld, rid: ResidentId) -> String {
             s.push_str(&l);
             s.push('\n');
         }
+    }
+    // A first responder: their evening on duty, or the call they are on.
+    if let Some(l) = w.volunteer_line(rid) {
+        s.push_str(&l);
+        s.push('\n');
+    }
+    if let Some(ci) = w.cfr_call(rid) {
+        s.push_str(&format!(
+            "Answering: {}\n",
+            w.call_line(&w.medical.calls[ci])
+        ));
     }
     // Their GP, and any appointment (SYS-11).
     if r.state != ResState::Gone {

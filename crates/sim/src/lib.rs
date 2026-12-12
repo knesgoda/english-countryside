@@ -39,6 +39,8 @@ pub mod health;
 pub mod life;
 pub mod lights;
 pub mod logistics;
+pub mod medical;
+pub mod medical_report;
 pub mod model;
 pub mod paired;
 pub mod partition;

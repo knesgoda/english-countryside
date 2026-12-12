@@ -694,6 +694,7 @@ impl World {
                 || !(ON_CALL_AGES.0..=ON_CALL_AGES.1).contains(&x.age)
                 || self.life.is_leaving(r)
                 || self.dog_with(r).is_some()
+                || self.cfr_call(r).is_some()
                 || self.left_alone_if_leaves(r, here, &[]).is_some()
             {
                 continue;

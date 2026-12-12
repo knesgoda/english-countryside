@@ -129,14 +129,20 @@ impl World {
     /// Not counting anyone in hospital (SYS-27).
     pub(crate) fn present_members(&self, h: HouseholdId) -> Vec<ResidentId> {
         let m = &self.households[h.index()].members;
-        if self.life.leaving.is_empty() && self.emergency.cases.is_empty() {
+        if self.life.leaving.is_empty()
+            && self.emergency.cases.is_empty()
+            && self.medical.calls.is_empty()
+        {
             return m.clone();
         }
         m.iter()
             .copied()
             .filter(|x| {
                 !self.life.is_leaving(*x)
-                    && !matches!(self.resident(*x).state, ResState::Care { .. })
+                    && !matches!(
+                        self.resident(*x).state,
+                        ResState::Care { .. } | ResState::Patient { .. }
+                    )
             })
             .collect()
     }

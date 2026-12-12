@@ -884,6 +884,7 @@ impl World {
             ResState::Gone => "gone".into(),
             ResState::Care { .. } => "in hospital after a collision".into(),
             ResState::Crew { .. } => "out with the fire engine".into(),
+            ResState::Patient { .. } => "in the ambulance service's care".into(),
         }
     }
 

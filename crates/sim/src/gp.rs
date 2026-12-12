@@ -460,6 +460,7 @@ fn watch(
                     ResState::Gone => "gone".into(),
                     ResState::Care { .. } => "in hospital".into(),
                     ResState::Crew { .. } => "out with the fire engine".into(),
+                    ResState::Patient { .. } => "in the ambulance service's care".into(),
                 };
                 if run.example.last().is_none_or(|l| !l.ends_with(&line)) {
                     run.example.push(format!("{} {}", fmt_tick(t), line));

@@ -335,13 +335,17 @@ impl World {
         if let Some(st) = self.ready_base(r.id) {
             return (st, self.tick + TICKS_PER_HOUR);
         }
+        // With a patient until the ambulance comes.
+        if let Some(p) = self.cfr_holds(r.id) {
+            return (p, self.tick + TICKS_PER_HOUR);
+        }
         match &r.state {
             ResState::At(p) => (*p, self.tick),
             ResState::Walking(t) | ResState::Driving(t) => (t.to, t.arrive.max(self.tick)),
             ResState::WithCart { from, .. } => (*from, self.tick + 30 * MIN),
             ResState::Gone => (r.home, self.tick),
             ResState::Riding { bus, to, .. } => (*to, self.ride_due(*bus, *to)),
-            ResState::Care { .. } => (r.home, self.tick + TICKS_PER_DAY),
+            ResState::Care { .. } | ResState::Patient { .. } => (r.home, self.tick + TICKS_PER_DAY),
             // Out with the fire engine: back at the station within the hour
             // or so (they plan again when they are).
             ResState::Crew { .. } => (

@@ -255,6 +255,12 @@ impl World {
                 let p = self.gateway_place().unwrap_or(self.resident(r).home);
                 self.graph.node(self.place(p).node).pos
             }),
+            // Waiting for an ambulance, in one, or (in hospital in the
+            // towns) at the edge of the map.
+            ResState::Patient { .. } => self.patient_pos_at(r, tick).unwrap_or_else(|| {
+                let p = self.gateway_place().unwrap_or(self.resident(r).home);
+                self.graph.node(self.place(p).node).pos
+            }),
             // Aboard the fire engine.
             ResState::Crew { .. } => self
                 .crew_pos_at(r, tick)
@@ -480,6 +486,7 @@ impl World {
         v.extend(self.region_violations());
         v.extend(self.shared_violations());
         v.extend(self.fire_violations());
+        v.extend(self.medical_violations());
         for s in &self.shops {
             if bal.get(&Account::ShopTill(s.id)).copied().unwrap_or(0) != s.till_p {
                 v.push(format!("{} till disagrees with ledger", s.id));
@@ -599,7 +606,12 @@ impl World {
                 // At the scene of a collision, the crews and the police look
                 // after them; while every adult of theirs is in hospital,
                 // others do (provisional: no carer is modelled yet).
-                _ if self.at_scene(Actor::Resident(c.id)) || self.carers_in_care(c.id) => true,
+                _ if self.at_scene(Actor::Resident(c.id))
+                    || self.carers_in_care(c.id)
+                    || self.carer_is_patient(c.id) =>
+                {
+                    true
+                }
                 ResState::At(p) => {
                     self.school_cares(*p) || self.carers_present(c.id, *p, None) || fetching(*p)
                 }
@@ -629,7 +641,7 @@ impl World {
                 // Children are not driven anywhere yet.
                 ResState::WithCart { .. } | ResState::Driving(_) => false,
                 // In an ambulance or in hospital: looked after there.
-                ResState::Care { .. } => true,
+                ResState::Care { .. } | ResState::Patient { .. } => true,
                 // Children are never on call.
                 ResState::Crew { .. } => false,
             };

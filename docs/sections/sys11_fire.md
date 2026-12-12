@@ -5,10 +5,10 @@ Source: T-08 (G2): "Shared fire, ambulance and school service recovers after a r
 allocation rules." Section 32 did the school half of T-08 (places kept for another council's
 children, an expansion declined or agreed). This section adds fires in homes, a village fire station
 crewed on call, its cover shared with another council, and what a road closure does to it and to
-the shared school. The ambulance half (an ambulance station and medical emergencies at home) is
-Section 34.
+the shared school. The ambulance half (999 calls, the county's ambulances and a shared first
+responder scheme) is Section 34, `docs/sections/sys11_ambulance.md`.
 
-Status: in review. Evidence: `evidence/sys11_fire/fire_report.md` (10 of 10),
+Status: merged as PR #36 (14d7087). Evidence: `evidence/sys11_fire/fire_report.md` (10 of 10),
 `evidence/sys11_fire/burning_home.png` (a Netherby cottage on fire, the panel saying Brookside's
 engine is on its way) and `evidence/sys11_fire/station_panel.png` (the station: its engine, the
 eight on call, its calls and pay, and Netherby's share). Tests: `crates/sim/tests/fire.rs` (10) and
@@ -136,8 +136,9 @@ room in 12 minutes and spread beyond it 4 minutes later) is followed four ways.
 
 ## Limits (for later sections)
 
-- **The ambulance half of T-08** (an ambulance station, medical emergencies at home, a shared
-  ambulance) is Section 34.
+- **The ambulance half of T-08** is Section 34 (`docs/sections/sys11_ambulance.md`): 999 calls,
+  the county's ambulances and a shared first responder scheme rather than a village ambulance
+  station, which England's villages do not have.
 - **People in a burning home** are counted as out of it but stay where they were in the world until
   the fire is out; nobody is hurt by fire, and a fire never spreads to the next house.
 - **Works close a road to fire engines too.** Real works usually let an engine through; a flood or a
