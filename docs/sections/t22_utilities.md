@@ -7,7 +7,7 @@ industry's own rates, mends them with crews that come in over the county road, p
 Guaranteed Standards when they are slow, and bills every household weekly. Part 2 of T-22 G2
 (underground and surface transit with transfers) is a later section.
 
-Status: in review (3 Codex findings fixed, below). Evidence: `evidence/t22_utilities/utilities_report.md` (17 of 17). Tests:
+Status: merged as PR #48 (4c214f1) after 3 Codex findings fixed (below). Evidence: `evidence/t22_utilities/utilities_report.md` (17 of 17). Tests:
 `crates/sim/tests/utilities.rs` (18); each was checked to fail when the rule it covers is taken
 out. A game test checks the panels (`builder.rs`, `utilities_tests`). Run it:
 `cargo run --release -p ec_headless -- utilities`.

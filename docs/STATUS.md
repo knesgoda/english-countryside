@@ -1,6 +1,6 @@
 # Status
 
-## Section 45: water, sewers, power, gas and broadband (T-22 G2 part 1; SYS-07): in review
+## Section 45: water, sewers, power, gas and broadband (T-22 G2 part 1; SYS-07): merged (PR #48, 4c214f1)
 
 Design, sources, results, findings and limits: `docs/sections/t22_utilities.md`.
 
