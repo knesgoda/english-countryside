@@ -403,6 +403,23 @@ pub fn run(out_dir: PathBuf, start: Start) {
             inspect = Inspect::Junction(j.0);
         }
     }
+    // QA: EC_USE_PACKS=1 uses the content packs in the packs folder at
+    // the start, as Shift+B does.
+    let mut start_msgs = Vec::new();
+    if std::env::var("EC_USE_PACKS").is_ok() {
+        start_msgs = use_packs(&mut w, &packs_dir());
+    }
+    let defs = w.all_defs();
+    let start_msgs: VecDeque<String> = start_msgs
+        .into_iter()
+        .rev()
+        .map(|m| format!("{}  {m}", fmt_hm(w.tick)))
+        .collect();
+    // QA: EC_TOOL_DEF=<definition id> starts with the building tool on it.
+    let start_tool = std::env::var("EC_TOOL_DEF")
+        .ok()
+        .and_then(|id| defs.iter().position(|d| d.id == id))
+        .map(Tool::Building);
     App::new()
         .add_plugins(DefaultPlugins.set(WindowPlugin {
             primary_window: Some(Window {
@@ -435,7 +452,7 @@ pub fn run(out_dir: PathBuf, start: Start) {
                 .unwrap_or(1),
             // QA: start paused for a still screenshot.
             paused: std::env::var("EC_PAUSED").is_ok(),
-            tool: if families { Tool::None } else { Tool::Road(0) },
+            tool: start_tool.unwrap_or(if families { Tool::None } else { Tool::Road(0) }),
             follow: None,
             recording,
             rot: 0,
@@ -456,13 +473,13 @@ pub fn run(out_dir: PathBuf, start: Start) {
             arm: qa_index("EC_ARM"),
             turn: qa_index("EC_TURN"),
             people_of: None,
-            messages: VecDeque::new(),
+            messages: start_msgs,
             out_dir,
             spawned_buildings: 0,
             spawned_accesses: 0,
             spawned_residents: 0,
             reload: false,
-            defs: content::catalogue(),
+            defs,
         })
         .add_systems(Startup, (crate::use_ui_font, setup))
         .add_systems(
@@ -809,7 +826,21 @@ fn input(
         };
         v.msg(m);
     }
-    if keys.just_pressed(KeyCode::KeyB) {
+    let shift_b = keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight);
+    if keys.just_pressed(KeyCode::KeyB) && shift_b {
+        // Content packs (T-13): use every pack in the packs folder.
+        let dir = packs_dir();
+        let said = use_packs(&mut v.w, &dir);
+        v.defs = v.w.all_defs();
+        if let Tool::Building(i) = v.tool {
+            if i >= v.defs.len() {
+                v.tool = Tool::Building(0);
+            }
+        }
+        for m in said {
+            v.msg(m);
+        }
+    } else if keys.just_pressed(KeyCode::KeyB) {
         let n = v.defs.len();
         v.tool = match v.tool {
             Tool::Building(i) => Tool::Building((i + 1) % n),
@@ -1095,6 +1126,13 @@ fn input(
             Ok(w) => {
                 let h = w.state_hash();
                 v.w = w;
+                // The saved world's content packs bring their buildings.
+                v.defs = v.w.all_defs();
+                if let Tool::Building(i) = v.tool {
+                    if i >= v.defs.len() {
+                        v.tool = Tool::Building(0);
+                    }
+                }
                 // Everything drawn from the old world goes; spawn_new rebuilds it.
                 v.reload = true;
                 v.inspect = Inspect::Village;
@@ -3476,6 +3514,12 @@ fn building_text(w: &SimWorld, b: u32) -> String {
         .cloned()
         .unwrap_or_default();
     let mut s = format!("BUILDING {}  {}\nDefinition {def}\n", b.id, b.name);
+    if let Some(p) = w.packs.pack_of(&def) {
+        s.push_str(&format!(
+            " from content pack {} v{} by {} ({})\n",
+            p.id, p.version, p.author, p.licence
+        ));
+    }
     if let Some(l) = w.building_village_line(b.id) {
         s.push_str(&format!(" {l}\n"));
     }
@@ -3850,7 +3894,7 @@ fn ui(
         t.0 = s;
     }
     if let Ok(mut t) = help.single_mut() {
-        t.0 = "BUILD A VILLAGE\nR road tool (again: street,\n  footpath, service lane)\nC curved road on/off\nV bridge on/off\nShift+R railway: click where the\n  line goes next (C curve, V bridge)\nB building tool (again: next type)\nX turn building   Esc/right-click stop\nBackspace bulldozer (remove a road)\nH field: click its corners near a\n  farmyard, Enter to finish\nField: G grass/arable, K buy ewes,\n  M move the flock there\nJ flood wall (again: bank): click\n  its line, Enter; [ ] lower/raise\nU flood guards on the building\nShift+U the council buys its\n  empty homes for social rent\nN newcomers welcome / closed\nShift+N shut the county road for\n  a day (again: open it)\nClick (no tool) inspect a building,\n  person, handcart or junction\nP people in a building / family\nF follow the person or handcart\n  (a person is watched: panning\n  away keeps them on the watch list)\nShift+F watch the person only\n  (again: stop watching)\nI the delivery for a shop or yard\nJunction: Tab arm, G sign,\n  Z crossing, T automatic,\n  L lights, K plan, M turn,\n  Y ban/allow turn\nO sky preview (look only)\nShift+O hold the weather / let go\nF6 grit the road you point at\n  (again: take it off the route)\nF7 found a new village here, with\n  its own council (Shift: looked\n  after by the first village's)\nF8 on a school: share 10 places\n  with the other village; again:\n  propose 30 more (Shift+F8 its\n  council agrees, Ctrl+F8 declines)\nF8 on a fire station: cover the\n  other village (it pays 40%);\n  again: stop\nF11 first responders for the\n  village you point at (again:\n  wind up); Shift+F11 they cover\n  the other village (it pays 40%)\nSpace pause   1-4 speed\nWASD pan  Q/E rotate  wheel zoom\nF5 save   F9 load\n\nHow it works: the white ball in the\neast is the road to the region. New\nhouseholds arrive there on their\nown, on foot or in their own cars,\nfor an empty home they can reach.\nFront doors need a street within\n25 m. A shop's goods-in (orange)\nneeds a cart way behind it. A\nparish church holds the funerals;\nclick it to see its churchyard.".into();
+        t.0 = "BUILD A VILLAGE\nR road tool (again: street,\n  footpath, service lane)\nC curved road on/off\nV bridge on/off\nShift+R railway: click where the\n  line goes next (C curve, V bridge)\nB building tool (again: next type)\nShift+B use the content packs in\n  the packs folder (their buildings\n  join the B list)\nX turn building   Esc/right-click stop\nBackspace bulldozer (remove a road)\nH field: click its corners near a\n  farmyard, Enter to finish\nField: G grass/arable, K buy ewes,\n  M move the flock there\nJ flood wall (again: bank): click\n  its line, Enter; [ ] lower/raise\nU flood guards on the building\nShift+U the council buys its\n  empty homes for social rent\nN newcomers welcome / closed\nShift+N shut the county road for\n  a day (again: open it)\nClick (no tool) inspect a building,\n  person, handcart or junction\nP people in a building / family\nF follow the person or handcart\n  (a person is watched: panning\n  away keeps them on the watch list)\nShift+F watch the person only\n  (again: stop watching)\nI the delivery for a shop or yard\nJunction: Tab arm, G sign,\n  Z crossing, T automatic,\n  L lights, K plan, M turn,\n  Y ban/allow turn\nO sky preview (look only)\nShift+O hold the weather / let go\nF6 grit the road you point at\n  (again: take it off the route)\nF7 found a new village here, with\n  its own council (Shift: looked\n  after by the first village's)\nF8 on a school: share 10 places\n  with the other village; again:\n  propose 30 more (Shift+F8 its\n  council agrees, Ctrl+F8 declines)\nF8 on a fire station: cover the\n  other village (it pays 40%);\n  again: stop\nF11 first responders for the\n  village you point at (again:\n  wind up); Shift+F11 they cover\n  the other village (it pays 40%)\nSpace pause   1-4 speed\nWASD pan  Q/E rotate  wheel zoom\nF5 save   F9 load\n\nHow it works: the white ball in the\neast is the road to the region. New\nhouseholds arrive there on their\nown, on foot or in their own cars,\nfor an empty home they can reach.\nFront doors need a street within\n25 m. A shop's goods-in (orange)\nneeds a cart way behind it. A\nparish church holds the funerals;\nclick it to see its churchyard.".into();
     }
 }
 
@@ -3897,4 +3941,63 @@ mod follow_tests {
         assert!(w.is_watched(people[8]), "{said}");
         assert!(said.contains("watching"), "{said}");
     }
+}
+
+/// Where the game looks for content packs: EC_PACKS, else `packs` in the
+/// folder the game runs from.
+fn packs_dir() -> std::path::PathBuf {
+    std::env::var("EC_PACKS")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|_| std::path::PathBuf::from("packs"))
+}
+
+/// Use every `.ecpack` in `dir`, in name order (Shift+B). Each pack is
+/// read whole and used or refused whole; what each one did is said.
+fn use_packs(w: &mut SimWorld, dir: &std::path::Path) -> Vec<String> {
+    let mut files: Vec<std::path::PathBuf> = match std::fs::read_dir(dir) {
+        Ok(rd) => rd
+            .filter_map(|e| e.ok().map(|e| e.path()))
+            .filter(|p| p.extension().is_some_and(|x| x == "ecpack"))
+            .collect(),
+        Err(_) => {
+            return vec![format!(
+                "No packs folder at {}: put .ecpack files there (see packs/almshouses.ecpack)",
+                dir.display()
+            )]
+        }
+    };
+    files.sort();
+    if files.is_empty() {
+        return vec![format!("No .ecpack files in {}", dir.display())];
+    }
+    let mut said = Vec::new();
+    for f in files {
+        let name = f
+            .file_name()
+            .map(|n| n.to_string_lossy().to_string())
+            .unwrap_or_default();
+        let text = match std::fs::read_to_string(&f) {
+            Ok(t) => t,
+            Err(e) => {
+                said.push(format!("{name}: cannot read it: {e}"));
+                continue;
+            }
+        };
+        // A pack already in use at this version is left as it is.
+        let in_use = ec_sim::packs::check(&text, &[]).ok().is_some_and(|p| {
+            w.packs
+                .list
+                .iter()
+                .any(|q| q.id == p.id && q.version == p.version && q.text == text)
+        });
+        if in_use {
+            said.push(format!("{name}: already in use"));
+            continue;
+        }
+        said.push(match w.submit(Command::UsePack { text }) {
+            Ok(m) => format!("{name}: {m}"),
+            Err(m) => format!("{name}: {m}"),
+        });
+    }
+    said
 }

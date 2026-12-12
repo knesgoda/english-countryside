@@ -257,7 +257,9 @@ pub fn length_mm(s: &str) -> Result<i64, String> {
         _ => 0,
     };
     if frac.len() > places {
-        return Err(format!("`{t}` is too fine: lengths are kept to the millimetre"));
+        return Err(format!(
+            "`{t}` is too fine: lengths are kept to the millimetre"
+        ));
     }
     let mut v = int.parse::<i64>().unwrap_or(0) * scale;
     if !frac.is_empty() {
@@ -412,7 +414,12 @@ pub fn check(text: &str, before: &[Pack]) -> Result<Pack, Vec<Diagnostic>> {
                     return Err(r.diags);
                 }
                 _ => {
-                    r.bad(n, "pack", "ecpack", format!("`{}` is not a pack format", ws[1]));
+                    r.bad(
+                        n,
+                        "pack",
+                        "ecpack",
+                        format!("`{}` is not a pack format", ws[1]),
+                    );
                     return Err(r.diags);
                 }
             }
@@ -506,7 +513,12 @@ pub fn check(text: &str, before: &[Pack]) -> Result<Pack, Vec<Diagnostic>> {
                         continue;
                     }
                     None => {
-                        r.bad(n, &record, "unit", "expected `unit home|shop|workshop|pub ...`");
+                        r.bad(
+                            n,
+                            &record,
+                            "unit",
+                            "expected `unit home|shop|workshop|pub ...`",
+                        );
                         continue;
                     }
                 };
@@ -545,7 +557,9 @@ pub fn check(text: &str, before: &[Pack]) -> Result<Pack, Vec<Diagnostic>> {
                             n,
                             &record,
                             "unit people",
-                            format!("{v} is out of range: a home is for 1 to {MAX_HOME_PEOPLE} people"),
+                            format!(
+                                "{v} is out of range: a home is for 1 to {MAX_HOME_PEOPLE} people"
+                            ),
                         );
                         continue;
                     }
@@ -554,11 +568,21 @@ pub fn check(text: &str, before: &[Pack]) -> Result<Pack, Vec<Diagnostic>> {
                         continue;
                     }
                     (UnitUse::Dwelling, None) => {
-                        r.bad(n, &record, "unit people", "a home needs people=<how many it is for>");
+                        r.bad(
+                            n,
+                            &record,
+                            "unit people",
+                            "a home needs people=<how many it is for>",
+                        );
                         continue;
                     }
                     (_, Some(Ok(_))) => {
-                        r.bad(n, &record, "unit people", "only homes say how many people they are for");
+                        r.bad(
+                            n,
+                            &record,
+                            "unit people",
+                            "only homes say how many people they are for",
+                        );
                         continue;
                     }
                     (_, None) => 0,
@@ -636,7 +660,12 @@ pub fn check(text: &str, before: &[Pack]) -> Result<Pack, Vec<Diagnostic>> {
                         continue;
                     }
                     None => {
-                        r.bad(n, &record, "door unit", "missing: say which unit (from 1) it opens");
+                        r.bad(
+                            n,
+                            &record,
+                            "door unit",
+                            "missing: say which unit (from 1) it opens",
+                        );
                         continue;
                     }
                 };
@@ -705,7 +734,12 @@ pub fn check(text: &str, before: &[Pack]) -> Result<Pack, Vec<Diagnostic>> {
                         continue;
                     }
                     None => {
-                        r.bad(n, &record, "job unit", "missing: say which unit (from 1) it is in");
+                        r.bad(
+                            n,
+                            &record,
+                            "job unit",
+                            "missing: say which unit (from 1) it is in",
+                        );
                         continue;
                     }
                 };
@@ -725,7 +759,12 @@ pub fn check(text: &str, before: &[Pack]) -> Result<Pack, Vec<Diagnostic>> {
                 ) {
                     (Some(Ok(s)), Some(Ok(e))) if s < e => (s, e),
                     (Some(Ok(_)), Some(Ok(_))) => {
-                        r.bad(n, &record, "job to", "must be after `from` (shifts end the day they start)");
+                        r.bad(
+                            n,
+                            &record,
+                            "job to",
+                            "must be after `from` (shifts end the day they start)",
+                        );
                         continue;
                     }
                     (Some(Err(e)), _) => {
@@ -748,7 +787,12 @@ pub fn check(text: &str, before: &[Pack]) -> Result<Pack, Vec<Diagnostic>> {
                         continue;
                     }
                     None => {
-                        r.bad(n, &record, "job days", "missing: weekdays, mon-sat, all or days like mon,wed");
+                        r.bad(
+                            n,
+                            &record,
+                            "job days",
+                            "missing: weekdays, mon-sat, all or days like mon,wed",
+                        );
                         continue;
                     }
                 };
@@ -778,14 +822,33 @@ pub fn check(text: &str, before: &[Pack]) -> Result<Pack, Vec<Diagnostic>> {
                     r.bad(n, &record, field, "has no value");
                 } else if k == "like" {
                     if let Some((m, _)) = &b.like {
-                        r.bad(n, &record, field, format!("given twice (first on line {m})"));
-                    } else if !b.fields.is_empty() || !b.units.is_empty() || !b.doors.is_empty() || !b.jobs.is_empty() {
-                        r.bad(n, &record, field, "must come first in the building, before what it changes");
+                        r.bad(
+                            n,
+                            &record,
+                            field,
+                            format!("given twice (first on line {m})"),
+                        );
+                    } else if !b.fields.is_empty()
+                        || !b.units.is_empty()
+                        || !b.doors.is_empty()
+                        || !b.jobs.is_empty()
+                    {
+                        r.bad(
+                            n,
+                            &record,
+                            field,
+                            "must come first in the building, before what it changes",
+                        );
                     } else {
                         b.like = Some((n, rest.to_string()));
                     }
                 } else if let Some((m, _)) = b.fields.get(field) {
-                    r.bad(n, &record, field, format!("given twice (first on line {m})"));
+                    r.bad(
+                        n,
+                        &record,
+                        field,
+                        format!("given twice (first on line {m})"),
+                    );
                 } else {
                     b.fields.insert(field, (n, rest.to_string()));
                 }
@@ -808,7 +871,12 @@ pub fn check(text: &str, before: &[Pack]) -> Result<Pack, Vec<Diagnostic>> {
     let text_field = |k: &'static str, r: &mut Reader| {
         let (l, v) = need(k, r);
         if l > 0 && v.chars().count() > MAX_TEXT {
-            r.bad(l, "pack", k, format!("is longer than {MAX_TEXT} characters"));
+            r.bad(
+                l,
+                "pack",
+                k,
+                format!("is longer than {MAX_TEXT} characters"),
+            );
         }
         v
     };
@@ -818,21 +886,31 @@ pub fn check(text: &str, before: &[Pack]) -> Result<Pack, Vec<Diagnostic>> {
     if idl > 0 {
         match id.strip_prefix("custom.") {
             Some(name) if good_name(name) => {}
-            _ if id == "ec" || id.starts_with("ec.") => {
-                r.bad(idl, "pack", "pack", "the ec namespace is the game's own: packs use custom.<name>")
-            }
+            _ if id == "ec" || id.starts_with("ec.") => r.bad(
+                idl,
+                "pack",
+                "pack",
+                "the ec namespace is the game's own: packs use custom.<name>",
+            ),
             _ => r.bad(
                 idl,
                 "pack",
                 "pack",
-                format!("`{id}` is not a pack id: use custom.<name> (lowercase letters, digits and _)"),
+                format!(
+                    "`{id}` is not a pack id: use custom.<name> (lowercase letters, digits and _)"
+                ),
             ),
         }
     }
     let version = match whole(&vs) {
         Ok(v) if (1..=65_535).contains(&v) => v as u32,
         Ok(v) if vl > 0 => {
-            r.bad(vl, "pack", "version", format!("{v} is out of range: versions are 1 to 65535"));
+            r.bad(
+                vl,
+                "pack",
+                "version",
+                format!("{v} is out of range: versions are 1 to 65535"),
+            );
             0
         }
         Err(e) if vl > 0 => {
@@ -841,7 +919,11 @@ pub fn check(text: &str, before: &[Pack]) -> Result<Pack, Vec<Diagnostic>> {
         }
         _ => 0,
     };
-    let record = if id.is_empty() { "pack".to_string() } else { id.clone() };
+    let record = if id.is_empty() {
+        "pack".to_string()
+    } else {
+        id.clone()
+    };
     for (n, rid, min) in &requires {
         if *rid == id {
             r.bad(*n, &record, "requires", "a pack cannot require itself");
@@ -925,14 +1007,29 @@ fn building(
         ),
     }
     if let Some(m) = first_line.get(&b.id) {
-        r.bad(b.line, rec, "id", format!("duplicate id: already defined on line {m}"));
+        r.bad(
+            b.line,
+            rec,
+            "id",
+            format!("duplicate id: already defined on line {m}"),
+        );
     } else if content::find_ref(&b.id).is_some() {
-        r.bad(b.line, rec, "id", "duplicate id: the game's own catalogue has it");
+        r.bad(
+            b.line,
+            rec,
+            "id",
+            "duplicate id: the game's own catalogue has it",
+        );
     } else if let Some(p) = before
         .iter()
         .find(|p| p.defs.iter().any(|d| d.def.id == b.id))
     {
-        r.bad(b.line, rec, "id", format!("duplicate id: pack {} defines it", p.id));
+        r.bad(
+            b.line,
+            rec,
+            "id",
+            format!("duplicate id: pack {} defines it", p.id),
+        );
     }
 
     // What it copies.
@@ -954,11 +1051,19 @@ fn building(
                     *n,
                     rec,
                     "like",
-                    format!("{like} is in pack {}, which this pack does not require", p.id),
+                    format!(
+                        "{like} is in pack {}, which this pack does not require",
+                        p.id
+                    ),
                 );
             }
         } else if first_line.contains_key(like) || like == &b.id {
-            r.bad(*n, rec, "like", format!("{like} is defined further down: define it first"));
+            r.bad(
+                *n,
+                rec,
+                "like",
+                format!("{like} is defined further down: define it first"),
+            );
         } else {
             r.bad(
                 *n,
@@ -1016,7 +1121,10 @@ fn building(
                 n,
                 rec,
                 "from",
-                format!("{y} is out of range: {FIRST_YEAR} to {}", crate::eras::BASE_YEAR),
+                format!(
+                    "{y} is out of range: {FIRST_YEAR} to {}",
+                    crate::eras::BASE_YEAR
+                ),
             );
             None
         }
@@ -1027,11 +1135,21 @@ fn building(
     });
     let stock = field("stock").and_then(|(n, v)| match whole(&v) {
         Ok(s) if s < 0 => {
-            r.bad(n, rec, "stock", "negative stock: a shop opens with 0 or more crates");
+            r.bad(
+                n,
+                rec,
+                "stock",
+                "negative stock: a shop opens with 0 or more crates",
+            );
             None
         }
         Ok(s) if s > MAX_STOCK => {
-            r.bad(n, rec, "stock", format!("{s} is too much: at most {MAX_STOCK} crates"));
+            r.bad(
+                n,
+                rec,
+                "stock",
+                format!("{s} is too much: at most {MAX_STOCK} crates"),
+            );
             None
         }
         Ok(s) => Some(s),
@@ -1042,7 +1160,12 @@ fn building(
     });
 
     if name.is_none() && !b.fields.contains_key("name") {
-        r.bad(b.line, rec, "name", "missing: every building needs its own name");
+        r.bad(
+            b.line,
+            rec,
+            "name",
+            "missing: every building needs its own name",
+        );
     }
     let copied = base.is_some();
     if !copied && b.like.is_none() {
@@ -1056,17 +1179,37 @@ fn building(
             }
         }
         if b.wrote_units == 0 {
-            r.bad(b.line, rec, "unit", "missing: a building needs at least one unit");
+            r.bad(
+                b.line,
+                rec,
+                "unit",
+                "missing: a building needs at least one unit",
+            );
         }
     }
     if b.units.len() > MAX_UNITS {
-        r.bad(b.units[MAX_UNITS].0, rec, "unit", format!("too many units: at most {MAX_UNITS}"));
+        r.bad(
+            b.units[MAX_UNITS].0,
+            rec,
+            "unit",
+            format!("too many units: at most {MAX_UNITS}"),
+        );
     }
     if b.doors.len() > MAX_DOORS {
-        r.bad(b.doors[MAX_DOORS].0, rec, "door", format!("too many doors: at most {MAX_DOORS}"));
+        r.bad(
+            b.doors[MAX_DOORS].0,
+            rec,
+            "door",
+            format!("too many doors: at most {MAX_DOORS}"),
+        );
     }
     if b.jobs.len() > MAX_JOBS {
-        r.bad(b.jobs[MAX_JOBS].0, rec, "job", format!("too many jobs: at most {MAX_JOBS}"));
+        r.bad(
+            b.jobs[MAX_JOBS].0,
+            rec,
+            "job",
+            format!("too many jobs: at most {MAX_JOBS}"),
+        );
     }
     // Without what it copies, or with a unit refused (so units cannot be
     // counted), nothing more can be judged.
@@ -1168,7 +1311,15 @@ fn building(
         door_lines = vec![like_line; def.accesses.len()];
         job_lines = vec![like_line; def.jobs.len()];
     }
-    layout(r, rec, &def, &unit_lines, &door_lines, &job_lines, like_line);
+    layout(
+        r,
+        rec,
+        &def,
+        &unit_lines,
+        &door_lines,
+        &job_lines,
+        like_line,
+    );
     if r.diags.len() > n0 {
         return None;
     }
@@ -1226,14 +1377,22 @@ fn layout(
                 .any(|a| a.unit == i && (a.kind == AccessKind::Service) == svc)
         };
         if !own(false) {
-            r.bad(n, rec, "unit", format!("unit {} has no door: give it one", i + 1));
+            r.bad(
+                n,
+                rec,
+                "unit",
+                format!("unit {} has no door: give it one", i + 1),
+            );
         }
         if u.usage == UnitUse::Retail && !own(true) {
             r.bad(
                 n,
                 rec,
                 "unit",
-                format!("unit {} is a shop: it needs a service door for its deliveries", i + 1),
+                format!(
+                    "unit {} is a shop: it needs a service door for its deliveries",
+                    i + 1
+                ),
             );
         }
         if u.usage != UnitUse::Dwelling && !def.jobs.iter().any(|j| j.unit == i) {
@@ -1293,9 +1452,7 @@ fn layout(
         }
         match (u.usage, a.kind) {
             (UnitUse::Dwelling, AccessKind::Residential) => {}
-            (UnitUse::Dwelling, _) => {
-                r.bad(n, rec, "door", "a home's door is residential")
-            }
+            (UnitUse::Dwelling, _) => r.bad(n, rec, "door", "a home's door is residential"),
             (_, AccessKind::Residential) => r.bad(
                 n,
                 rec,
@@ -1533,7 +1690,12 @@ impl World {
         let standing = self
             .building_defs
             .iter()
-            .filter(|d| self.packs.list[i].defs.iter().any(|p| p.def.id == d.as_str()))
+            .filter(|d| {
+                self.packs.list[i]
+                    .defs
+                    .iter()
+                    .any(|p| p.def.id == d.as_str())
+            })
             .count();
         if standing > 0 {
             return Err(format!(

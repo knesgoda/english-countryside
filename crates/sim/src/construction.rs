@@ -771,7 +771,9 @@ impl World {
         front: PosMm,
         rot: u32,
     ) -> Result<String, String> {
-        let def = self.find_def(def_id).ok_or_else(|| format!("unknown building `{def_id}`"))?;
+        let def = self
+            .find_def(def_id)
+            .ok_or_else(|| format!("unknown building `{def_id}`"))?;
         let mut g = self.graph.clone();
         let (nodes, warnings) = self.plan_building(&mut g, &def, front, rot)?;
         self.graph = g;

@@ -17,13 +17,13 @@ use crate::tenure::HomeType;
 use crate::town::{build_town_with, Mix};
 use crate::world::{Command, World};
 use ec_sim_core::ids::*;
-use ec_sim_core::time::{at, fmt_clock, fmt_tick, TICKS_PER_DAY};
+use ec_sim_core::time::{at, day_of, fmt_clock, fmt_tick, TICKS_PER_DAY};
 use ec_sim_core::PosMm;
 use std::path::Path;
 
 pub const SEED: u64 = 0xEC43_0001;
 /// Homes the town is laid out for (the pack adds more).
-pub const TOWN_HOMES: usize = 24;
+pub const TOWN_HOMES: usize = 40;
 /// Days lived in before the bad packs come.
 pub const LIVED_DAYS: u64 = 7;
 
@@ -134,28 +134,219 @@ pub fn cases() -> Vec<Case> {
     );
     let flat = "\nbuilding custom.t.building.flat\nname Flat\nwidth 8 m\ndepth 8 m\nfrom 1900\nunit home floor=1 people=2 label=\"Flat\"\ndoor residential unit=1 x=0m y=0m floor=1 label=\"landing\"\n";
     vec![
-        c("a pack in a newer format", "unsupported version", "ecpack 2\npack custom.future\nversion 1\n".into(), 1, "pack", "ecpack"),
-        c("a file that is not a pack", "invalid definition", "pack custom.x\nversion 1\n".into(), 1, "pack", "ecpack"),
-        c("an unknown manifest field", "invalid definition", pack("custom.t", 1, &format!("colour red\n{}", hut("custom.t", "a"))), 7, "pack", "colour"),
-        c("a width in feet", "unsupported unit", pack("custom.t", 1, &hut("custom.t", "a").replace("width 6 m", "width 20 ft")), 10, "custom.t.building.a", "width"),
-        c("a shop opening with negative stock", "invalid definition", pack("custom.t", 1, &format!("{}stock -5\n", hut("custom.t", "a"))), 15, "custom.t.building.a", "stock"),
-        c("a home for nine", "invalid definition", pack("custom.t", 1, &hut("custom.t", "a").replace("people=2", "people=9")), 13, "custom.t.building.a", "unit people"),
+        c(
+            "a pack in a newer format",
+            "unsupported version",
+            "ecpack 2\npack custom.future\nversion 1\n".into(),
+            1,
+            "pack",
+            "ecpack",
+        ),
+        c(
+            "a file that is not a pack",
+            "invalid definition",
+            "pack custom.x\nversion 1\n".into(),
+            1,
+            "pack",
+            "ecpack",
+        ),
+        c(
+            "an unknown manifest field",
+            "invalid definition",
+            pack(
+                "custom.t",
+                1,
+                &format!("colour red\n{}", hut("custom.t", "a")),
+            ),
+            7,
+            "pack",
+            "colour",
+        ),
+        c(
+            "a width in feet",
+            "unsupported unit",
+            pack(
+                "custom.t",
+                1,
+                &hut("custom.t", "a").replace("width 6 m", "width 20 ft"),
+            ),
+            10,
+            "custom.t.building.a",
+            "width",
+        ),
+        c(
+            "a shop opening with negative stock",
+            "invalid definition",
+            pack(
+                "custom.t",
+                1,
+                &format!("{}stock -5\n", hut("custom.t", "a")),
+            ),
+            15,
+            "custom.t.building.a",
+            "stock",
+        ),
+        c(
+            "a home for nine",
+            "invalid definition",
+            pack(
+                "custom.t",
+                1,
+                &hut("custom.t", "a").replace("people=2", "people=9"),
+            ),
+            13,
+            "custom.t.building.a",
+            "unit people",
+        ),
         c("a pack over 64 KB", "oversized", big, 0, "pack", "size"),
-        c("a pack of 65 buildings", "oversized", pack("custom.many", 1, &too_many), 8 + 8 * packs::MAX_BUILDINGS, "custom.many", "building"),
-        c("the same id twice in one pack", "duplicate id", pack("custom.t", 1, &format!("{}{}", hut("custom.t", "a"), hut("custom.t", "a"))), 16, "custom.t.building.a", "id"),
-        c("the example pack again at the version in use", "duplicate id", example_v(2, FORGE_TEXT), 0, "", ""),
-        c("the example pack at an older version", "unsupported version", EXAMPLE.to_string(), 0, "", ""),
-        c("a building outside its pack's namespace", "invalid definition", pack("custom.t", 1, &hut("custom.other", "a")), 8, "custom.other.building.a", "id"),
-        c("a pack in the game's own namespace", "invalid definition", pack("ec.mine", 1, &hut("ec.mine", "a")), 2, "pack", "pack"),
-        c("a copy of a building that does not exist", "missing reference", pack("custom.t", 1, "\nbuilding custom.t.building.a\nlike ec.manor_house\nname Manor\n"), 9, "custom.t.building.a", "like"),
-        c("a copy of a pack building without requiring its pack", "missing reference", pack("custom.t", 1, &format!("\nbuilding custom.t.building.a\nlike {BAKERY}\nname Bakery two\n")), 9, "custom.t.building.a", "like"),
-        c("a pack that requires one not in use", "missing reference", pack("custom.t", 1, &format!("requires custom.inns 1\n{}", hut("custom.t", "a"))), 7, "custom.t", "requires"),
-        c("a pack that requires a newer version than in use", "unsupported version", pack("custom.t", 1, &format!("requires custom.almshouses 5\n{}", hut("custom.t", "a"))), 7, "custom.t", "requires"),
-        c("a door to a unit that is not there", "missing reference", pack("custom.t", 1, &hut("custom.t", "a").replace("unit=1 x=0m", "unit=2 x=0m")), 14, "custom.t.building.a", "door unit"),
-        c("an upper door with no stair below it", "missing reference", pack("custom.t", 1, flat), 14, "custom.t.building.flat", "door floor"),
-        c("a school, which packs cannot define", "invalid definition", pack("custom.t", 1, &hut("custom.t", "a").replace("unit home people=2", "unit school")), 13, "custom.t.building.a", "unit"),
-        c("a newer version that widens the standing almshouse row", "changes a standing building", row_wider, row_line, "", ""),
-        c("a newer version without the standing almshouse row", "drops a standing building", row_gone, 0, "", ""),
+        c(
+            "a pack of 65 buildings",
+            "oversized",
+            pack("custom.many", 1, &too_many),
+            8 + 8 * packs::MAX_BUILDINGS,
+            "custom.many",
+            "building",
+        ),
+        c(
+            "the same id twice in one pack",
+            "duplicate id",
+            pack(
+                "custom.t",
+                1,
+                &format!("{}{}", hut("custom.t", "a"), hut("custom.t", "a")),
+            ),
+            16,
+            "custom.t.building.a",
+            "id",
+        ),
+        c(
+            "the example pack again at the version in use",
+            "duplicate id",
+            example_v(2, FORGE_TEXT),
+            0,
+            "",
+            "",
+        ),
+        c(
+            "the example pack at an older version",
+            "unsupported version",
+            EXAMPLE.to_string(),
+            0,
+            "",
+            "",
+        ),
+        c(
+            "a building outside its pack's namespace",
+            "invalid definition",
+            pack("custom.t", 1, &hut("custom.other", "a")),
+            8,
+            "custom.other.building.a",
+            "id",
+        ),
+        c(
+            "a pack in the game's own namespace",
+            "invalid definition",
+            pack("ec.mine", 1, &hut("ec.mine", "a")),
+            2,
+            "pack",
+            "pack",
+        ),
+        c(
+            "a copy of a building that does not exist",
+            "missing reference",
+            pack(
+                "custom.t",
+                1,
+                "\nbuilding custom.t.building.a\nlike ec.manor_house\nname Manor\n",
+            ),
+            9,
+            "custom.t.building.a",
+            "like",
+        ),
+        c(
+            "a copy of a pack building without requiring its pack",
+            "missing reference",
+            pack(
+                "custom.t",
+                1,
+                &format!("\nbuilding custom.t.building.a\nlike {BAKERY}\nname Bakery two\n"),
+            ),
+            9,
+            "custom.t.building.a",
+            "like",
+        ),
+        c(
+            "a pack that requires one not in use",
+            "missing reference",
+            pack(
+                "custom.t",
+                1,
+                &format!("requires custom.inns 1\n{}", hut("custom.t", "a")),
+            ),
+            7,
+            "custom.t",
+            "requires",
+        ),
+        c(
+            "a pack that requires a newer version than in use",
+            "unsupported version",
+            pack(
+                "custom.t",
+                1,
+                &format!("requires custom.almshouses 5\n{}", hut("custom.t", "a")),
+            ),
+            7,
+            "custom.t",
+            "requires",
+        ),
+        c(
+            "a door to a unit that is not there",
+            "missing reference",
+            pack(
+                "custom.t",
+                1,
+                &hut("custom.t", "a").replace("unit=1 x=0m", "unit=2 x=0m"),
+            ),
+            14,
+            "custom.t.building.a",
+            "door unit",
+        ),
+        c(
+            "an upper door with no stair below it",
+            "missing reference",
+            pack("custom.t", 1, flat),
+            14,
+            "custom.t.building.flat",
+            "door floor",
+        ),
+        c(
+            "a school, which packs cannot define",
+            "invalid definition",
+            pack(
+                "custom.t",
+                1,
+                &hut("custom.t", "a").replace("unit home people=2", "unit school"),
+            ),
+            13,
+            "custom.t.building.a",
+            "unit",
+        ),
+        c(
+            "a newer version that widens the standing almshouse row",
+            "changes a standing building",
+            row_wider,
+            row_line,
+            "",
+            "",
+        ),
+        c(
+            "a newer version without the standing almshouse row",
+            "drops a standing building",
+            row_gone,
+            0,
+            "",
+            "",
+        ),
     ]
 }
 
@@ -217,9 +408,13 @@ fn check(checks: &mut Vec<Check>, name: &str, pass: bool, detail: String) {
 pub fn village() -> (World, Vec<String>) {
     let mut said = vec![];
     let (mut w, _) = build_town_with(SEED, TOWN_HOMES, Mix::Village, 10, |w| {
-        said.push(match w.submit(Command::UsePack { text: EXAMPLE.into() }) {
-            Ok(m) | Err(m) => m,
-        });
+        said.push(
+            match w.submit(Command::UsePack {
+                text: EXAMPLE.into(),
+            }) {
+                Ok(m) | Err(m) => m,
+            },
+        );
         for (def, x) in SITES {
             said.push(match w.submit(place(def, x)) {
                 Ok(m) | Err(m) => format!("{def}: {m}"),
@@ -277,15 +472,22 @@ pub fn run_in(dir: &Path) -> PacksReport {
             .collect();
         let lived = homes
             .iter()
-            .filter(|h| w.households.iter().any(|x| x.home == **h && !x.members.is_empty()))
+            .filter(|h| {
+                w.households
+                    .iter()
+                    .any(|x| x.home == **h && !x.members.is_empty())
+            })
             .count();
         let types: Vec<String> = homes
             .iter()
             .map(|h| format!("{:?}", w.home_type(*h)))
             .collect();
-        let price = w
-            .find_def(def)
-            .map(|d| (crate::works::building_price(&d), crate::works::building_levy(&d)));
+        let price = w.find_def(def).map(|d| {
+            (
+                crate::works::building_price(&d),
+                crate::works::building_levy(&d),
+            )
+        });
         let (style, materials) = w.style_of_def(def);
         rep.built.push(format!(
             "{} ({def}): {} unit(s), {} door(s); homes {} of {} lived in ({}); levy £{:.2}; looks like {style}, {materials}",
@@ -335,16 +537,6 @@ pub fn run_in(dir: &Path) -> PacksReport {
             s.sales_units
         ));
     }
-    for (def, _) in SITES {
-        if let Some(b) = standing(&w, def) {
-            rep.lived.extend(
-                w.record_lines(b)
-                    .into_iter()
-                    .take(2)
-                    .map(|l| format!("{}: {}", w.buildings[b.index()].name, l.trim())),
-            );
-        }
-    }
     check(
         &mut rep.checks,
         "The pack's buildings are built and lived in",
@@ -361,7 +553,8 @@ pub fn run_in(dir: &Path) -> PacksReport {
     let r2b = w.submit(place(FORGE, FORGE_X));
     let r2t = twin.submit(Command::UsePack { text: v2 });
     let r2bt = twin.submit(place(FORGE, FORGE_X));
-    rep.versions.push(format!("version 2 (adds a forge): {}", msg(&r2)));
+    rep.versions
+        .push(format!("version 2 (adds a forge): {}", msg(&r2)));
     rep.versions.push(format!("build the forge: {}", msg(&r2b)));
     let forge_ok = r2.is_ok() && r2b.is_ok() && r2t.is_ok() && r2bt.is_ok();
 
@@ -448,7 +641,10 @@ pub fn run_in(dir: &Path) -> PacksReport {
     for (what, r) in [
         ("drop custom.almshouses", &d1),
         ("use custom.sheds", &u),
-        ("use custom.more (requires custom.sheds, copies its shed)", &un),
+        (
+            "use custom.more (requires custom.sheds, copies its shed)",
+            &un,
+        ),
         ("drop custom.sheds", &d2),
         ("drop custom.more", &d3),
         ("drop custom.sheds again", &d4),
@@ -471,15 +667,12 @@ pub fn run_in(dir: &Path) -> PacksReport {
         &mut rep.checks,
         "A pack goes only when nothing stands from it or needs it",
         d1.is_err() && u.is_ok() && un.is_ok() && d2.is_err() && d3.is_ok() && d4.is_ok(),
-        format!(
-            "{}; {}",
-            msg(&d1),
-            msg(&d2)
-        ),
+        format!("{}; {}", msg(&d1), msg(&d2)),
     );
 
     // 6. The world goes on exactly as one that was never offered a bad pack.
-    let end = w.tick + TICKS_PER_DAY;
+    // On to noon the next day (the save below is made in daylight).
+    let end = at(day_of(w.tick) + 1, 12, 0);
     w.run_until(end);
     twin.run_until(end);
     check(
@@ -487,7 +680,7 @@ pub fn run_in(dir: &Path) -> PacksReport {
         "After the refusals the world runs on as if they never happened",
         w.hash_without(&["journal"]) == twin.hash_without(&["journal"]),
         format!(
-            "a day later the world and a twin offered none of the bad packs are identical (all but the journal), {}",
+            "the next day at noon the world and a twin offered none of the bad packs are identical (all but the journal), {}",
             fmt_tick(w.tick)
         ),
     );
@@ -566,7 +759,12 @@ pub fn run_in(dir: &Path) -> PacksReport {
         &mut rep,
         "which neither the game nor this save's content packs define",
     );
-    let damaged = damage_chunk(&save, "packs", "name%20Almshouse%20row", "name%20Almshouse%20rov");
+    let damaged = damage_chunk(
+        &save,
+        "packs",
+        "name%20Almshouse%20row",
+        "name%20Almshouse%20rov",
+    );
     write(
         "damaged_pack.ecsave",
         &damaged,
@@ -579,7 +777,11 @@ pub fn run_in(dir: &Path) -> PacksReport {
     let back = World::load_from_path(&good).is_ok_and(|l| l.state_hash() == w.state_hash());
     rep.saves.push(format!(
         "packs_village.ecsave (written after every refusal): {}",
-        if back { "loads to the same hash" } else { "DOES NOT LOAD" }
+        if back {
+            "loads to the same hash"
+        } else {
+            "DOES NOT LOAD"
+        }
     ));
     check(
         &mut rep.checks,
@@ -669,7 +871,7 @@ pub fn markdown(rep: &PacksReport, build: &str, wall: &str) -> String {
         "# Section 43: content packs and their checks\n\nBuild: {build}. Wall time: {wall}. Final hash {:016x}.\n\n",
         rep.hash
     );
-    md.push_str("T-13 (G2): \"rejects invalid definitions, duplicate IDs, missing references and unsupported versions without damaging the originating save.\" A village of 24 homes is laid out on a blank map; before newcomers arrive it uses the example pack (`packs/almshouses.ecpack`) and builds its almshouse row, bakery and stone cottage. After a week every kind of bad pack is offered to it. Run it: `cargo run --release -p ec_headless -- packs`. Check a pack: `cargo run --release -p ec_headless -- checkpack FILE.ecpack`.\n\n");
+    md.push_str("T-13 (G2): \"rejects invalid definitions, duplicate IDs, missing references and unsupported versions without damaging the originating save.\" A village of 40 homes (with a shop, a pub and a carrier's yard) is laid out on a blank map; before newcomers arrive it uses the example pack (`packs/almshouses.ecpack`) and builds its almshouse row, bakery and stone cottage. After a week every kind of bad pack is offered to it. Run it: `cargo run --release -p ec_headless -- packs`. Check a pack: `cargo run --release -p ec_headless -- checkpack FILE.ecpack`.\n\n");
     md.push_str(&format!(
         "## Checks: {} of {}\n\n",
         rep.checks.iter().filter(|c| c.pass).count(),
