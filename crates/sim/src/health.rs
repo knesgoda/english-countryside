@@ -233,11 +233,7 @@ impl World {
             .filter(|(t, _)| *t <= CATCHMENT)
             .collect();
         // A surgery shut by a flood (SYS-13) sees nobody until it is repaired.
-        if let Some((_, p)) = near
-            .iter()
-            .filter(|(_, p)| !self.shut_for_repairs(*p))
-            .min()
-        {
+        if let Some((_, p)) = near.iter().filter(|(_, p)| !self.shut_now(*p)).min() {
             return Ok(Practice::Surgery(*p));
         }
         let shut = near.iter().min().and_then(|(_, p)| self.shut_reason(*p));
@@ -381,7 +377,7 @@ impl World {
         let surgeries = self.kind_index()[PlaceKind::Surgery as usize].clone();
         for s in surgeries {
             // Shut for flood repairs (SYS-13): no surgery today.
-            if self.shut_for_repairs(s) {
+            if self.shut_now(s) {
                 continue;
             }
             self.surgery_list(s, day);

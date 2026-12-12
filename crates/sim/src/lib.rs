@@ -91,6 +91,8 @@ pub mod town;
 pub mod traffic;
 pub mod transport;
 pub mod turns;
+pub mod utilities;
+pub mod utilities_report;
 pub mod villages_report;
 pub mod visitors;
 pub mod visitors_report;

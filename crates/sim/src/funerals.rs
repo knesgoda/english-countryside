@@ -339,7 +339,7 @@ impl World {
         self.kind_index()[PlaceKind::Church as usize]
             .iter()
             .copied()
-            .filter(|c| reach[self.place(*c).node.index()] && !self.shut_for_repairs(*c))
+            .filter(|c| reach[self.place(*c).node.index()] && !self.shut_now(*c))
             .min_by_key(|c| (self.graph.node(self.place(*c).node).pos.dist_mm(at), *c))
     }
 

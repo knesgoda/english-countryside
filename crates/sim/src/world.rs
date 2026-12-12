@@ -225,6 +225,24 @@ pub enum Event {
     VisitorsDraw {
         at: u64,
     },
+    /// The night's draw of which mains break today (Section 45).
+    UtilityDraw {
+        day: u64,
+    },
+    /// Before families plan: schools without a supply shut for the day.
+    UtilityMorning {
+        day: u64,
+    },
+    /// A main or cable breaks.
+    UtilityBreak {
+        utility: crate::utilities::Utility,
+        edge: EdgeId,
+    },
+    /// A fault's next stage (if `step` is still its latest).
+    UtilityStep {
+        fault: u32,
+        step: u32,
+    },
     /// A visiting party's next step (if `step` is still its latest).
     VisitStep {
         visit: u32,
@@ -264,6 +282,10 @@ impl Event {
             Event::FireStart { .. } => "FireStart",
             Event::FireStep { .. } => "FireStep",
             Event::FireDraw { .. } => "FireDraw",
+            Event::UtilityDraw { .. } => "UtilityDraw",
+            Event::UtilityMorning { .. } => "UtilityMorning",
+            Event::UtilityBreak { .. } => "UtilityBreak",
+            Event::UtilityStep { .. } => "UtilityStep",
             Event::MedicalStart { .. } => "MedicalStart",
             Event::MedicalStep { .. } => "MedicalStep",
             Event::MedicalDraw { .. } => "MedicalDraw",
@@ -423,6 +445,24 @@ impl Persist for Event {
                 e.tag("visitors_draw");
                 e.u64(*at)
             }
+            Event::UtilityDraw { day } => {
+                e.tag("util_draw");
+                e.u64(*day)
+            }
+            Event::UtilityMorning { day } => {
+                e.tag("util_morning");
+                e.u64(*day)
+            }
+            Event::UtilityBreak { utility, edge } => {
+                e.tag("util_break");
+                e.put(utility);
+                e.put(edge)
+            }
+            Event::UtilityStep { fault, step } => {
+                e.tag("util_step");
+                e.u32(*fault);
+                e.u32(*step)
+            }
             Event::VisitStep { visit, step } => {
                 e.tag("visit_step");
                 e.u32(*visit);
@@ -568,6 +608,16 @@ impl Persist for Event {
             "road_open" => Event::RoadOpen { at: d.u64()? },
             "grain_collect" => Event::GrainCollect { at: d.u64()? },
             "visitors_draw" => Event::VisitorsDraw { at: d.u64()? },
+            "util_draw" => Event::UtilityDraw { day: d.u64()? },
+            "util_morning" => Event::UtilityMorning { day: d.u64()? },
+            "util_break" => Event::UtilityBreak {
+                utility: d.get()?,
+                edge: d.get()?,
+            },
+            "util_step" => Event::UtilityStep {
+                fault: d.u32()?,
+                step: d.u32()?,
+            },
             "visit_step" => Event::VisitStep {
                 visit: d.u32()?,
                 step: d.u64()?,
@@ -947,6 +997,16 @@ pub enum Command {
     SetVisitors {
         on: bool,
     },
+    /// Water, sewers, power, gas and broadband under the streets (T-22 G2,
+    /// SYS-07).
+    SetUtilities {
+        on: bool,
+    },
+    /// A water main bursts or a power cable fails on a street, now.
+    BreakMain {
+        utility: crate::utilities::Utility,
+        edge: EdgeId,
+    },
     /// Pin a person at full detail (T-16).
     Watch {
         resident: ResidentId,
@@ -1317,6 +1377,15 @@ impl Persist for Command {
                 e.tag("visitors");
                 e.bool(*on)
             }
+            Command::SetUtilities { on } => {
+                e.tag("utilities");
+                e.bool(*on)
+            }
+            Command::BreakMain { utility, edge } => {
+                e.tag("breakmain");
+                e.put(utility);
+                e.put(edge)
+            }
             Command::Watch { resident } => {
                 e.tag("watch");
                 e.put(resident)
@@ -1517,6 +1586,11 @@ impl Persist for Command {
             "gateways" => Command::SetGateways { on: d.bool()? },
             "shutroad" => Command::ShutCountyRoad { hours: d.u32()? },
             "visitors" => Command::SetVisitors { on: d.bool()? },
+            "utilities" => Command::SetUtilities { on: d.bool()? },
+            "breakmain" => Command::BreakMain {
+                utility: d.get()?,
+                edge: d.get()?,
+            },
             "watch" => Command::Watch { resident: d.get()? },
             "unwatch" => Command::Unwatch { resident: d.get()? },
             "usepack" => Command::UsePack { text: d.get()? },
@@ -1675,6 +1749,9 @@ pub struct World {
     /// Visitors from the towns (T-25 part 2). Off, with nothing recorded
     /// (no `visitors` chunk), until a world turns them on.
     pub visitors: crate::visitors::Visitors,
+    /// Water, sewers, power, gas and broadband (T-22 G2 part 1). Off, with
+    /// nothing recorded (no `utilities` chunk), until a world turns them on.
+    pub utilities: crate::utilities::Utilities,
     /// Who is watched at full detail (T-16). Nobody, with nothing recorded
     /// (no `fidelity` chunk), until someone is.
     pub fidelity: crate::fidelity::Fidelity,
@@ -1708,6 +1785,9 @@ pub struct World {
         BTreeMap<(NodeId, Vec<EdgeId>), Vec<ec_sim_logistics::walkers::Kerb>>,
     /// Transient index: place ids by kind. Cleared on every network change.
     pub(crate) places_by_kind: std::sync::OnceLock<std::sync::Arc<Vec<Vec<PlaceId>>>>,
+    /// Transient: the utility networks as built. Cleared on every network
+    /// change.
+    pub(crate) utility_net: std::sync::OnceLock<std::sync::Arc<crate::utilities::Network>>,
     /// Transient: pupils on each school's roll, kept in step with
     /// `Resident::school`; rebuilt from residents when absent.
     pub(crate) school_roll: Option<BTreeMap<PlaceId, u32>>,
@@ -1937,6 +2017,10 @@ impl World {
             Event::RoadOpen { at } => self.on_road_open(at),
             Event::GrainCollect { at } => self.on_grain_collect(at),
             Event::VisitorsDraw { at } => self.on_visitors_draw(at),
+            Event::UtilityDraw { day } => self.on_utility_draw(day),
+            Event::UtilityMorning { day } => self.on_utility_morning(day),
+            Event::UtilityBreak { utility, edge } => self.on_utility_break(utility, edge),
+            Event::UtilityStep { fault, step } => self.on_utility_step(fault, step),
             Event::VisitStep { visit, step } => self.on_visit_step(visit, step),
             Event::FireStart { place } => self.on_fire_start(place),
             Event::FireStep { fire, step } => self.on_fire_step(fire, step),
@@ -2185,6 +2269,8 @@ impl World {
             Command::SetGateways { on } => self.cmd_set_gateways(*on),
             Command::ShutCountyRoad { hours } => self.cmd_shut_county_road(*hours),
             Command::SetVisitors { on } => self.cmd_set_visitors(*on),
+            Command::SetUtilities { on } => self.cmd_set_utilities(*on),
+            Command::BreakMain { utility, edge } => self.cmd_break_main(*utility, *edge),
             Command::Watch { resident } => self.cmd_watch(*resident),
             Command::Unwatch { resident } => self.cmd_unwatch(*resident),
             Command::UsePack { text } => self.cmd_use_pack(text),
@@ -2302,6 +2388,7 @@ impl World {
             tenure: Default::default(),
             gateway: Default::default(),
             visitors: Default::default(),
+            utilities: Default::default(),
             fidelity: Default::default(),
             packs: Default::default(),
             trace: Vec::new(),
@@ -2313,6 +2400,7 @@ impl World {
             walk_kerb_cache: Default::default(),
             dog_index: Default::default(),
             places_by_kind: Default::default(),
+            utility_net: Default::default(),
             school_roll: None,
             jobs_at: Default::default(),
             bus_times: Default::default(),
@@ -2580,6 +2668,11 @@ pub fn command_label(c: &Command) -> String {
         Command::ShutCountyRoad { hours } => format!("the county road is shut for {hours} hours"),
         Command::SetVisitors { on: true } => "visitors come from the towns".into(),
         Command::SetVisitors { on: false } => "no visitors come from the towns".into(),
+        Command::SetUtilities { on: true } => "water, sewers, power, gas and broadband".into(),
+        Command::SetUtilities { on: false } => "no utilities".into(),
+        Command::BreakMain { utility, edge } => {
+            format!("a {} on {edge}", utility.fault_name())
+        }
         Command::Watch { resident } => format!("watch {resident}"),
         Command::Unwatch { resident } => format!("stop watching {resident}"),
         Command::UsePack { text } => format!(

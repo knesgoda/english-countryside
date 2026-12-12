@@ -188,9 +188,17 @@ impl World {
             || self.fire_repairs_at(place)
     }
 
+    /// Shut now: for flood repairs, or (utilities on) without power or
+    /// water.
+    pub fn shut_now(&self, place: PlaceId) -> bool {
+        self.shut_for_repairs(place) || self.utility_shut(place)
+    }
+
     /// Why `place` is shut, for whoever is turned away.
     pub fn shut_reason(&self, place: PlaceId) -> Option<String> {
-        let i = self.damage.open_at(place)?;
+        let Some(i) = self.damage.open_at(place) else {
+            return self.utility_shut_reason(place);
+        };
         let w = &self.damage.wet[i];
         Some(match w.until {
             None => format!("{} has flood water in it", self.place(place).name),
@@ -261,7 +269,7 @@ impl World {
     }
 
     /// The household living at `place`.
-    pub(crate) fn household_at(&self, place: PlaceId) -> Option<HouseholdId> {
+    pub fn household_at(&self, place: PlaceId) -> Option<HouseholdId> {
         self.households
             .iter()
             .enumerate()
