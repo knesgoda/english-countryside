@@ -8,7 +8,7 @@ village, an hourly train from the towns that calls at both, and villagers who wa
 wait in the order they came, board while there is room, pay their fare and ride. Cancelled and full
 trains leave people on the platform, and each of them decides again from where they stand.
 
-Status: in review (PR #38; 3 Codex findings fixed: a section of line ending exactly where a road
+Status: merged as PR #38 (5000e77) after 3 Codex findings fixed (a section of line ending exactly where a road
 bends, or a road ending exactly where the line bends, is a level crossing too; someone who can pay
 the bus fare but not the train's goes by bus; people a full train leaves behind in the towns decide
 again at once). Evidence: `evidence/sys10_rail/rail_report.md` (16 of 16),

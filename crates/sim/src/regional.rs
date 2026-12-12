@@ -437,19 +437,33 @@ impl World {
     }
 
     /// The regional economy: someone setting off home from the towns by
-    /// car, with the household's shopping still to get (the village shop
-    /// had none, or nobody went), stops at a supermarket there first. True
-    /// if they bought anything (they leave `TOWNS_SHOP_TIME` later).
+    /// car, bus or train, with the household's shopping still to get (the
+    /// village shop had none, or nobody went), stops at a supermarket there
+    /// first. True if they bought anything (they leave `TOWNS_SHOP_TIME`
+    /// later). T-19: commuters by bus, home after the village shop shut,
+    /// had otherwise no way to buy food on a working day.
     pub(crate) fn towns_shop(&mut self, rid: ResidentId, here: PlaceId) -> bool {
         let h = self.resident(rid).household;
         let list = self.households[h.index()].shop_list;
-        if list <= 0
-            || !self
-                .transport
-                .cars_of(h)
-                .any(|v| v.state == VehicleState::Parked(here))
-        {
+        let by_car = self
+            .transport
+            .cars_of(h)
+            .any(|v| v.state == VehicleState::Parked(here));
+        if list <= 0 || !(by_car || self.rides_bus(rid)) {
             return false;
+        }
+        if !by_car {
+            // Only if a bus or train still gets them home today afterwards
+            // (from the towns a trip's start is when they are ready to go,
+            // so its arrival says which service it is).
+            let home = self.households[h.index()].home;
+            let after = self.tick + TOWNS_SHOP_TIME;
+            if self
+                .transit_trip(here, home, after)
+                .is_none_or(|x| x.1 / TICKS_PER_DAY != self.tick / TICKS_PER_DAY)
+            {
+                return false;
+            }
         }
         let cash = self.households[h.index()].cash_p;
         let qty = list.min(cash / TOWNS_PRICE_P);

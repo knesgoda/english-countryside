@@ -198,11 +198,14 @@ impl Tl {
 #[derive(Clone, Debug)]
 enum Duty {
     /// Walk the children from their home to school, arriving at `arr`.
+    /// A relative from another home comes to `from` first, by `come_by`
+    /// when the last adult there leaves for work before then.
     Drop {
         kids: Vec<ResidentId>,
         from: PlaceId,
         school: PlaceId,
         arr: Tick,
+        come_by: Option<Tick>,
     },
     /// Collect the children at school at `at`, then take them to `to`.
     Collect {
@@ -534,8 +537,21 @@ impl World {
                 self.fold_wellbeing(*m, has_shop, has_school || !kids, cash);
             }
         }
-        // Meals: one unit per person per day from the pantry.
-        let need = members.len() as i64;
+        // Meals: one unit per person per day from the pantry. Anyone in
+        // hospital in the towns is fed there (T-19: a man in hospital for a
+        // week was counted hungry at home every day).
+        let in_hospital = |m: &ResidentId| {
+            matches!(
+                self.resident(*m).state,
+                ResState::Patient { .. } | ResState::Care { .. }
+            )
+        };
+        let eaters: Vec<ResidentId> = members
+            .iter()
+            .copied()
+            .filter(|m| !in_hospital(m))
+            .collect();
+        let need = eaters.len() as i64;
         let pantry = self.households[h.index()].pantry_units;
         let eat = need.min(pantry);
         if eat > 0 {
@@ -550,7 +566,7 @@ impl World {
             );
         }
         if eat < need {
-            for m in &members {
+            for m in &eaters {
                 let r = &mut self.residents[m.index()];
                 r.today.went_hungry = true;
             }
@@ -1099,12 +1115,25 @@ impl World {
                             }
                         }
                     }
+                    // A relative who comes round must be there before the
+                    // last adult at home leaves for work (T-19: a lone
+                    // parent on the carrier's 06:30 shift waited with her
+                    // daughter for the grandfather due at 08:15, gave up
+                    // work and left the village's shops without deliveries).
+                    let mut come_by = None;
                     if choice.is_none() {
                         if let Some(rel) =
                             helpers(&at_home, &busy, &[home, school]).first().copied()
                         {
                             busy.push(rel);
                             choice = Some((rel, tod(GATE_DROP), false));
+                            come_by = home_adults
+                                .iter()
+                                .filter_map(|a| {
+                                    let w = work.get(a)?;
+                                    self.leave_by(home, w.0, home, rider(a), w.1)
+                                })
+                                .max();
                         }
                     }
                     if choice.is_none() {
@@ -1124,6 +1153,7 @@ impl World {
                                 from: home,
                                 school,
                                 arr,
+                                come_by,
                             });
                             if late {
                                 trouble.push(a);
@@ -1589,17 +1619,14 @@ impl World {
                     from,
                     school,
                     arr,
+                    come_by,
                 } = d
                 {
                     if *from != tl.at {
                         let est = self.walk_est(*from, *school);
-                        tl.arrive_by(
-                            self,
-                            *from,
-                            Purpose::Visit,
-                            arr.saturating_sub(est + 5 * MIN),
-                            with(&[]),
-                        );
+                        let by = arr.saturating_sub(est + 5 * MIN);
+                        let by = come_by.map_or(by, |c| by.min(c.saturating_sub(15 * MIN)));
+                        tl.arrive_by(self, *from, Purpose::Visit, by, with(&[]));
                     }
                     tl.arrive_by(self, *school, Purpose::Escort, *arr, with(kids));
                     let late_start = job.is_some_and(|w| w.1 > tl.t + 2 * HOUR);
@@ -1682,10 +1709,17 @@ impl World {
                 }
                 // Before a late shift, the shopping is done in the morning
                 // (not in the frozen G0 fixture, which keeps its routines).
+                // Children fetched on the way home are no reason to wait
+                // when every shop will have shut by then (T-19: a parent
+                // on the pub's late shift never shopped at all).
+                let shut_by_fetch = fetch.is_some()
+                    && self
+                        .nearest_of(PlaceKind::Shop, r.home, reach, Some(we + 10 * MIN), m)
+                        .is_none();
                 if shop
                     && self.finance.enabled
                     && !shopped
-                    && fetch.is_none()
+                    && (fetch.is_none() || shut_by_fetch)
                     && ws >= tod(11 * HOUR)
                     && tl.t < tod(10 * HOUR)
                 {

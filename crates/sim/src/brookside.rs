@@ -111,7 +111,13 @@ pub fn village() -> Brookside {
 /// Brookside, with or without its brook (the same village otherwise: for
 /// showing that with flood harm off the brook changes nobody's day).
 pub fn village_with(brook: bool) -> Brookside {
-    let mut w = World::blank(BROOKSIDE_SEED);
+    village_seeded(brook, BROOKSIDE_SEED)
+}
+
+/// The same village grown from another seed: the same streets and
+/// buildings, different newcomers (T-19's multi-seed runs).
+pub fn village_seeded(brook: bool, seed: u64) -> Brookside {
+    let mut w = World::blank(seed);
     let mut rejected = Vec::new();
     // No house in the brook's valley (a building's front within 46 m of
     // it: the valley is 34 m either side, a house up to 12 m wide).

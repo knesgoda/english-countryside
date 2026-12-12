@@ -1,8 +1,25 @@
 # Status
 
-## Section 35: a branch line and commuter trains between two villages (SYS-10 rail; T-06): in review
+## Section 36: simulation QA (T-19; SYS-09, SYS-12, SYS-14, SYS-25; O-11): in review
 
-PR #38; 3 Codex findings fixed (a section of line and a road touching end to end is a level crossing;
+Design, sources, results and findings: `docs/sections/t19_simulation_qa.md`.
+
+1. `ec_headless t19` (26 of 26) runs a blank map to its first local purchase, including three
+   blocked cases with reasons; the managed hamlet's second year with every system on, winter and a
+   two-day burst main cutting its road to the region, beside a twin without it; and four other
+   Brooksides over ten villager years, checked against calibrated ranges (life table deaths,
+   England's fertility 2016-2024, ONS unemployment, UK hunger, Defra wheat, the parish's ordinary
+   books).
+2. Recovery (O-11): the first crate 34 minutes after reopening, the shelves back to 90% of the
+   twin's in 27 hours, work in the towns back the first morning, no hunger from a day after.
+3. Five fixes found by the runs: a late-shift parent shops before every shop shuts; bus and train
+   commuters buy food in the towns; a relative who helps with the school run comes before the last
+   parent leaves for work; people in hospital are fed there; an adult who lives in a home can mind a
+   child visiting it. Six new tests.
+
+## Section 35: a branch line and commuter trains between two villages (SYS-10 rail; T-06): merged
+
+Merged as PR #38 (5000e77) after 3 Codex findings fixed (a section of line and a road touching end to end is a level crossing;
 the bus when someone can pay its fare and not the train's; people a full train leaves behind in the
 towns decide again at once). Design, sources, results and limits: `docs/sections/sys10_rail.md`.
 
