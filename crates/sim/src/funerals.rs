@@ -588,10 +588,23 @@ impl World {
             if day_of(f.slot) != day {
                 continue;
             }
-            let towns = self.is_region(f.place);
             for m in &f.mourners {
-                // To the towns only with a way there (a car or the bus).
-                if people.contains(m) && !self.is_gone(*m) && (!towns || self.towns_reachable(*m)) {
+                if people.contains(m) && self.could_go(f, *m) {
+                    v.push((*m, f.place, f.slot, true));
+                }
+            }
+        }
+        // A funeral under way: those there stay to the end when their day
+        // is re-planned (a missed bus, a flood) part way through.
+        for f in &self.funerals.done {
+            let FuneralState::Held { came, .. } = &f.state else {
+                continue;
+            };
+            if day_of(f.slot) != day || self.held_end(f).is_none_or(|end| end <= self.tick) {
+                continue;
+            }
+            for m in came {
+                if people.contains(m) && !self.is_gone(*m) {
                     v.push((*m, f.place, f.slot, true));
                 }
             }
@@ -599,18 +612,50 @@ impl World {
         v
     }
 
+    /// Whether `who` can go to funeral `f`: still here, and to the towns
+    /// only with a way there (a car or the bus).
+    fn could_go(&self, f: &Funeral, who: ResidentId) -> bool {
+        !self.is_gone(who) && (!self.is_region(f.place) || self.towns_reachable(who))
+    }
+
+    /// When a held funeral ends: the service, and the committal at a burial
+    /// in the churchyard or anything in the towns.
+    fn held_end(&self, f: &Funeral) -> Option<Tick> {
+        let FuneralState::Held { tick, .. } = &f.state else {
+            return None;
+        };
+        let committal = self.is_region(f.place) || matches!(f.rest, Some(Rest::Churchyard { .. }));
+        Some(tick + f.length(committal))
+    }
+
+    /// Whether `who` keeps the rest of `day` off work for a funeral held
+    /// earlier that day: the family who took the day off for it, when
+    /// their day is re-planned after the service.
+    pub(crate) fn funeral_day_off(&self, who: ResidentId, day: u64) -> bool {
+        self.funerals.done.iter().any(|f| {
+            day_of(f.slot) == day
+                && matches!(f.state, FuneralState::Held { .. })
+                && f.mourners.contains(&who)
+                && self.could_go(f, who)
+        })
+    }
+
     /// The funeral `who` is going to at `place`, starting at `slot`, and
     /// when they leave: the service, and the committal with a burial in the
     /// churchyard or anything in the towns.
     pub(crate) fn funeral_for(&self, who: ResidentId, place: PlaceId, slot: Tick) -> Option<Tick> {
-        let f = self
-            .funerals
-            .open
+        let is = |f: &&Funeral| f.place == place && f.slot == slot && f.mourners.contains(&who);
+        if let Some(f) = self.funerals.open.iter().find(is) {
+            let committal =
+                self.is_region(place) || (f.burial && self.churchyard_room(place, f.who).is_some());
+            return Some(slot + f.length(committal));
+        }
+        // Already under way: its rest is settled.
+        self.funerals
+            .done
             .iter()
-            .find(|f| f.place == place && f.slot == slot && f.mourners.contains(&who))?;
-        let committal =
-            self.is_region(place) || (f.burial && self.churchyard_room(place, f.who).is_some());
-        Some(slot + f.length(committal))
+            .find(is)
+            .and_then(|f| self.held_end(f))
     }
 
     /// What a booked visit is for `who`: a funeral, or a GP appointment

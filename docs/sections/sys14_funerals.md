@@ -10,7 +10,7 @@ GP-070.
 Status: in review. Evidence: `evidence/sys14_funerals/funerals_report.md` (12 of 12) and
 `evidence/sys14_funerals_church.png` (the church panel ten minutes into a funeral). The report run
 also writes `funerals_service.ecsave` (5 MB, not kept in the repository). Tests:
-`crates/sim/tests/funerals.rs` (5). Run it: `cargo run --release -p ec_headless -- funerals`.
+`crates/sim/tests/funerals.rs` (6). Run it: `cargo run --release -p ec_headless -- funerals`.
 
 ## Design
 
@@ -30,7 +30,9 @@ village turns it on.
    work, teenagers miss school, and each makes the journey there and back like any other trip
    (walking, driving, or the bus to the towns). Those going to the towns need a way there: a car
    to hand or a bus stop near home; anyone without one is told why and stays home. Who was there
-   is counted when the service starts, and everyone who was not has a reason.
+   is counted when the service starts, and everyone who was not has a reason. A family whose day
+   is re-planned part way through (a missed bus, a flood) stay to the end of the service and keep
+   the rest of the day off.
 4. **Burial or cremation.** One in five is buried and four in five are cremated in the towns after
    the service. A burial is in the churchyard of the church that held the service if there is
    room. A partner who already lies there alone is joined in the same grave. Otherwise the burial

@@ -235,3 +235,71 @@ fn off_by_default_and_the_diocese_builds_the_church() {
     assert_eq!(ec_sim::works::building_levy(&def), 0);
     let _ = TICKS_PER_DAY;
 }
+
+/// A household re-planned during the service (a missed bus, a flood) keeps
+/// the funeral: the family stay to the end and keep the day off.
+#[test]
+fn a_replan_during_the_service_keeps_the_family_there() {
+    let mut w = world(true);
+    let church = church_of(&w);
+    // Someone at home in a household of grown-ups with a worker besides
+    // them (a parent left alone with small children gives up work).
+    let who = w
+        .residents
+        .iter()
+        .filter(|r| is_adult(r.age) && matches!(r.state, ResState::At(p) if p == r.home))
+        .find(|r| {
+            let mem = &w.households[r.household.index()].members;
+            mem.iter().all(|m| is_adult(w.resident(*m).age))
+                && mem
+                    .iter()
+                    .any(|m| *m != r.id && w.resident(*m).job.is_some())
+        })
+        .map(|r| r.id)
+        .unwrap();
+    assert!(w.pass_away(who, "test"));
+    let f = w.funerals.open[0].clone();
+    w.run_until(f.slot + 10 * 60);
+    let here: Vec<_> = f
+        .mourners
+        .iter()
+        .copied()
+        .filter(|m| matches!(w.resident(*m).state, ResState::At(p) if p == church))
+        .collect();
+    assert!(!here.is_empty());
+    let h = w.resident(here[0]).household;
+    w.schedule(w.tick, ec_sim::world::Event::Replan { household: h });
+    let end = match &w.funerals.done[0].state {
+        FuneralState::Held { .. } => f.slot + 40 * 60,
+        s => panic!("{s:?}"),
+    };
+    while w.tick < end - 60 {
+        w.run_until(w.tick + 60);
+        for m in &here {
+            assert!(
+                matches!(w.resident(*m).state, ResState::At(p) if p == church),
+                "{} left the church at {} ({})",
+                w.resident(*m).name,
+                w.tick,
+                w.resident(*m).last_note
+            );
+        }
+    }
+    // Re-planned again once home, they still keep the day off: nobody
+    // goes on to work that day (someone there has a job today).
+    assert!(here.iter().any(|m| w.resident(*m).job.is_some()));
+    while !matches!(w.resident(here[0]).state, ResState::At(p) if p == w.resident(here[0]).home) {
+        w.run_until(w.tick + 60);
+    }
+    w.schedule(w.tick, ec_sim::world::Event::Replan { household: h });
+    let day = f.slot / TICKS_PER_DAY;
+    while w.tick < (day + 1) * TICKS_PER_DAY {
+        w.run_until(w.tick + 600);
+        for m in &here {
+            let r = w.resident(*m);
+            if let (ResState::At(p), Some(j)) = (&r.state, r.job) {
+                assert_ne!(*p, w.jobs[j.index()].place, "{} went to work", r.name);
+            }
+        }
+    }
+}

@@ -829,6 +829,16 @@ impl World {
                 }
             }
         }
+        // The family keep the rest of a funeral day off (heritage), when
+        // the day is re-planned after the service.
+        for m in &members {
+            if work.contains_key(m) && self.funeral_day_off(*m, day) {
+                let d = duties.entry(*m).or_default();
+                if !d.iter().any(|x| matches!(x, Duty::DayOff)) {
+                    d.push(Duty::DayOff);
+                }
+            }
+        }
         let reach_of: BTreeMap<HouseholdId, Reach> = group
             .iter()
             .map(|h| {
