@@ -1,8 +1,8 @@
 # Status
 
-## Section 28: building history and condition (heritage part 3; SYS-14 part 1): in review
+## Section 28: building history and condition (heritage part 3; SYS-14 part 1): merged
 
-Branch `heritage/condition`. Design, sources, results and limits: `docs/sections/sys14_condition.md`.
+Merged as PR #31 (12a9832) after 1 Codex finding fixed (a flood in a two-home building renewed the shared kitchen and wiring twice; now once per building per flood). Design, sources, results and limits: `docs/sections/sys14_condition.md`.
 
 1. Every building has a record from the day it goes up: when and by whom, its style (a look, not a
    claim to age), its parts (walls, roof, windows and doors, boiler, wiring, kitchen, bathroom),

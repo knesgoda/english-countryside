@@ -8,9 +8,9 @@ condition, fabric, event/repair/adaptation history". Condition runs in the weekl
 G2 lists heritage among the systems it integrates; T-19 runs SYS-14 through a managed hamlet's year.
 Restoration of ruins and visitors (T-10) is G4, and part 2 of this system.
 
-Status: in review. Evidence: `evidence/sys14_condition/condition_report.md` (17 of 17) and
+Status: merged (PR #31, 12a9832). Evidence: `evidence/sys14_condition/condition_report.md` (17 of 17) and
 `evidence/sys14_condition_damp_cottage_panel.png` (a cottage after four years of no parish repairs:
-roof, windows and boiler failing, damp and cold). Tests: `crates/sim/tests/condition.rs` (9). Run
+roof, windows and boiler failing, damp and cold). Tests: `crates/sim/tests/condition.rs` (10). Run
 it: `cargo run --release -p ec_headless -- condition`.
 
 ## Design
