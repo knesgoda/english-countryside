@@ -1,6 +1,6 @@
 # Section 30: ice and snow on the roads (t09-winter-roads v1)
 
-Build: ec_headless 0.1.0 (964923a, release, linux x86_64). Wall time: 476.67ms.
+Build: ec_headless 0.1.0 (1b0c2b2, release, linux x86_64). Wall time: 505.06ms.
 
 SYS-13 part 5, T-09 part 7: "weather-dependent trips ... snow effects". The roads and pavements ice over and fill with snow with the weather; people walk and drive more slowly on them and brake with less grip; deep snow closes the roads; a parish gritting route keeps its roads off the ice, at a price. Run it: `cargo run --release -p ec_headless -- winter`.
 
