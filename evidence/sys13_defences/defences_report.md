@@ -1,6 +1,6 @@
 # Section 29: flood defences (t09-flood-defences v1)
 
-Build: ec_headless 0.1.0 (37a6c03, release, linux x86_64). Wall time: 421.74ms.
+Build: ec_headless 0.1.0 (cc28b37, release, linux x86_64). Wall time: 422.27ms.
 
 SYS-13 part 4, T-09 part 6: "manage or mitigate with drainage and flood defenses". Flood walls and banks drawn on the ground hold a brook back to their top (or to the ground at an open end, where the water goes round); flood guards keep shallow water out of a ground floor. Run it: `cargo run --release -p ec_headless -- defences`.
 
