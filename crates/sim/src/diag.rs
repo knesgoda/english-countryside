@@ -320,6 +320,7 @@ impl World {
                 .map(|b| b.cash_p)
                 .sum::<i64>()
             + self.finance.parish.cash_p
+            + self.region.councils.iter().map(|c| c.cash_p).sum::<i64>()
     }
 
     /// Returns every violated invariant (empty = healthy).
@@ -466,6 +467,13 @@ impl World {
         if bal.get(&Account::Parish).copied().unwrap_or(0) != self.finance.parish.cash_p {
             v.push("parish account disagrees with ledger".into());
         }
+        for (i, c) in self.region.councils.iter().enumerate() {
+            let a = Account::Council(i as u16 + 1);
+            if bal.get(&a).copied().unwrap_or(0) != c.cash_p {
+                v.push(format!("{} account disagrees with ledger", c.name));
+            }
+        }
+        v.extend(self.region_violations());
         for s in &self.shops {
             if bal.get(&Account::ShopTill(s.id)).copied().unwrap_or(0) != s.till_p {
                 v.push(format!("{} till disagrees with ledger", s.id));
