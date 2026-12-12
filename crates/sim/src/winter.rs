@@ -782,6 +782,17 @@ impl World {
     /// Close and open roads by the snow now; those on their way turn round
     /// or go another way, as for flood water.
     fn winter_closures(&mut self) {
+        if self.winter_update_closed() {
+            self.water_trips();
+            self.network_changed();
+        }
+    }
+
+    /// Bring the snow's closures up to date with the network and the
+    /// surface (after a weather step, and after any change to the network,
+    /// so a road built or split in deep snow is closed with the rest).
+    /// True if any changed.
+    pub(crate) fn winter_update_closed(&mut self) -> bool {
         let now = self.snow_closed_now();
         let t = self.tick;
         let snow = self.weather.snow_um;
@@ -789,7 +800,7 @@ impl World {
             c.deepest_um = c.deepest_um.max(snow);
         }
         if now == self.winter.closed {
-            return;
+            return false;
         }
         let old = std::mem::take(&mut self.winter.closed);
         for e in &old {
@@ -824,8 +835,7 @@ impl World {
         }
         self.winter.closed = now;
         self.refresh_closed_ways();
-        self.water_trips();
-        self.network_changed();
+        true
     }
 
     /// The network's closed ways: flood water and deep snow together.

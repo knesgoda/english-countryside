@@ -283,3 +283,64 @@ fn turning_winter_roads_off_clears_the_closures() {
     assert_eq!(w.winter.surface, Surface::Dry);
     assert!(w.check_invariants().is_empty());
 }
+
+#[test]
+fn a_road_built_in_deep_snow_is_closed_with_the_rest() {
+    let mut w = World::blank(7);
+    w.submit(Command::SetWinterRoads { on: true }).unwrap();
+    w.submit(Command::HoldRoads {
+        surface: Some(Surface::Deep),
+    })
+    .unwrap();
+    w.submit(Command::BuildRoad {
+        a: ec_sim_core::PosMm::new(0, 0, 0),
+        b: ec_sim_core::PosMm::new(100_000, 0, 0),
+        kind: EdgeKind::Street,
+        bend: None,
+        raised: false,
+    })
+    .unwrap();
+    let street = w
+        .graph
+        .edges
+        .iter()
+        .find(|e| !e.removed && e.kind == EdgeKind::Street && e.road.is_some())
+        .map(|e| e.id)
+        .unwrap();
+    assert_eq!(w.edge_surface(street), Surface::Deep);
+    assert!(
+        w.graph.flooded_for(street, ec_sim::geo::Mode::Car),
+        "closed to traffic as soon as it is built"
+    );
+    assert!(
+        w.check_invariants().is_empty(),
+        "{:?}",
+        w.check_invariants()
+    );
+    // Splitting it with a side road keeps both halves closed.
+    w.submit(Command::BuildRoad {
+        a: ec_sim_core::PosMm::new(50_000, 0, 0),
+        b: ec_sim_core::PosMm::new(50_000, 60_000, 0),
+        kind: EdgeKind::Street,
+        bend: None,
+        raised: false,
+    })
+    .unwrap();
+    for e in w
+        .graph
+        .edges
+        .iter()
+        .filter(|e| !e.removed && e.road.is_some())
+    {
+        assert!(
+            w.graph.flooded_for(e.id, ec_sim::geo::Mode::Car),
+            "{}",
+            e.label
+        );
+    }
+    assert!(
+        w.check_invariants().is_empty(),
+        "{:?}",
+        w.check_invariants()
+    );
+}
