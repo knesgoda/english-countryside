@@ -74,6 +74,7 @@ pub fn kind(w: &World, r: ResidentId) -> &'static str {
         }
         ResState::Riding { .. } => "on the bus",
         ResState::Train { .. } => "on the train",
+        ResState::Line { .. } => "on the metro or a tram",
         ResState::WithCart { .. } => "with a handcart",
         ResState::Care { .. } | ResState::Patient { .. } => "in care",
         ResState::Crew { .. } => "with the fire engine",

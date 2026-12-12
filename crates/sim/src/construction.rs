@@ -749,6 +749,23 @@ impl World {
             }
             nodes.push(n);
         }
+        // An underground station (Section 46): its platform lies below the
+        // entrance, reached by the escalators and passages, timed.
+        if def.id == crate::lines::METRO_DEF && nodes.len() == 2 {
+            let top = g.node(nodes[1]).pos;
+            let plat = g.add_node(
+                PosMm::new(top.x, top.y, top.z - crate::lines::METRO_DEPTH_MM),
+                "platform",
+            );
+            g.add_timed_edge(
+                nodes[1],
+                plat,
+                EdgeKind::Stair,
+                &format!("{} escalators", def.name),
+                crate::lines::access_walk_mm(),
+            );
+            nodes[0] = plat;
+        }
         Ok((nodes, warnings))
     }
 

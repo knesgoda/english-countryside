@@ -234,6 +234,9 @@ fn chunks(w: &World) -> Vec<(&'static str, String)> {
     if crate::utilities::wanted(w) {
         out.push(("utilities", crate::utilities::save_chunk(w)));
     }
+    if crate::lines::wanted(w) {
+        out.push(("lines", crate::lines::save_chunk(w)));
+    }
     if crate::fidelity::wanted(w) {
         out.push(("fidelity", crate::fidelity::save_chunk(w)));
     }
@@ -541,6 +544,10 @@ impl World {
             Some(body) => crate::utilities::load_chunk(body)?,
             None => Default::default(),
         };
+        let lines = match bodies.get("lines") {
+            Some(body) => crate::lines::load_chunk(body)?,
+            None => Default::default(),
+        };
         let fidelity = match bodies.get("fidelity") {
             Some(body) => crate::fidelity::load_chunk(body)?,
             None => Default::default(),
@@ -617,6 +624,7 @@ impl World {
             gateway,
             visitors,
             utilities,
+            lines,
             fidelity,
             packs,
             trace: Vec::new(),
@@ -633,6 +641,7 @@ impl World {
             jobs_at: Default::default(),
             bus_times: Default::default(),
             rail_times: Default::default(),
+            lines_cache: Default::default(),
             profile: None,
             incident_of_pair: None,
         };

@@ -969,6 +969,7 @@ impl World {
     pub(crate) fn leave_queue(&mut self, rid: ResidentId) {
         self.leave_bus_queue(rid);
         self.leave_rail_queue(rid);
+        self.leave_line_queue(rid);
     }
 
     /// `rid` stops waiting for a bus.

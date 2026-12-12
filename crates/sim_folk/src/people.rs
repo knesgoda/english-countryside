@@ -330,6 +330,14 @@ pub enum ResState {
         since: Tick,
         purpose: Purpose,
     },
+    /// On a metro train or a tram (T-22 G2 transit, Section 46), getting
+    /// off at `to` (a stop on its line). Where they are is where it is.
+    Line {
+        run: u32,
+        to: PlaceId,
+        since: Tick,
+        purpose: Purpose,
+    },
 }
 
 // Written out so the common checks (`state == ResState::At(p)`, `Gone`)
@@ -370,6 +378,20 @@ impl PartialEq for ResState {
                     purpose: p,
                 },
                 ResState::Train {
+                    run: b,
+                    to: u,
+                    since: v,
+                    purpose: q,
+                },
+            ) => a == b && t == u && s == v && p == q,
+            (
+                ResState::Line {
+                    run: a,
+                    to: t,
+                    since: s,
+                    purpose: p,
+                },
+                ResState::Line {
                     run: b,
                     to: u,
                     since: v,
@@ -460,6 +482,18 @@ impl Persist for ResState {
                 e.u64(*since);
                 e.put(purpose)
             }
+            ResState::Line {
+                run,
+                to,
+                since,
+                purpose,
+            } => {
+                e.tag("line");
+                e.u32(*run);
+                e.put(to);
+                e.u64(*since);
+                e.put(purpose)
+            }
         }
     }
     fn load(d: &mut Dec) -> Result<Self, DecodeError> {
@@ -482,6 +516,12 @@ impl Persist for ResState {
             "crew" => ResState::Crew { unit: d.get()? },
             "patient" => ResState::Patient { call: d.u32()? },
             "train" => ResState::Train {
+                run: d.u32()?,
+                to: d.get()?,
+                since: d.u64()?,
+                purpose: d.get()?,
+            },
+            "line" => ResState::Line {
                 run: d.u32()?,
                 to: d.get()?,
                 since: d.u64()?,

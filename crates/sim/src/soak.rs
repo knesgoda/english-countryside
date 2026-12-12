@@ -505,6 +505,7 @@ pub fn state_label(w: &World, s: &ResState) -> String {
         ResState::WithCart { .. } => "with the handcart".into(),
         ResState::Riding { to, .. } => format!("on the bus to {}", w.place(*to).name),
         ResState::Train { to, .. } => format!("on the train to {}", w.place(*to).name),
+        ResState::Line { to, .. } => format!("on the metro or a tram to {}", w.place(*to).name),
         ResState::Care { .. } => "in an ambulance or hospital".into(),
         ResState::Crew { .. } => "out with the fire engine".into(),
         ResState::Patient { .. } => "in the ambulance service's care".into(),

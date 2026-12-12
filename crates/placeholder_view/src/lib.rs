@@ -466,7 +466,14 @@ pub fn frame(w: &World, alpha: f32) -> VisualFrame {
                 ResState::At(p) if w.is_region(p) => ResidentLook::Away,
                 ResState::At(p) if w.place(p).kind == PlaceKind::BusStop => ResidentLook::Waiting,
                 ResState::At(p) if w.place(p).kind == PlaceKind::Station => ResidentLook::Waiting,
+                ResState::At(p)
+                    if matches!(w.place(p).kind, PlaceKind::MetroStation | PlaceKind::TramStop) =>
+                {
+                    ResidentLook::Waiting
+                }
                 ResState::Riding { .. } => ResidentLook::Riding,
+                // On the metro or a tram: seated where it is (Section 46).
+                ResState::Line { .. } => ResidentLook::Riding,
                 // On a train: the train is drawn.
                 ResState::Train { .. } => ResidentLook::Away,
                 ResState::At(_) => ResidentLook::Indoors,

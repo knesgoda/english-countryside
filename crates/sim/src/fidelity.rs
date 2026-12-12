@@ -201,6 +201,7 @@ impl World {
             ResState::At(p) => match self.bus.waiter(rid) {
                 Some(_) => r.last_note.clone(),
                 None if self.rail.waiting.iter().any(|x| x.who == rid) => r.last_note.clone(),
+                None if self.lines.waiting.iter().any(|x| x.who == rid) => r.last_note.clone(),
                 None if self.is_region(*p) => {
                     format!("in {} (beyond the map)", self.place(*p).name)
                 }
@@ -241,6 +242,7 @@ impl World {
                     .unwrap_or_default()
             ),
             ResState::Train { run, to, .. } => self.train_line(*run, *to),
+            ResState::Line { run, to, .. } => self.line_ride_line(*run, *to),
             ResState::WithCart { .. } => "working with a cart".into(),
             ResState::Gone => "no longer in the village".into(),
             ResState::Care { .. } => self

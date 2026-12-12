@@ -132,6 +132,18 @@ impl Tl {
                 self.t = arr;
                 return;
             }
+            // Or the metro or a tram (Section 46).
+            if let Some(p) = w.town_line(self.at, dest, dep) {
+                self.legs.push(Activity {
+                    depart_at: p.set_off,
+                    dest,
+                    purpose,
+                    carry,
+                });
+                self.at = dest;
+                self.t = p.arrive;
+                return;
+            }
         }
         // The car is kept at home: a drive to or from the towns goes by way
         // of home, and the rest of the way is walked.
@@ -182,6 +194,13 @@ impl Tl {
         if self.adult && carry.is_empty() && crate::rail::village_train_purpose(purpose) {
             if let Some((set, _)) = w
                 .village_train_by(self.at, dest, by)
+                .filter(|x| x.0 >= self.t)
+            {
+                self.go(w, dest, purpose, set, carry);
+                return;
+            }
+            if let Some((set, _)) = w
+                .town_line_by(self.at, dest, by)
                 .filter(|x| x.0 >= self.t)
             {
                 self.go(w, dest, purpose, set, carry);
@@ -377,6 +396,7 @@ impl World {
             ResState::Gone => (r.home, self.tick),
             ResState::Riding { bus, to, .. } => (*to, self.ride_due(*bus, *to)),
             ResState::Train { run, to, .. } => (*to, self.train_due(*run, *to)),
+            ResState::Line { run, to, .. } => (*to, self.line_due(*run, *to)),
             ResState::Care { .. } | ResState::Patient { .. } => (r.home, self.tick + TICKS_PER_DAY),
             // Out with the fire engine: back at the station within the hour
             // or so (they plan again when they are).
@@ -2022,7 +2042,7 @@ impl World {
             let walking = self.resident(m).state.trip().is_some()
                 || matches!(
                     self.resident(m).state,
-                    ResState::Riding { .. } | ResState::Train { .. }
+                    ResState::Riding { .. } | ResState::Train { .. } | ResState::Line { .. }
                 );
             let tick = self.tick;
             let r = &mut self.residents[m.index()];
@@ -2043,6 +2063,9 @@ impl World {
                     to, since, purpose, ..
                 }
                 | ResState::Train {
+                    to, since, purpose, ..
+                }
+                | ResState::Line {
                     to, since, purpose, ..
                 } = r.state
                 {

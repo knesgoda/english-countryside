@@ -299,7 +299,7 @@ pub fn village_folk_lines(w: &SimWorld) -> Vec<String> {
                 }
             }
             ResState::Driving(_) => driving += 1,
-            ResState::Riding { .. } | ResState::Train { .. } => on_bus += 1,
+            ResState::Riding { .. } | ResState::Train { .. } | ResState::Line { .. } => on_bus += 1,
             _ => walking += 1,
         }
     }

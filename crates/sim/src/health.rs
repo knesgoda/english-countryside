@@ -877,6 +877,7 @@ impl World {
             }
             ResState::Riding { .. } => "still on the bus".into(),
             ResState::Train { .. } => "still on the train".into(),
+            ResState::Line { .. } => "still on the metro or a tram".into(),
             ResState::WithCart { .. } => "out with the handcart".into(),
             ResState::Gone => "gone".into(),
             ResState::Care { .. } => "in hospital after a collision".into(),

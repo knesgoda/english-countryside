@@ -137,6 +137,7 @@ impl World {
             | ResState::Driving(_)
             | ResState::Riding { .. }
             | ResState::Train { .. }
+            | ResState::Line { .. }
             | ResState::Care { .. }
             | ResState::Crew { .. }
             | ResState::Patient { .. }
@@ -246,6 +247,12 @@ impl World {
             .is_some()
         {
             self.rail_depart(rid, here, &act);
+            return;
+        }
+        // Within the map, on their own, by metro or tram when it is quicker
+        // (Section 46).
+        if let Some(plan) = self.takes_town_line(rid, here, &act, self.tick) {
+            self.line_depart(rid, here, &act, plan);
             return;
         }
         self.leave_queue(rid);
@@ -480,6 +487,20 @@ impl World {
         // On the way to the bus or the train: wait at the stop or on the
         // platform.
         let kind = self.place(trip.to).kind;
+        if !drove
+            && matches!(kind, PlaceKind::MetroStation | PlaceKind::TramStop)
+            && self.lines_running()
+        {
+            // The walk has ended (above); onto the platform if their
+            // journey goes on from here.
+            let on = self.lines.journeys.iter().any(|j| j.who == rid);
+            if on && self.line_wait_here(rid, trip.to) {
+                return;
+            }
+        }
+        if !drove && !self.lines.journeys.is_empty() {
+            self.line_reached(rid, trip.to);
+        }
         if (self.bus.enabled && kind == PlaceKind::BusStop)
             || (self.rail.running && kind == PlaceKind::Station)
         {
