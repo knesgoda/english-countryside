@@ -27,6 +27,8 @@ pub mod emergency;
 pub mod eras;
 pub mod eras_report;
 pub mod farm;
+pub mod fidelity;
+pub mod fidelity_report;
 pub mod fire;
 pub mod fire_report;
 pub mod fixture;
