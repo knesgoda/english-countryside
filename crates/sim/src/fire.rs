@@ -378,6 +378,9 @@ pub struct Fires {
     /// item, minutes more to leave the room) instead of the draw. Empty in
     /// play.
     pub scripted: Vec<(bool, (u32, u32))>,
+    /// The last day the nightly draw was made (one draw a day, however
+    /// often fires are turned off and on).
+    pub drawn: u64,
 }
 persist_struct!(Fires {
     on,
@@ -385,7 +388,8 @@ persist_struct!(Fires {
     stations,
     county,
     stats,
-    scripted
+    scripted,
+    drawn
 });
 
 pub(crate) fn save_chunk(w: &World) -> String {
@@ -432,7 +436,7 @@ impl World {
         }
         self.fires.on = on;
         if on {
-            let day = self.tick / TICKS_PER_DAY + 2;
+            let day = (self.tick / TICKS_PER_DAY + 2).max(self.fires.drawn + 1);
             self.schedule(at(day, 0, 0) + 20, Event::FireDraw { day });
         }
         Ok(if on {
@@ -681,7 +685,11 @@ impl World {
             let ResState::At(here) = x.state else {
                 continue;
             };
+            // Out on a field or with the flock: the farm work holds them.
+            let farming = self.farm.crew.iter().any(|c| c.resident == r)
+                || self.sheep.errands.iter().any(|e| e.shepherd == r);
             if self.is_region(here)
+                || farming
                 || burning.contains(&here)
                 || !(ON_CALL_AGES.0..=ON_CALL_AGES.1).contains(&x.age)
                 || self.life.is_leaving(r)
@@ -859,8 +867,9 @@ impl World {
     }
 
     pub(crate) fn on_fire_start(&mut self, place: PlaceId) {
+        // Drawn before fires were turned off: it never happens.
         let occupied = self.household_at(place).is_some();
-        if occupied {
+        if self.fires.on && occupied {
             let _ = self.start_fire_now(place);
         }
     }
@@ -1135,7 +1144,13 @@ impl World {
             Stage::Base => {}
             Stage::Mobilising => match si {
                 Some(si) => {
-                    if self.fires.stations[si].ready.len() >= CREW {
+                    let place = self.fires.stations[si].place;
+                    let in_now = self.fires.stations[si]
+                        .ready
+                        .iter()
+                        .filter(|r| self.resident(**r).state == ResState::At(place))
+                        .count();
+                    if in_now >= CREW {
                         self.engine_board(si);
                         self.engine_set_off(u);
                     } else {
@@ -1174,7 +1189,10 @@ impl World {
     /// down when they get there.
     fn engine_board(&mut self, si: usize) {
         let u = self.fires.stations[si].engine;
-        let crew: Vec<ResidentId> = std::mem::take(&mut self.fires.stations[si].ready);
+        let place = self.fires.stations[si].place;
+        let mut crew: Vec<ResidentId> = std::mem::take(&mut self.fires.stations[si].ready);
+        // Only those standing in the station climb aboard.
+        crew.retain(|r| self.resident(*r).state == ResState::At(place));
         for r in &crew {
             let x = &mut self.residents[r.index()];
             x.state = ResState::Crew { unit: u };
@@ -1182,7 +1200,6 @@ impl World {
             self.part_touch(*r);
         }
         self.fires.stations[si].crew = crew;
-        let place = self.fires.stations[si].place;
         self.emergency.responders[u.index()].at = self.kerb_of(place);
     }
 
@@ -1477,9 +1494,12 @@ impl World {
 
     /// The night's draw: which homes catch fire today, and when.
     pub(crate) fn on_fire_draw(&mut self, day: u64) {
-        if !self.fires.on {
+        // Off: the chain stops. Turned off and on again before a pending
+        // draw: that day is drawn once.
+        if !self.fires.on || day <= self.fires.drawn {
             return;
         }
+        self.fires.drawn = day;
         self.schedule(at(day + 1, 0, 0) + 20, Event::FireDraw { day: day + 1 });
         let risk = daily_risk_per_billion();
         let homes: Vec<PlaceId> = self
@@ -1511,6 +1531,8 @@ impl World {
             let st = self.fires.stations[si].clone();
             let host = self.council_of_place(st.place);
             let name = self.place(st.place).name.clone();
+            // This week's retainers, plus call pay earned and anything not
+            // paid on earlier paydays (kept against each person).
             let mut pay: Vec<(ResidentId, i64)> =
                 st.roster.iter().map(|r| (*r, retainer_week_p())).collect();
             for (r, p) in &st.pay_due {
@@ -1519,9 +1541,8 @@ impl World {
                     None => pay.push((*r, *p)),
                 }
             }
-            let due: i64 = pay.iter().map(|x| x.1).sum::<i64>() + st.owed_p;
             let mut paid = 0;
-            let mut short = st.owed_p;
+            let mut unpaid: Vec<(ResidentId, i64)> = Vec::new();
             for (r, p) in &pay {
                 let x = self.resident(*r);
                 if x.state == ResState::Gone {
@@ -1536,13 +1557,15 @@ impl World {
                     None,
                 );
                 paid += got;
-                short += p - got;
+                if got < *p {
+                    unpaid.push((*r, p - got));
+                }
             }
             {
                 let s = &mut self.fires.stations[si];
-                s.pay_due.clear();
+                s.owed_p = unpaid.iter().map(|x| x.1).sum();
+                s.pay_due = unpaid;
                 s.paid_p += paid;
-                s.owed_p = short.max(0).min(due);
             }
             // Partners pay their share of the week's pay.
             let week = paid;
@@ -1572,6 +1595,21 @@ impl World {
             .fires
             .iter()
             .any(|f| f.place == place && f.out.is_some() && !f.done && f.repaired_by.is_some())
+    }
+
+    /// In at the station, kitted up and waiting for the engine to go: held
+    /// there (no ordinary departures) until it does or they are stood down.
+    pub fn fire_ready(&self, rid: ResidentId) -> bool {
+        self.fires.stations.iter().any(|s| s.ready.contains(&rid))
+    }
+
+    /// The station an on-call firefighter waiting there belongs to.
+    pub fn ready_base(&self, rid: ResidentId) -> Option<PlaceId> {
+        self.fires
+            .stations
+            .iter()
+            .find(|s| s.ready.contains(&rid))
+            .map(|s| s.place)
     }
 
     /// A home on fire now.
@@ -1840,3 +1878,7 @@ pub fn mins_secs(t: Tick) -> String {
         format!("{m} min {sec} s")
     }
 }
+
+#[cfg(test)]
+#[path = "fire_tests.rs"]
+mod tests;

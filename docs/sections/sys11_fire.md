@@ -11,7 +11,8 @@ Section 34.
 Status: in review. Evidence: `evidence/sys11_fire/fire_report.md` (10 of 10),
 `evidence/sys11_fire/burning_home.png` (a Netherby cottage on fire, the panel saying Brookside's
 engine is on its way) and `evidence/sys11_fire/station_panel.png` (the station: its engine, the
-eight on call, its calls and pay, and Netherby's share). Tests: `crates/sim/tests/fire.rs` (10). Run
+eight on call, its calls and pay, and Netherby's share). Tests: `crates/sim/tests/fire.rs` (10) and
+`crates/sim/src/fire_tests.rs` (4, the review's cases). Run
 it: `cargo run --release -p ec_headless -- fire`.
 
 ## Design
@@ -21,7 +22,8 @@ share_pct }` (tag `sharestation`), and one new building, `ec.fire_station`. Noth
 fires are turned on or a station is built (no `fires` chunk), so every older world, fixture and save
 is unchanged.
 
-1. **Fires.** With fires on, any occupied home can catch fire. England had 26,180 dwelling fires in
+1. **Fires.** With fires on, any occupied home can catch fire (drawn each night; turning fires off
+   cancels any not yet started). England had 26,180 dwelling fires in
    the year to March 2026 among 25.83 million dwellings; one real year's chance is spread over the
    village's 28-day year, at any time of day (a design call). Someone at home hears the smoke alarm
    and calls 999 two minutes in; with nobody home a neighbour notices after ten (design calls).
@@ -54,11 +56,14 @@ is unchanged.
    adult (two parents on call at home with their children: only one goes), anyone with the dog out,
    anyone in a home on fire. The engine goes when four are in and kitted up (a minute). It must be
    mobile within six minutes or control sends another engine. Those who arrive after the crew is made
-   up are stood down and go back to their day. Crew aboard are in a new state, out with the engine;
-   back at the station they plan the rest of their day.
+   up are stood down and go back to their day. Those in and waiting for the engine stay there (no
+   other plans take them away), and those out on a field or with the flock are not paged. Crew
+   aboard are in a new state, out with the engine; back at the station they plan the rest of their
+   day.
 7. **Pay** is the NJC on-call rates from 1 July 2025, in 2026 money: a £5,832 a year retainer (£115.31
    a week), £5.12 each time someone is paged, and £17.75 an hour until they are back or stood down.
-   The station's council pays its crew's households each Friday.
+   The station's council pays its crew's households each Friday; what it cannot pay is owed to
+   each firefighter and paid on a later Friday.
 8. **Sharing** (`ShareStation`). A council can have another council's villages covered by its
    station, the other paying an agreed share of the station's pay each week (at most 90%; 0 ends it).
    Refused: covering its own council, a place that is not a station, a village that does not exist.

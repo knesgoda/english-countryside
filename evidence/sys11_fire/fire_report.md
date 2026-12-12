@@ -1,6 +1,6 @@
 # Section 33: a shared fire station after a road closure (g2-shared-fire v1)
 
-Build: ec_headless 0.1.0 (57adda0, release, linux x86_64). Wall time: 96.50ms.
+Build: ec_headless 0.1.0 (88d8de8, release, linux x86_64). Wall time: 92.44ms.
 
 T-08 (G2): "Shared fire, ambulance and school service recovers after a road closure." SYS-11: shared services "record participating authorities, agreed costs and seat or dispatch allocation rules". Brookside (Management) builds a fire station with an on-call crew; Netherby, founded with its own council, pays a share of the crew's pay and is covered; Brookside's school keeps places for Netherby's children (Section 32). Netherby has two ways in, the link street and a longer back lane. The same evening fire at the same Netherby home goes four ways: roads open, the link shut, no agreement, and (the next morning) both ways shut. The ambulance part of T-08 is Section 34. Run it: `cargo run --release -p ec_headless -- fire`.
 
@@ -16,7 +16,7 @@ Homes catch fire at the national rate when fires are on: 26180 dwelling fires a 
 - **PASS** Netherby cut off: the county's engine waits for a way in; Brookside's own fire is answered as usual: At Day 24 06:40 a fire in Brookside (Terrace pair 3, left house): Brookside fire engine arrived 4 min 9 s after the call, kept to where it started. At Day 24 09:00 a fire at Cottage 7: control sent the county's engine to wait on the county road at the edge of the village (only 3 of Fire station 1's crew within five minutes of it; no open road from the county road); it went in when the works ended at Day 24 10:00 and arrived 58 min 42 s after the call: spread beyond the room, damage £197,973.88
 - **PASS** In the working day the crew may be away: control sends whoever can get there: At Day 24 11:00 on a weekday 3 of the crew could reach the station in five minutes (away: Ivy at home with children, Thea at Village shop 2, Ralph at Village school 1, Winifred at home with children, Florence at Village school 1); County fire engine answered, arriving 16 min 15 s after the call: spread beyond the room. Through a Tuesday the crew within five minutes were 5 at Day 23 03:00, 3 at Day 23 07:00, 2 at Day 23 09:00, 2 at Day 23 11:00, 3 at Day 23 14:00, 5 at Day 23 17:00, 5 at Day 23 19:00, 5 at Day 23 21:00
 - **PASS** Friday: the crew are paid by Brookside's council, and Netherby's council pays its share: £1,095.48 paid on Friday in 8 payments to the crew's households: a £115.31 retainer for each of the 8 on call, and £173 call pay for the week's 2 calls (£5.26 each time someone is paged, then £18.25 an hour until they are back or stood down; the NJC retained rates from July 2025 in 2026 money). Netherby's council paid Brookside's £438.19 (40%). Both councils' books reconcile in every run, every check passing
-- **PASS** Saved mid-call, the village goes on the same: Saved at Day 23 20:07 with the engine on its way and the crew aboard, loaded, both ran on two hours to the same state hash (ef5d81bd81bbb340)
+- **PASS** Saved mid-call, the village goes on the same: Saved at Day 23 20:07 with the engine on its way and the crew aboard, loaded, both ran on two hours to the same state hash (be07b2ad0c92a746)
 - **PASS** With no fire station and fires off, nothing changes: A village with fires off and no station saves no fires chunk (every earlier report is unchanged against main, apart from children kept in their school places through a flood)
 
 ## On call
@@ -142,4 +142,4 @@ Homes catch fire at the national rate when fires are on: 26180 dwelling fires a 
 - Bridge repairs: Road 13 closed until Day 24 10:00
 - Gas main: Road 16 closed until Day 24 10:00
 
-State hash at the end: 610c68e22650cdaa
+State hash at the end: c461eba9e87451d2

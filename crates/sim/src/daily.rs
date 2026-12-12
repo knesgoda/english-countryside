@@ -331,6 +331,10 @@ impl World {
 
     /// Where someone is, or will be when their current walk ends, and when.
     fn whereabouts(&self, r: &Resident) -> (PlaceId, Tick) {
+        // Waiting at the fire station for the engine: as if already out.
+        if let Some(st) = self.ready_base(r.id) {
+            return (st, self.tick + TICKS_PER_HOUR);
+        }
         match &r.state {
             ResState::At(p) => (*p, self.tick),
             ResState::Walking(t) | ResState::Driving(t) => (t.to, t.arrive.max(self.tick)),

@@ -110,6 +110,11 @@ impl World {
         if r.plan_gen != stamp || r.plan_idx != idx || idx as usize >= r.plan.len() {
             return; // superseded
         }
+        // Waiting at the fire station for the engine: they plan again when
+        // it goes without them or they come back (Section 33).
+        if self.fire_ready(rid) {
+            return;
+        }
         let here = match &r.state {
             ResState::At(p) => *p,
             ResState::Walking(_)
