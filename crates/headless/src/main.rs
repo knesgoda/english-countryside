@@ -88,7 +88,11 @@ fn main() -> ExitCode {
             let sizes: Vec<usize> = arg(&args, "--sizes")
                 .map(|v| v.split(',').filter_map(|x| x.trim().parse().ok()).collect())
                 .unwrap_or_else(|| ec_sim::scale::SIZES.to_vec());
-            scale_cmd(&out, &sizes)
+            // --report-only: write the report from rungs already in
+            // OUT/scale_rungs (run on a quiet machine, perhaps at
+            // different times) without running any.
+            let run = !args.iter().any(|a| a == "--report-only");
+            scale_cmd(&out, &sizes, run)
         }
         Some("scale-rung") => scale_rung_cmd(&args[2..]),
         Some("eras") => eras_cmd(&out),
@@ -128,7 +132,7 @@ fn main() -> ExitCode {
             ladder_cmd(&out, &sizes)
         }
         _ => {
-            eprintln!("usage: ec-headless acceptance | t04 | t05 | t07 | t11 | t22 | t28 | gp | t30 | t31 | t31g2 | t31g2b | t31g2c | t31g2d | t09 | t09b | t09c | t09d | t09e | works | regional | funerals | eras | condition | defences | winter | villages | shared | fire | medical | rail | t19 | soak | grants | tenure | gateway | visitors | watch | packs | checkpack FILE... | life [--years N] | bench [--days N] | ladder [--sizes A,B] [--out DIR] | scale [--sizes A,B]");
+            eprintln!("usage: ec-headless acceptance | t04 | t05 | t07 | t11 | t22 | t28 | gp | t30 | t31 | t31g2 | t31g2b | t31g2c | t31g2d | t09 | t09b | t09c | t09d | t09e | works | regional | funerals | eras | condition | defences | winter | villages | shared | fire | medical | rail | t19 | soak | grants | tenure | gateway | visitors | watch | packs | checkpack FILE... | life [--years N] | bench [--days N] | ladder [--sizes A,B] [--out DIR] | scale [--sizes A,B] [--report-only]");
             ExitCode::from(2)
         }
     }
@@ -1454,7 +1458,7 @@ fn peak_rss_kb() -> Option<u64> {
 
 /// T-15 G2: the scaling curves. Each rung runs in its own process (this
 /// program, `scale-rung`), one after another, so each has its own memory.
-fn scale_cmd(out: &Path, sizes: &[usize]) -> ExitCode {
+fn scale_cmd(out: &Path, sizes: &[usize], run: bool) -> ExitCode {
     use ec_sim::scale;
     let exe = std::env::current_exe().expect("own path");
     let dir = out.join("scale_rungs");
@@ -1462,21 +1466,26 @@ fn scale_cmd(out: &Path, sizes: &[usize]) -> ExitCode {
     let mut rungs = Vec::new();
     for &n in sizes {
         let file = dir.join(format!("rung_{n}.txt"));
-        let _ = fs::remove_file(&file);
         let t = Instant::now();
-        let st = std::process::Command::new(&exe)
-            .arg("scale-rung")
-            .arg(n.to_string())
-            .arg(&file)
-            .status();
-        match st {
-            Ok(s) if s.success() => {}
-            other => {
-                eprintln!("rung {n}: {other:?}");
-                return ExitCode::FAILURE;
+        if run {
+            let _ = fs::remove_file(&file);
+            let st = std::process::Command::new(&exe)
+                .arg("scale-rung")
+                .arg(n.to_string())
+                .arg(&file)
+                .status();
+            match st {
+                Ok(s) if s.success() => {}
+                other => {
+                    eprintln!("rung {n}: {other:?}");
+                    return ExitCode::FAILURE;
+                }
             }
         }
-        let text = fs::read_to_string(&file).expect("rung file");
+        let Ok(text) = fs::read_to_string(&file) else {
+            eprintln!("rung {n}: no {}", file.display());
+            return ExitCode::FAILURE;
+        };
         match scale::Rung::from_text(&text) {
             Ok(r) => {
                 eprintln!(

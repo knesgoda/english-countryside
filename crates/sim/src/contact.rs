@@ -48,7 +48,7 @@ pub const DECEL_FIRM: i64 = 3_500;
 /// Stopping short leaves this much room.
 pub const SHORT_MM: i64 = 1_000;
 /// A vehicle within this of where someone is in the road can reach them.
-const REACH_MM: i64 = 30_000;
+pub(crate) const REACH_MM: i64 = 30_000;
 /// Roads this short next to a crossing count as part of it.
 const SHORT_EDGE_MM: i64 = 15_000;
 
@@ -240,7 +240,7 @@ impl World {
     // ------------------------------------------------------- exposure
 
     /// The nodes from which a vehicle can reach someone in the road at `n`.
-    fn reach_nodes(&self, n: NodeId) -> Vec<NodeId> {
+    pub(crate) fn reach_nodes(&self, n: NodeId) -> Vec<NodeId> {
         let mut v = vec![n];
         for e in &self.graph.adjacency[n.index()] {
             let ed = self.graph.edge(*e);
@@ -255,9 +255,22 @@ impl World {
     }
 
     /// Where vehicle `id` reaches `nodes`, if its route still passes them.
-    fn near_entry(&self, id: MoverId, nodes: &[NodeId], at: Tick) -> Option<Near> {
+    fn near_entry(
+        &self,
+        id: MoverId,
+        nodes: &[NodeId],
+        at: Tick,
+        qa: &crate::traffic::QueueAhead,
+    ) -> Option<Near> {
         let (route, _) = self.mover_route_ref(id)?;
-        let front = self.mover_mm_at(id, at)?;
+        // Most vehicles never pass these nodes: leave them out before
+        // working out where they are (a queued vehicle's place is found by
+        // walking its queue). The same answer, sooner: someone stepping
+        // off a kerb in the 10k town asked it of every vehicle (T-15).
+        if !route.nodes.iter().any(|n| nodes.contains(n)) {
+            return None;
+        }
+        let front = self.mover_mm_at_in(id, at, qa)?;
         let from = front - self.body_len(id) - REACH_MM;
         let mut cum = 0;
         for (i, n) in route.nodes.iter().enumerate() {
@@ -274,13 +287,14 @@ impl World {
         None
     }
 
-    fn near_all(&self, node: NodeId, from: Tick, until: Tick) -> Vec<Near> {
+    pub(crate) fn near_all(&self, node: NodeId, from: Tick, until: Tick) -> Vec<Near> {
         let nodes = self.reach_nodes(node);
+        let qa = self.queue_ahead();
         self.traffic
             .movers
             .iter()
             .filter(|m| m.start + m.waited <= until)
-            .filter_map(|m| self.near_entry(m.id, &nodes, from))
+            .filter_map(|m| self.near_entry(m.id, &nodes, from, &qa))
             .collect()
     }
 
@@ -345,7 +359,7 @@ impl World {
         for i in 0..self.contact.exposures.len() {
             let e = &self.contact.exposures[i];
             let nodes = self.reach_nodes(e.node);
-            let entry = self.near_entry(id, &nodes, now);
+            let entry = self.near_entry(id, &nodes, now, &self.queue_ahead());
             let e = &mut self.contact.exposures[i];
             e.near.retain(|n| n.mover != id);
             if let Some(n) = entry {
@@ -514,6 +528,7 @@ impl World {
     }
 
     /// Sweep one vehicle against one body over ticks `a..b`.
+    #[allow(clippy::too_many_arguments)]
     fn check_pair(
         &self,
         actor: Actor,
@@ -553,7 +568,7 @@ impl World {
                 _ => Track::None,
             };
             let tr_now = if matches!(tr_t, Track::None) {
-                &tr
+                tr
             } else {
                 &tr_t
             };

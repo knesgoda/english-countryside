@@ -1113,5 +1113,8 @@ impl World {
 /// ahead of each one in it, and the whole queue's length.
 #[derive(Default)]
 pub(crate) struct QueueAhead {
-    queues: std::cell::RefCell<BTreeMap<(JunctionId, ApproachId), (BTreeMap<MoverId, i64>, i64)>>,
+    queues: std::cell::RefCell<BTreeMap<(JunctionId, ApproachId), QueuePlaces>>,
 }
+
+/// One queue's places: the length ahead of each vehicle, and the whole.
+type QueuePlaces = (BTreeMap<MoverId, i64>, i64);

@@ -116,7 +116,10 @@ fn the_incident_index_finds_what_a_search_finds() {
         what: "",
         harm: true,
         scripted: vec![crate::emergency::Hurt::Minor],
-        acts: vec![(tc - 3, Act::StepOut(vec![ec_sim_logistics::contact::Actor::Resident(rid)]))],
+        acts: vec![(
+            tc - 3,
+            Act::StepOut(vec![ec_sim_logistics::contact::Actor::Resident(rid)]),
+        )],
         peek: None,
         end: tc + 2 * TICKS_PER_DAY,
     };
@@ -135,4 +138,126 @@ fn the_incident_index_finds_what_a_search_finds() {
         let last = inc.iter().rposition(|x| x.vehicle == v && x.actor == a);
         assert_eq!(last, Some(i));
     }
+}
+
+/// Who can reach someone stepping into the road, worked out from the
+/// vehicles whose way passes there with queue places worked out once,
+/// matches asking every vehicle one at a time.
+#[test]
+fn vehicles_near_a_crossing_match_asking_every_vehicle() {
+    let f = t30::crossroads_on_foot(t30::T30_SEED);
+    let (out, _) = t30::run_world(&f, t30::Control::Signs, None, None);
+    let (t0, _) = out.busiest;
+    let mut checked = 0;
+    for dt in (0..600).step_by(20) {
+        let (_, w) = t30::run_world(&f, t30::Control::Signs, None, Some(t0 - 300 + dt));
+        let now = w.tick;
+        let queued = w.traffic.movers.iter().filter(|m| m.queued).count();
+        for e in &w.contact.exposures {
+            let nodes = w.reach_nodes(e.node);
+            let slow: Vec<_> = w
+                .traffic
+                .movers
+                .iter()
+                .filter(|m| m.start + m.waited <= e.until)
+                .filter_map(|m| {
+                    let (route, _) = w.mover_route_ref(m.id)?;
+                    let front = w.mover_mm_at(m.id, now)?;
+                    let from = front - w.body_len(m.id) - crate::contact::REACH_MM;
+                    let mut cum = 0;
+                    for (i, n) in route.nodes.iter().enumerate() {
+                        if cum >= from && nodes.contains(n) {
+                            return Some((m.id, cum));
+                        }
+                        if let Some(e) = route.edges.get(i) {
+                            cum += w.graph.edge(*e).length_mm;
+                        }
+                    }
+                    None
+                })
+                .collect();
+            let fast: Vec<_> = w
+                .near_all(e.node, now, e.until)
+                .iter()
+                .map(|n| (n.mover, n.at_mm))
+                .collect();
+            assert_eq!(fast, slow, "at {now}");
+            if queued > 2 && !slow.is_empty() {
+                checked += 1;
+            }
+        }
+    }
+    assert!(checked > 0, "no crossing with queued traffic near");
+}
+
+/// Who has a way out to the towns when a road goes, worked out once for
+/// the town, matches a route search home by home: by car on roads open now,
+/// by bus to a stop the bus reaches (closed roads counted), for every road
+/// taken away in turn, and with one road closed for works.
+#[test]
+fn ways_out_worked_out_once_match_a_search_for_each_home() {
+    use crate::construction::WaysOut;
+    use crate::geo::Mode;
+    use ec_sim_geography::built::PlaceKind;
+    let mut w = crate::scale::region(300, crate::scale::SEED).w;
+    let gw = w.place(w.gateway_place().expect("a gateway")).node;
+    // One road closed for works, so open-now and as-built differ.
+    let works = w
+        .graph
+        .edges
+        .iter()
+        .find(|e| !e.removed && e.kind == crate::geo::EdgeKind::Street && e.road.is_some())
+        .map(|e| e.id)
+        .expect("a street");
+    w.submit(Command::ScheduleWorks {
+        edge: works,
+        minutes: 600,
+        label: "test".into(),
+    })
+    .expect("works");
+    w.run_until(w.tick + 120);
+    assert!(
+        w.graph.edges.iter().any(|e| e.closed_by.is_some()),
+        "closed"
+    );
+    let homes: Vec<_> = w
+        .places
+        .iter()
+        .filter(|p| p.kind == PlaceKind::Home)
+        .map(|p| p.node)
+        .collect();
+    let (mut car_lost, mut bus_lost, mut cases) = (0, 0, 0);
+    for r in 0..w.roads.len() {
+        let mut g = w.graph.clone();
+        for e in w.road_edges(RoadId(r as u32)) {
+            g.edges[e.index()].removed = true;
+        }
+        let ways = WaysOut::new(&g, gw, &w.places);
+        let b = crate::transport::kerb_path(&g, gw).map(|k| *k.nodes.last().unwrap());
+        for &h in &homes {
+            let car = crate::transport::drive_path(&mut g, gw, h).is_ok();
+            assert_eq!(ways.by_car(&g, h), car, "car, road {r}");
+            let walk = g.connected_from(h, Mode::Walk);
+            let bus = b.is_some_and(|b| {
+                w.places
+                    .iter()
+                    .filter(|p| p.kind == PlaceKind::BusStop && walk[p.node.index()])
+                    .any(|p| {
+                        crate::transport::kerb_path(&g, p.node)
+                            .and_then(|k| {
+                                g.route_through_closures(b, *k.nodes.last().unwrap(), Mode::Car)
+                            })
+                            .is_some()
+                    })
+            });
+            assert_eq!(ways.by_bus(h), bus, "bus, road {r}");
+            car_lost += (!car) as usize;
+            bus_lost += (!bus) as usize;
+            cases += 1;
+        }
+    }
+    assert!(
+        cases > 1000 && car_lost > 0 && bus_lost > 0,
+        "{cases} {car_lost} {bus_lost}"
+    );
 }
