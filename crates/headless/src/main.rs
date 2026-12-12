@@ -79,6 +79,7 @@ fn main() -> ExitCode {
         Some("funerals") => funerals_cmd(&out),
         Some("eras") => eras_cmd(&out),
         Some("condition") => condition_cmd(&out),
+        Some("defences") => defences_cmd(&out),
         Some("t22") => t22_cmd(&out),
         Some("t11") => t11_cmd(&out),
         Some("t28") => t28_cmd(&out),
@@ -105,7 +106,7 @@ fn main() -> ExitCode {
             ladder_cmd(&out, &sizes)
         }
         _ => {
-            eprintln!("usage: ec-headless acceptance | t04 | t05 | t07 | t11 | t22 | t28 | gp | t30 | t31 | t31g2 | t31g2b | t31g2c | t31g2d | t09 | t09b | t09c | t09d | t09e | works | regional | funerals | eras | condition | life [--years N] | bench [--days N] | ladder [--sizes A,B] [--out DIR]");
+            eprintln!("usage: ec-headless acceptance | t04 | t05 | t07 | t11 | t22 | t28 | gp | t30 | t31 | t31g2 | t31g2b | t31g2c | t31g2d | t09 | t09b | t09c | t09d | t09e | works | regional | funerals | eras | condition | defences | life [--years N] | bench [--days N] | ladder [--sizes A,B] [--out DIR]");
             ExitCode::from(2)
         }
     }
@@ -635,6 +636,31 @@ fn condition_cmd(out: &Path) -> ExitCode {
         p.display(),
         rep.neglected_building.0
     );
+    for c in &rep.checks {
+        println!("{} {}", if c.pass { "PASS" } else { "FAIL" }, c.name);
+    }
+    if rep.all_pass() {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
+}
+
+fn defences_cmd(out: &Path) -> ExitCode {
+    use ec_sim::defences_report as dr;
+    let t0 = Instant::now();
+    let rep = dr::run();
+    let wall = format!("{:.2?}", t0.elapsed());
+    let md = dr::markdown(&rep, &build_id(), &wall);
+    let path = out.join("defences_report.md");
+    fs::write(&path, &md).expect("write Section 29 report");
+    println!("Wrote {}", path.display());
+    let p = out.join("defences_storm.ecsave");
+    fs::write(&p, &rep.storm_save).expect("write Section 29 save");
+    println!("Wrote {}", p.display());
+    let p = out.join("defences_wall_peak.ecsave");
+    fs::write(&p, &rep.peak_save).expect("write Section 29 save");
+    println!("Wrote {}", p.display());
     for c in &rep.checks {
         println!("{} {}", if c.pass { "PASS" } else { "FAIL" }, c.name);
     }

@@ -1,13 +1,13 @@
 # Section 27: calendar years, eras and money of the day (s27-calendar-eras v1)
 
-Build: ec_headless 0.1.0 (nogit, release, linux x86_64). Wall time: 1.03s.
+Build: ec_headless 0.1.0 (37a6c03, release, linux x86_64). Wall time: 1.07s.
 
 Heritage part 2 (SYS-15 schema, G1 decision 1). A world can be given a calendar: villager year 1 becomes a year of the common era, each year falls in one of the PRD's eras, every definition carries the first year it existed, and prices read in the money of the year by the ONS consumer prices index while the books stay in 2026 pence. Run it: `cargo run --release -p ec_headless -- eras`.
 
 ## Checks: 13 of 13
 
 - **PASS** The PRD's eras, in order, each with where its dates come from: Norman from 1066, later medieval from 1154, Tudor from 1485, Stuart from 1603, Georgian from 1714, Victorian from 1837, Edwardian from 1901, First World War from 1914, interwar from 1918, Second World War from 1939, post-war from 1945, contemporary from 1979; 14 sample years each in the right era
-- **PASS** Every definition carries era metadata, and every command that builds or switches something on names one: 43 definitions (13 buildings, 30 roads, signs, crossings, crops, stock, services and institutions), ids unique, first years 1066 to 2016; 29 commands of every kind each name a tagged definition
+- **PASS** Every definition carries era metadata, and every command that builds or switches something on names one: 46 definitions (13 buildings, 33 roads, signs, crossings, crops, stock, services and institutions), ids unique, first years 1066 to 2016; 32 commands of every kind each name a tagged definition
 - **PASS** A village can start in historical mode no earlier than the newest institution it runs on: 12 institutions the village runs on; the newest began in 2016: new State Pension, National Living Wage, Flood Re; relaxed (creative) mode from 1988, the first year with prices
 - **PASS** Prices follow the ONS consumer prices index from 1988; 2026 prices are unchanged and later years keep them: 39 annual values, 1988 49.6 to 2026 142.3 (January to October), never falling; £1.00 in 1988 buys what £2.87 buys in 2026; the £3.00 bus fare reads £1.42 in 1995 and the £5.20 shop price £3.68 in 2016; any price in 2026 or 2040 reads as it is
 - **PASS** With no calendar nothing changes: older worlds keep their dates and 2026 pounds, and save no calendar: dates read "Spring, year 1", the £5.20 price reads £5.20, no calendar lines, no calendar chunk in the save
@@ -55,6 +55,9 @@ Heritage part 2 (SYS-15 schema, G1 decision 1). A world can be given a calendar:
 | `ec.surgery` | Doctors' surgery | 1948 |  | an NHS GP surgery: the NHS began on 5 July 1948 |
 | `ec.church` | Parish church | 1066 |  | parish churches stood before 1066 |
 | `road.street` | street | 1066 |  | streets and lanes |
+| `flood.wall` | flood wall | 1066 |  | walls against the water |
+| `flood.bank` | flood bank | 1066 |  | earth banks against floods (the Commissions of Sewers kept them from 1427) |
+| `flood.guards` | flood guards | 2003 |  | door guards and airbrick covers to a tested standard (BSI PAS 1188, 2003) |
 | `road.footpath` | footpath | 1066 |  | paths on foot |
 | `road.service_lane` | service lane | 1066 |  | back lanes |
 | `road.yard` | yard surface | 1066 |  | yards |

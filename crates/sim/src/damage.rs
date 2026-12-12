@@ -221,7 +221,12 @@ impl World {
             f.max,
             ec_sim_core::PosMm::new(f.min.x, f.max.y, 0),
         ];
-        corners.iter().map(|c| self.water_at(*c)).max().unwrap_or(0) - FLOOR_MM
+        let water = corners.iter().map(|c| self.water_at(*c)).max().unwrap_or(0);
+        // Flood guards keep it out until it comes over them.
+        if water <= crate::defences::GUARD_MM && self.defences.guarded(place) {
+            return 0;
+        }
+        water - FLOOR_MM
     }
 
     /// The floor area of `place` (its building's footprint shared between

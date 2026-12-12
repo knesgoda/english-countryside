@@ -203,8 +203,29 @@ const fn tag(
 
 /// Era metadata for everything that is not a building (buildings carry
 /// theirs in the catalogue).
-pub const OTHER_DEFINITIONS: [EraTag; 30] = [
+pub const OTHER_DEFINITIONS: [EraTag; 33] = [
     tag("road.street", "street", 1066, false, "streets and lanes"),
+    tag(
+        "flood.wall",
+        "flood wall",
+        1066,
+        false,
+        "walls against the water",
+    ),
+    tag(
+        "flood.bank",
+        "flood bank",
+        1066,
+        false,
+        "earth banks against floods (the Commissions of Sewers kept them from 1427)",
+    ),
+    tag(
+        "flood.guards",
+        "flood guards",
+        2003,
+        false,
+        "door guards and airbrick covers to a tested standard (BSI PAS 1188, 2003)",
+    ),
     tag("road.footpath", "footpath", 1066, false, "paths on foot"),
     tag(
         "road.service_lane",
@@ -489,6 +510,12 @@ pub fn command_definition(c: &Command) -> Option<String> {
         .into(),
         Command::SetJunctionLights { on: true, .. } => "junction.lights".into(),
         Command::AddField { .. } => "crop.winter_wheat".into(),
+        Command::BuildFloodDefence { kind, .. } => match kind {
+            crate::defences::DefenceKind::Wall => "flood.wall",
+            crate::defences::DefenceKind::Bank => "flood.bank",
+        }
+        .into(),
+        Command::FitFloodGuards { .. } => "flood.guards".into(),
         Command::SetFieldUse { pasture: true, .. } => "land.grass".into(),
         Command::BuyFlock { .. } => "stock.sheep".into(),
         Command::SetHealthcare { on: true } => "service.gp".into(),

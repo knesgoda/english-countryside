@@ -760,6 +760,21 @@ impl World {
             .map(|f| f.name.clone())
     }
 
+    /// The field a line along `points` would run through, or come within
+    /// `clear` of, if any.
+    pub(crate) fn field_by_line(&self, points: &[PosMm], clear: i64) -> Option<String> {
+        self.farm
+            .fields
+            .iter()
+            .find(|f| {
+                points.windows(2).any(|s| {
+                    let (p, q) = (flat(s[0]), flat(s[1]));
+                    inside(&f.corners, p) || seg_to_poly(&f.corners, p, q) < clear
+                })
+            })
+            .map(|f| f.name.clone())
+    }
+
     /// The field a brook along `points` would run through (or too close to
     /// for its banks), if any: the same test a field drawn by a brook meets.
     pub(crate) fn field_by_brook(&self, points: &[PosMm], width_mm: i64) -> Option<String> {
