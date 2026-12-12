@@ -6,6 +6,7 @@ use crate::fixture::{GIVEN, SURNAMES};
 use crate::folk::WALK_MM_PER_TICK;
 use crate::geo::Mode;
 use crate::model::*;
+use crate::regional::arrives_employed;
 use crate::world::{Event, World};
 use ec_sim_core::ids::*;
 use ec_sim_core::{persist_struct, SimRng, Tick, TICKS_PER_MINUTE};
@@ -260,6 +261,15 @@ impl World {
                 .is_ok();
         let hid = self.arrive(gw, home, route, &surname, specs, cash, cars);
         if regional {
+            let today = self.tick / ec_sim_core::TICKS_PER_DAY;
+            self.regional.moving.push((hid, today));
+            // Most working people move with their job (in the towns).
+            let members = self.households[hid.index()].members.clone();
+            for m in members {
+                if self.resident(m).seeking_work && arrives_employed(self.seed, m) {
+                    self.regional.bringing.push(m);
+                }
+            }
             let b = &mut self.regional.book;
             b.households += 1;
             b.retired_only += u32::from(!work);
@@ -271,7 +281,8 @@ impl World {
                 self.regional.empty.remove(i);
             }
             self.regional.note = Some(if work {
-                "Housing demand: homes within reach of work are taken as soon as they are ready".into()
+                "Housing demand: homes within reach of work are taken as soon as they are ready"
+                    .into()
             } else {
                 format!(
                     "Only retired people are moving in to {}: no work within reach (no free job in the village, no road to the towns, no bus stop near)",
@@ -299,6 +310,7 @@ impl World {
 
     /// A household walks in from the region: residents exist from the gateway
     /// onwards, never inside the house.
+    #[allow(clippy::too_many_arguments)]
     fn arrive(
         &mut self,
         gw: PlaceId,
@@ -424,7 +436,7 @@ impl World {
             name: format!("The {surname} household"),
             home,
             members,
-            cash_p: cash_p,
+            cash_p,
             pantry_units: size,
             planned_day: 0,
             shop_list: 0,

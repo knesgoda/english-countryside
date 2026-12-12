@@ -52,6 +52,10 @@ pub const REGIONAL_VOID: Tick = 24 * TICKS_PER_DAY * 28 / 365;
 pub const JOB_FIND_PER_10K: u64 = 455;
 /// Game days in a villager quarter.
 pub const QUARTER_DAYS: u64 = 7;
+/// Of newcomers who want work, how many in a thousand move with a job (in
+/// the towns) already: all but the unemployed, 4.6% (ONS, July to
+/// September 2026).
+pub const ARRIVE_EMPLOYED_PER_1000: u64 = 954;
 
 /// Savings bands: (share in percent, lowest, highest) in pence, in turn.
 pub const SAVINGS_WORKING: [(u64, i64, i64); 4] = [
@@ -82,6 +86,11 @@ pub struct RegionalBook {
     /// Posts found in the towns, and days spent looking with a way there.
     pub posts: u32,
     pub looked_days: u32,
+    /// Newcomers who moved with a job in the towns and took it up, and
+    /// those who could not: a young child to mind, or no way to get there.
+    pub jobs_brought: u32,
+    pub jobs_lost_minding: u32,
+    pub jobs_lost_no_way: u32,
 }
 persist_struct!(RegionalBook {
     households,
@@ -90,7 +99,10 @@ persist_struct!(RegionalBook {
     savings_p,
     relets,
     posts,
-    looked_days
+    looked_days,
+    jobs_brought,
+    jobs_lost_minding,
+    jobs_lost_no_way
 });
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -103,13 +115,21 @@ pub struct Regional {
     pub book: RegionalBook,
     /// Why nobody could come at the last look, or who could.
     pub note: Option<String>,
+    /// Households moving in today (game day), who look for work from
+    /// tomorrow.
+    pub moving: Vec<(HouseholdId, u64)>,
+    /// Newcomers who moved with a job in the towns, to start the day after
+    /// they move in, in ID order.
+    pub bringing: Vec<ResidentId>,
 }
 persist_struct!(Regional {
     on,
     lived,
     empty,
     book,
-    note
+    note,
+    moving,
+    bringing
 });
 
 pub(crate) fn save_chunk(w: &World) -> String {
@@ -162,6 +182,12 @@ pub fn draw_cars(rng: &mut SimRng) -> usize {
         roll -= pct;
     }
     2
+}
+
+/// Does this newcomer move with a job already?
+pub fn arrives_employed(seed: u64, rid: ResidentId) -> bool {
+    let mut rng = SimRng::stream(seed, "arrival_job", rid.0 as u64);
+    rng.below(1000) < ARRIVE_EMPLOYED_PER_1000
 }
 
 /// Does someone looking for work with a way to the towns find a post today?
@@ -220,6 +246,8 @@ impl World {
     pub(crate) fn regional_look(&mut self) {
         let now = self.lived_in_homes();
         let tick = self.tick;
+        let today = tick / TICKS_PER_DAY;
+        self.regional.moving.retain(|m| m.1 == today);
         let before = std::mem::take(&mut self.regional.lived);
         for h in before {
             if now.binary_search(&h).is_err() {
@@ -242,13 +270,15 @@ impl World {
         let mut held = 0;
         let open = vacant
             .into_iter()
-            .filter(|h| match self.regional.empty.binary_search_by_key(h, |e| e.0) {
-                Ok(i) if tick < self.regional.empty[i].1 + REGIONAL_VOID => {
-                    held += 1;
-                    false
-                }
-                _ => true,
-            })
+            .filter(
+                |h| match self.regional.empty.binary_search_by_key(h, |e| e.0) {
+                    Ok(i) if tick < self.regional.empty[i].1 + REGIONAL_VOID => {
+                        held += 1;
+                        false
+                    }
+                    _ => true,
+                },
+            )
             .collect();
         (open, held)
     }
@@ -278,14 +308,12 @@ impl World {
 
     /// Savings and cars for an arriving household (the `n`th arrival).
     /// Cars only where a car can reach the home.
-    pub(crate) fn regional_means(
-        &mut self,
-        n: u64,
-        home: PlaceId,
-        ages: &[u32],
-    ) -> (i64, usize) {
+    pub(crate) fn regional_means(&mut self, n: u64, home: PlaceId, ages: &[u32]) -> (i64, usize) {
         let mut rng = SimRng::stream(self.seed, "arrival_means", n);
-        let retired = ages.iter().filter(|a| is_adult(**a)).all(|a| is_retired(*a));
+        let retired = ages
+            .iter()
+            .filter(|a| is_adult(**a))
+            .all(|a| is_retired(*a));
         let savings = draw_savings(&mut rng, retired);
         let want = draw_cars(&mut rng);
         let adults = ages.iter().filter(|a| is_adult(**a)).count();
@@ -300,6 +328,15 @@ impl World {
         (savings, cars)
     }
 
+    /// Did `h` move in today? (They look for work from tomorrow.)
+    pub fn moving_day(&self, h: HouseholdId) -> bool {
+        let today = self.tick / TICKS_PER_DAY;
+        self.regional
+            .moving
+            .iter()
+            .any(|m| m.0 == h && m.1 == today)
+    }
+
     /// Has `rid` a way to work in the towns: a household car free for them,
     /// the savings to buy one, or the bus from a stop near home with a
     /// week's fares? (The road out is not checked here.)
@@ -309,7 +346,9 @@ impl World {
         let cash = self.households[r.household.index()].cash_p;
         self.free_car_for(rid).is_some()
             || cash >= CAR_PRICE_P + CAR_BUFFER_P
-            || (self.bus.enabled && cash >= 10 * self.bus.fare_p && self.stop_near(r.home).is_some())
+            || (self.bus.enabled
+                && cash >= 10 * self.bus.fare_p
+                && self.stop_near(r.home).is_some())
     }
 
     /// Someone with a way to the towns looks for work there today.
@@ -355,7 +394,7 @@ impl World {
         if let Some(n) = &self.regional.note {
             out.push(n.clone());
         }
-        let (mut applying, mut no_way, mut minding) = (0, 0, 0);
+        let (mut applying, mut no_way, mut minding, mut moving) = (0, 0, 0, 0);
         for r in &self.residents {
             if r.state == ResState::Gone
                 || !r.seeking_work
@@ -365,7 +404,9 @@ impl World {
             {
                 continue;
             }
-            if self.cannot_leave_children(r.id).is_some() {
+            if self.moving_day(r.household) {
+                moving += 1;
+            } else if self.cannot_leave_children(r.id).is_some() {
                 minding += 1;
             } else if self.way_to_towns(r.id) {
                 applying += 1;
@@ -373,11 +414,26 @@ impl World {
                 no_way += 1;
             }
         }
-        if applying + no_way + minding > 0 {
-            out.push(format!(
-                "Looking for work: {} ({applying} applying in the towns, where about 28% find a post a villager quarter; {no_way} with no car, not the savings for one and no bus; {minding} minding children)",
-                applying + no_way + minding
-            ));
+        let all = applying + no_way + minding + moving;
+        if all > 0 {
+            let mut parts = Vec::new();
+            if applying > 0 {
+                parts.push(format!(
+                    "{applying} applying in the towns, where about 28% find a post a villager quarter"
+                ));
+            }
+            if no_way > 0 {
+                parts.push(format!(
+                    "{no_way} with no car, not the savings for one and no bus"
+                ));
+            }
+            if minding > 0 {
+                parts.push(format!("{minding} minding children"));
+            }
+            if moving > 0 {
+                parts.push(format!("{moving} moving in today, looking from tomorrow"));
+            }
+            out.push(format!("Looking for work: {all} ({})", parts.join("; ")));
         }
         out
     }

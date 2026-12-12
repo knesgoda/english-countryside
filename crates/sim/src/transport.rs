@@ -152,6 +152,16 @@ impl World {
     /// household has a car for them (or can buy one), they take a post
     /// there. Returns the job.
     pub(crate) fn take_regional_post(&mut self, rid: ResidentId) -> Option<JobId> {
+        self.take_regional_post_as(rid, false)
+    }
+
+    /// As `take_regional_post`; `moved_with_it`: a newcomer starting the
+    /// job they moved with (the regional economy), who need not look.
+    pub(crate) fn take_regional_post_as(
+        &mut self,
+        rid: ResidentId,
+        moved_with_it: bool,
+    ) -> Option<JobId> {
         if !self.transport.enabled {
             return None;
         }
@@ -181,7 +191,8 @@ impl World {
             && self.stop_near(home).is_some();
         if !by_car && !by_bus {
             if self.regional.on {
-                let note = "looking for work: no car, not the savings for one, and no bus to the towns";
+                let note =
+                    "looking for work: no car, not the savings for one, and no bus to the towns";
                 let r = &mut self.residents[rid.index()];
                 if r.last_note != note {
                     r.last_note = note.into();
@@ -198,7 +209,7 @@ impl World {
                     return None;
                 }
             }
-            if !self.regional_search(rid) {
+            if !moved_with_it && !self.regional_search(rid) {
                 return None;
             }
         }

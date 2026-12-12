@@ -58,7 +58,8 @@ fn building(def: &str, x: i64, y: i64, rot: u32) -> Command {
 }
 
 /// The village: a high street off the regional road with ten cottages on
-/// each side and a shop with a flat, and a lane north with four more.
+/// each side, a shop with a flat (a service lane behind it) and a carrier's
+/// yard, and a lane north with four more cottages and the village school.
 pub fn village() -> Vec<Command> {
     let mut v = vec![
         road((300, 0), (60, 0), EdgeKind::Street),
@@ -70,9 +71,15 @@ pub fn village() -> Vec<Command> {
         v.push(building("ec.cottage", x, -6, 2));
     }
     v.push(building("ec.shop_with_flat", 214, 6, 0));
+    // A service lane round the back of the shop for the carter, and the
+    // carrier's yard that fetches its stock from the regional road.
+    v.push(road((226, 0), (226, 24), EdgeKind::ServiceLane));
+    v.push(road((226, 24), (208, 24), EdgeKind::ServiceLane));
+    v.push(building("ec.yard", 260, -6, 2));
     for i in 0..4 {
-        v.push(building("ec.cottage", 206, 24 + 12 * i, 3));
+        v.push(building("ec.cottage", 206, 48 + 12 * i, 3));
     }
+    v.push(building("ec.school", 194, 70, 1));
     v
 }
 
@@ -113,6 +120,8 @@ pub struct Newcomer {
     /// or anything else (a failure).
     pub how: String,
     pub household: HouseholdId,
+    /// Wanted work when they arrived.
+    pub wants_work: bool,
 }
 
 /// What the minute-by-minute run saw.
@@ -192,6 +201,7 @@ pub fn run_village(mut w: World, stop_at: Option<Tick>) -> (World, Watch) {
                 at: w.tick,
                 how,
                 household: r.household,
+                wants_work: r.seeking_work,
             });
         }
         seen = w.residents.len();
@@ -233,7 +243,7 @@ pub fn run_village(mut w: World, stop_at: Option<Tick>) -> (World, Watch) {
             }
         }
         watch.posts_max = watch.posts_max.max(posts_held(&w));
-        if w.tick % TICKS_PER_DAY == 0 {
+        if w.tick.is_multiple_of(TICKS_PER_DAY) {
             watch.hashes.push((w.tick / TICKS_PER_DAY, w.state_hash()));
         }
     }
@@ -355,7 +365,9 @@ fn samples(rep: &mut RegionalReport) {
     rep.checks.push(check(
         "Villagers looking for work find posts in the towns at the usual rate",
         (q - 27.8).abs() <= 1.5,
-        format!("{N} searchers: {q:.1}% within a villager quarter (27.8%); mean {mean:.1} game days"),
+        format!(
+            "{N} searchers: {q:.1}% within a villager quarter (27.8%); mean {mean:.1} game days"
+        ),
     ));
 }
 
@@ -456,8 +468,8 @@ pub fn run() -> RegionalReport {
     let relet = match watch.emptied {
         Some((home, at_, Some(back))) => {
             let gap = back - at_;
-            let ok = gap >= REGIONAL_VOID
-                && gap <= REGIONAL_VOID + 2 * crate::settlement::SETTLE_INTERVAL + 60;
+            let ok = (REGIONAL_VOID..=REGIONAL_VOID + 2 * crate::settlement::SETTLE_INTERVAL + 60)
+                .contains(&gap);
             check(
                 "A home that falls empty is re-let after the usual gap between tenants",
                 ok,
@@ -539,14 +551,35 @@ pub fn run() -> RegionalReport {
         ),
     ));
     // Jobs.
-    let old_cap = homes.len().div_ceil(crate::transport::HOMES_PER_REGIONAL_POST);
+    let old_cap = homes
+        .len()
+        .div_ceil(crate::transport::HOMES_PER_REGIONAL_POST);
     let b = &w.regional.book;
     let rate = pct(b.posts as usize, b.looked_days as usize);
+    let wanting: Vec<&Newcomer> = watch.newcomers.iter().filter(|n| n.wants_work).collect();
+    let employed = wanting
+        .iter()
+        .filter(|n| arrives_employed(REGIONAL_SEED, n.rid))
+        .count();
+    let settled = b.jobs_brought + b.jobs_lost_minding + b.jobs_lost_no_way;
+    let pending = w.regional.bringing.len();
     rep.checks.push(check(
-        "No fixed cap on posts in the towns: they are found by looking",
-        watch.posts_max > old_cap && b.posts > 0,
+        "Most working newcomers move with a job in the towns and start it the next day",
+        employed > 0 && settled as usize + pending == employed && b.jobs_brought > 0,
         format!(
-            "up to {} posts held at once (the old rule allowed {} for {} homes); {} posts found in {} days of looking ({rate:.1}% a day; 4.55% expected)",
+            "of {} newcomers who wanted work, {employed} moved with a job ({:.0}%; 4.6% of working people are unemployed): {} started it the day after moving in, {} could not because a young child had nobody else to mind them, {} because they had no way to the towns; those look for work like anyone else",
+            wanting.len(),
+            pct(employed, wanting.len()),
+            b.jobs_brought,
+            b.jobs_lost_minding,
+            b.jobs_lost_no_way
+        ),
+    ));
+    rep.checks.push(check(
+        "No fixed cap on posts in the towns, and those without one find them by looking",
+        watch.posts_max > old_cap && b.looked_days > 0,
+        format!(
+            "up to {} posts held at once (the old rule allowed {} for {} homes); {} post(s) found in {} days of looking ({rate:.1}% a day; 4.55% expected)",
             watch.posts_max,
             old_cap,
             homes.len(),
@@ -561,7 +594,9 @@ pub fn run() -> RegionalReport {
     rep.checks.push(check(
         "Villagers looking for work stay visible, with why",
         looking.is_some(),
-        looking.clone().unwrap_or_else(|| "nobody is looking for work".into()),
+        looking
+            .clone()
+            .unwrap_or_else(|| "nobody is looking for work".into()),
     ));
 
     // The same run, saved half way and loaded.
@@ -649,8 +684,7 @@ pub fn run() -> RegionalReport {
             .ledger
             .iter()
             .find(|e| {
-                e.reason == "household arrived with savings"
-                    && e.to == Account::Household(*hid)
+                e.reason == "household arrived with savings" && e.to == Account::Household(*hid)
             })
             .map_or(0, |e| e.amount);
         let jobs: Vec<String> = people
@@ -686,21 +720,25 @@ pub fn run() -> RegionalReport {
     }
     rep.lines = w.regional_lines();
     rep.lines.extend(w.transport_lines());
-    rep.snaps.push((
-        "village".into(),
-        w.tick,
-        w.save_string(),
-    ));
+    rep.snaps.push(("village".into(), w.tick, w.save_string()));
+    // Moving-in morning: a household's cars coming in from the towns.
+    let (wa, _) = run_village(w0.clone(), Some(at(1, 9, 21) + 25));
+    rep.snaps
+        .push(("arrival".into(), wa.tick, wa.save_string()));
+    // An evening: villagers driving home from work in the towns.
+    let (we, _) = run_village(w0.clone(), Some(at(5, 17, 20) + 5));
+    rep.snaps
+        .push(("evening".into(), we.tick, we.save_string()));
     rep
 }
 
 pub fn markdown(rep: &RegionalReport, build: &str, wall: &str) -> String {
     let pass = rep.checks.iter().filter(|c| c.pass).count();
     let mut md = format!(
-        "# Section 25: the regional economy, part 1 (G1 decisions 5, 7, 9)\n\n- Fixture: {REGIONAL_NAME} v{REGIONAL_VERSION}: a new village of 24 cottages and a shop with a flat on the blank map (seed 0x{REGIONAL_SEED:X}), run minute by minute for one villager year (28 game days); a hamlet a car cannot reach; samples of 20,000 draws\n- Build: {build}\n- Wall time: {wall}\n- Checks: {pass} of {} pass\n\n",
+        "# Section 25: the regional economy, part 1 (G1 decisions 5, 7, 9)\n\n- Fixture: {REGIONAL_NAME} v{REGIONAL_VERSION}: a new village of 24 cottages, a shop with a flat, a carrier's yard and a school on the blank map (seed 0x{REGIONAL_SEED:X}), run minute by minute for one villager year (28 game days); a hamlet a car cannot reach; samples of 20,000 draws\n- Build: {build}\n- Wall time: {wall}\n- Checks: {pass} of {} pass\n\n",
         rep.checks.len()
     );
-    md.push_str("With the regional economy on, households move in on their own while the region wants homes: new homes within reach of work are taken as soon as they are finished, a home that falls empty is re-let after the usual gap between tenants, and where no work is within reach only retired people come. Newcomers bring a spread of savings and, often, their own cars, which they drive in from the towns. Villagers looking for work find posts in the towns at the rate people really do, with no fixed number of posts. Sources are in `docs/sections/sys09_regional_economy.md`.\n\n");
+    md.push_str("With the regional economy on, households move in on their own while the region wants homes: new homes within reach of work are taken as soon as they are finished, a home that falls empty is re-let after the usual gap between tenants, and where no work is within reach only retired people come. Newcomers bring a spread of savings and, often, their own cars, which they drive in from the towns. Most working newcomers move with a job in the towns; villagers looking for work find posts there at the rate people really do, with no fixed number of posts. Sources are in `docs/sections/sys09_regional_economy.md`.\n\n");
     md.push_str("| Result | Check | Detail |\n|---|---|---|\n");
     for c in &rep.checks {
         md.push_str(&format!(

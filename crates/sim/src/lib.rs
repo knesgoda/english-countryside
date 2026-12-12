@@ -35,6 +35,8 @@ pub mod partition;
 pub mod persist;
 pub mod playtest;
 pub mod police;
+pub mod regional;
+pub mod regional_report;
 pub mod responders;
 pub mod settlement;
 pub mod sheep;
@@ -63,8 +65,6 @@ pub mod water;
 pub mod weather;
 pub mod works;
 pub mod works_report;
-pub mod regional;
-pub mod regional_report;
 pub mod world;
 
 pub use diag::{DeliveryState, Diagnosis};
