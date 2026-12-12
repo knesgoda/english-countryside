@@ -1,5 +1,24 @@
 # Status
 
+## Section 42: watching a distant resident (T-16; SYS-06, SYS-08): in review
+
+Design, sources, results and limits: `docs/sections/t16_watch.md`.
+
+1. `Watch { resident }` (tag `watch`) pins a person at full detail, at most 8 at once; `Unwatch`
+   (tag `unwatch`) lets them go. Watching shows what they are doing, where they are to the
+   millimetre (or beyond the map), how far along their road or path, and every step of their day.
+   It changes nothing about the person or the world: the only record is who is watched and a note
+   of each change (the optional `fidelity` chunk).
+2. Game: F follows and watches a person (F again stops both; panning away keeps them watched);
+   Shift+F watches without following; the village panel lists who is watched.
+3. Every resident already runs at the PRD's meso level or better (trips are discrete segments with
+   a scheduled arrival); there is no macro level yet. A cheaper level, when scale needs one (T-15),
+   must pass this section's twin test unchanged.
+4. `ec_headless watch` 8 of 8: two days run twice, 290 watch changes in 11 states (including
+   beyond the map, on the bus and a villager who died while watched), the person identical before,
+   after and in the twin every time, and the two worlds identical apart from the watch record.
+   `crates/sim/tests/fidelity.rs` 8, each checked to fail when its rule is broken.
+
 ## Section 41: visitors and livestock over the county road (T-25 part 2; SYS-09, SYS-10): merged
 
 Merged as PR #44 (e94ff67) after 1 Codex finding fixed (games saved by the Section 40 build failed to

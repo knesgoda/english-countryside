@@ -3815,7 +3815,14 @@ fn ui(
                 let mut s = folk_ui::person_text(w, ResidentId(r));
                 if w.is_watched(ResidentId(r)) {
                     s.push_str("WATCHED (Shift+F to stop)\n");
-                    for l in w.watch_detail(ResidentId(r)).iter().skip(2) {
+                    // The panel already lists today's plan above, so
+                    // only the position lines are added here.
+                    for l in w
+                        .watch_detail(ResidentId(r))
+                        .iter()
+                        .skip(2)
+                        .take_while(|l| !l.starts_with("Today ("))
+                    {
                         s.push_str(l);
                         s.push('\n');
                     }

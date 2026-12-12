@@ -301,7 +301,7 @@ pub fn two_days() -> Run {
     for (i, &t) in ms.iter().enumerate() {
         a.run_until(t);
         b.run_until(t);
-        if (t - start_tick) % COMPARE_EVERY == 0 {
+        if (t - start_tick).is_multiple_of(COMPARE_EVERY) {
             let same = a.hash_without(&SKIP) == b.hash_without(&SKIP);
             let pinned_ok = b.tier_of(pinned) == Tier::Micro
                 && detail_true(&b, pinned, &b.watch_detail(pinned));
@@ -494,8 +494,9 @@ pub fn run() -> FidelityReport {
         "a villager watched for two days stays watched and in full detail",
         pinned_ok && !r.compares.is_empty(),
         format!(
-            "{} of Thornley, watched from {} to the end, checked every two hours ({} times): always watched and shown in detail; watched at the start {} and let go at the end {}",
+            "{} ({}) of Thornley, watched from {} to the end, checked every two hours ({} times): always watched and shown in detail; watched at the start {} and let go at the end {}",
             name(r.pinned),
+            r.pinned,
             fmt_tick(r.start_tick),
             r.compares.len(),
             pinned_kinds.first().copied().unwrap_or("-"),
