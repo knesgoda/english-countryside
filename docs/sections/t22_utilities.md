@@ -9,7 +9,12 @@ Guaranteed Standards when they are slow, and bills every household weekly. Part 
 
 Status: in review. Evidence: `evidence/t22_utilities/utilities_report.md` (17 of 17). Tests:
 `crates/sim/tests/utilities.rs` (15); each was checked to fail when the rule it covers is taken
-out. Run it: `cargo run --release -p ec_headless -- utilities`.
+out. A game test checks the panels (`builder.rs`, `utilities_tests`). Run it:
+`cargo run --release -p ec_headless -- utilities`.
+
+Regression: all 41 earlier reports give the same results (only timings differ). The scale region
+turns utilities on with the other new-game systems, so its hashes change; a 1k weekday takes the
+same time with them (0.13 s either way, run alone).
 
 ## Design
 

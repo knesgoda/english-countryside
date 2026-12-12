@@ -4042,3 +4042,36 @@ mod packs_tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
+
+#[cfg(test)]
+mod utilities_tests {
+    use super::*;
+    use ec_sim::utilities::Utility;
+    use ec_sim::utilities_report::{street_of, with_utilities};
+
+    /// Section 45: the panels say where a building's supply comes from,
+    /// and which fault has cut it and how the mending is going.
+    #[test]
+    fn the_panels_show_the_supply_and_the_fault_cutting_it() {
+        let p = with_utilities(ec_sim::paired::village());
+        let mut w = p.w;
+        let shop = w.shops[p.shop.index()].place;
+        let b = w.place(shop).building;
+        let text = building_text(&w, b.0);
+        assert!(
+            text.contains("Supply: water, sewer, power, gas and broadband from"),
+            "{text}"
+        );
+        assert!(village_text(&w).contains("Utilities: 27 buildings on"));
+        let e = street_of(&w, b).unwrap();
+        w.submit(Command::BreakMain {
+            utility: Utility::Water,
+            edge: e,
+        })
+        .unwrap();
+        let text = building_text(&w, b.0);
+        assert!(text.contains("No water since"), "{text}");
+        assert!(text.contains("not told yet"), "{text}");
+        assert!(village_text(&w).contains("burst water main on"));
+    }
+}
