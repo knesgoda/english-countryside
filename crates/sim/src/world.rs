@@ -166,6 +166,11 @@ pub enum Event {
     Funeral {
         id: u32,
     },
+    /// The night survey of the buildings (heritage, SYS-14): parts past
+    /// their lives are put in hand. Repeats daily while records are kept.
+    Upkeep {
+        day: u64,
+    },
 }
 
 impl Persist for Event {
@@ -290,6 +295,10 @@ impl Persist for Event {
                 e.tag("consult");
                 e.u32(*request)
             }
+            Event::Upkeep { day } => {
+                e.tag("upkeep");
+                e.u64(*day)
+            }
             Event::Funeral { id } => {
                 e.tag("funeral");
                 e.u32(*id)
@@ -386,6 +395,7 @@ impl Persist for Event {
             "gp_list" => Event::GpList { day: d.u64()? },
             "consult" => Event::Consult { request: d.u32()? },
             "funeral" => Event::Funeral { id: d.u32()? },
+            "upkeep" => Event::Upkeep { day: d.u64()? },
             "case_step" => Event::CaseStep {
                 case: d.get()?,
                 step: d.u64()?,
@@ -596,6 +606,13 @@ pub enum Command {
         start_year: u32,
         mode: crate::eras::EraMode,
     },
+    /// Building records (heritage, SYS-14): every building's history and
+    /// the wear on its parts, kept up by its owner. `parish_repairs` off:
+    /// the parish pays for no repairs to its buildings.
+    SetBuildingCondition {
+        on: bool,
+        parish_repairs: bool,
+    },
 }
 
 impl Persist for Command {
@@ -801,6 +818,11 @@ impl Persist for Command {
                 e.put(start_year);
                 e.put(mode)
             }
+            Command::SetBuildingCondition { on, parish_repairs } => {
+                e.tag("condition");
+                e.bool(*on);
+                e.bool(*parish_repairs)
+            }
         }
     }
     fn load(d: &mut Dec) -> Result<Self, DecodeError> {
@@ -912,6 +934,10 @@ impl Persist for Command {
             },
             "regional" => Command::SetRegionalEconomy { on: d.bool()? },
             "funerals" => Command::SetFunerals { on: d.bool()? },
+            "condition" => Command::SetBuildingCondition {
+                on: d.bool()?,
+                parish_repairs: d.bool()?,
+            },
             "calendar" => Command::SetCalendar {
                 start_year: d.get()?,
                 mode: d.get()?,
@@ -1033,6 +1059,8 @@ pub struct World {
     /// The calendar: years, eras and money of the day (heritage part 2).
     /// Off (no `calendar` chunk) until a world sets one.
     pub calendar: crate::eras::Calendar,
+    /// Building records: history, wear and upkeep (heritage, SYS-14).
+    pub condition: crate::condition::Condition,
     /// Transient human-readable trace. Not part of saved state or the hash.
     pub trace: Vec<String>,
     pub trace_enabled: bool,
@@ -1213,6 +1241,7 @@ impl World {
             Event::GpList { day } => self.on_gp_list(day),
             Event::Consult { request } => self.on_consult(request),
             Event::Funeral { id } => self.on_funeral(id),
+            Event::Upkeep { day } => self.on_upkeep(day),
             Event::CaseStep { case, step } => self.on_case_step(case, step),
             Event::ResponderStep { unit, step } => self.on_responder_step(unit, step),
             Event::WeatherStep { step } => self.on_weather_step(step),
@@ -1386,6 +1415,9 @@ impl World {
             Command::SetRegionalEconomy { on } => self.cmd_set_regional_economy(*on),
             Command::SetFunerals { on } => self.cmd_set_funerals(*on),
             Command::SetCalendar { start_year, mode } => self.cmd_set_calendar(*start_year, *mode),
+            Command::SetBuildingCondition { on, parish_repairs } => {
+                self.cmd_set_condition(*on, *parish_repairs)
+            }
         }
     }
 
@@ -1487,6 +1519,7 @@ impl World {
             regional: Default::default(),
             funerals: Default::default(),
             calendar: Default::default(),
+            condition: Default::default(),
             trace: Vec::new(),
             trace_enabled: false,
             rejected_motion: 0,
@@ -1659,5 +1692,14 @@ pub fn command_label(c: &Command) -> String {
         Command::SetCalendar { start_year, mode } => {
             format!("calendar from {start_year}, {}", mode.label())
         }
+        Command::SetBuildingCondition { on: false, .. } => "building records off".into(),
+        Command::SetBuildingCondition {
+            on: true,
+            parish_repairs: true,
+        } => "building records on".into(),
+        Command::SetBuildingCondition {
+            on: true,
+            parish_repairs: false,
+        } => "building records on, the parish paying for no repairs".into(),
     }
 }

@@ -274,6 +274,8 @@ impl World {
             }
             self.damage.wet[i].done = true;
             let w = self.damage.wet[i].clone();
+            // Heritage: the repairs leave new parts behind them.
+            self.condition_flood_repaired(w.building, w.kind == PlaceKind::Home);
             let text = if w.kind == PlaceKind::Home {
                 match self.household_at(w.place) {
                     Some(_) => "dried out and repaired: the household is back in from the caravan"
@@ -422,6 +424,10 @@ impl World {
                 self.schedule(t, crate::world::Event::Replan { household: h });
             }
         }
+        self.condition_note(
+            p.building,
+            format!("{} flooded, {} over the floor", p.name, fmt_cm(over)),
+        );
         let mut text = format!("flood water came in, {} over the floor", fmt_cm(over));
         if household.is_some() {
             text.push_str("; the family moved upstairs");

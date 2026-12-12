@@ -746,6 +746,11 @@ impl World {
             add(FactorKind::Money, -(40 + r.traits.thrifty as i64 * 8));
         }
         add(FactorKind::Missed, -40 * lg.missed.min(3) as i64);
+        // Heritage: a damp or cold home (building records on).
+        if self.condition.on {
+            let home = self.households[hid.index()].home;
+            add(FactorKind::Housing, self.housing_score(home));
+        }
         let target = (500 + f.iter().map(|x| x.score).sum::<i64>()).clamp(0, 1000);
         f.sort_by_key(|x| (-x.score.abs(), x.kind));
         let r = &mut self.residents[rid.index()];

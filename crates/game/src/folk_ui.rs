@@ -44,6 +44,7 @@ pub fn factor_words(r: &Resident, f: &Factor) -> &'static str {
         }
         FactorKind::Money => "short of money",
         FactorKind::Missed => "plans fell through",
+        FactorKind::Housing => "damp or cold home",
     }
 }
 
