@@ -395,15 +395,9 @@ impl World {
                 pairs.push((e.actor, n.mover, a, b, Some(n.at_mm)));
             }
         }
-        let t_w = std::time::Instant::now();
         if !self.contact.watch.is_empty() {
             pairs.extend(self.watched_pairs(from, to));
         }
-        crate::scale::DBG[4].fetch_add(t_w.elapsed().as_nanos() as u64, std::sync::atomic::Ordering::Relaxed);
-        crate::scale::DBG[5].fetch_add(pairs.len() as u64, std::sync::atomic::Ordering::Relaxed);
-        crate::scale::DBG[9].fetch_add(self.contact.exposures.len() as u64, std::sync::atomic::Ordering::Relaxed);
-        crate::scale::DBG[10].fetch_add(self.contact.watch.len() as u64, std::sync::atomic::Ordering::Relaxed);
-        crate::scale::DBG[11].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         pairs.sort_by_key(|p| (p.0, p.1, p.2));
         let mut merged: Vec<(Actor, MoverId, Tick, Tick, Option<i64>)> = Vec::new();
         for p in pairs {
@@ -421,28 +415,22 @@ impl World {
         let mut found = Found::default();
         // Nothing moves while the pairs are checked: where queued vehicles
         // stand is worked out once.
-        let t_c = std::time::Instant::now();
         let qa = self.queue_ahead();
-        crate::scale::DBG[6].fetch_add(merged.len() as u64, std::sync::atomic::Ordering::Relaxed);
         // Each body's track is laid out once, however many vehicles are
         // near it.
         let mut tracks: std::collections::BTreeMap<(Actor, Tick), Track> = Default::default();
         for (actor, mover, a, b, at) in merged {
-            crate::scale::DBG[12].fetch_add(b - a, std::sync::atomic::Ordering::Relaxed);
             let tr = tracks
                 .entry((actor, a))
                 .or_insert_with(|| self.track(actor, a));
             self.check_pair(actor, mover, a, b, at, tr, &qa, &mut found);
         }
-        crate::scale::DBG[7].fetch_add(t_c.elapsed().as_nanos() as u64, std::sync::atomic::Ordering::Relaxed);
         let s = &mut self.contact.stats;
         s.pair_ticks += found.pair_ticks;
         s.substeps += found.substeps;
         s.layer_apart += found.layer_apart;
         found.hits.sort_by_key(|h| (h.t, h.milli, h.actor, h.mover));
         let mut changed_at: Option<Tick> = None;
-        let t_h = std::time::Instant::now();
-        crate::scale::DBG[14].fetch_add(found.hits.len() as u64, std::sync::atomic::Ordering::Relaxed);
         for h in found.hits {
             if changed_at.is_some_and(|t| h.t > t) {
                 // An impact earlier in this check stopped people and
@@ -453,9 +441,7 @@ impl World {
                 changed_at = Some(h.t);
             }
         }
-        crate::scale::DBG[13].fetch_add(t_h.elapsed().as_nanos() as u64, std::sync::atomic::Ordering::Relaxed);
         if let Some(t) = changed_at {
-            crate::scale::DBG[15].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             if t + 1 < to {
                 self.contact.swept_to = t + 1;
                 self.contact_sweep(to);

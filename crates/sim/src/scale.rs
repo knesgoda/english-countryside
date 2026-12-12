@@ -136,9 +136,7 @@ fn streets_y(cmds: &[Command]) -> Vec<i64> {
 fn shifted(cmds: Vec<Command>, dx: i64, dy: i64) -> Vec<Command> {
     let mv = |p: PosMm| PosMm::new(p.x + dx * 1000, p.y + dy * 1000, p.z);
     cmds.into_iter()
-        .filter(|c| {
-            !matches!(c, Command::BuildRoad { a, .. } if a.x == 300_000 && a.y == 0)
-        })
+        .filter(|c| !matches!(c, Command::BuildRoad { a, .. } if a.x == 300_000 && a.y == 0))
         .map(|c| match c {
             Command::BuildRoad {
                 a,
@@ -237,7 +235,14 @@ pub fn fill(r: &mut Region) {
     let w = &mut r.w;
     let start = w.tick;
     let mut days = 0;
-    while !w.vacant_homes().is_empty() && days < FILL_DAYS {
+    let homes = w
+        .places
+        .iter()
+        .filter(|p| p.kind == PlaceKind::Home)
+        .count();
+    // Every home taken, or all but one in a hundred (a home the market
+    // prices out stays empty a while).
+    while w.vacant_homes().len() * 100 > homes && days < FILL_DAYS {
         days += 1;
         w.run_until(start + days * TICKS_PER_DAY);
     }
@@ -460,10 +465,1018 @@ impl Profile {
     }
 }
 
-#[allow(dead_code)]
-fn _unused(_: Check, _: Tick, _: &str) -> String {
-    let _ = (TICKS_PER_MINUTE, fmt_tick(0));
-    String::new()
+// ------------------------------------------------------------ the day
+
+/// A day run second by second, each advance timed.
+pub struct TimedDay {
+    pub start: Tick,
+    pub wall_s: f64,
+    /// Nanoseconds for each second of the day (index from `start`). A
+    /// stretch with nothing to do is skipped in one go; its time is on its
+    /// first second.
+    pub cost: Vec<u64>,
+    pub hash: u64,
+    /// Without what watching adds (the watch list and its commands).
+    pub hash_unwatched: u64,
 }
 
-pub static DBG: [std::sync::atomic::AtomicU64; 16] = [const { std::sync::atomic::AtomicU64::new(0) }; 16];
+/// Run `w` from `start` (where it must be) to the next midnight, timing
+/// each advance. The world ends as `run_until` would leave it.
+pub fn run_day(w: &mut World) -> TimedDay {
+    let start = w.tick;
+    let end = start + TICKS_PER_DAY;
+    let mut cost = vec![0u64; TICKS_PER_DAY as usize];
+    let t0 = Instant::now();
+    while w.tick < end {
+        let t = w.tick;
+        let next = w.events.keys().next().map(|k| k.0);
+        let i = Instant::now();
+        if next.is_some_and(|n| n <= t) {
+            w.step();
+        } else if w.harm_watch() {
+            w.run_until(t + 1);
+        } else {
+            w.run_until(next.unwrap_or(end).min(end));
+        }
+        cost[(t - start) as usize] += i.elapsed().as_nanos() as u64;
+    }
+    TimedDay {
+        start,
+        wall_s: t0.elapsed().as_secs_f64(),
+        cost,
+        hash: w.state_hash(),
+        hash_unwatched: w.hash_without(&["fidelity", "journal"]),
+    }
+}
+
+/// The `p`th percentile of sorted values.
+pub fn pct(sorted: &[u64], p: f64) -> u64 {
+    if sorted.is_empty() {
+        return 0;
+    }
+    sorted[((sorted.len() as f64 - 1.0) * p).round() as usize]
+}
+
+/// How the game would run the timed day at one speed.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SpeedRow {
+    pub speed: u64,
+    pub frames: u64,
+    /// Frames with simulation work in them.
+    pub busy_frames: u64,
+    /// Simulation time in a busy frame: 95th percentile and worst (ms).
+    pub busy_p95_ms: f64,
+    pub worst_ms: f64,
+    /// Frames whose simulation took more than its share (16.7 ms).
+    pub over_share: u64,
+    /// Frames slower than 30 a second.
+    pub slow_frames: u64,
+    /// The longest run of slow frames, seconds of real time.
+    pub longest_slow_s: f64,
+    /// Of the chosen speed, how much the game keeps over the day (%).
+    pub kept_pct: f64,
+}
+
+/// The game's loop over a timed day at `speed`: each frame adds the real
+/// time since the last (at most 0.25 s) times the speed to what it owes,
+/// runs the whole seconds owed, and takes the longer of a 30 fps frame and
+/// the time kept for drawing (16.7 ms) plus the simulation's.
+pub fn frames_at(cost: &[u64], speed: u64) -> SpeedRow {
+    let frame_s = 1.0 / FPS as f64;
+    let draw_s = frame_s - SIM_SHARE_NS as f64 / 1e9;
+    let mut owed = 0.0f64;
+    let mut dt = frame_s;
+    let mut i = 0usize;
+    let mut wall = 0.0f64;
+    let (mut frames, mut slow, mut over) = (0u64, 0u64, 0u64);
+    let (mut run, mut longest) = (0.0f64, 0.0f64);
+    let mut busy: Vec<u64> = Vec::new();
+    while i < cost.len() {
+        owed += dt.min(0.25) * speed as f64;
+        let n = owed.floor() as usize;
+        owed -= n as f64;
+        let mut ns = 0u64;
+        for c in cost.iter().skip(i).take(n) {
+            ns += c;
+        }
+        i += n;
+        if n > 0 {
+            busy.push(ns);
+        }
+        let took = (draw_s + ns as f64 / 1e9).max(frame_s);
+        frames += 1;
+        if ns > SIM_SHARE_NS {
+            over += 1;
+        }
+        if took > frame_s * 1.000_001 {
+            slow += 1;
+            run += took;
+            longest = longest.max(run);
+        } else {
+            run = 0.0;
+        }
+        wall += took;
+        dt = took;
+    }
+    busy.sort_unstable();
+    SpeedRow {
+        speed,
+        frames,
+        busy_frames: busy.len() as u64,
+        busy_p95_ms: pct(&busy, 0.95) as f64 / 1e6,
+        worst_ms: busy.last().copied().unwrap_or(0) as f64 / 1e6,
+        over_share: over,
+        slow_frames: slow,
+        longest_slow_s: longest,
+        kept_pct: (cost.len() as f64 / speed as f64) / wall * 100.0,
+    }
+}
+
+/// A timed road edit.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct EditRow {
+    pub what: String,
+    pub ok: bool,
+    /// The command itself (ms).
+    pub submit_ms: f64,
+    /// The game minute after it (ms).
+    pub minute_ms: f64,
+}
+
+/// One rung of the curve.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Rung {
+    pub target: usize,
+    pub mix: String,
+    pub residents: usize,
+    pub town_people: usize,
+    pub village_people: usize,
+    pub households: usize,
+    pub homes: usize,
+    pub vacant: usize,
+    pub buildings: usize,
+    pub edges: usize,
+    pub junctions: usize,
+    pub cars: usize,
+    pub stations: usize,
+    pub refused: Vec<String>,
+    pub invariants_start: usize,
+    pub invariants_end: usize,
+    pub build_s: f64,
+    pub fill_days: u64,
+    pub day: String,
+    pub watched: usize,
+    /// The timed day, watched (s), and the same day unwatched (s).
+    pub day_s: f64,
+    pub unwatched_s: f64,
+    pub watch_same: bool,
+    pub busy_ticks: u64,
+    pub tick_p50_us: f64,
+    pub tick_p95_us: f64,
+    pub tick_p99_us: f64,
+    pub tick_max_ms: f64,
+    pub tick_max_at: String,
+    pub speeds: Vec<SpeedRow>,
+    /// Where the time went: kind, times, ms.
+    pub profile: Vec<(String, u64, f64)>,
+    pub profiled_same: bool,
+    pub peak_vehicles: usize,
+    pub peak_walking: usize,
+    pub collisions: usize,
+    pub hurt: usize,
+    pub save_kb: usize,
+    pub save_ms: f64,
+    pub load_ms: f64,
+    pub restore_same: bool,
+    pub edits: Vec<EditRow>,
+    pub base_minute_ms: f64,
+    pub hash: u64,
+    /// Filled in by the headless runner (its own process per rung).
+    pub rss_world_mb: Option<f64>,
+    pub rss_peak_mb: Option<f64>,
+}
+
+/// The residents to watch: four from each place, spread through them.
+pub fn pick_watched(w: &World) -> Vec<ResidentId> {
+    let mut out = Vec::new();
+    for v in [crate::region::FIRST, VILLAGE_V] {
+        let people: Vec<ResidentId> = w
+            .households
+            .iter()
+            .filter(|h| !h.members.is_empty() && w.village_of_household(h.id) == v)
+            .flat_map(|h| h.members.iter().copied())
+            .collect();
+        let mut people = people;
+        people.sort();
+        let n = people.len();
+        for k in 0..WATCHED / 2 {
+            if n > 0 {
+                let r = people[(n * (2 * k + 1)) / WATCHED];
+                if !out.contains(&r) {
+                    out.push(r);
+                }
+            }
+        }
+    }
+    out
+}
+
+fn ms(t: Instant) -> f64 {
+    t.elapsed().as_secs_f64() * 1000.0
+}
+
+/// The road edits made at 08:00: works closing a street in use for an hour
+/// (ten streets spread through the region), a new street off the end of a
+/// town street (five), and taking such a street away again (five).
+fn edits_at(w: &World) -> Vec<(String, Vec<Command>, Command)> {
+    let streets: Vec<(EdgeId, String)> = w
+        .graph
+        .edges
+        .iter()
+        .filter(|e| !e.removed && e.kind == EdgeKind::Street && e.road.is_some())
+        .map(|e| (e.id, e.label.clone()))
+        .collect();
+    let mut out = Vec::new();
+    let n = streets.len().max(1);
+    for k in 0..EDITS / 2 {
+        let (edge, label) = &streets[(n * (2 * k + 1)) / EDITS % n];
+        out.push((
+            format!("works close {label} for an hour"),
+            vec![],
+            Command::ScheduleWorks {
+                edge: *edge,
+                minutes: 60,
+                label: "T-15 edit".into(),
+            },
+        ));
+    }
+    let ys: Vec<i64> = {
+        let mut v: Vec<i64> = w
+            .graph
+            .edges
+            .iter()
+            .filter(|e| !e.removed && e.kind == EdgeKind::Street)
+            .filter_map(|e| {
+                let (a, b) = (w.graph.node(e.a).pos, w.graph.node(e.b).pos);
+                (a.y == b.y && a.x.min(b.x) == (SPINE_X - TOWN_STREET) * 1000).then_some(a.y / 1000)
+            })
+            .collect();
+        v.sort();
+        v.dedup();
+        v
+    };
+    let spur = |y: i64| Command::BuildRoad {
+        a: m(SPINE_X - TOWN_STREET, y),
+        b: m(SPINE_X - TOWN_STREET - 40, y + 20),
+        kind: EdgeKind::Street,
+        bend: None,
+        raised: false,
+    };
+    let half = EDITS / 4;
+    for k in 0..half {
+        let y = ys.get(k * ys.len().max(1) / half).copied().unwrap_or(0);
+        out.push((
+            format!("new street off the town's street at y {y} m"),
+            vec![],
+            spur(y),
+        ));
+    }
+    for k in 0..half {
+        let y = ys.get(k * ys.len().max(1) / half).copied().unwrap_or(0);
+        let road = RoadId(w.roads.len() as u32);
+        out.push((
+            format!("take away the new street at y {y} m"),
+            vec![spur(y)],
+            Command::RemoveRoad { road },
+        ));
+    }
+    out
+}
+
+/// Measure one rung (everything but memory, which the runner adds).
+pub fn rung(target: usize) -> (Rung, Region) {
+    rung_in(region(target, SEED))
+}
+
+/// Measure a rung's region, built and lived in.
+pub fn rung_in(mut reg: Region) -> (Rung, Region) {
+    let target = reg.target;
+    let w = &mut reg.w;
+    let start = weekday_start(w.tick);
+    w.run_until(start);
+    let mut r = Rung {
+        target,
+        mix: format!("{:?}", town_mix(target)),
+        refused: reg.refused.clone(),
+        build_s: reg.build_s,
+        fill_days: reg.fill_days,
+        day: format!(
+            "{} {}",
+            crate::daily::weekday_name(day_of(start)),
+            fmt_tick(start)
+        ),
+        stations: reg.stations.len(),
+        ..Default::default()
+    };
+    let people = |w: &World, v: VillageId| -> usize {
+        w.households
+            .iter()
+            .filter(|h| w.village_of_household(h.id) == v)
+            .map(|h| h.members.len())
+            .sum()
+    };
+    r.residents = w.population();
+    r.town_people = people(w, crate::region::FIRST);
+    r.village_people = people(w, VILLAGE_V);
+    r.households = w.live_households();
+    r.homes = w
+        .places
+        .iter()
+        .filter(|p| p.kind == PlaceKind::Home)
+        .count();
+    r.vacant = w.vacant_homes().len();
+    r.buildings = w.buildings.len() - 1;
+    r.edges = w.graph.edges.iter().filter(|e| !e.removed).count();
+    r.junctions = w.junctions.junctions.iter().filter(|j| !j.removed).count();
+    r.cars = w.transport.vehicles.len();
+    r.invariants_start = w.check_invariants().len();
+    let (inc0, cases0) = (w.contact.incidents.len(), w.emergency.cases.len());
+    // The same start, unwatched.
+    let mut plain = w.clone();
+    for rid in pick_watched(w) {
+        if w.submit(Command::Watch { resident: rid }).is_ok() {
+            r.watched += 1;
+        }
+    }
+    let at_start = w.clone();
+    let timed = run_day(w);
+    let plain_day = run_day(&mut plain);
+    drop(plain);
+    r.day_s = timed.wall_s;
+    r.unwatched_s = plain_day.wall_s;
+    r.watch_same = timed.hash_unwatched == plain_day.hash_unwatched;
+    r.hash = timed.hash;
+    r.invariants_end = w.check_invariants().len();
+    r.collisions = w.contact.incidents[inc0..]
+        .iter()
+        .filter(|i| !i.harmless)
+        .count();
+    r.hurt = w.emergency.cases.len() - cases0;
+    let mut busy: Vec<u64> = timed.cost.iter().copied().filter(|c| *c > 0).collect();
+    busy.sort_unstable();
+    r.busy_ticks = busy.len() as u64;
+    r.tick_p50_us = pct(&busy, 0.5) as f64 / 1e3;
+    r.tick_p95_us = pct(&busy, 0.95) as f64 / 1e3;
+    r.tick_p99_us = pct(&busy, 0.99) as f64 / 1e3;
+    let (max_i, max_c) = timed
+        .cost
+        .iter()
+        .enumerate()
+        .max_by_key(|(i, c)| (**c, std::cmp::Reverse(*i)))
+        .map(|(i, c)| (i, *c))
+        .unwrap_or((0, 0));
+    r.tick_max_ms = max_c as f64 / 1e6;
+    r.tick_max_at = fmt_tick(start + max_i as Tick);
+    r.speeds = SPEEDS.iter().map(|s| frames_at(&timed.cost, *s)).collect();
+    drop(timed);
+    // Profiled: where the time goes, and how busy the roads are.
+    let mut prof = at_start.clone();
+    prof.profile = Some(Default::default());
+    let end = start + TICKS_PER_DAY;
+    let mut t = start;
+    while t < end {
+        t += TICKS_PER_MINUTE;
+        prof.run_until(t);
+        r.peak_vehicles = r.peak_vehicles.max(prof.traffic.movers.len());
+        r.peak_walking = r.peak_walking.max(prof.walkers.walkers.len());
+    }
+    r.profiled_same = prof.state_hash() == r.hash;
+    let p = prof.profile.take().unwrap_or_default();
+    r.profile = p
+        .ranked()
+        .into_iter()
+        .map(|(k, c, ns)| (k.to_string(), c, ns as f64 / 1e6))
+        .collect();
+    drop(prof);
+    // Restored: saved at noon, loaded, run on.
+    let mut noon = at_start.clone();
+    noon.run_until(start + 12 * 3_600);
+    let t_save = Instant::now();
+    let text = noon.save_string();
+    r.save_ms = ms(t_save);
+    r.save_kb = text.len() / 1024;
+    let t_load = Instant::now();
+    let loaded = World::load_string(&text);
+    r.load_ms = ms(t_load);
+    drop(text);
+    r.restore_same = match loaded {
+        Ok(mut back) => {
+            back.run_until(end);
+            back.state_hash() == r.hash
+        }
+        Err(_) => false,
+    };
+    drop(noon);
+    // Road edits at 08:00, each on its own copy.
+    let mut eight = at_start;
+    eight.run_until(start + EDIT_HOUR * 3_600);
+    let mut base = Vec::new();
+    for _ in 0..3 {
+        let mut c = eight.clone();
+        let i = Instant::now();
+        c.run_until(c.tick + TICKS_PER_MINUTE);
+        base.push(ms(i));
+    }
+    base.sort_by(|a, b| a.total_cmp(b));
+    r.base_minute_ms = base[1];
+    for (what, before, cmd) in edits_at(&eight) {
+        let mut c = eight.clone();
+        let mut ok = true;
+        for b in before {
+            ok &= c.submit(b).is_ok();
+        }
+        let i = Instant::now();
+        ok &= c.submit(cmd).is_ok();
+        let submit_ms = ms(i);
+        let i = Instant::now();
+        c.run_until(c.tick + TICKS_PER_MINUTE);
+        let minute_ms = ms(i);
+        r.edits.push(EditRow {
+            what,
+            ok,
+            submit_ms,
+            minute_ms,
+        });
+    }
+    reg.w = eight;
+    (r, reg)
+}
+
+// ------------------------------------------------------------ passing a rung between processes
+
+fn esc(s: &str) -> String {
+    s.replace('\t', " ").replace('\n', " ")
+}
+
+impl Rung {
+    /// One line per field, `key<TAB>value`; lists as repeated keys.
+    pub fn to_text(&self) -> String {
+        let mut o = String::new();
+        let mut kv = |k: &str, v: String| {
+            o.push_str(k);
+            o.push('\t');
+            o.push_str(&v);
+            o.push('\n');
+        };
+        kv("target", self.target.to_string());
+        kv("mix", esc(&self.mix));
+        for (k, v) in [
+            ("residents", self.residents),
+            ("town_people", self.town_people),
+            ("village_people", self.village_people),
+            ("households", self.households),
+            ("homes", self.homes),
+            ("vacant", self.vacant),
+            ("buildings", self.buildings),
+            ("edges", self.edges),
+            ("junctions", self.junctions),
+            ("cars", self.cars),
+            ("stations", self.stations),
+            ("invariants_start", self.invariants_start),
+            ("invariants_end", self.invariants_end),
+            ("watched", self.watched),
+            ("peak_vehicles", self.peak_vehicles),
+            ("peak_walking", self.peak_walking),
+            ("collisions", self.collisions),
+            ("hurt", self.hurt),
+            ("save_kb", self.save_kb),
+        ] {
+            kv(k, v.to_string());
+        }
+        for (k, v) in [
+            ("build_s", self.build_s),
+            ("day_s", self.day_s),
+            ("unwatched_s", self.unwatched_s),
+            ("tick_p50_us", self.tick_p50_us),
+            ("tick_p95_us", self.tick_p95_us),
+            ("tick_p99_us", self.tick_p99_us),
+            ("tick_max_ms", self.tick_max_ms),
+            ("save_ms", self.save_ms),
+            ("load_ms", self.load_ms),
+            ("base_minute_ms", self.base_minute_ms),
+        ] {
+            kv(k, format!("{v}"));
+        }
+        for (k, v) in [
+            ("watch_same", self.watch_same),
+            ("profiled_same", self.profiled_same),
+            ("restore_same", self.restore_same),
+        ] {
+            kv(k, v.to_string());
+        }
+        kv("fill_days", self.fill_days.to_string());
+        kv("busy_ticks", self.busy_ticks.to_string());
+        kv("day", esc(&self.day));
+        kv("tick_max_at", esc(&self.tick_max_at));
+        kv("hash", format!("{:016x}", self.hash));
+        if let Some(x) = self.rss_world_mb {
+            kv("rss_world_mb", format!("{x}"));
+        }
+        if let Some(x) = self.rss_peak_mb {
+            kv("rss_peak_mb", format!("{x}"));
+        }
+        for x in &self.refused {
+            kv("refused", esc(x));
+        }
+        for x in &self.speeds {
+            kv(
+                "speed",
+                format!(
+                    "{} {} {} {} {} {} {} {} {}",
+                    x.speed,
+                    x.frames,
+                    x.busy_frames,
+                    x.busy_p95_ms,
+                    x.worst_ms,
+                    x.over_share,
+                    x.slow_frames,
+                    x.longest_slow_s,
+                    x.kept_pct
+                ),
+            );
+        }
+        for (k, c, t) in &self.profile {
+            kv("profile", format!("{c} {t} {}", esc(k)));
+        }
+        for e in &self.edits {
+            kv(
+                "edit",
+                format!("{} {} {} {}", e.ok, e.submit_ms, e.minute_ms, esc(&e.what)),
+            );
+        }
+        o
+    }
+
+    pub fn from_text(text: &str) -> Result<Rung, String> {
+        let mut r = Rung::default();
+        for line in text.lines() {
+            let Some((k, v)) = line.split_once('\t') else {
+                continue;
+            };
+            let bad = |e: &dyn std::fmt::Display| format!("{k}: `{v}`: {e}");
+            let u = |v: &str| v.parse::<usize>().map_err(|e| bad(&e));
+            let f = |v: &str| v.parse::<f64>().map_err(|e| bad(&e));
+            let b = |v: &str| v.parse::<bool>().map_err(|e| bad(&e));
+            match k {
+                "target" => r.target = u(v)?,
+                "mix" => r.mix = v.into(),
+                "residents" => r.residents = u(v)?,
+                "town_people" => r.town_people = u(v)?,
+                "village_people" => r.village_people = u(v)?,
+                "households" => r.households = u(v)?,
+                "homes" => r.homes = u(v)?,
+                "vacant" => r.vacant = u(v)?,
+                "buildings" => r.buildings = u(v)?,
+                "edges" => r.edges = u(v)?,
+                "junctions" => r.junctions = u(v)?,
+                "cars" => r.cars = u(v)?,
+                "stations" => r.stations = u(v)?,
+                "invariants_start" => r.invariants_start = u(v)?,
+                "invariants_end" => r.invariants_end = u(v)?,
+                "watched" => r.watched = u(v)?,
+                "peak_vehicles" => r.peak_vehicles = u(v)?,
+                "peak_walking" => r.peak_walking = u(v)?,
+                "collisions" => r.collisions = u(v)?,
+                "hurt" => r.hurt = u(v)?,
+                "save_kb" => r.save_kb = u(v)?,
+                "build_s" => r.build_s = f(v)?,
+                "day_s" => r.day_s = f(v)?,
+                "unwatched_s" => r.unwatched_s = f(v)?,
+                "tick_p50_us" => r.tick_p50_us = f(v)?,
+                "tick_p95_us" => r.tick_p95_us = f(v)?,
+                "tick_p99_us" => r.tick_p99_us = f(v)?,
+                "tick_max_ms" => r.tick_max_ms = f(v)?,
+                "save_ms" => r.save_ms = f(v)?,
+                "load_ms" => r.load_ms = f(v)?,
+                "base_minute_ms" => r.base_minute_ms = f(v)?,
+                "watch_same" => r.watch_same = b(v)?,
+                "profiled_same" => r.profiled_same = b(v)?,
+                "restore_same" => r.restore_same = b(v)?,
+                "fill_days" => r.fill_days = u(v)? as u64,
+                "busy_ticks" => r.busy_ticks = u(v)? as u64,
+                "day" => r.day = v.into(),
+                "tick_max_at" => r.tick_max_at = v.into(),
+                "hash" => r.hash = u64::from_str_radix(v, 16).map_err(|e| bad(&e))?,
+                "rss_world_mb" => r.rss_world_mb = Some(f(v)?),
+                "rss_peak_mb" => r.rss_peak_mb = Some(f(v)?),
+                "refused" => r.refused.push(v.into()),
+                "speed" => {
+                    let x: Vec<&str> = v.split(' ').collect();
+                    if x.len() != 9 {
+                        return Err(bad(&"expected 9 numbers"));
+                    }
+                    r.speeds.push(SpeedRow {
+                        speed: u(x[0])? as u64,
+                        frames: u(x[1])? as u64,
+                        busy_frames: u(x[2])? as u64,
+                        busy_p95_ms: f(x[3])?,
+                        worst_ms: f(x[4])?,
+                        over_share: u(x[5])? as u64,
+                        slow_frames: u(x[6])? as u64,
+                        longest_slow_s: f(x[7])?,
+                        kept_pct: f(x[8])?,
+                    });
+                }
+                "profile" => {
+                    let mut x = v.splitn(3, ' ');
+                    let (c, t, name) = (x.next(), x.next(), x.next());
+                    match (c, t, name) {
+                        (Some(c), Some(t), Some(name)) => {
+                            r.profile.push((name.into(), u(c)? as u64, f(t)?))
+                        }
+                        _ => return Err(bad(&"expected times, ms and a name")),
+                    }
+                }
+                "edit" => {
+                    let mut x = v.splitn(4, ' ');
+                    match (x.next(), x.next(), x.next(), x.next()) {
+                        (Some(ok), Some(s), Some(m), Some(what)) => r.edits.push(EditRow {
+                            what: what.into(),
+                            ok: b(ok)?,
+                            submit_ms: f(s)?,
+                            minute_ms: f(m)?,
+                        }),
+                        _ => return Err(bad(&"expected ok, ms, ms and what")),
+                    }
+                }
+                _ => return Err(format!("unknown field `{k}`")),
+            }
+        }
+        if r.target == 0 {
+            return Err("no target".into());
+        }
+        Ok(r)
+    }
+
+    /// Route-edit response: command plus the game minute after (ms), 95th
+    /// percentile.
+    pub fn edit_p95_ms(&self) -> f64 {
+        let mut v: Vec<u64> = self
+            .edits
+            .iter()
+            .map(|e| ((e.submit_ms + e.minute_ms) * 1000.0) as u64)
+            .collect();
+        v.sort_unstable();
+        pct(&v, 0.95) as f64 / 1000.0
+    }
+
+    /// Simulated seconds a wall second, run flat out.
+    pub fn sim_per_wall(&self) -> f64 {
+        TICKS_PER_DAY as f64 / self.day_s.max(1e-9)
+    }
+
+    pub fn speed(&self, s: u64) -> Option<&SpeedRow> {
+        self.speeds.iter().find(|x| x.speed == s)
+    }
+}
+
+// ------------------------------------------------------------ the report
+
+/// A proposed budget (SYS-24: to be agreed by the founder from the first
+/// baseline; G5 measures them on the reference Mac).
+pub struct Budget {
+    pub name: &'static str,
+    pub limit: String,
+    /// Within it at each rung, with the measured value.
+    pub at: Vec<(usize, bool, String)>,
+}
+
+pub fn budgets(rungs: &[Rung]) -> Vec<Budget> {
+    let core: Vec<&Rung> = rungs
+        .iter()
+        .filter(|r| CORE_SIZES.contains(&r.target))
+        .collect();
+    let mut out = Vec::new();
+    let mut add = |name: &'static str, limit: String, f: &dyn Fn(&Rung) -> (bool, String)| {
+        out.push(Budget {
+            name,
+            limit,
+            at: core
+                .iter()
+                .map(|r| {
+                    let (ok, v) = f(r);
+                    (r.target, ok, v)
+                })
+                .collect(),
+        });
+    };
+    add(
+        "Real time holds 30 frames a second",
+        "1x: no frame's simulation over 16.7 ms".into(),
+        &|r| {
+            let x = r.speed(1).cloned().unwrap_or_default();
+            (x.over_share == 0, format!("worst {:.1} ms", x.worst_ms))
+        },
+    );
+    add(
+        "Fast speeds keep their pace",
+        "60x keeps 99% of its speed over the day".into(),
+        &|r| {
+            let x = r.speed(60).cloned().unwrap_or_default();
+            (x.kept_pct >= 99.0, format!("{:.1}%", x.kept_pct))
+        },
+    );
+    add(
+        "Fastest speed keeps its pace",
+        "300x keeps 95% of its speed over the day".into(),
+        &|r| {
+            let x = r.speed(300).cloned().unwrap_or_default();
+            (x.kept_pct >= 95.0, format!("{:.1}%", x.kept_pct))
+        },
+    );
+    add(
+        "Simulated minutes a second, flat out",
+        "at least 60 (an hour of game time in a minute)".into(),
+        &|r| {
+            let v = r.sim_per_wall() / 60.0;
+            (v >= 60.0, format!("{v:.0}"))
+        },
+    );
+    add("P95 busy second", "at most 1 ms".into(), &|r| {
+        (r.tick_p95_us <= 1_000.0, format!("{:.0} us", r.tick_p95_us))
+    });
+    add(
+        "P95 road-edit response",
+        "at most 100 ms (the command and the game minute after it)".into(),
+        &|r| {
+            let v = r.edit_p95_ms();
+            (v <= 100.0, format!("{v:.0} ms"))
+        },
+    );
+    add(
+        "Checkpoint save and load",
+        "each at most 1 s".into(),
+        &|r| {
+            (
+                r.save_ms <= 1_000.0 && r.load_ms <= 1_000.0,
+                format!("{:.0} / {:.0} ms", r.save_ms, r.load_ms),
+            )
+        },
+    );
+    add(
+        "Peak memory",
+        "at most 2 GB (a 16 GB Mac, with room for the game and the system)".into(),
+        &|r| match r.rss_peak_mb {
+            Some(v) => (v <= 2_048.0, format!("{v:.0} MB")),
+            None => (false, "not measured".into()),
+        },
+    );
+    add(
+        "Watching eight people",
+        "costs at most 5% more".into(),
+        &|r| {
+            let v = (r.day_s / r.unwatched_s.max(1e-9) - 1.0) * 100.0;
+            (v <= 5.0, format!("{v:+.1}%"))
+        },
+    );
+    out
+}
+
+fn check(name: &str, pass: bool, detail: impl Into<String>) -> Check {
+    Check {
+        name: name.into(),
+        pass,
+        detail: detail.into(),
+    }
+}
+
+/// What every rung must show, whatever the times.
+pub fn checks(rungs: &[Rung]) -> Vec<Check> {
+    let all = |f: &dyn Fn(&Rung) -> bool| rungs.iter().all(f);
+    let list = |f: &dyn Fn(&Rung) -> String| {
+        rungs
+            .iter()
+            .map(|r| format!("{}: {}", r.target, f(r)))
+            .collect::<Vec<_>>()
+            .join("; ")
+    };
+    let sizes: Vec<usize> = rungs.iter().map(|r| r.target).collect();
+    vec![
+        check(
+            "Every Core reference size is measured",
+            CORE_SIZES.iter().all(|s| sizes.contains(s)),
+            format!("rungs {sizes:?}"),
+        ),
+        check(
+            "Each region is laid out by ordinary commands and lived in, in both places",
+            all(&|r| {
+                r.refused.is_empty()
+                    && r.stations == 2
+                    && r.town_people > 0
+                    && r.village_people > 0
+                    && r.vacant * 100 <= r.homes
+            }),
+            list(&|r| {
+                format!(
+                    "{} refused, {} in the town, {} in the village, {} of {} homes empty, {} stations",
+                    r.refused.len(),
+                    r.town_people,
+                    r.village_people,
+                    r.vacant,
+                    r.homes,
+                    r.stations
+                )
+            }),
+        ),
+        check(
+            "Each region is near its size",
+            all(&|r| r.residents * 10 >= r.target * 8 && r.residents * 10 <= r.target * 12),
+            list(&|r| format!("{} residents", r.residents)),
+        ),
+        check(
+            "The world is sound before and after the timed day",
+            all(&|r| r.invariants_start == 0 && r.invariants_end == 0),
+            list(&|r| format!("{} then {} problems", r.invariants_start, r.invariants_end)),
+        ),
+        check(
+            "Watching eight people changes nothing else",
+            all(&|r| r.watched == WATCHED && r.watch_same),
+            list(&|r| format!("{} watched, same: {}", r.watched, r.watch_same)),
+        ),
+        check(
+            "Profiling changes nothing",
+            all(&|r| r.profiled_same),
+            list(&|r| r.profiled_same.to_string()),
+        ),
+        check(
+            "A save at noon loads and runs on to the same midnight",
+            all(&|r| r.restore_same),
+            list(&|r| {
+                format!(
+                    "{} KB, save {:.0} ms, load {:.0} ms, same: {}",
+                    r.save_kb, r.save_ms, r.load_ms, r.restore_same
+                )
+            }),
+        ),
+        check(
+            "Every road edit is taken",
+            all(&|r| r.edits.len() == EDITS && r.edits.iter().all(|e| e.ok)),
+            list(&|r| {
+                format!(
+                    "{} of {}",
+                    r.edits.iter().filter(|e| e.ok).count(),
+                    r.edits.len()
+                )
+            }),
+        ),
+    ]
+}
+
+/// The report, as markdown.
+pub fn markdown(rungs: &[Rung], host: &str, build: &str) -> String {
+    let cks = checks(rungs);
+    let passed = cks.iter().filter(|c| c.pass).count();
+    let mut o = format!(
+        "# T-15 G2: scaling curves across the Core reference sizes\n\n\
+Fixture {SCALE_NAME} v{SCALE_VERSION}, seed 0x{SEED:X}. Build: {build}. Host: {host}.\n\
+**Cloud container numbers, not the reference Mac's.** Each rung ran in its own process, one after another.\n\n\
+{passed} of {} checks pass.\n\n",
+        cks.len()
+    );
+    for c in &cks {
+        o.push_str(&format!(
+            "- {} {}: {}\n",
+            if c.pass { "PASS" } else { "FAIL" },
+            c.name,
+            c.detail
+        ));
+    }
+    o.push_str("\n## The regions\n\n| target | town mix | residents (town + village) | households | homes (empty) | buildings | road pieces | junctions | cars | build + fill s (days) | day timed |\n|---|---|---|---|---|---|---|---|---|---|---|\n");
+    for r in rungs {
+        o.push_str(&format!(
+            "| {} | {} | {} ({} + {}) | {} | {} ({}) | {} | {} | {} | {} | {:.1} ({}) | {} |\n",
+            r.target,
+            r.mix,
+            r.residents,
+            r.town_people,
+            r.village_people,
+            r.households,
+            r.homes,
+            r.vacant,
+            r.buildings,
+            r.edges,
+            r.junctions,
+            r.cars,
+            r.build_s,
+            r.fill_days,
+            r.day
+        ));
+    }
+    o.push_str("\n## The curves\n\nOne ordinary weekday, midnight to midnight, eight people watched, run flat out.\n\n| target | residents | day s | sim min per s | busy seconds | busy second p50 / p95 / p99 us | worst second ms (at) | peak vehicles | peak walking | collisions (hurt) | save KB | save / load ms | edit p95 ms | memory MB (one world / peak) |\n|---|---|---|---|---|---|---|---|---|---|---|---|---|---|\n");
+    for r in rungs {
+        let mem = match (r.rss_world_mb, r.rss_peak_mb) {
+            (Some(a), Some(b)) => format!("{a:.0} / {b:.0}"),
+            _ => "not measured".into(),
+        };
+        o.push_str(&format!(
+            "| {} | {} | {:.2} | {:.0} | {} | {:.1} / {:.1} / {:.1} | {:.1} ({}) | {} | {} | {} ({}) | {} | {:.0} / {:.0} | {:.1} | {} |\n",
+            r.target,
+            r.residents,
+            r.day_s,
+            r.sim_per_wall() / 60.0,
+            r.busy_ticks,
+            r.tick_p50_us,
+            r.tick_p95_us,
+            r.tick_p99_us,
+            r.tick_max_ms,
+            r.tick_max_at,
+            r.peak_vehicles,
+            r.peak_walking,
+            r.collisions,
+            r.hurt,
+            r.save_kb,
+            r.save_ms,
+            r.load_ms,
+            r.edit_p95_ms(),
+            mem
+        ));
+    }
+    o.push_str(&format!(
+        "\n## At the game's speeds\n\nThe game runs the simulation in its frames. Modelled from the timed day at {FPS} frames a second, with {:.1} ms of each frame kept for drawing and the interface and the rest ({:.1} ms) for the simulation; a frame that runs long stretches, and the next owes more (at most a quarter second's worth), as the game's own loop does. Nothing is ever skipped: a slow stretch runs the game slower than chosen.\n\n| target | speed | busy frames | busy frame p95 ms | worst frame ms | frames over 16.7 ms | frames under 30 fps | longest slow stretch s | speed kept |\n|---|---|---|---|---|---|---|---|---|\n",
+        1000.0 / FPS as f64 - SIM_SHARE_NS as f64 / 1e6,
+        SIM_SHARE_NS as f64 / 1e6
+    ));
+    for r in rungs {
+        for x in &r.speeds {
+            o.push_str(&format!(
+                "| {} | {}x | {} of {} | {:.2} | {:.1} | {} | {} | {:.1} | {:.1}% |\n",
+                r.target,
+                x.speed,
+                x.busy_frames,
+                x.frames,
+                x.busy_p95_ms,
+                x.worst_ms,
+                x.over_share,
+                x.slow_frames,
+                x.longest_slow_s,
+                x.kept_pct
+            ));
+        }
+    }
+    o.push_str("\n## Proposed budgets\n\nSYS-24 asks for budgets agreed from the first baseline, before candidates are compared. These are proposals for the G2 review; G5 measures them on the reference Mac (Apple M5, 16 GB). Cloud container figures only say how far each is.\n\n| budget | limit |");
+    for r in rungs.iter().filter(|r| CORE_SIZES.contains(&r.target)) {
+        o.push_str(&format!(" {} |", r.target));
+    }
+    o.push_str("\n|---|---|");
+    for _ in rungs.iter().filter(|r| CORE_SIZES.contains(&r.target)) {
+        o.push_str("---|");
+    }
+    o.push('\n');
+    for b in budgets(rungs) {
+        o.push_str(&format!("| {} | {} |", b.name, b.limit));
+        for (_, ok, v) in &b.at {
+            o.push_str(&format!(" {} {} |", if *ok { "within" } else { "OVER" }, v));
+        }
+        o.push('\n');
+    }
+    o.push_str("\n## Where the time goes\n\nThe same day profiled, each event timed by kind (the contact and district sweeps run around each busy second). Top ten at each size.\n");
+    for r in rungs {
+        let total: f64 = r.profile.iter().map(|p| p.2).sum();
+        o.push_str(&format!(
+            "\n**{} residents** ({:.0} ms in all)\n\n| work | times | ms | share |\n|---|---|---|---|\n",
+            r.target, total
+        ));
+        for (k, c, t) in r.profile.iter().take(10) {
+            o.push_str(&format!(
+                "| {k} | {c} | {t:.1} | {:.1}% |\n",
+                t / total.max(1e-9) * 100.0
+            ));
+        }
+    }
+    o.push_str("\n## Road edits at 08:00\n\nEach on its own copy of the world at 08:00 on the timed day: the command, then the game minute after it, against the same minute with no edit.\n\n| target | edit | taken | command ms | minute after ms | minute with no edit ms |\n|---|---|---|---|---|---|\n");
+    for r in rungs {
+        for e in &r.edits {
+            o.push_str(&format!(
+                "| {} | {} | {} | {:.2} | {:.1} | {:.1} |\n",
+                r.target,
+                e.what,
+                if e.ok { "yes" } else { "REFUSED" },
+                e.submit_ms,
+                e.minute_ms,
+                r.base_minute_ms
+            ));
+        }
+    }
+    o.push_str("\n## Hashes\n\n");
+    for r in rungs {
+        o.push_str(&format!(
+            "- {}: {:016x} (day watched {:.2} s, unwatched {:.2} s)\n",
+            r.target, r.hash, r.day_s, r.unwatched_s
+        ));
+    }
+    o
+}
+
+#[cfg(test)]
+#[path = "scale_tests.rs"]
+mod fix_tests;

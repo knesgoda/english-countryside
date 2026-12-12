@@ -786,10 +786,8 @@ impl World {
         let cross_t = ((k.off_mm - k.kerb_mm + w.speed - 1) / w.speed) as Tick;
         let horizon = now + cross_t + STREET_GAP;
         let road = self.street_name(k);
-        let mut qa = None;
-        crate::scale::DBG[0].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let qa = self.queue_ahead();
         for m in &self.traffic.movers {
-            crate::scale::DBG[1].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             let Some((route, _)) = self.mover_route_ref(m.id) else {
                 continue;
             };
@@ -799,12 +797,7 @@ impl World {
             if !route.nodes.contains(&k.node) {
                 continue;
             }
-            crate::scale::DBG[2].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            if qa.is_none() {
-                crate::scale::DBG[3].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            }
-            let qa = qa.get_or_insert_with(|| self.queue_ahead());
-            let front = self.mover_mm_at_in(m.id, now, qa).unwrap_or(0);
+            let front = self.mover_mm_at_in(m.id, now, &qa).unwrap_or(0);
             let rear = front - self.body_len(m.id);
             let Some(at) = node_mm_on(&self.graph, route, k.node, rear - STREET_ZONE_MM) else {
                 continue;

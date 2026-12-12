@@ -84,106 +84,13 @@ fn main() -> ExitCode {
         Some("watch") => watch_cmd(&out),
         Some("packs") => packs_cmd(&out),
         Some("checkpack") => checkpack_cmd(&args[2..]),
-        Some("scaleprobe") => {
-            for a in &args[2..] {
-                let n: usize = a.parse().unwrap();
-                let mut r = ec_sim::scale::lay_out(n, ec_sim::scale::SEED);
-                let start = r.w.tick;
-                for d in 1..=ec_sim::scale::FILL_DAYS {
-                    if r.w.vacant_homes().is_empty() {
-                        break;
-                    }
-                    r.w.profile = Some(Default::default());
-                    let t = Instant::now();
-                    let end = start + d * TICKS_PER_DAY;
-                    while r.w.tick < end {
-                        let hour = (r.w.tick / 3600 + 1) * 3600;
-                        let th = Instant::now();
-                        r.w.run_until(hour.min(end));
-                        let s = th.elapsed().as_secs_f64();
-                        if s > 2.0 {
-                            let d: Vec<u64> = ec_sim::scale::DBG.iter().map(|x| x.swap(0, std::sync::atomic::Ordering::Relaxed)).collect();
-                            println!("  dbg calls {} scanned {} passing {} qa {} | sweeps {} exposures {} watch {} watched_ms {} pairs {} merged {} pairticks {} check_ms {} hits {} hit_ms {} changed {}", d[0], d[1], d[2], d[3], d[11], d[9], d[10], d[4] / 1_000_000, d[5], d[6], d[12], d[7] / 1_000_000, d[14], d[13] / 1_000_000, d[15]);
-                            let movers = r.w.traffic.movers.len();
-                            println!("  slow hour to {} {s:.1}s movers {movers} pop {}", ec_sim_core::time::fmt_tick(r.w.tick), r.w.population());
-                        }
-                        if t.elapsed().as_secs_f64() > 400.0 {
-                            break;
-                        }
-                    }
-                    let p = r.w.profile.take().unwrap();
-                    println!("fill day {d}: {:.2}s pop {} vacant {}", t.elapsed().as_secs_f64(), r.w.population(), r.w.vacant_homes().len());
-                    for (k, c, ns) in p.ranked().into_iter().take(8) {
-                        println!("  {k:<20} {c:>9} {:>9.1} ms", ns as f64 / 1e6);
-                    }
-                    r.fill_days = d;
-                    if t.elapsed().as_secs_f64() > 400.0 {
-                        println!("  (stopped: over 400 s)");
-                        break;
-                    }
-                }
-                let w = &r.w;
-                let by_v = |v: u32| {
-                    w.households
-                        .iter()
-                        .filter(|h| !h.members.is_empty() && w.village_of_household(h.id).0 == v)
-                        .map(|h| h.members.len())
-                        .sum::<usize>()
-                };
-                println!(
-                    "target {n}: residents {} households {} homes {}+{} vacant {} fill {} days build {:.2}s refused {} stations {} line {} town {} village {} inv {}",
-                    w.population(),
-                    w.households.len(),
-                    r.town_homes,
-                    r.village_homes,
-                    w.vacant_homes().len(),
-                    r.fill_days,
-                    r.build_s,
-                    r.refused.len(),
-                    r.stations.len(),
-                    r.line_y,
-                    by_v(0),
-                    by_v(1),
-                    w.check_invariants().len()
-                );
-                for x in r.refused.iter().take(5) {
-                    println!("  REFUSED {x}");
-                }
-                let inv = w.check_invariants();
-                let mut kinds: std::collections::BTreeMap<String, usize> = Default::default();
-                for i in &inv {
-                    let k: String = i.chars().take(60).collect();
-                    *kinds.entry(k).or_default() += 1;
-                }
-                for (k, c) in kinds.iter().take(10) {
-                    println!("  INV x{c}: {k}");
-                }
-                for i in inv.iter().take(3) {
-                    println!("  INV {i}");
-                }
-                let mut whys: std::collections::BTreeMap<String, usize> = Default::default();
-                for wk in w.walkers.walkers.iter().filter(|x| x.held) {
-                    let k = wk.kerbs.get(wk.next as usize);
-                    let key = format!("{} @ {:?} jct {:?}", wk.why, k.map(|k| w.graph.node(k.node).pos), k.and_then(|k| k.junction));
-                    *whys.entry(key).or_default() += 1;
-                }
-                for (k, c) in whys.iter().take(12) {
-                    println!("  HELD x{c}: {k}");
-                }
-                for (j, jt) in w.traffic.junctions.iter().enumerate().take(4) {
-                    let jn = &w.junctions.junctions[j];
-                    println!("  JCT {j} at {:?} inside {} coming {}", w.graph.node(jn.node).pos, jt.inside.len(), jt.coming.len());
-                    for q in &jt.queues {
-                        let head = q.waiting.first().and_then(|id| w.traffic.mover(*id));
-                        println!("    approach {:?} label {} queue {} head why: {}", q.approach, w.approach_label(q.approach), q.waiting.len(), head.map(|m| m.why.as_str()).unwrap_or("-"));
-                    }
-                    for i in &jt.inside {
-                        println!("    inside {:?} until {}", i.who, i.until);
-                    }
-                }
-            }
-            ExitCode::SUCCESS
+        Some("scale") => {
+            let sizes: Vec<usize> = arg(&args, "--sizes")
+                .map(|v| v.split(',').filter_map(|x| x.trim().parse().ok()).collect())
+                .unwrap_or_else(|| ec_sim::scale::SIZES.to_vec());
+            scale_cmd(&out, &sizes)
         }
+        Some("scale-rung") => scale_rung_cmd(&args[2..]),
         Some("eras") => eras_cmd(&out),
         Some("condition") => condition_cmd(&out),
         Some("defences") => defences_cmd(&out),
@@ -221,7 +128,7 @@ fn main() -> ExitCode {
             ladder_cmd(&out, &sizes)
         }
         _ => {
-            eprintln!("usage: ec-headless acceptance | t04 | t05 | t07 | t11 | t22 | t28 | gp | t30 | t31 | t31g2 | t31g2b | t31g2c | t31g2d | t09 | t09b | t09c | t09d | t09e | works | regional | funerals | eras | condition | defences | winter | villages | shared | fire | medical | rail | t19 | soak | grants | tenure | gateway | visitors | watch | packs | checkpack FILE... | life [--years N] | bench [--days N] | ladder [--sizes A,B] [--out DIR]");
+            eprintln!("usage: ec-headless acceptance | t04 | t05 | t07 | t11 | t22 | t28 | gp | t30 | t31 | t31g2 | t31g2b | t31g2c | t31g2d | t09 | t09b | t09c | t09d | t09e | works | regional | funerals | eras | condition | defences | winter | villages | shared | fire | medical | rail | t19 | soak | grants | tenure | gateway | visitors | watch | packs | checkpack FILE... | life [--years N] | bench [--days N] | ladder [--sizes A,B] [--out DIR] | scale [--sizes A,B]");
             ExitCode::from(2)
         }
     }
@@ -1535,6 +1442,92 @@ final_tick: {}\nfinal_state_hash: {:016x}\ninvariant_violations: {}\n",
     } else {
         ExitCode::FAILURE
     }
+}
+
+/// Peak resident memory of this process (Linux), in kB.
+fn peak_rss_kb() -> Option<u64> {
+    let s = fs::read_to_string("/proc/self/status").ok()?;
+    s.lines()
+        .find_map(|l| l.strip_prefix("VmHWM:"))
+        .and_then(|v| v.trim().trim_end_matches("kB").trim().parse().ok())
+}
+
+/// T-15 G2: the scaling curves. Each rung runs in its own process (this
+/// program, `scale-rung`), one after another, so each has its own memory.
+fn scale_cmd(out: &Path, sizes: &[usize]) -> ExitCode {
+    use ec_sim::scale;
+    let exe = std::env::current_exe().expect("own path");
+    let dir = out.join("scale_rungs");
+    fs::create_dir_all(&dir).expect("rung dir");
+    let mut rungs = Vec::new();
+    for &n in sizes {
+        let file = dir.join(format!("rung_{n}.txt"));
+        let _ = fs::remove_file(&file);
+        let t = Instant::now();
+        let st = std::process::Command::new(&exe)
+            .arg("scale-rung")
+            .arg(n.to_string())
+            .arg(&file)
+            .status();
+        match st {
+            Ok(s) if s.success() => {}
+            other => {
+                eprintln!("rung {n}: {other:?}");
+                return ExitCode::FAILURE;
+            }
+        }
+        let text = fs::read_to_string(&file).expect("rung file");
+        match scale::Rung::from_text(&text) {
+            Ok(r) => {
+                eprintln!(
+                    "rung {n}: {} residents, day {:.2} s ({:.0} s in all)",
+                    r.residents,
+                    r.day_s,
+                    t.elapsed().as_secs_f64()
+                );
+                rungs.push(r)
+            }
+            Err(e) => {
+                eprintln!("rung {n}: {e}");
+                return ExitCode::FAILURE;
+            }
+        }
+    }
+    let host = format!(
+        "{} {}, {} cores",
+        std::env::consts::OS,
+        std::env::consts::ARCH,
+        std::thread::available_parallelism().map_or(0, |n| n.get())
+    );
+    let md = scale::markdown(&rungs, &host, &build_id());
+    fs::write(out.join("scale_report.md"), &md).expect("write report");
+    print!("{md}");
+    println!("Wrote {}", out.join("scale_report.md").display());
+    if scale::checks(&rungs).iter().all(|c| c.pass) {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
+}
+
+/// One rung of `scale`, written to FILE.
+fn scale_rung_cmd(args: &[String]) -> ExitCode {
+    use ec_sim::scale;
+    let (Some(n), Some(file)) = (args.first().and_then(|a| a.parse().ok()), args.get(1)) else {
+        eprintln!("usage: ec_headless scale-rung N FILE");
+        return ExitCode::FAILURE;
+    };
+    let reg = scale::region(n, scale::SEED);
+    let world = rss_kb();
+    let (mut r, reg) = scale::rung_in(reg);
+    let now = rss_kb();
+    drop(reg);
+    r.rss_world_mb = world.map(|k| k as f64 / 1024.0);
+    r.rss_peak_mb = peak_rss_kb()
+        .or_else(|| world.max(now))
+        .map(|k| k as f64 / 1024.0);
+    fs::write(file, r.to_text()).expect("write rung");
+    ExitCode::SUCCESS
 }
 
 /// Benchmark ladder: towns of increasing size, each laid out from a blank map

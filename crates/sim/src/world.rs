@@ -1726,8 +1726,15 @@ pub struct World {
     /// Transient index: the latest contact incident of each (vehicle,
     /// body) pair, kept in step with `contact.incidents`; built from them
     /// when absent (after a load).
-    pub(crate) incident_of_pair:
-        Option<BTreeMap<(ec_sim_logistics::traffic::MoverId, ec_sim_logistics::contact::Actor), usize>>,
+    pub(crate) incident_of_pair: Option<
+        BTreeMap<
+            (
+                ec_sim_logistics::traffic::MoverId,
+                ec_sim_logistics::contact::Actor,
+            ),
+            usize,
+        >,
+    >,
 }
 
 /// Which graph nodes can be reached on foot from one place. Index it by
