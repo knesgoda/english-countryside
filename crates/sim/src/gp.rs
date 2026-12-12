@@ -459,6 +459,7 @@ fn watch(
                     ResState::WithCart { .. } => "with the handcart".into(),
                     ResState::Gone => "gone".into(),
                     ResState::Care { .. } => "in hospital".into(),
+                    ResState::Crew { .. } => "out with the fire engine".into(),
                 };
                 if run.example.last().is_none_or(|l| !l.ends_with(&line)) {
                     run.example.push(format!("{} {}", fmt_tick(t), line));

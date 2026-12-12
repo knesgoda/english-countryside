@@ -185,6 +185,7 @@ impl World {
         self.damage
             .open_at(place)
             .is_some_and(|i| self.damage.wet[i].kind == PlaceKind::Home)
+            || self.fire_repairs_at(place)
     }
 
     /// Why `place` is shut, for whoever is turned away.
@@ -231,7 +232,7 @@ impl World {
 
     /// The floor area of `place` (its building's footprint shared between
     /// the places on its ground floor), m².
-    fn floor_m2(&self, place: PlaceId) -> i64 {
+    pub(crate) fn floor_m2(&self, place: PlaceId) -> i64 {
         let p = self.place(place);
         let Some(f) = self
             .graph
@@ -260,7 +261,7 @@ impl World {
     }
 
     /// The household living at `place`.
-    fn household_at(&self, place: PlaceId) -> Option<HouseholdId> {
+    pub(crate) fn household_at(&self, place: PlaceId) -> Option<HouseholdId> {
         self.households
             .iter()
             .enumerate()

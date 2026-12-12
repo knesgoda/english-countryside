@@ -201,6 +201,10 @@ impl World {
                 Some(p) => Whereabouts::Map(p),
                 None => Whereabouts::Region,
             },
+            ResState::Crew { .. } => match self.crew_pos_at(r, t) {
+                Some(p) => Whereabouts::Map(p),
+                None => Whereabouts::Region,
+            },
             ResState::Walking(_) | ResState::WithCart { .. } => {
                 Whereabouts::Map(self.resident_pos_at(r, t))
             }
@@ -225,7 +229,7 @@ impl World {
             ResState::WithCart { .. } => crate::logistics::CART_MM_PER_TICK,
             ResState::Driving(_) => crate::transport::CAR_MM_PER_TICK,
             ResState::Riding { .. } => crate::bus::BUS_MM_PER_TICK,
-            ResState::Care { .. } => crate::transport::CAR_MM_PER_TICK,
+            ResState::Care { .. } | ResState::Crew { .. } => crate::transport::CAR_MM_PER_TICK,
         };
         Some(v + v / 4)
     }
@@ -237,7 +241,9 @@ impl World {
             (ResState::Gone, _) | (ResState::At(_), _) => NEVER,
             // On the bus the bus may leave the map or come back at any
             // stop: look every second (few people are on a bus at once).
-            (ResState::Riding { .. }, _) | (ResState::Care { .. }, _) => t + 1,
+            (ResState::Riding { .. }, _)
+            | (ResState::Care { .. }, _)
+            | (ResState::Crew { .. }, _) => t + 1,
             (ResState::Driving(trip), Whereabouts::Region) => {
                 // Coming in from the towns: they reach the boundary when the
                 // regional leg is over. Going out: they are in the region
@@ -346,7 +352,7 @@ impl World {
             ResState::Walking(_) => How::Walk,
             ResState::WithCart { .. } => How::Cart,
             ResState::Driving(_) => How::Car,
-            ResState::Riding { .. } | ResState::Care { .. } => How::Bus,
+            ResState::Riding { .. } | ResState::Care { .. } | ResState::Crew { .. } => How::Bus,
             ResState::At(_) | ResState::Gone => How::Jump,
         };
         let mut e = Enc::new();

@@ -8,7 +8,7 @@ approve the change, what happens to the waiting list and how each town's ledger 
 the existing agreement and reconcile across both ledgers." The other half of T-08 (shared fire and
 ambulance recovering after a road closure) is the next section.
 
-Status: on branch `services/shared`. Evidence: `evidence/sys11_shared_school/shared_report.md`
+Status: merged as PR #35 (2d23c7f). Evidence: `evidence/sys11_shared_school/shared_report.md`
 (9 of 9) and `evidence/sys11_shared_school/school_panel.png` (Brookside's school panel with six
 places kept for Netherby, ten children waiting and an expansion waiting for Netherby's council).
 Tests: `crates/sim/tests/shared.rs` (6). Run it: `cargo run --release -p ec_headless -- shared`.

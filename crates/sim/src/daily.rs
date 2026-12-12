@@ -220,6 +220,16 @@ impl World {
         Reach::new(comp, node)
     }
 
+    /// Where `node` could walk to over every way built, closed or not:
+    /// cut off only for now (works, flood water, deep snow) still counts.
+    pub fn walk_reach_built(&self, node: NodeId) -> Reach {
+        let comp = self
+            .walk_comp_built
+            .get_or_init(|| std::sync::Arc::new(self.graph.components_built(Mode::Walk)))
+            .clone();
+        Reach::new(comp, node)
+    }
+
     /// A walking route, from the cache when the same trip was found since the
     /// network last changed. Counts as a path request either way.
     pub(crate) fn walk_route(
@@ -321,6 +331,10 @@ impl World {
 
     /// Where someone is, or will be when their current walk ends, and when.
     fn whereabouts(&self, r: &Resident) -> (PlaceId, Tick) {
+        // Waiting at the fire station for the engine: as if already out.
+        if let Some(st) = self.ready_base(r.id) {
+            return (st, self.tick + TICKS_PER_HOUR);
+        }
         match &r.state {
             ResState::At(p) => (*p, self.tick),
             ResState::Walking(t) | ResState::Driving(t) => (t.to, t.arrive.max(self.tick)),
@@ -328,6 +342,12 @@ impl World {
             ResState::Gone => (r.home, self.tick),
             ResState::Riding { bus, to, .. } => (*to, self.ride_due(*bus, *to)),
             ResState::Care { .. } => (r.home, self.tick + TICKS_PER_DAY),
+            // Out with the fire engine: back at the station within the hour
+            // or so (they plan again when they are).
+            ResState::Crew { .. } => (
+                self.crew_base(r.id).unwrap_or(r.home),
+                self.tick + TICKS_PER_HOUR,
+            ),
         }
     }
 
@@ -523,7 +543,14 @@ impl World {
             }
             let old = r.school;
             if let Some(s) = old {
-                if reach[self.place(s).node.index()] {
+                let sn = self.place(s).node.index();
+                if reach[sn] {
+                    continue;
+                }
+                // Cut off only for now (a road shut for works, flood water,
+                // deep snow): the place is kept, and they go again once a
+                // way opens (Section 33).
+                if self.walk_reach_built(self.place(home).node)[sn] {
                     continue;
                 }
             }
@@ -976,8 +1003,13 @@ impl World {
                         // children already in it are fetched home.
                         needs_escort(r.age)
                             && school_age(r.age)
-                            && r.school
-                                .is_some_and(|s| !self.shut_for_repairs(s) || pos[m].0 == s)
+                            && r.school.is_some_and(|s| {
+                                (!self.shut_for_repairs(s)
+                                    // Cut off from school for now: kept at
+                                    // home (Section 33).
+                                    && reach_of[&r.household][self.place(s).node.index()])
+                                    || pos[m].0 == s
+                            })
                     })
                     .collect()
             } else {
@@ -1364,7 +1396,9 @@ impl World {
                     tl.rider = true;
                 }
                 if school_day && !funeral_today {
-                    if let Some(s) = r.school.filter(|s| !self.shut_for_repairs(*s)) {
+                    if let Some(s) = r.school.filter(|s| {
+                        !self.shut_for_repairs(*s) && reach[self.place(*s).node.index()]
+                    }) {
                         if tl.t < tod(SCHOOL_START) {
                             tl.arrive_by(
                                 self,

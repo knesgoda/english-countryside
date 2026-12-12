@@ -176,8 +176,11 @@ pub enum Purpose {
     FarmWork,
     /// To a funeral (heritage: G1 decision 6).
     Funeral,
+    /// An on-call firefighter answering the pager: to the fire station
+    /// (SYS-11 fire, Section 33). Not a leg of their day's plan.
+    FireCall,
 }
-persist_unit_enum!(Purpose { Home = 0, Work = 1, Shopping = 2, School = 3, Leisure = 4, Escort = 5, Collect = 6, Visit = 7, Leaving = 8, Appointment = 9, TurnedBack = 10, FarmWork = 11, Funeral = 12 });
+persist_unit_enum!(Purpose { Home = 0, Work = 1, Shopping = 2, School = 3, Leisure = 4, Escort = 5, Collect = 6, Visit = 7, Leaving = 8, Appointment = 9, TurnedBack = 10, FarmWork = 11, Funeral = 12, FireCall = 13 });
 
 impl Purpose {
     pub fn label(self) -> &'static str {
@@ -195,6 +198,7 @@ impl Purpose {
             Purpose::TurnedBack => "turning back",
             Purpose::FarmWork => "going to work in the fields",
             Purpose::Funeral => "going to a funeral",
+            Purpose::FireCall => "answering the fire pager",
         }
     }
     /// "going to work at Joiner's workshop 1"
@@ -213,6 +217,7 @@ impl Purpose {
             Purpose::TurnedBack => format!("turning back to {dest}"),
             Purpose::FarmWork => format!("walking out to {dest}"),
             Purpose::Funeral => format!("going to a funeral at {dest}"),
+            Purpose::FireCall => format!("answering the fire pager: to {dest}"),
         }
     }
 }
@@ -298,6 +303,12 @@ pub enum ResState {
     Care {
         case: CaseId,
     },
+    /// An on-call firefighter out with the station's fire engine (SYS-11
+    /// fire, Section 33). Where they are is where the engine is; they get
+    /// off at the station when it is back.
+    Crew {
+        unit: ResponderId,
+    },
 }
 
 // Written out so the common checks (`state == ResState::At(p)`, `Gone`)
@@ -328,6 +339,7 @@ impl PartialEq for ResState {
                 },
             ) => a == b && t == u && s == v && p == q,
             (ResState::Care { case: a }, ResState::Care { case: b }) => a == b,
+            (ResState::Crew { unit: a }, ResState::Crew { unit: b }) => a == b,
             _ => false,
         }
     }
@@ -392,6 +404,10 @@ impl Persist for ResState {
                 e.tag("care");
                 e.put(case)
             }
+            ResState::Crew { unit } => {
+                e.tag("crew");
+                e.put(unit)
+            }
         }
     }
     fn load(d: &mut Dec) -> Result<Self, DecodeError> {
@@ -411,6 +427,7 @@ impl Persist for ResState {
                 purpose: d.get()?,
             },
             "care" => ResState::Care { case: d.get()? },
+            "crew" => ResState::Crew { unit: d.get()? },
             t => return Err(DecodeError(format!("bad resident state `{t}`"))),
         })
     }

@@ -105,6 +105,11 @@ pub fn person_text(w: &SimWorld, rid: ResidentId) -> String {
         ResState::Care { .. } => w
             .care_line(Actor::Resident(rid))
             .unwrap_or_else(|| "in the care of the emergency services".into()),
+        ResState::Crew { unit } => format!(
+            "on call, out with {}: {}",
+            w.emergency.responders[unit.index()].name,
+            w.engine_doing(&w.emergency.responders[unit.index()])
+        ),
     };
     // Stopped at the scene of a collision, or out in the road on a scripted
     // fault (T-31): that, before anything.

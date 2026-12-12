@@ -328,6 +328,10 @@ pub fn building_price(def: &BuildingDef) -> Option<i64> {
         Some(per_m2(floor, SURGERY_P_PER_M2))
     } else if kinds.contains(&PlaceKind::BusStop) {
         Some(BUS_STOP_P)
+    } else if kinds.contains(&PlaceKind::FireStation) {
+        // The building at the surgery's rate (a small public building of
+        // the same kind of build: a stand-in), and its fire engine.
+        Some(per_m2(floor, SURGERY_P_PER_M2) + crate::fire::ENGINE_P)
     } else {
         None
     }

@@ -136,6 +136,20 @@ pub enum Event {
     Consult {
         request: u32,
     },
+    /// A fire breaks out in a home (drawn in the night: Section 33).
+    FireStart {
+        place: PlaceId,
+    },
+    /// A fire's clock: the 999 call, control sending an engine, a call
+    /// waiting for one, repairs done.
+    FireStep {
+        fire: u32,
+        step: u64,
+    },
+    /// The night's draw of which homes catch fire today.
+    FireDraw {
+        day: u64,
+    },
     /// A collision case's clock: the 999 call, calls waiting for a vehicle,
     /// someone ready to leave hospital (SYS-27 COL-03).
     CaseStep {
@@ -299,6 +313,19 @@ impl Persist for Event {
                 e.tag("upkeep");
                 e.u64(*day)
             }
+            Event::FireStart { place } => {
+                e.tag("fire_start");
+                e.put(place)
+            }
+            Event::FireStep { fire, step } => {
+                e.tag("fire_step");
+                e.u32(*fire);
+                e.u64(*step)
+            }
+            Event::FireDraw { day } => {
+                e.tag("fire_draw");
+                e.u64(*day)
+            }
             Event::Funeral { id } => {
                 e.tag("funeral");
                 e.u32(*id)
@@ -396,6 +423,12 @@ impl Persist for Event {
             "consult" => Event::Consult { request: d.u32()? },
             "funeral" => Event::Funeral { id: d.u32()? },
             "upkeep" => Event::Upkeep { day: d.u64()? },
+            "fire_start" => Event::FireStart { place: d.get()? },
+            "fire_step" => Event::FireStep {
+                fire: d.u32()?,
+                step: d.u64()?,
+            },
+            "fire_draw" => Event::FireDraw { day: d.u64()? },
             "case_step" => Event::CaseStep {
                 case: d.get()?,
                 step: d.u64()?,
@@ -676,6 +709,19 @@ pub enum Command {
     DecideSchoolExpansion {
         expansion: u32,
         approve: bool,
+    },
+    /// Turn on (or off) homes catching fire (Section 33). Off in older
+    /// worlds and the frozen fixtures.
+    SetFires {
+        on: bool,
+    },
+    /// Have the fire station at `station` cover `partner`'s council's
+    /// villages, that council paying `share_pct` of its crew's pay each
+    /// week (T-08); 0 ends the cover.
+    ShareStation {
+        station: PlaceId,
+        partner: VillageId,
+        share_pct: u32,
     },
 }
 
@@ -962,6 +1008,20 @@ impl Persist for Command {
                 e.put(expansion);
                 e.bool(*approve)
             }
+            Command::SetFires { on } => {
+                e.tag("fires");
+                e.bool(*on)
+            }
+            Command::ShareStation {
+                station,
+                partner,
+                share_pct,
+            } => {
+                e.tag("sharestation");
+                e.put(station);
+                e.put(partner);
+                e.put(share_pct)
+            }
         }
     }
     fn load(d: &mut Dec) -> Result<Self, DecodeError> {
@@ -1115,6 +1175,12 @@ impl Persist for Command {
                 expansion: d.get()?,
                 approve: d.bool()?,
             },
+            "fires" => Command::SetFires { on: d.bool()? },
+            "sharestation" => Command::ShareStation {
+                station: d.get()?,
+                partner: d.get()?,
+                share_pct: d.get()?,
+            },
             "calendar" => Command::SetCalendar {
                 start_year: d.get()?,
                 mode: d.get()?,
@@ -1250,6 +1316,8 @@ pub struct World {
     /// Schools shared between councils (T-08). None (no `shared` chunk)
     /// until an agreement or expansion.
     pub shared: crate::shared::Shared,
+    /// Fires in homes and the fire service (Section 33).
+    pub fires: crate::fire::Fires,
     /// Transient human-readable trace. Not part of saved state or the hash.
     pub trace: Vec<String>,
     pub trace_enabled: bool,
@@ -1258,6 +1326,8 @@ pub struct World {
     /// Transient cache: walking component of every graph node. Cleared on
     /// every network change; never saved or hashed.
     pub(crate) walk_comp: std::sync::OnceLock<std::sync::Arc<Vec<u32>>>,
+    /// The same over every way built, closed or not (Section 33).
+    pub(crate) walk_comp_built: std::sync::OnceLock<std::sync::Arc<Vec<u32>>>,
     /// Transient cache of found walking routes, cleared on every network
     /// change; never saved or hashed. A route is a pure function of the
     /// network, so a hit returns exactly what a fresh search would.
@@ -1431,6 +1501,9 @@ impl World {
             Event::Consult { request } => self.on_consult(request),
             Event::Funeral { id } => self.on_funeral(id),
             Event::Upkeep { day } => self.on_upkeep(day),
+            Event::FireStart { place } => self.on_fire_start(place),
+            Event::FireStep { fire, step } => self.on_fire_step(fire, step),
+            Event::FireDraw { day } => self.on_fire_draw(day),
             Event::CaseStep { case, step } => self.on_case_step(case, step),
             Event::ResponderStep { unit, step } => self.on_responder_step(unit, step),
             Event::WeatherStep { step } => self.on_weather_step(step),
@@ -1644,6 +1717,12 @@ impl World {
             Command::DecideSchoolExpansion { expansion, approve } => {
                 self.cmd_decide_expansion(*expansion, *approve)
             }
+            Command::SetFires { on } => self.cmd_set_fires(*on),
+            Command::ShareStation {
+                station,
+                partner,
+                share_pct,
+            } => self.cmd_share_station(*station, *partner, *share_pct),
         }
     }
 
@@ -1750,10 +1829,12 @@ impl World {
             winter: Default::default(),
             region: Default::default(),
             shared: Default::default(),
+            fires: Default::default(),
             trace: Vec::new(),
             trace_enabled: false,
             rejected_motion: 0,
             walk_comp: Default::default(),
+            walk_comp_built: Default::default(),
             walk_routes: Default::default(),
             walk_kerb_cache: Default::default(),
             dog_index: Default::default(),
@@ -1965,5 +2046,17 @@ pub fn command_label(c: &Command) -> String {
         Command::DecideSchoolExpansion { expansion, .. } => {
             format!("decline expansion {expansion}")
         }
+        Command::SetFires { on: true } => "homes can catch fire".into(),
+        Command::SetFires { on: false } => "no fires".into(),
+        Command::ShareStation {
+            station,
+            partner,
+            share_pct: 0,
+        } => format!("end {station}'s cover of {partner}"),
+        Command::ShareStation {
+            station,
+            partner,
+            share_pct,
+        } => format!("{station} covers {partner} for {share_pct}%"),
     }
 }

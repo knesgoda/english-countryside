@@ -579,6 +579,7 @@ impl World {
     /// re-checks shipments held at the depot. Same shipments, same payloads.
     pub(crate) fn network_changed(&mut self) {
         self.walk_comp = Default::default();
+        self.walk_comp_built = Default::default();
         self.walk_routes.clear();
         self.places_by_kind = Default::default();
         self.jobs_at = Default::default();
@@ -592,6 +593,7 @@ impl World {
         self.traffic_network_changed();
         self.walkers_network_changed();
         self.emergency_network_changed();
+        self.fire_network_changed();
         let ids: Vec<ShipmentId> = self.shipments.iter().map(|s| s.id).collect();
         for sid in ids {
             let sh = &self.shipments[sid.index()];
