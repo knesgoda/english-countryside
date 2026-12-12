@@ -58,7 +58,9 @@ game village turns it on with the parish paying for repairs.
    15.5 °C (22 of the year's 28 days). Damp and cold each take 15 points from the wellbeing of the
    people who live there ("damp or cold home").
 8. **Floods.** Water in goes into the history ("Cottage 1 flooded, 45 cm over the floor"); the flood
-   repairs leave a new kitchen and new wiring behind them, paid by the insurer.
+   repairs leave a new kitchen and new wiring behind them, paid by the insurer. A building whose
+   homes flood together (a pair of terraced houses, flats) is renewed once, when the last of its
+   flooded places is repaired; each home's flooding still has its own line.
 9. **Panels.** A building's panel shows its record: built when and by whom, condition (good, fair,
    poor, failing; damp; no heating), the next part due and when, the share of its fabric as built,
    who keeps it up and what they have spent, each part's age and life, listing, and its history in
@@ -126,6 +128,8 @@ Regression: all earlier reports and their saves are unchanged, apart from wall t
 - The thirteenth is applied to upkeep only. Funerals, farm inputs and harvests, and flood excesses
   are still at full price once a villager year; whether they should share it is a G2 balance
   question.
+- Parts are kept per building, not per home: when one home of a pair floods, the pair's kitchens
+  are renewed together.
 - Styles are placeholder wording until the art.
 
 ## Next

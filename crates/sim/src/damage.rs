@@ -263,6 +263,35 @@ impl World {
             .map(|(i, _)| HouseholdId(i as u32))
     }
 
+    /// The repairs to `wet[i]` have just finished. When no other place in
+    /// its building is still wet or being repaired, the building's repairs
+    /// are done: Some(whether a home was among the places this flood
+    /// reached). None while another place's repairs go on. One flood is the
+    /// places whose spells (water in to repaired) run into one another.
+    fn building_repairs_done(&self, i: usize) -> Option<bool> {
+        let wet = &self.damage.wet;
+        let b = wet[i].building;
+        if wet.iter().any(|w| w.building == b && w.open()) {
+            return None;
+        }
+        let mut from = wet[i].water_in;
+        loop {
+            let earliest = wet
+                .iter()
+                .filter(|w| w.building == b && w.until.is_some_and(|u| u >= from))
+                .map(|w| w.water_in)
+                .min()
+                .unwrap_or(from);
+            if earliest >= from {
+                break;
+            }
+            from = earliest;
+        }
+        Some(wet.iter().any(|w| {
+            w.building == b && w.kind == PlaceKind::Home && w.until.is_some_and(|u| u >= from)
+        }))
+    }
+
     /// The half hour, after the water's: water into buildings, out again,
     /// repairs finished.
     pub(crate) fn damage_step(&mut self, t: Tick) {
@@ -274,8 +303,11 @@ impl World {
             }
             self.damage.wet[i].done = true;
             let w = self.damage.wet[i].clone();
-            // Heritage: the repairs leave new parts behind them.
-            self.condition_flood_repaired(w.building, w.kind == PlaceKind::Home);
+            // Heritage: the repairs leave new parts behind them, once for
+            // the building when the last of its flooded places is done.
+            if let Some(home) = self.building_repairs_done(i) {
+                self.condition_flood_repaired(w.building, home);
+            }
             let text = if w.kind == PlaceKind::Home {
                 match self.household_at(w.place) {
                     Some(_) => "dried out and repaired: the household is back in from the caravan"

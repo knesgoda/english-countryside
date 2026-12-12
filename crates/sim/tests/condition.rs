@@ -322,3 +322,49 @@ fn records_survive_a_save_and_the_run_goes_on_the_same() {
     assert_eq!(a.condition, b.condition);
     assert!(a.condition.total.jobs > 0);
 }
+
+#[test]
+fn a_flood_in_both_homes_of_a_pair_renews_the_shared_parts_once() {
+    let lane = ec_sim::t09e::lane_world();
+    let mut w = lane.w;
+    let pair = lane.buildings[1];
+    w.submit(Command::SetBuildingCondition {
+        on: true,
+        parish_repairs: true,
+    })
+    .unwrap();
+    let homes: Vec<PlaceId> = ec_sim::t09e::places_of(&w, pair)
+        .into_iter()
+        .filter(|&p| w.place(p).kind == PlaceKind::Home)
+        .collect();
+    assert_eq!(homes.len(), 2, "a pair of terraced houses");
+    w.run_until(w.tick + TICKS_PER_DAY / 2);
+    let before = w.condition_record(pair).unwrap().clone();
+    for &h in &homes {
+        w.flood_place_now(h, 450);
+    }
+    while !w.damage.wet.iter().all(|x| x.done) {
+        w.run_until(w.tick + TICKS_PER_DAY / 4);
+    }
+    let r = w.condition_record(pair).unwrap();
+    for part in [Part::Kitchen, Part::Wiring] {
+        assert_eq!(
+            r.part(part).unwrap().replaced,
+            before.part(part).unwrap().replaced + 1,
+            "{part:?} renewed once for one flood"
+        );
+    }
+    let jobs = r
+        .history
+        .iter()
+        .filter(|e| e.text.starts_with("flood repairs finished"))
+        .count();
+    assert_eq!(jobs, 1, "one repair job for the building");
+    // Each home's flooding is still on the record.
+    let floods = r
+        .history
+        .iter()
+        .filter(|e| e.text.contains("flooded, 45 cm over the floor"))
+        .count();
+    assert_eq!(floods, 2);
+}
