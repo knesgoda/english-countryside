@@ -48,6 +48,7 @@ pub mod regional;
 pub mod regional_report;
 pub mod responders;
 pub mod settlement;
+pub mod shared;
 pub mod sheep;
 pub mod t04;
 pub mod t05;

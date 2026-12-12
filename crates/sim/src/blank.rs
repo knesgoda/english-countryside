@@ -70,6 +70,7 @@ impl World {
             defences: Default::default(),
             winter: Default::default(),
             region: Default::default(),
+            shared: Default::default(),
             trace: vec![],
             trace_enabled: false,
             rejected_motion: 0,

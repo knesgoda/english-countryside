@@ -474,6 +474,7 @@ impl World {
             }
         }
         v.extend(self.region_violations());
+        v.extend(self.shared_violations());
         for s in &self.shops {
             if bal.get(&Account::ShopTill(s.id)).copied().unwrap_or(0) != s.till_p {
                 v.push(format!("{} till disagrees with ledger", s.id));
