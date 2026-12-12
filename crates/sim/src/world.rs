@@ -643,6 +643,18 @@ pub enum Command {
     HoldRoads {
         surface: Option<crate::winter::Surface>,
     },
+    /// Found a new village (SYS-01): a name and a centre on the same map,
+    /// with its own parish council or looked after by the first village's.
+    FoundVillage {
+        name: String,
+        centre: PosMm,
+        own_council: bool,
+    },
+    /// Rename a village (its id and history stay).
+    RenameVillage {
+        village: VillageId,
+        name: String,
+    },
 }
 
 impl Persist for Command {
@@ -884,6 +896,21 @@ impl Persist for Command {
                 e.tag("roadhold");
                 e.put(surface)
             }
+            Command::FoundVillage {
+                name,
+                centre,
+                own_council,
+            } => {
+                e.tag("found");
+                e.put(name);
+                e.put(centre);
+                e.bool(*own_council)
+            }
+            Command::RenameVillage { village, name } => {
+                e.tag("rename");
+                e.put(village);
+                e.put(name)
+            }
         }
     }
     fn load(d: &mut Dec) -> Result<Self, DecodeError> {
@@ -1012,6 +1039,15 @@ impl Persist for Command {
                 on: d.bool()?,
             },
             "roadhold" => Command::HoldRoads { surface: d.get()? },
+            "found" => Command::FoundVillage {
+                name: d.get()?,
+                centre: d.get()?,
+                own_council: d.bool()?,
+            },
+            "rename" => Command::RenameVillage {
+                village: d.get()?,
+                name: d.get()?,
+            },
             "calendar" => Command::SetCalendar {
                 start_year: d.get()?,
                 mode: d.get()?,
@@ -1141,6 +1177,9 @@ pub struct World {
     /// Ice and snow on the roads, and the gritting route (SYS-13 part 5).
     /// Off (no `winter` chunk) until a world turns it on.
     pub winter: crate::winter::Winter,
+    /// The villages and their councils (SYS-01). One village (no `region`
+    /// chunk) until a second is founded.
+    pub region: crate::region::Region,
     /// Transient human-readable trace. Not part of saved state or the hash.
     pub trace: Vec<String>,
     pub trace_enabled: bool,
@@ -1349,6 +1388,9 @@ impl World {
             None => self.run_command(&command),
         };
         let result = result.map(|m| {
+            // New buildings and roads take their village before they are
+            // paid for.
+            self.region_catch_up();
             let note = self.works_settle(&command, quote);
             m + &note
         });
@@ -1511,6 +1553,12 @@ impl World {
             Command::SetWinterRoads { on } => self.cmd_set_winter_roads(*on),
             Command::GritRoad { road, on } => self.cmd_grit_road(*road, *on),
             Command::HoldRoads { surface } => self.cmd_hold_roads(*surface),
+            Command::FoundVillage {
+                name,
+                centre,
+                own_council,
+            } => self.cmd_found_village(name, *centre, *own_council),
+            Command::RenameVillage { village, name } => self.cmd_rename_village(*village, name),
         }
     }
 
@@ -1615,6 +1663,7 @@ impl World {
             condition: Default::default(),
             defences: Default::default(),
             winter: Default::default(),
+            region: Default::default(),
             trace: Vec::new(),
             trace_enabled: false,
             rejected_motion: 0,
@@ -1807,5 +1856,12 @@ pub fn command_label(c: &Command) -> String {
         Command::GritRoad { road, on: false } => format!("stop gritting {road}"),
         Command::HoldRoads { surface: Some(s) } => format!("hold the roads {}", s.label()),
         Command::HoldRoads { surface: None } => "let the roads follow the weather".into(),
+        Command::FoundVillage {
+            name,
+            own_council: true,
+            ..
+        } => format!("found {name} with its own council"),
+        Command::FoundVillage { name, .. } => format!("found {name}"),
+        Command::RenameVillage { village, name } => format!("rename {village} {name}"),
     }
 }

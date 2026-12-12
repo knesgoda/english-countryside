@@ -285,7 +285,7 @@ impl World {
             return Err(why);
         }
         Ok(match q {
-            Some(q) => format!("{msg}; {}", self.works_price_note(q.p)),
+            Some(q) => format!("{msg}; {}", self.works_price_note(q.p, q.payer)),
             None => msg,
         })
     }

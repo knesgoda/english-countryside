@@ -18,6 +18,7 @@ mod builder;
 mod damage_view;
 mod field_view;
 mod folk_ui;
+mod region_view;
 mod sheep_view;
 mod sky;
 mod water_view;

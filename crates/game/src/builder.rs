@@ -13,6 +13,7 @@
 use crate::damage_view;
 use crate::field_view;
 use crate::folk_ui;
+use crate::region_view;
 use crate::sheep_view;
 use crate::sky;
 use crate::water_view;
@@ -935,6 +936,24 @@ fn input(
             }
         }
     }
+    if keys.just_pressed(KeyCode::F7) {
+        // Found a new village at the cursor: with its own parish council,
+        // or (Shift+F7) looked after by the first village's council.
+        let own_council = !(keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight));
+        match v.cursor {
+            Some(centre) => {
+                let name = region_view::next_name(&v.w);
+                let r = v.w.submit(Command::FoundVillage {
+                    name,
+                    centre,
+                    own_council,
+                });
+                let m = r.unwrap_or_else(|e| format!("Cannot found a village there: {e}"));
+                v.msg(m);
+            }
+            None => v.msg("Point at open ground, then F7 founds a new village there"),
+        }
+    }
     if keys.just_pressed(KeyCode::F5) {
         let path = v.out_dir.join("village.ecsave");
         let m = match v.w.save_to_path(&path) {
@@ -1018,12 +1037,16 @@ fn input(
             (Tool::Building(i), Some(c)) => {
                 let p = v.w.preview_building(v.defs[i].id, c, v.rot);
                 let mut money = String::new();
+                // The council of the village nearest the spot pays for it
+                // (or is paid its levy).
+                let council = v.w.council_at(c);
                 if p.cost_p > 0 {
-                    money.push_str(&format!("; {}", v.w.works_price_note(p.cost_p)));
+                    money.push_str(&format!("; {}", v.w.works_price_note(p.cost_p, council)));
                 }
                 if p.levy_p > 0 {
                     money.push_str(&format!(
-                        "; its builder pays the parish {} levy",
+                        "; its builder pays {} {} levy",
+                        v.w.council_label(council),
                         v.w.pounds_of_day(p.levy_p)
                     ));
                 }
@@ -2335,6 +2358,7 @@ fn draw(v: Res<Village>, mut gizmos: Gizmos) {
     draw_junctions(&v, &mut gizmos);
     water_view::draw(&v.w, &mut gizmos);
     winter_view::draw(&v.w, &mut gizmos);
+    region_view::draw(&v.w, &mut gizmos);
     field_view::draw(&v.w, &mut gizmos);
     // Carts, and crates on their way (placeholder boxes).
     let f = frame(&v.w, v.acc as f32);
@@ -3021,8 +3045,9 @@ fn village_text(w: &SimWorld) -> String {
         }
     }
     for l in w
-        .weather_lines()
+        .region_lines()
         .into_iter()
+        .chain(w.weather_lines())
         .chain(w.water_lines())
         .chain(w.defence_lines())
         .chain(w.winter_lines())
@@ -3060,6 +3085,9 @@ fn building_text(w: &SimWorld, b: u32) -> String {
         .cloned()
         .unwrap_or_default();
     let mut s = format!("BUILDING {}  {}\nDefinition {def}\n", b.id, b.name);
+    if let Some(l) = w.building_village_line(b.id) {
+        s.push_str(&format!(" {l}\n"));
+    }
     // Heritage: when it was built, its condition and its history.
     for l in w.record_lines(b.id) {
         s.push_str(&format!(" {l}\n"));
@@ -3383,6 +3411,6 @@ fn ui(
         t.0 = s;
     }
     if let Ok(mut t) = help.single_mut() {
-        t.0 = "BUILD A VILLAGE\nR road tool (again: street,\n  footpath, service lane)\nC curved road on/off\nV bridge on/off\nB building tool (again: next type)\nX turn building   Esc/right-click stop\nBackspace bulldozer (remove a road)\nH field: click its corners near a\n  farmyard, Enter to finish\nField: G grass/arable, K buy ewes,\n  M move the flock there\nJ flood wall (again: bank): click\n  its line, Enter; [ ] lower/raise\nU flood guards on the building\nN newcomers welcome / closed\nClick (no tool) inspect a building,\n  person, handcart or junction\nP people in a building / family\nF follow the person or handcart\nI the delivery for a shop or yard\nJunction: Tab arm, G sign,\n  Z crossing, T automatic,\n  L lights, K plan, M turn,\n  Y ban/allow turn\nO sky preview (look only)\nShift+O hold the weather / let go\nF6 grit the road you point at\n  (again: take it off the route)\nSpace pause   1-4 speed\nWASD pan  Q/E rotate  wheel zoom\nF5 save   F9 load\n\nHow it works: the white ball in the\neast is the road to the region. New\nhouseholds arrive there on their\nown, on foot or in their own cars,\nfor an empty home they can reach.\nFront doors need a street within\n25 m. A shop's goods-in (orange)\nneeds a cart way behind it. A\nparish church holds the funerals;\nclick it to see its churchyard.".into();
+        t.0 = "BUILD A VILLAGE\nR road tool (again: street,\n  footpath, service lane)\nC curved road on/off\nV bridge on/off\nB building tool (again: next type)\nX turn building   Esc/right-click stop\nBackspace bulldozer (remove a road)\nH field: click its corners near a\n  farmyard, Enter to finish\nField: G grass/arable, K buy ewes,\n  M move the flock there\nJ flood wall (again: bank): click\n  its line, Enter; [ ] lower/raise\nU flood guards on the building\nN newcomers welcome / closed\nClick (no tool) inspect a building,\n  person, handcart or junction\nP people in a building / family\nF follow the person or handcart\nI the delivery for a shop or yard\nJunction: Tab arm, G sign,\n  Z crossing, T automatic,\n  L lights, K plan, M turn,\n  Y ban/allow turn\nO sky preview (look only)\nShift+O hold the weather / let go\nF6 grit the road you point at\n  (again: take it off the route)\nF7 found a new village here, with\n  its own council (Shift: looked\n  after by the first village's)\nSpace pause   1-4 speed\nWASD pan  Q/E rotate  wheel zoom\nF5 save   F9 load\n\nHow it works: the white ball in the\neast is the road to the region. New\nhouseholds arrive there on their\nown, on foot or in their own cars,\nfor an empty home they can reach.\nFront doors need a street within\n25 m. A shop's goods-in (orange)\nneeds a cart way behind it. A\nparish church holds the funerals;\nclick it to see its churchyard.".into();
     }
 }

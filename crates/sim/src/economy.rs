@@ -113,6 +113,7 @@ impl World {
             Account::ShopTill(s) => self.shops[s.index()].till_p,
             Account::Business(b) => self.business(b).cash_p + self.credit_p(b),
             Account::Parish => self.finance.parish.cash_p,
+            Account::Council(n) => self.council_cash(n),
             _ => 0,
         }
     }
@@ -124,6 +125,7 @@ impl World {
             Account::ShopTill(s) => self.shops[s.index()].till_p += delta,
             Account::Business(b) => self.finance.businesses[b.index()].cash_p += delta,
             Account::Parish => self.finance.parish.cash_p += delta,
+            Account::Council(n) => *self.council_cash_mut(n) += delta,
             other => panic!("{other:?} does not hold money"),
         }
     }
@@ -350,13 +352,14 @@ impl World {
         Some(self.resident(r).household)
     }
 
-    /// The account that pays a job's wages: its business, or the parish for
-    /// public services such as the school.
+    /// The account that pays a job's wages: its business, or the parish
+    /// council of its village for public services such as the school.
     pub fn employer_account(&self, job: JobId) -> Account {
-        match self.business_at(self.jobs[job.index()].place) {
+        let place = self.jobs[job.index()].place;
+        match self.business_at(place) {
             Some(b) => self.business_account(b),
             None if self.is_regional_job(job) => Account::External,
-            None => Account::Parish,
+            None => self.council_of_place(place),
         }
     }
 
@@ -888,8 +891,9 @@ impl World {
 
         // Work sold to the region, by business, in id order.
         let mut sold: BTreeMap<BusinessId, i64> = BTreeMap::new();
-        let mut school_bill = 0i64;
-        let mut practice_bill = 0i64;
+        // Grants for public staff's time, by the council that employs them:
+        // (school, practice).
+        let mut bills: BTreeMap<Account, (i64, i64)> = BTreeMap::new();
         for a in &accruals {
             let place = self.jobs[a.job.index()].place;
             match self.business_at(place) {
@@ -907,10 +911,11 @@ impl World {
                 None => {
                     let rate = content::wage_rate_p(&self.jobs[a.job.index()].title);
                     let due = a.ticks as i64 * rate / HOUR as i64;
+                    let bill = bills.entry(self.council_of_place(place)).or_default();
                     if self.place(place).kind == PlaceKind::Surgery {
-                        practice_bill += due;
+                        bill.1 += due;
                     } else {
-                        school_bill += due;
+                        bill.0 += due;
                     }
                 }
             }
@@ -924,25 +929,27 @@ impl World {
             let paid = self.move_money(Account::External, to, amount, reason, None);
             self.finance.businesses[b.index()].week.takings_p += paid;
         }
-        if school_bill > 0 {
-            let paid = self.move_money(
-                Account::External,
-                Account::Parish,
-                school_bill,
-                "county education grant",
-                None,
-            );
-            self.finance.parish.week.grant_p += paid;
-        }
-        if practice_bill > 0 {
-            let paid = self.move_money(
-                Account::External,
-                Account::Parish,
-                practice_bill,
-                "NHS practice funding",
-                None,
-            );
-            self.finance.parish.week.grant_p += paid;
+        for (council, (school_bill, practice_bill)) in bills {
+            if school_bill > 0 {
+                let paid = self.move_money(
+                    Account::External,
+                    council,
+                    school_bill,
+                    "county education grant",
+                    None,
+                );
+                self.book_mut(council).grant_p += paid;
+            }
+            if practice_bill > 0 {
+                let paid = self.move_money(
+                    Account::External,
+                    council,
+                    practice_bill,
+                    "NHS practice funding",
+                    None,
+                );
+                self.book_mut(council).grant_p += paid;
+            }
         }
 
         // Wages for time worked, from the employer's account.
@@ -971,7 +978,7 @@ impl World {
                     w.wages_short_p += due - paid;
                 }
                 None if self.is_regional_job(a.job) => {}
-                None => self.finance.parish.week.school_wages_p += paid,
+                None => self.book_mut(from).school_wages_p += paid,
             }
             if paid < due {
                 let note = format!(
@@ -1024,15 +1031,10 @@ impl World {
                 continue;
             }
             let from = self.business_account(b);
-            let paid = self.move_money(
-                from,
-                Account::Parish,
-                BUSINESS_RATES_P,
-                "business rates",
-                None,
-            );
+            let council = self.council_of_place(self.business(b).place);
+            let paid = self.move_money(from, council, BUSINESS_RATES_P, "business rates", None);
             self.finance.businesses[i].week.rates_p += paid;
-            self.finance.parish.week.rates_p += paid;
+            self.book_mut(council).rates_p += paid;
         }
 
         // Owners take what the business does not need as a float.
@@ -1094,60 +1096,44 @@ impl World {
             }
             let rent = content::rent_p(self.dwelling_capacity(home));
             let hh = Account::Household(h);
+            let council = self.council_of_place(home);
             // A week of food is kept back: rent never takes the meals.
             let food = self.week_of_food_at(h, food_price);
             let mut spare = (self.households[i].cash_p - food).max(0);
-            let r = self.move_money(hh, Account::Parish, rent.min(spare), "rent", None);
+            let r = self.move_money(hh, council, rent.min(spare), "rent", None);
             spare -= r;
-            let t = self.move_money(
-                hh,
-                Account::Parish,
-                COUNCIL_TAX_P.min(spare),
-                "council tax",
-                None,
-            );
+            let t = self.move_money(hh, council, COUNCIL_TAX_P.min(spare), "council tax", None);
             spare -= t;
-            let owed_before = self.budget(h).arrears_p;
-            let back = self.move_money(
-                hh,
-                Account::Parish,
-                owed_before.min(spare),
-                "rent arrears",
-                None,
-            );
+            // Arrears back to whichever council they are owed to.
+            let back = self.pay_arrears(h, hh, spare, "rent arrears");
             let short = rent - r + COUNCIL_TAX_P - t;
-            let p = &mut self.finance.parish.week;
-            p.rent_p += r + back;
+            let p = self.book_mut(council);
+            p.rent_p += r;
             p.council_tax_p += t;
             p.arrears_p += short;
             let bg = self.budget_mut(h);
             bg.week.rent_p += r + back;
             bg.week.council_tax_p += t;
-            bg.arrears_p += short - back;
+            bg.arrears_p += short;
         }
 
-        // Road upkeep for the roads the village has built.
-        let metres: i64 = self
-            .roads
-            .iter()
-            .filter(|r| !r.removed)
-            .map(|r| match r.bend {
+        // Road upkeep for the roads each council's villages have built.
+        let mut lengths: BTreeMap<Account, i64> = BTreeMap::new();
+        for r in self.roads.iter().filter(|r| !r.removed) {
+            let mm = match r.bend {
                 Some(m) => r.a.dist_mm(m) + m.dist_mm(r.b),
                 None => r.a.dist_mm(r.b),
-            })
-            .sum::<i64>()
-            / 1000;
-        let upkeep = metres * ROAD_UPKEEP_P_PER_KM / 1000;
-        if upkeep > 0 {
-            let paid = self.move_money(
-                Account::Parish,
-                Account::External,
-                upkeep,
-                "road upkeep",
-                None,
-            );
-            self.finance.parish.week.upkeep_p += paid;
-            self.finance.parish.week.upkeep_short_p += upkeep - paid;
+            };
+            *lengths.entry(self.council_of_road(r.id)).or_default() += mm;
+        }
+        for (council, mm) in lengths {
+            let upkeep = mm / 1000 * ROAD_UPKEEP_P_PER_KM / 1000;
+            if upkeep > 0 {
+                let paid = self.move_money(council, Account::External, upkeep, "road upkeep", None);
+                let book = self.book_mut(council);
+                book.upkeep_p += paid;
+                book.upkeep_short_p += upkeep - paid;
+            }
         }
 
         self.review_prices(day);
@@ -1158,6 +1144,7 @@ impl World {
         }
         let p = &mut self.finance.parish;
         p.last_week = std::mem::take(&mut p.week);
+        self.roll_council_books();
         self.works_roll_week();
         for bg in &mut self.finance.budgets {
             bg.last_week = std::mem::take(&mut bg.week);
@@ -1435,7 +1422,13 @@ impl World {
             return vec![];
         }
         let p = &self.finance.parish;
-        let mut out = vec![format!("Parish account: {}", self.pounds_of_day(p.cash_p))];
+        // Once there are villages, the first one's council by name.
+        let who = if self.region.villages.is_empty() {
+            "Parish account".to_string()
+        } else {
+            format!("{} account", self.council_name(crate::region::FIRST))
+        };
+        let mut out = vec![format!("{who}: {}", self.pounds_of_day(p.cash_p))];
         let w = if self.finance.paydays > 0 {
             &p.last_week
         } else {
