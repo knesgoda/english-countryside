@@ -6,7 +6,8 @@ Verify the capped size, essential service recovery and ordinary ledger funding. 
 trace the first occupants, delivered stock and local purchase, including a blocked case with an
 actionable reason." O-11 asks for the recovery window to be measured.
 
-Status: in review. Evidence: `evidence/t19/t19_report.md` (26 of 26) and
+Status: merged as PR #39 (da011fb) after 1 Codex finding fixed (a bus commuter could stop to shop in
+the towns and miss the last bus home: the check now looks at when the service gets them home). Evidence: `evidence/t19/t19_report.md` (26 of 26) and
 `evidence/t19/burst_main.png` (day 52 at noon, the link road shut by the burst main drawn red; the
 delivery panel says why Village shop 1's crate waits at the county road). Tests:
 `crates/sim/tests/t19.rs` (6) and `crates/sim/src/t19.rs` (1, from the review). Run it: `cargo run --release -p ec_headless -- t19` (about 4 s);

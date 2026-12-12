@@ -1,8 +1,9 @@
 # Status
 
-## Section 36: simulation QA (T-19; SYS-09, SYS-12, SYS-14, SYS-25; O-11): in review
+## Section 36: simulation QA (T-19; SYS-09, SYS-12, SYS-14, SYS-25; O-11): merged
 
-Design, sources, results and findings: `docs/sections/t19_simulation_qa.md`.
+Merged as PR #39 (da011fb) after 1 Codex finding fixed (a bus commuter could stop to shop in the
+towns and miss the last bus home). Design, sources, results and findings: `docs/sections/t19_simulation_qa.md`.
 
 1. `ec_headless t19` (26 of 26) runs a blank map to its first local purchase, including three
    blocked cases with reasons; the managed hamlet's second year with every system on, winter and a
