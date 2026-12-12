@@ -10,8 +10,8 @@ Status: on branch `region/villages`. Evidence: `evidence/sys01_villages/villages
 (10 of 10) and `evidence/sys01_villages/three_villages.png` (Brookside at the front, Netherby to
 the north east with its own council, Upcote to the north west looked after by Brookside's council;
 a gold ring marks each village's centre, and the village panel lists each village, its people,
-homes and council). Tests: `crates/sim/tests/villages.rs` (6) and one unit test in
-`crates/game/src/region_view.rs`. Run it: `cargo run --release -p ec_headless -- villages`.
+homes and council). Tests: `crates/sim/tests/villages.rs` (7), one in `crates/sim/src/region_tests.rs` and one unit
+test in `crates/game/src/region_view.rs`. Run it: `cargo run --release -p ec_headless -- villages`.
 
 ## Design
 
@@ -33,7 +33,8 @@ chunk), so every older world, fixture and save is unchanged.
 3. **Its own council, or the first village's.** With `own_council`, the village gets a parish
    council with its own account (`Account::Council(n)` in the double-entry ledger) and its own
    weekly books. Without, the first village's council looks after it. In Management, a new council
-   gets the same county start-up grant for public works as the first parish had (once).
+   gets the same county start-up grant for public works as the first parish had (once; a council
+   founded while public works were off or in Creative gets it when they go back to Management).
 4. **Each council is paid by, and pays for, its own village:**
    - rent and council tax from homes in its village (and arrears or estates wound up there);
    - business rates from businesses in its village;
@@ -45,6 +46,11 @@ chunk), so every older world, fixture and save is unchanged.
    - building repairs (Section 28) for the buildings it keeps in its village.
    A council that cannot afford a job is refused by name ("Netherby Parish Council cannot afford
    it"), and the other council never pays for it.
+
+   Unpaid rent and council tax stay owed to the council they were owed to: when a household's last
+   people move in with a household in another village (moving in together, or children taken in by
+   relatives), their arrears go with them and are paid back to the first council, not to the new
+   home's (`Region.owed` notes only debts to a council other than the household's own).
 5. **`RenameVillage { village, name }`** (tag `rename`). The first village is named when the
    player chooses; its council then reads "Brookside Parish Council".
 6. **The line stops nobody.** Villages share one road network, one bus, one set of shops and one

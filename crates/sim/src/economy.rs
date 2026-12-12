@@ -1104,17 +1104,17 @@ impl World {
             spare -= r;
             let t = self.move_money(hh, council, COUNCIL_TAX_P.min(spare), "council tax", None);
             spare -= t;
-            let owed_before = self.budget(h).arrears_p;
-            let back = self.move_money(hh, council, owed_before.min(spare), "rent arrears", None);
+            // Arrears back to whichever council they are owed to.
+            let back = self.pay_arrears(h, hh, spare, "rent arrears");
             let short = rent - r + COUNCIL_TAX_P - t;
             let p = self.book_mut(council);
-            p.rent_p += r + back;
+            p.rent_p += r;
             p.council_tax_p += t;
             p.arrears_p += short;
             let bg = self.budget_mut(h);
             bg.week.rent_p += r + back;
             bg.week.council_tax_p += t;
-            bg.arrears_p += short - back;
+            bg.arrears_p += short;
         }
 
         // Road upkeep for the roads each council's villages have built.

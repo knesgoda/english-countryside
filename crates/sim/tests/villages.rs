@@ -186,3 +186,36 @@ fn the_gritting_route_stays_the_first_councils() {
     })
     .unwrap();
 }
+
+/// Review finding: a council founded while public works were not in
+/// Management still gets its start-up grant when they go back to it.
+#[test]
+fn a_council_founded_outside_management_gets_its_grant_on_return() {
+    let (mut w, _) = brookside_managed();
+    w.submit(Command::SetPublicWorks {
+        mode: WorksMode::Creative,
+        grant_p: 0,
+    })
+    .unwrap();
+    found_netherby(&mut w);
+    let nb = w.council_of(VillageId(1));
+    assert_eq!(w.balance(nb), 0, "no grant in Creative");
+    w.submit(Command::SetPublicWorks {
+        mode: WorksMode::Management,
+        grant_p: START_GRANT_P,
+    })
+    .unwrap();
+    assert_eq!(w.balance(nb), START_GRANT_P);
+    // Only once, however often the mode changes.
+    w.submit(Command::SetPublicWorks {
+        mode: WorksMode::Management,
+        grant_p: START_GRANT_P,
+    })
+    .unwrap();
+    assert_eq!(w.balance(nb), START_GRANT_P);
+    assert!(
+        w.check_invariants().is_empty(),
+        "{:?}",
+        w.check_invariants()
+    );
+}

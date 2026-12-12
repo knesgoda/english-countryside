@@ -86,13 +86,34 @@ pub struct Region {
     pub building_of: Vec<VillageId>,
     /// Each road's village, by road id, as it was built.
     pub road_of: Vec<VillageId>,
+    /// Rent and council tax a household owes to a council other than its
+    /// own village's (carried in when it took in another household): sorted
+    /// (household, (council number, pence)). Council number 0 is the first
+    /// village's. The rest of its arrears are owed to its own village's.
+    pub owed: Vec<(HouseholdId, (u32, i64))>,
 }
 persist_struct!(Region {
     villages,
     councils,
     building_of,
-    road_of
+    road_of,
+    owed
 });
+
+fn council_no(a: Account) -> u32 {
+    match a {
+        Account::Council(n) => n as u32,
+        _ => 0,
+    }
+}
+
+fn council_acc(n: u32) -> Account {
+    if n == 0 {
+        Account::Parish
+    } else {
+        Account::Council(n as u16)
+    }
+}
 
 pub(crate) fn save_chunk(w: &World) -> String {
     let mut e = Enc::new();
@@ -437,6 +458,88 @@ impl World {
         }
     }
 
+    // ------------------------------------------------------------ arrears
+
+    /// Who a household's arrears are owed to: its own village's council
+    /// first, then any others in council order.
+    pub fn arrears_owed(&self, h: HouseholdId) -> Vec<(Account, i64)> {
+        let home = self.council_of_household(h);
+        let total = self.budget(h).arrears_p;
+        let others: Vec<(Account, i64)> = self
+            .region
+            .owed
+            .iter()
+            .filter(|(hh, _)| *hh == h)
+            .map(|(_, (n, p))| (council_acc(*n), *p))
+            .collect();
+        let elsewhere: i64 = others.iter().map(|(_, p)| p).sum();
+        std::iter::once((home, total - elsewhere))
+            .chain(others)
+            .collect()
+    }
+
+    /// Note `p` more (or, negative, less) owed by `h` to `council`. Only a
+    /// council other than its own village's is noted; the caller changes
+    /// the household's total.
+    pub(crate) fn arrears_note(&mut self, h: HouseholdId, council: Account, p: i64) {
+        if p == 0 || self.region.villages.is_empty() || council == self.council_of_household(h) {
+            return;
+        }
+        let key = (h, council_no(council));
+        let owed = &mut self.region.owed;
+        match owed.binary_search_by_key(&key, |(hh, (n, _))| (*hh, *n)) {
+            Ok(i) => {
+                owed[i].1 .1 += p;
+                if owed[i].1 .1 == 0 {
+                    owed.remove(i);
+                }
+            }
+            Err(i) => owed.insert(i, (h, (key.1, p))),
+        }
+    }
+
+    /// Pay back up to `max` of a household's arrears from `from` (its own
+    /// account, or its estate), to each council it owes in turn, booked as
+    /// that council's rent. Returns what was paid.
+    pub(crate) fn pay_arrears(
+        &mut self,
+        h: HouseholdId,
+        from: Account,
+        max: i64,
+        why: &str,
+    ) -> i64 {
+        let mut left = max;
+        let mut paid_all = 0;
+        for (council, owed) in self.arrears_owed(h) {
+            let paid = self.move_money(from, council, owed.min(left), why, None);
+            self.book_mut(council).rent_p += paid;
+            self.budget_mut(h).arrears_p -= paid;
+            self.arrears_note(h, council, -paid);
+            left -= paid;
+            paid_all += paid;
+        }
+        paid_all
+    }
+
+    /// Move all of `from`'s unpaid arrears to `to`, still owed to the same
+    /// councils.
+    pub(crate) fn carry_arrears(&mut self, from: HouseholdId, to: HouseholdId) {
+        for (council, owed) in self.arrears_owed(from) {
+            if owed == 0 {
+                continue;
+            }
+            self.budget_mut(to).arrears_p += owed;
+            self.arrears_note(to, council, owed);
+        }
+        self.write_off_arrears(from);
+    }
+
+    /// Nothing more is owed by `h` (an estate that could not pay).
+    pub(crate) fn write_off_arrears(&mut self, h: HouseholdId) {
+        self.budget_mut(h).arrears_p = 0;
+        self.region.owed.retain(|(hh, _)| *hh != h);
+    }
+
     /// "In Netherby, looked after by Netherby Parish Council", for a
     /// building's panel once there is more than one village.
     pub fn building_village_line(&self, b: BuildingId) -> Option<String> {
@@ -508,8 +611,8 @@ impl World {
     pub fn region_violations(&self) -> Vec<String> {
         let mut v = Vec::new();
         if self.region.villages.is_empty() {
-            if !self.region.councils.is_empty() {
-                v.push("councils with no villages".into());
+            if !self.region.councils.is_empty() || !self.region.owed.is_empty() {
+                v.push("councils or debts to them with no villages".into());
             }
             return v;
         }
@@ -529,6 +632,43 @@ impl World {
         {
             v.push("more village records than buildings or roads".into());
         }
+        // Debts to other councils: in order, owed to a council that is not
+        // the household's own, and no more than all it owes.
+        for w in self.region.owed.windows(2) {
+            if (w[0].0, w[0].1 .0) >= (w[1].0, w[1].1 .0) {
+                v.push("debts to other councils out of order".into());
+            }
+        }
+        for (h, (n, p)) in &self.region.owed {
+            let c = council_acc(*n);
+            if *p <= 0
+                || c == self.council_of_household(*h)
+                || (*n as usize) > self.region.councils.len()
+            {
+                v.push(format!("{h} has a debt of {p}p noted to {c:?}"));
+            }
+        }
+        let mut last = None;
+        for (h, _) in &self.region.owed {
+            if last == Some(*h) {
+                continue;
+            }
+            last = Some(*h);
+            let elsewhere: i64 = self
+                .region
+                .owed
+                .iter()
+                .filter(|(x, _)| x == h)
+                .map(|(_, (_, p))| p)
+                .sum();
+            if elsewhere > self.budget(*h).arrears_p {
+                v.push(format!("{h} owes other councils more than its arrears"));
+            }
+        }
         v
     }
 }
+
+#[cfg(test)]
+#[path = "region_tests.rs"]
+mod tests;

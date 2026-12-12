@@ -474,11 +474,9 @@ impl World {
         let hh = Account::Household(h);
         let owed = self.budget(h).arrears_p;
         if owed > 0 {
-            let council = self.council_of_household(h);
-            let paid = self.move_money(hh, council, owed, "rent arrears (estate)", None);
-            self.book_mut(council).rent_p += paid;
+            self.pay_arrears(h, hh, owed, "rent arrears (estate)");
             // Whatever the estate cannot cover is written off.
-            self.budget_mut(h).arrears_p = 0;
+            self.write_off_arrears(h);
         }
         // A car goes to the first heir, or is sold when there is no family.
         if self.transport.cars_of(h).next().is_some() {
@@ -535,21 +533,13 @@ impl World {
 
     /// All of a household's money and food to another household, when the
     /// last people in it move there. Rent arrears are paid first.
-    fn wind_up_into(&mut self, from: HouseholdId, to: HouseholdId, why: &str) {
+    pub(crate) fn wind_up_into(&mut self, from: HouseholdId, to: HouseholdId, why: &str) {
         let owed = self.budget(from).arrears_p;
         if owed > 0 {
-            let council = self.council_of_household(from);
-            let paid = self.move_money(
-                Account::Household(from),
-                council,
-                owed,
-                "rent arrears",
-                None,
-            );
-            self.book_mut(council).rent_p += paid;
-            let left = owed - paid;
-            self.budget_mut(from).arrears_p = 0;
-            self.budget_mut(to).arrears_p += left;
+            self.pay_arrears(from, Account::Household(from), owed, "rent arrears");
+            // What it could not pay goes with its people, still owed to the
+            // same councils.
+            self.carry_arrears(from, to);
         }
         let cash = self.households[from.index()].cash_p;
         self.move_money(

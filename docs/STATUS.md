@@ -15,7 +15,7 @@ On branch `region/villages`. Design, results and limits: `docs/sections/sys01_vi
 4. The boundary stops nobody: one road network, shops, school and bus for everyone.
 5. Report 10 of 10 (`ec_headless villages`): Netherby and Upcote built beside Brookside, who pays
    for what, newcomers paying the right council, books reconciling, save and load. With one village
-   nothing changes (every earlier report unchanged against main). 6 new tests.
+   nothing changes (every earlier report unchanged against main). 8 new tests.
 
 ## Section 30: ice and snow on the roads (SYS-13 part 5; T-09 part 7): merged
 

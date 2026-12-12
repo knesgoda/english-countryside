@@ -735,9 +735,17 @@ impl World {
                 "; county start-up grant {}",
                 self.pounds_of_day(got)
             ));
-            // Other villages' own councils get theirs too.
-            for n in 1..=self.region.councils.len() as u16 {
-                self.council_start_up_grant(n);
+        }
+        // Other villages' own councils get theirs too, whenever public works
+        // are in Management: also a council founded while they were not
+        // (once each).
+        for n in 1..=self.region.councils.len() as u16 {
+            if let Some(got) = self.council_start_up_grant(n) {
+                msg.push_str(&format!(
+                    "; {}'s start-up grant {}",
+                    self.region.councils[n as usize - 1].name,
+                    self.pounds_of_day(got)
+                ));
             }
         }
         msg.push_str(&format!(
