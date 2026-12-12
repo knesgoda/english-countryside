@@ -1110,9 +1110,8 @@ impl World {
             format!("Waiting: {}", waiting.join(", "))
         });
         v.push(format!(
-            "Fare £{}.{:02}, children free; {} seats",
-            self.bus.fare_p / 100,
-            self.bus.fare_p % 100,
+            "Fare {}, children free; {} seats",
+            self.money_of_day(self.bus.fare_p),
             self.bus.seats
         ));
         v

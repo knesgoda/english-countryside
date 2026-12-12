@@ -8,7 +8,7 @@ historical time) and continuity tests for "currency/price semantics and conversi
 
 Status: in review. Evidence: `evidence/sys15_eras/eras_report.md` (13 of 13) and
 `evidence/sys15_eras_1995_panel.png` (a relaxed 1995 village's panel). Tests:
-`crates/sim/tests/eras.rs` (6). Run it: `cargo run --release -p ec_headless -- eras`.
+`crates/sim/tests/eras.rs` (8). Run it: `cargo run --release -p ec_headless -- eras`.
 
 ## Design
 
@@ -38,8 +38,9 @@ default: every older world, fixture and save is unchanged (no `calendar` chunk) 
 5. **Money of the day.** The books stay in 2026 pence, so nothing anyone does changes. Every amount
    a person reads (shop prices, wages, the parish account, works quotes, flood bills, harvests) is
    in the money of the year on the calendar, by the ONS consumer prices index: the shop's £5.20
-   reads £3.68 in 2016 and the £3.00 bus fare £1.42 in 1995. Records of something paid (a harvest
-   sold, a flood bill) read in the money of the year it was paid. From 2026 on prices stay in 2026
+   reads £3.68 in 2016 and the £3.00 bus fare £1.42 in 1995. A record of something paid (a harvest
+   sold, a flood bill, the parish's last public job) reads in the money of the year it was paid;
+   running totals over several years read in this year's money. From 2026 on prices stay in 2026
    pounds (no forecast), which keeps a 2026 village exactly as it was.
 
 ## Figures and sources

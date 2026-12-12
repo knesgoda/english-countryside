@@ -1656,7 +1656,8 @@ impl World {
                 self.when(h.done_at),
                 h.kg as f64 / 1000.0,
                 fmt_t_ha(h.kg, h.area_m2 - h.lost_m2),
-                self.money_of_day(h.pence)
+                // Sold then: in the money of that year.
+                self.money_at(h.pence, h.done_at)
             ));
         }
         v

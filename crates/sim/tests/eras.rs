@@ -114,3 +114,65 @@ fn the_books_do_not_depend_on_the_year() {
     assert_eq!(b.money_of_day(p), ec_sim::economy::money(of_year(p, 2001)));
     assert_ne!(b.money_of_day(p), a.money_of_day(p));
 }
+
+/// The bus stop's fare reads in the money of the year, like the fares
+/// households pay (review finding).
+#[test]
+fn the_bus_fare_reads_in_the_money_of_the_year() {
+    let mut w = village_world(Some((1995, EraMode::Relaxed)));
+    w.submit(Command::PlaceBuilding {
+        def: "ec.bus_stop".into(),
+        front: ec_sim_core::PosMm::new(285_000, 6_000, 0),
+        rot: 0,
+    })
+    .unwrap();
+    let stop = w
+        .places
+        .iter()
+        .find(|p| p.kind == ec_sim::model::PlaceKind::BusStop)
+        .map(|p| p.id)
+        .unwrap();
+    let fare = w.bus.fare_p;
+    let want = format!("Fare {}", ec_sim::economy::money(of_year(fare, 1995)));
+    let lines = w.stop_lines(stop);
+    assert!(lines.iter().any(|l| l.starts_with(&want)), "{lines:?}");
+}
+
+/// A harvest sold in one year keeps the money of that year in the village
+/// panel, as in the field panel (review finding).
+#[test]
+fn a_past_harvest_keeps_the_money_of_its_year() {
+    let mut fw = ec_sim::t09c::farm_world();
+    let w = &mut fw.w;
+    let year1 =
+        2016 + ec_sim_folk::life::year_of(w.tick / ec_sim_core::time::TICKS_PER_DAY + 1) as u32 - 1;
+    w.submit(Command::SetCalendar {
+        start_year: 2016,
+        mode: EraMode::Relaxed,
+    })
+    .unwrap();
+    let pence = 1_234_567;
+    w.farm.harvests.push(ec_sim::farm::Harvest {
+        field: 0,
+        sown_at: w.tick,
+        done_at: w.tick,
+        area_m2: 10_000,
+        lost_m2: 0,
+        kg: 7_600,
+        pence,
+        late_pml: 0,
+        wet_pml: 0,
+        dry_pml: 0,
+        rain_pml: 0,
+    });
+    let then = ec_sim::economy::money(of_year(pence, year1));
+    let next = (w.tick / ec_sim_core::time::TICKS_PER_DAY / YEAR_DAYS + 1) * YEAR_DAYS + 2;
+    w.run_until(at(next, 12, 0));
+    assert_eq!(w.calendar_year(), Some(year1 + 1));
+    let line = w
+        .farm_lines()
+        .into_iter()
+        .find(|l| l.starts_with("Harvest"))
+        .unwrap();
+    assert!(line.ends_with(&then), "{line} (sold for {then} in {year1})");
+}

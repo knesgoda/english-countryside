@@ -611,10 +611,19 @@ impl World {
     /// "£12.34" in the money of the year of tick `t`: for a record of
     /// something paid then.
     pub fn money_at(&self, p: i64, t: Tick) -> String {
-        crate::economy::money(match self.calendar_year_of(day_of(t)) {
+        crate::economy::money(self.of_year_at(p, t))
+    }
+
+    /// "£2,500,000" in the money of the year of tick `t`.
+    pub fn pounds_at(&self, p: i64, t: Tick) -> String {
+        crate::works::pounds(self.of_year_at(p, t))
+    }
+
+    fn of_year_at(&self, p: i64, t: Tick) -> i64 {
+        match self.calendar_year_of(day_of(t)) {
             Some(y) => of_year(p, y),
             None => p,
-        })
+        }
     }
 
     /// "£2,500,000" or "£14,163.84" in the money of the year now.

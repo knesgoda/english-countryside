@@ -764,7 +764,8 @@ impl World {
             out.push(format!(
                 "Last job: {} for {}",
                 p.what,
-                self.pounds_of_day(p.p)
+                // Paid then: in the money of that year.
+                self.pounds_at(p.p, p.at)
             ));
         }
         if w.mode == WorksMode::Management {

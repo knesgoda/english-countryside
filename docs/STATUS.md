@@ -11,7 +11,7 @@ Branch `heritage/eras`. Design, sources, results and limits: `docs/sections/sys1
    time and starts no earlier than 2016; relaxed mode allows 1988 on as a creative choice; era
    lock holds the year.
 3. The books stay in 2026 pence; everything people read is in the money of the year, by the ONS
-   consumer prices index. `ec_headless eras`: 13 of 13. 6 new tests. Every earlier report and save
+   consumer prices index. `ec_headless eras`: 13 of 13. 8 new tests. Every earlier report and save
    unchanged.
 
 ## Section 26: funerals and the churchyard (heritage part 1; SYS-08, SYS-14; G1 decision 6): merged (PR #29, 6250c4a)
