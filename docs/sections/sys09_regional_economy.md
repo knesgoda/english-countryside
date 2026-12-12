@@ -97,7 +97,8 @@ apart from wall times.
 - Nobody loses a job in the towns yet (no redundancies or quitting), and no one moves away for work
   beyond what the lifecycle already does. Couples separating comes later (G1 decision 5).
 - Commuters do not shop in the towns: in the report village one village shop runs out in the first
-  week and people go hungry (the shop and carrier capacity predate this section).
+  week and people go hungry (the shop and carrier capacity predate this section). Section 25b adds a
+  first shop on the way in and shopping in the towns on the way home (`sys09_towns_shopping.md`).
 - Housing demand is the same everywhere a home is within reach of work; it does not yet depend on
   prices, rents, schools or the look of the place.
 - Savings are drawn per household from figures per adult.
