@@ -829,6 +829,16 @@ impl World {
                 }
             }
         }
+        // The family keep the rest of a funeral day off (heritage), when
+        // the day is re-planned after the service.
+        for m in &members {
+            if work.contains_key(m) && self.funeral_day_off(*m, day) {
+                let d = duties.entry(*m).or_default();
+                if !d.iter().any(|x| matches!(x, Duty::DayOff)) {
+                    d.push(Duty::DayOff);
+                }
+            }
+        }
         let reach_of: BTreeMap<HouseholdId, Reach> = group
             .iter()
             .map(|h| {
@@ -1298,8 +1308,16 @@ impl World {
                 tl.go(self, r.home, Purpose::Home, tl.t, with(&[]));
             }
             if !is_adult(r.age) {
-                // Teenagers go to school on their own.
-                if school_day {
+                // Teenagers go to school on their own, unless they are going
+                // to a family funeral today.
+                let funeral_today = appts
+                    .iter()
+                    .any(|a| a.0 == m && self.funeral_for(m, a.1, a.2).is_some());
+                // A funeral in the towns, by bus for those without a car.
+                if appts.iter().any(|a| a.0 == m && self.is_region(a.1)) && self.rides_bus(m) {
+                    tl.rider = true;
+                }
+                if school_day && !funeral_today {
                     if let Some(s) = r.school.filter(|s| !self.shut_for_repairs(*s)) {
                         if tl.t < tod(SCHOOL_START) {
                             tl.arrive_by(
@@ -1331,14 +1349,15 @@ impl World {
                 // A GP appointment after school (or in the day, with no
                 // school), on their own.
                 for (_, place, slot, _) in appts.iter().filter(|a| a.0 == m) {
-                    tl.arrive_by(
-                        self,
-                        *place,
-                        Purpose::Appointment,
-                        slot.saturating_sub(crate::health::ARRIVE_EARLY),
-                        vec![],
-                    );
-                    tl.stay(slot + crate::health::CONSULT);
+                    let (purpose, end, early) = self.visit_kind(m, *place, *slot);
+                    // A teenager's GP appointment is a short one.
+                    let end = if purpose == Purpose::Appointment {
+                        slot + crate::health::CONSULT
+                    } else {
+                        end
+                    };
+                    tl.arrive_by(self, *place, purpose, slot.saturating_sub(early), vec![]);
+                    tl.stay(end);
                 }
                 tl.go(self, r.home, Purpose::Home, tl.t, vec![]);
                 plans.insert(m, tl.legs);
@@ -1416,19 +1435,17 @@ impl World {
                     }
                 }
                 let kids = &kids;
-                let stay = if self.is_region(place) {
-                    crate::health::TOWNS_VISIT
-                } else {
-                    crate::health::CONSULT
-                };
+                // A GP appointment, or a funeral (heritage).
+                let (purpose, _, early) = self.visit_kind(m, place, first.2);
+                let (_, end, _) = self.visit_kind(m, place, last.2);
                 tl.arrive_by(
                     self,
                     place,
-                    Purpose::Appointment,
-                    first.2.saturating_sub(crate::health::ARRIVE_EARLY),
+                    purpose,
+                    first.2.saturating_sub(early),
                     with(kids),
                 );
-                tl.stay(last.2 + stay);
+                tl.stay(end);
                 if !kids.is_empty() {
                     // Bring the children back to where they were.
                     let purpose = if back == r.home {
@@ -1525,14 +1542,20 @@ impl World {
                     let g = &groups[gi];
                     let first = &visits[g[0]];
                     let last = &visits[*g.last().expect("a group has a visit")];
+                    let (purpose, _, early) = self.visit_kind(m, first.1, first.2);
+                    let end = if purpose == Purpose::Appointment {
+                        last.2 + crate::health::CONSULT
+                    } else {
+                        self.visit_kind(m, first.1, last.2).1
+                    };
                     tl.arrive_by(
                         self,
                         first.1,
-                        Purpose::Appointment,
-                        first.2.saturating_sub(crate::health::ARRIVE_EARLY),
+                        purpose,
+                        first.2.saturating_sub(early),
                         with(kids),
                     );
-                    tl.stay(last.2 + crate::health::CONSULT);
+                    tl.stay(end);
                 }
                 if shop && fetch.is_none() {
                     do_shop(tl, with(kids), shopped);
@@ -1724,8 +1747,8 @@ impl World {
                         dest: a.dest,
                         purpose: if self.place(a.dest).kind == PlaceKind::School {
                             Purpose::School
-                        } else if a.purpose == Purpose::Appointment {
-                            Purpose::Appointment
+                        } else if matches!(a.purpose, Purpose::Appointment | Purpose::Funeral) {
+                            a.purpose
                         } else if a.dest == self.resident(m).home {
                             Purpose::Home
                         } else if self.place(a.dest).kind == PlaceKind::Shop {

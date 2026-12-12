@@ -174,8 +174,10 @@ pub enum Purpose {
     /// Farm workers on shift going between the farmyard and a field to
     /// sow or harvest it (SYS-12). Not a leg of their day's plan.
     FarmWork,
+    /// To a funeral (heritage: G1 decision 6).
+    Funeral,
 }
-persist_unit_enum!(Purpose { Home = 0, Work = 1, Shopping = 2, School = 3, Leisure = 4, Escort = 5, Collect = 6, Visit = 7, Leaving = 8, Appointment = 9, TurnedBack = 10, FarmWork = 11 });
+persist_unit_enum!(Purpose { Home = 0, Work = 1, Shopping = 2, School = 3, Leisure = 4, Escort = 5, Collect = 6, Visit = 7, Leaving = 8, Appointment = 9, TurnedBack = 10, FarmWork = 11, Funeral = 12 });
 
 impl Purpose {
     pub fn label(self) -> &'static str {
@@ -192,6 +194,7 @@ impl Purpose {
             Purpose::Appointment => "going to see the doctor",
             Purpose::TurnedBack => "turning back",
             Purpose::FarmWork => "going to work in the fields",
+            Purpose::Funeral => "going to a funeral",
         }
     }
     /// "going to work at Joiner's workshop 1"
@@ -209,6 +212,7 @@ impl Purpose {
             Purpose::Appointment => format!("going to see the doctor at {dest}"),
             Purpose::TurnedBack => format!("turning back to {dest}"),
             Purpose::FarmWork => format!("walking out to {dest}"),
+            Purpose::Funeral => format!("going to a funeral at {dest}"),
         }
     }
 }

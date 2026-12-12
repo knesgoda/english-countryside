@@ -1,8 +1,21 @@
 # Status
 
-## Section 25b: food from the towns (SYS-09, SYS-10): in review
+## Section 26: funerals and the churchyard (heritage part 1; SYS-08, SYS-14; G1 decision 6): in review
 
-Branch `economy/towns-shopping`. Design, figures, results and limits: `docs/sections/sys09_towns_shopping.md`.
+Branch `heritage/funerals`. Design, sources, results and limits: `docs/sections/sys14_funerals.md`.
+
+1. A parish church can be built (B; paid for by the diocese, so free to the parish). With funerals
+   on (a new game village has them on), everyone who dies has a funeral about three weeks later at
+   the parish church, or in the towns with no church. Their family go, taking the day off work.
+2. One in five is buried, in the churchyard if there is room (beside a partner who lies there),
+   with a numbered grave that keeps their name; the rest are cremated in the towns. The estate
+   pays, through the ledger.
+3. `ec_headless funerals`: 12 of 12 over ten villager years in the 150-home lifecycle town
+   (27 funerals; 43 of 44 family there). 5 new tests. Every earlier report and save unchanged.
+
+## Section 25b: food from the towns (SYS-09, SYS-10): merged
+
+Merged as PR #28 (097f084, 12 December 2026); Codex found nothing. Design, figures, results and limits: `docs/sections/sys09_towns_shopping.md`.
 
 1. With the regional economy on, a household moving in brings a first shop from the towns (up to three
    days' food, as far as its savings go), and someone driving home from work in the towns with the

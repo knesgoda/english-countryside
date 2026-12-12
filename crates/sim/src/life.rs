@@ -372,6 +372,7 @@ impl World {
         self.dogs_person_gone(rid);
         self.households[h.index()].members.retain(|m| *m != rid);
         self.forget(rid);
+        let home = self.resident(rid).home;
         self.life.archive.push(Archived {
             who: rid,
             name: name.clone(),
@@ -401,6 +402,8 @@ impl World {
             o.wellbeing = (o.wellbeing - if close { 150 } else { 80 }).max(0);
         }
         self.log(format!("{rid} {name} died aged {age} ({cause})"));
+        // The funeral is paid from the estate before it passes on.
+        self.arrange_funeral(rid, h, home);
         self.after_departure(h);
     }
 

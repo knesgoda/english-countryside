@@ -6,7 +6,7 @@ and one village shop that opens with 40 units on the shelf, so people went hungr
 shopping at a supermarket in town, often on the way home from work, and a household moving house
 arrives with a first shop. This section adds both, with the regional economy on.
 
-Status: in review. Evidence: `evidence/sys09_towns_shopping/regional_report.md` (17 of 17), the save
+Status: merged as PR #28 (097f084). Evidence: `evidence/sys09_towns_shopping/regional_report.md` (17 of 17), the save
 `evidence/sys09_towns_shopping/regional_evening.ecsave` (day 5, 17:21) and
 `evidence/sys09_towns_shopping_panel.png`. Tests: `crates/sim/tests/regional.rs` (12, 3 new). Run it:
 `cargo run --release -p ec_headless -- regional`.
