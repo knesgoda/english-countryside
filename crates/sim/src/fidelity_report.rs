@@ -175,9 +175,16 @@ fn detail_true(w: &World, r: ResidentId, d: &[String]) -> bool {
         p.y as f64 / 1000.0
     );
     let beyond = d.iter().any(|l| l.starts_with("Position: beyond the map"));
+    // Beyond the map by the position queries themselves: a vehicle with no
+    // place on the map, or a place in the towns.
     let on_map = match &res.state {
         ResState::At(pl) => !w.is_region(*pl),
         ResState::Driving(_) => w.drive_pos(r, w.tick).1,
+        ResState::Riding { bus, .. } => w.bus_pos_at(*bus, w.tick).is_some(),
+        ResState::Train { run, .. } => w.train_pos_at(*run, w.tick).is_some(),
+        ResState::Care { .. } => w.care_pos_at(r, w.tick).is_some(),
+        ResState::Patient { .. } => w.patient_pos_at(r, w.tick).is_some(),
+        ResState::Crew { .. } => w.crew_pos_at(r, w.tick).is_some(),
         _ => true,
     };
     let pos_ok = if on_map {

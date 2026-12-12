@@ -78,13 +78,12 @@ fn a_watched_person_is_shown_in_full_detail_and_it_is_true() {
         .iter()
         .filter(|c| c.kind.contains("beyond the map"))
     {
-        assert!(
-            c.detail
-                .iter()
-                .any(|l| l == "Position: beyond the map, on the road to and from the towns"),
-            "{:#?}",
-            c.detail
-        );
+        let said = if c.kind.starts_with("driving") {
+            "Position: beyond the map, on the road to and from the towns"
+        } else {
+            "Position: beyond the map, in the towns"
+        };
+        assert!(c.detail.iter().any(|l| l == said), "{:#?}", c.detail);
         assert!(
             !c.detail.iter().any(|l| l.starts_with("On ")),
             "{:#?}",
@@ -176,4 +175,37 @@ fn the_report_passes() {
         assert!(c.pass, "{}: {}", c.name, c.detail);
     }
     assert_eq!(rep.checks.len(), 8);
+}
+
+/// Codex review of PR 45: a rider on the bus or train beyond the map was
+/// shown at the boundary as if that were where they are.
+#[test]
+fn a_watched_rider_beyond_the_map_is_shown_beyond_the_map() {
+    let mut w = start();
+    let end = w.tick + 86_400;
+    let mut found = None;
+    while w.tick < end && found.is_none() {
+        let next = w.tick + 60;
+        w.run_until(next);
+        found = w
+            .residents
+            .iter()
+            .find(|r| match &r.state {
+                ResState::Riding { bus, .. } => w.bus_pos_at(*bus, w.tick).is_none(),
+                ResState::Train { run, .. } => w.train_pos_at(*run, w.tick).is_none(),
+                _ => false,
+            })
+            .map(|r| r.id);
+    }
+    let rid = found.expect("someone rides beyond the map within a day");
+    w.submit(Command::Watch { resident: rid }).unwrap();
+    let d = w.watch_detail(rid);
+    assert!(
+        d.iter().any(|l| l.starts_with("Position: beyond the map")),
+        "{d:?}"
+    );
+    assert!(
+        !d.iter().any(|l| l.contains(" m east, ")),
+        "a boundary placeholder shown as a position: {d:?}"
+    );
 }

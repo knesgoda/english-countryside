@@ -1,6 +1,6 @@
 # Section 42: watching a distant resident (t16-watch v1)
 
-Build: ec_headless 0.1.0 (7b48094, release, linux x86_64). Wall time: 824.99ms.
+Build: ec_headless 0.1.0 (6ba61b0, release, linux x86_64). Wall time: 918.21ms.
 
 T-16 (G2): "Watch and unwatch distant resident; promotion/demotion doesn't change actual schedule, family or completed actions." Brookside and Thornley run for two days from the start of their second villager year, twice from the same start. In one nobody is watched. In the other a Thornley villager is watched throughout, and every 20 minutes someone else is watched (and the longest watched let go), picked in turn at home, at work, at school, in the towns beyond the map, walking, driving, on the bus and elsewhere. Run it: `cargo run --release -p ec_headless -- watch`.
 
@@ -8,7 +8,7 @@ T-16 (G2): "Watch and unwatch distant resident; promotion/demotion doesn't chang
 
 - **PASS** watching and unwatching a person changes nothing about them: 290 changes (145 watched, 145 let go) over two days: the person's whole record (schedule, itinerary and what is done of it, family, where they are, their trip), their household (members, cash, larder), their position and what they are doing were the same just before and just after in 290 of 290, and the same as in the twin nobody watched in 290 of 290; 0 refused
 - **PASS** people are watched and let go in every state they pass through: 11 states: at home (78 watched, 93 let go), at school (11 watched, 9 let go), at work (13 watched, 11 let go), driving (2 watched, 1 let go), driving beyond the map (3 watched, 0 let go), elsewhere in the village (8 watched, 2 let go), gone (0 watched, 1 let go), in the towns, beyond the map (19 watched, 20 let go), on the bus (3 watched, 1 let go), walking (8 watched, 5 let go), with a handcart (0 watched, 2 let go); both watched and let go in each of walking, driving, in the towns, beyond the map, at work, at home, at school
-- **PASS** a watched person is shown in full detail, and the detail is true: 145 of 145 shown as they are: what they are doing, where they are to the millimetre (or beyond the map, 22 times), how far along their road or path (10 times, each walker exactly where their distance puts them), and every step of their day
+- **PASS** a watched person is shown in full detail, and the detail is true: 145 of 145 shown as they are: what they are doing, where they are to the millimetre (or beyond the map, 25 times), how far along their road or path (10 times, each walker exactly where their distance puts them), and every step of their day
 - **PASS** a villager watched for two days stays watched and in full detail: Harold Lugg (RES-0092) of Thornley, watched from Day 29 06:00:00 to the end, checked every two hours (24 times): always watched and shown in detail; watched at the start at home and let go at the end at home
 - **PASS** the world watched runs exactly as the world nobody watched: compared every two hours (24 times) and at the end, leaving out only the journal and the watch record: the same every time (28be3f52f517256a at the end); the twin has no watch record at all
 - **PASS** a save made while people are watched carries on the same: saved at Day 30 12:00:00 with 5 watched, loaded and carried on with the same changes: a4713273a1f3b7b2 = a4713273a1f3b7b2
@@ -67,7 +67,7 @@ T-16 (G2): "Watch and unwatch distant resident; promotion/demotion doesn't chang
 
     Martha Yeoman (watched: shown in full detail)
     Now: in the towns (beyond the map)
-    Position: beyond the map, on the road to and from the towns
+    Position: beyond the map, in the towns
     Today (1 of 3 done):
       06:23 going to work the towns (beyond the map) (done 06:50)
       15:00 going shopping Village shop 1 (to come)
@@ -87,7 +87,7 @@ T-16 (G2): "Watch and unwatch distant resident; promotion/demotion doesn't chang
 
     Phyllis Lacey (watched: shown in full detail)
     Now: on the county bus (BUS-0000) to the towns (due 07:50)
-    Position: 400.000 m east, 0.000 m north
+    Position: beyond the map, aboard the bus to and from the towns
     Today (0 of 2 done):
       06:25 going to work the towns (beyond the map) (to come)
       15:00 going home Terrace pair 7, right house (to come)

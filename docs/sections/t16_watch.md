@@ -36,8 +36,9 @@ Two new journaled commands:
 
 - what they are doing, in the same words as for anyone (now a single function, `doing_now`, used by
   the game's person panel too);
-- where they are, to the millimetre, or "beyond the map, on the road to and from the towns" when they
-  are in the towns or driving there;
+- where they are, to the millimetre, or beyond the map and where: "in the towns", "on the road to and
+  from the towns", "aboard the bus" or "aboard the train", or "in hospital in the towns" (their drawn
+  position is then only a stand-in at the edge of the map, so it is not given as where they are);
 - which road or path they are on and how far along it, walking or driving on the map;
 - every step of the day's itinerary, with the time it was planned for and the time it was done.
 
@@ -47,8 +48,8 @@ chunk: who is watched, how many times anyone has been watched and let go, and a 
 done, their household's cash and how many relatives they have). A world in which nobody has ever been
 watched saves no `fidelity` chunk.
 
-**In the game.** Pressing F on a person follows them with the camera and watches them; F again stops
-both. Panning away stops the camera but keeps them watched. Shift+F watches (or stops watching) the
+**In the game.** Pressing F on a person follows them with the camera and watches them (if eight are
+already watched it follows them and says they are not watched, and why); F again stops both. Panning away stops the camera but keeps them watched. Shift+F watches (or stops watching) the
 person in the panel without the camera following, so a villager in the other village, or one at work
 in the towns, can be kept in view from anywhere. The village panel lists who is watched and what each
 is doing; a watched person's panel adds their position, their way along and their day.
@@ -75,7 +76,7 @@ From `evidence/t16_watch/watch_report.md`:
   towns, on the bus, walking, with a handcart, and gone (a watched villager who died while watched,
   then let go). Every one was the same just before, just after and in the twin.
 - Every watched person was shown as they are: what they were doing, where they were to the millimetre
-  (or beyond the map, 22 times), how far along their road or path (each walker exactly where their
+  (or beyond the map, 25 times: in the towns, driving there, or on a bus beyond it), how far along their road or path (each walker exactly where their
   distance puts them), and every step of their day.
 - The Thornley villager stayed watched and shown in detail at all 24 two-hourly checks.
 - The two worlds were identical at every two-hourly check and at the end.

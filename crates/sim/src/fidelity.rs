@@ -313,6 +313,34 @@ impl World {
         Some((done, total, label))
     }
 
+    /// Where a person is when they are beyond the map (the towns have no
+    /// ground to stand on), or None on the map. Their drawn position is
+    /// then only a stand-in at the edge of the map, not where they are.
+    pub fn beyond_map(&self, rid: ResidentId) -> Option<&'static str> {
+        let t = self.tick;
+        let beyond = match &self.resident(rid).state {
+            ResState::At(p) => self.is_region(*p),
+            ResState::Driving(_) => !self.drive_pos(rid, t).1,
+            ResState::Riding { bus, .. } => self.bus_pos_at(*bus, t).is_none(),
+            ResState::Train { run, .. } => self.train_pos_at(*run, t).is_none(),
+            ResState::Care { .. } => self.care_pos_at(rid, t).is_none(),
+            ResState::Patient { .. } => self.patient_pos_at(rid, t).is_none(),
+            ResState::Crew { .. } => self.crew_pos_at(rid, t).is_none(),
+            _ => false,
+        };
+        if !beyond {
+            return None;
+        }
+        Some(match &self.resident(rid).state {
+            ResState::Riding { .. } => "aboard the bus to and from the towns",
+            ResState::Train { .. } => "aboard the train to and from the towns",
+            ResState::Care { .. } | ResState::Patient { .. } => "in hospital in the towns",
+            ResState::Crew { .. } => "with the fire engine",
+            ResState::At(_) => "in the towns",
+            _ => "on the road to and from the towns",
+        })
+    }
+
     /// Everything known about a watched person now: the detail that
     /// watching adds, then their day.
     pub fn watch_detail(&self, rid: ResidentId) -> Vec<String> {
@@ -334,20 +362,16 @@ impl World {
             self.doing_now(rid).replace("\n  ", "; ")
         ));
         if self.tier_of(rid) == Tier::Micro {
-            let on_map = match &r.state {
-                ResState::At(p) => !self.is_region(*p),
-                ResState::Driving(_) => self.drive_pos(rid, self.tick).1,
-                _ => true,
-            };
-            if on_map {
-                let p = self.resident_pos(rid);
-                v.push(format!(
-                    "Position: {:.3} m east, {:.3} m north",
-                    p.x as f64 / 1000.0,
-                    p.y as f64 / 1000.0
-                ));
-            } else {
-                v.push("Position: beyond the map, on the road to and from the towns".into());
+            match self.beyond_map(rid) {
+                None => {
+                    let p = self.resident_pos(rid);
+                    v.push(format!(
+                        "Position: {:.3} m east, {:.3} m north",
+                        p.x as f64 / 1000.0,
+                        p.y as f64 / 1000.0
+                    ));
+                }
+                Some(where_) => v.push(format!("Position: beyond the map, {where_}")),
             }
             if let Some((done, total, label)) = self.way_along(rid) {
                 v.push(format!(

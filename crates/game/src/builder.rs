@@ -907,13 +907,10 @@ fn input(
             v.follow = None;
             v.msg("Stopped following");
         } else if let Some(t) = target {
-            if let Follow::Resident(r) = t {
-                if !v.w.is_watched(ResidentId(r)) {
-                    let _ = v.w.submit(Command::Watch {
-                        resident: ResidentId(r),
-                    });
-                }
-            }
+            let said = match t {
+                Follow::Resident(r) => follow_watch(&mut v.w, ResidentId(r)),
+                Follow::Cart(_) => "Following (F again, or pan, to stop)".to_string(),
+            };
             v.follow = Some(t);
             let v2 = &mut *v;
             if let Some(rec) = v2.recording.as_mut() {
@@ -925,7 +922,7 @@ fn input(
                 rec.session
                     .note(&v2.w, wall, format!("started following {who} (F)"));
             }
-            v.msg("Following (F again, or pan, to stop)");
+            v.msg(said);
         } else {
             v.msg("Click a person or a handcart first, then F to follow them");
         }
@@ -3854,5 +3851,50 @@ fn ui(
     }
     if let Ok(mut t) = help.single_mut() {
         t.0 = "BUILD A VILLAGE\nR road tool (again: street,\n  footpath, service lane)\nC curved road on/off\nV bridge on/off\nShift+R railway: click where the\n  line goes next (C curve, V bridge)\nB building tool (again: next type)\nX turn building   Esc/right-click stop\nBackspace bulldozer (remove a road)\nH field: click its corners near a\n  farmyard, Enter to finish\nField: G grass/arable, K buy ewes,\n  M move the flock there\nJ flood wall (again: bank): click\n  its line, Enter; [ ] lower/raise\nU flood guards on the building\nShift+U the council buys its\n  empty homes for social rent\nN newcomers welcome / closed\nShift+N shut the county road for\n  a day (again: open it)\nClick (no tool) inspect a building,\n  person, handcart or junction\nP people in a building / family\nF follow the person or handcart\n  (a person is watched: panning\n  away keeps them on the watch list)\nShift+F watch the person only\n  (again: stop watching)\nI the delivery for a shop or yard\nJunction: Tab arm, G sign,\n  Z crossing, T automatic,\n  L lights, K plan, M turn,\n  Y ban/allow turn\nO sky preview (look only)\nShift+O hold the weather / let go\nF6 grit the road you point at\n  (again: take it off the route)\nF7 found a new village here, with\n  its own council (Shift: looked\n  after by the first village's)\nF8 on a school: share 10 places\n  with the other village; again:\n  propose 30 more (Shift+F8 its\n  council agrees, Ctrl+F8 declines)\nF8 on a fire station: cover the\n  other village (it pays 40%);\n  again: stop\nF11 first responders for the\n  village you point at (again:\n  wind up); Shift+F11 they cover\n  the other village (it pays 40%)\nSpace pause   1-4 speed\nWASD pan  Q/E rotate  wheel zoom\nF5 save   F9 load\n\nHow it works: the white ball in the\neast is the road to the region. New\nhouseholds arrive there on their\nown, on foot or in their own cars,\nfor an empty home they can reach.\nFront doors need a street within\n25 m. A shop's goods-in (orange)\nneeds a cart way behind it. A\nparish church holds the funerals;\nclick it to see its churchyard.".into();
+    }
+}
+
+/// Following a person watches them (T-16): what F says. A watch the sim
+/// refuses (the list is full) is said, so the player knows panning away
+/// will not keep this person on the list.
+fn follow_watch(w: &mut SimWorld, rid: ResidentId) -> String {
+    if w.is_watched(rid) {
+        return "Following (F again, or pan, to stop)".into();
+    }
+    match w.submit(Command::Watch { resident: rid }) {
+        Ok(_) => "Following and watching (F again, or pan, to stop)".into(),
+        Err(e) => format!("Following, but not watching: {e}. F again, or pan, to stop"),
+    }
+}
+
+#[cfg(test)]
+mod follow_tests {
+    use super::*;
+    use ec_sim::town::{build_town, Mix};
+
+    /// Codex review of PR 45: F on a ninth person said nothing of the
+    /// refused watch.
+    #[test]
+    fn following_a_ninth_person_says_they_are_not_watched() {
+        let (mut w, _) = build_town(0xEC42_0F01, 12, Mix::Village, 6);
+        let people: Vec<ResidentId> = w.residents.iter().map(|r| r.id).take(9).collect();
+        assert_eq!(people.len(), 9);
+        for r in &people[..8] {
+            w.submit(Command::Watch { resident: *r }).unwrap();
+        }
+        let said = follow_watch(&mut w, people[8]);
+        assert!(!w.is_watched(people[8]));
+        assert!(
+            said.contains("not watching") && said.contains("at most 8"),
+            "{said}"
+        );
+        // A ninth is watched once a place is free, and following says so.
+        w.submit(Command::Unwatch {
+            resident: people[0],
+        })
+        .unwrap();
+        let said = follow_watch(&mut w, people[8]);
+        assert!(w.is_watched(people[8]), "{said}");
+        assert!(said.contains("watching"), "{said}");
     }
 }
