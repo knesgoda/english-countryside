@@ -713,6 +713,13 @@ fn medical_cmd(out: &Path) -> ExitCode {
     let p = out.join("medical_on_the_way.ecsave");
     fs::write(&p, &rep.save_mid).expect("write Section 34 save");
     println!("Wrote {}", p.display());
+    let p = out.join("medical_cut_off.ecsave");
+    fs::write(&p, &rep.save_cut).expect("write Section 34 save");
+    println!(
+        "Wrote {} (the patient is RES-{:04})",
+        p.display(),
+        rep.cut_patient
+    );
     for c in &rep.checks {
         println!("{} {}", if c.pass { "PASS" } else { "FAIL" }, c.name);
     }

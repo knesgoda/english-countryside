@@ -182,6 +182,10 @@ pub struct MedicalReport {
     pub save: String,
     /// The evening call with the ambulance on its way.
     pub save_mid: String,
+    /// Netherby cut off: the volunteer with the patient, the ambulance
+    /// waiting on the county road; and who the patient is.
+    pub save_cut: String,
+    pub cut_patient: u32,
 }
 
 fn script(cat: Category, admitted: bool, wait_min: u32, stay: u32) -> Script {
@@ -517,6 +521,10 @@ pub fn run() -> MedicalReport {
     }
     let cd = call_at(&mut d, np, evening, script(Category::Cat1, true, 0, 3));
     let cdn = call_at(&mut dn, np, evening, script(Category::Cat1, true, 0, 3));
+    let mut snap = d.clone();
+    snap.run_until(evening + 25 * MIN);
+    rep.save_cut = snap.save_string();
+    rep.cut_patient = np.0;
     let mut d_pm = d.clone();
     let rd = follow(&mut d, cd, "Shared, Netherby cut off", at(d0 + 1, 12, 0));
     let rdn = follow(
