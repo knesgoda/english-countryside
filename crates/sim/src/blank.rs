@@ -77,6 +77,7 @@ impl World {
             grants: Default::default(),
             tenure: Default::default(),
             gateway: Default::default(),
+            visitors: Default::default(),
             trace: vec![],
             trace_enabled: false,
             rejected_motion: 0,

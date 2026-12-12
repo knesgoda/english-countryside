@@ -869,6 +869,11 @@ impl World {
             .saturating_sub(rams_have);
         let bill = ewes as i64 * SHEARLING_P + rams as i64 * RAM_P;
         let what = format!("{ewes} shearling ewes{}", rams_text(rams));
+        // The gateway contract (T-25): the haulier brings them over the
+        // county road.
+        if let Some(why) = self.road_shut_why() {
+            return Err(format!("the livestock haulier cannot bring them: {why}"));
+        }
         let paid = self.farm_pays(farm, bill, &what)?;
         let i = match fl {
             Some(i) => i,
@@ -889,6 +894,14 @@ impl World {
         for _ in 0..rams {
             self.buy_sheep(i, Kind::Ram, each.1);
         }
+        self.gateway_sheep(
+            farm,
+            true,
+            ewes + rams,
+            ewes as i64 * EWE_G + rams as i64 * RAM_G,
+            paid,
+            &what,
+        );
         let pname = self.farm.fields[on as usize].name.clone();
         let text = format!(
             "bought {what} for {}, onto {pname}",
@@ -1120,9 +1133,15 @@ impl World {
                 );
                 continue;
             }
+            // The hay merchant's lorry cannot come over a shut county road.
+            if let Some(w) = self.road_shut_why() {
+                why = format!("no hay can come: {w}");
+                break;
+            }
             let bill = HAY_LOAD_KG * HAY_P_PER_T / 1000;
             match self.farm_pays(farm, bill, "a tonne of hay") {
-                Ok(_) => {
+                Ok(paid) => {
+                    self.gateway_hay(farm, HAY_LOAD_KG, paid);
                     self.sheep.flocks[fl].hay_kg += HAY_LOAD_KG;
                     self.sheep.flocks[fl].hay_bought_kg += HAY_LOAD_KG;
                     self.transfer(
@@ -1187,8 +1206,19 @@ impl World {
         if tod == MORNING {
             self.morning_round(fl, t);
         }
+        // With the gateway contract (T-25) the market days wait for the
+        // haulier: over a shut county road they happen once it opens.
+        let haulier = self.road_shut_why().is_none();
+        let market_day = |d: u64| {
+            if self.gateway.on {
+                doy >= d && haulier
+            } else {
+                doy == d
+            }
+        };
+        let (cull_day, store_day) = (market_day(CULL_DOY), market_day(STORE_DOY));
         let f = &self.sheep.flocks[fl];
-        if doy == CULL_DOY && tod >= MORNING && f.cull_year < year && f.on.is_some() {
+        if cull_day && tod >= MORNING && f.cull_year < year && f.on.is_some() {
             self.sheep.flocks[fl].cull_year = year;
             self.september(fl);
         }
@@ -1198,7 +1228,7 @@ impl World {
             self.rams_in(fl, t);
         }
         let f = &self.sheep.flocks[fl];
-        if doy == STORE_DOY && tod >= MORNING && f.store_year < year {
+        if store_day && tod >= MORNING && f.store_year < year {
             self.sheep.flocks[fl].store_year = year;
             let lambs: Vec<usize> = self
                 .sheep
@@ -1210,7 +1240,7 @@ impl World {
         }
         let f = &self.sheep.flocks[fl];
         if let Some(r) = f.rams_in {
-            if !f.scanned && t >= r + span(SCAN_DAYS) {
+            if !f.scanned && t >= r + span(SCAN_DAYS) && haulier {
                 self.sheep.flocks[fl].scanned = true;
                 self.scan(fl, r);
             }
@@ -1284,6 +1314,20 @@ impl World {
             .filter(|s| s.kind == Kind::Lamb && s.age_days(t) >= WEAN_DAYS && s.weight_g >= SALE_G)
             .map(|s| s.id as usize)
             .collect();
+        // Over a shut county road they stay on the farm (T-25).
+        if let Some(why) = self.road_shut_why() {
+            if !fit.is_empty() {
+                let n = fit.len();
+                self.sheep_note(
+                    farm,
+                    format!(
+                        "{n} lamb{} fit for sale wait for the haulier: {why}",
+                        if n == 1 { "" } else { "s" }
+                    ),
+                );
+            }
+            return;
+        }
         self.sell_lambs(farm, &fit, "sold fit");
     }
 
@@ -1302,6 +1346,8 @@ impl World {
             kg += w;
         }
         let n = lambs.len() as i64;
+        let what = format!("{n} lamb{} {why}", if n == 1 { "" } else { "s" });
+        self.gateway_sheep(farm, false, n as u32, kg, total, &what);
         let text = format!(
             "{}{n} lamb{} {why} (average {:.1} kg live) for {}",
             if why == "sold as stores" {
@@ -1330,12 +1376,19 @@ impl World {
             .map(|s| s.id as usize)
             .collect();
         let mut got = 0;
+        let kg: i64 = old.iter().map(|&i| self.sheep.sheep[i].weight_g).sum();
         for &id in &old {
             let p = self.farm_paid(farm, CULL_P, "cull sheep sold");
             self.sheep_goes(id, Fate::Sold, "sold as a cull", p);
             got += p;
         }
         if !old.is_empty() {
+            let what = format!(
+                "{} cull{}",
+                old.len(),
+                if old.len() == 1 { "" } else { "s" }
+            );
+            self.gateway_sheep(farm, false, old.len() as u32, kg, got, &what);
             self.sheep_note(
                 farm,
                 format!(
@@ -1393,6 +1446,19 @@ impl World {
             }
         }
         if be + br > 0 {
+            let what = format!(
+                "{be} shearling ewe{}{}",
+                if be == 1 { "" } else { "s" },
+                rams_text(br)
+            );
+            self.gateway_sheep(
+                farm,
+                true,
+                be + br,
+                be as i64 * EWE_G + br as i64 * RAM_G,
+                paid,
+                &what,
+            );
             self.sheep_note(
                 farm,
                 format!(
@@ -1484,10 +1550,19 @@ impl World {
             .filter(|&i| self.sheep.sheep[i].conceived.is_none())
             .collect();
         let mut got = 0;
+        let kg: i64 = barren.iter().map(|&i| self.sheep.sheep[i].weight_g).sum();
         for &id in &barren {
             let p = self.farm_paid(farm, CULL_P, "barren ewe sold");
             self.sheep_goes(id, Fate::Sold, "barren at scanning", p);
             got += p;
+        }
+        if !barren.is_empty() {
+            let what = format!(
+                "{} barren ewe{}",
+                barren.len(),
+                if barren.len() == 1 { "" } else { "s" }
+            );
+            self.gateway_sheep(farm, false, barren.len() as u32, kg, got, &what);
         }
         let pct = lambs as usize * 100 / tupped.len().max(1);
         self.sheep_note(

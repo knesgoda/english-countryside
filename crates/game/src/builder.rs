@@ -311,6 +311,9 @@ pub fn run(out_dir: PathBuf, start: Start) {
         // The county road keeps books of what crosses it, and can be shut
         // beyond the boundary (T-25 part 1, Section 40).
         let _ = w.submit(Command::SetGateways { on: true });
+        // Friends and relatives come from the towns for the day, over the
+        // county road (T-25 part 2, Section 41).
+        let _ = w.submit(Command::SetVisitors { on: true });
         // Heritage part 2 (G1 decision 1): a calendar. The village starts
         // in 2026 (or `--year 1995`; before 2016 needs `--relaxed`, a
         // creative choice), and prices read in the money of the year.

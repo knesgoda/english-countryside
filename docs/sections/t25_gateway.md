@@ -6,7 +6,7 @@ Until this section the county road at the village's edge was only a place on the
 the wholesaler appeared at it, newcomers walked in from it, leavers walked out to it and grain was
 sold the moment it was cut. Nothing counted what crossed, and nothing could stop it crossing.
 
-Status: in review (PR #43; 2 Codex findings fixed: a leaver who is out when the road opens still
+Status: merged as PR #43 (75884f6) after 2 Codex findings fixed (a leaver who is out when the road opens still
 goes; a bus on its way in when it shuts turns back). Evidence:
 `evidence/t25_gateway/gateway_report.md` (14 of 14). Tests: `crates/sim/tests/gateway.rs` (12) and
 one unit test in `crates/sim/src/gateway.rs`; each was checked
@@ -118,8 +118,9 @@ connects it to the towns. Open it and everything that waited comes through once.
 
 ## Limits
 
-- Visitors (day trippers, shoppers and workers from outside who come and go) and livestock trade
-  are T-25 part 2.
+- Visitors and livestock trade are T-25 part 2 (Section 41, `t25_visitors.md`: friends and
+  relatives for the day, sheep and hay). Day trippers to attractions, shoppers and workers from
+  outside come with heritage and the leisure places.
 - Emergency services are not held at the county boundary (see the design calls).
 - One county road; the boundary has no queue, so the capacity is counted, not felt.
 - The van and the lorries are counted, not driven on the village's roads.

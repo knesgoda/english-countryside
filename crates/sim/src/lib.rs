@@ -87,6 +87,8 @@ pub mod traffic;
 pub mod transport;
 pub mod turns;
 pub mod villages_report;
+pub mod visitors;
+pub mod visitors_report;
 pub mod water;
 pub mod weather;
 pub mod winter;

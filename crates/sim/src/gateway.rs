@@ -27,8 +27,16 @@
 //! nothing is lost: orders, grain, leavers and relatives wait, and when it
 //! reopens each goes once.
 //!
-//! Visitors (travellers who come and go the same day) and livestock trade
-//! are part 2.
+//! Part 2 (Section 41) adds two more kinds of crossing:
+//! - **livestock and fodder**: the flock's ewes and rams are bought in, and
+//!   culls, barren ewes and fat lambs sold, by the livestock haulier's
+//!   lorry to and from the livestock market; winter hay comes on the hay
+//!   merchant's lorry. Each trip and load has a receipt. While the road is
+//!   shut none can come: a purchase is refused, fat lambs, the September
+//!   sale and the scanning contractor wait for it to open, and the flock
+//!   eats the hay it has in store and then goes short.
+//! - **visitors**: friends and relatives from the towns for the day, in
+//!   their own module (`visitors.rs`), counted in and out here.
 
 use crate::model::*;
 use crate::world::{Event, World};
@@ -65,8 +73,12 @@ pub enum Freight {
     Goods,
     /// Freight out: a load of grain for the merchant.
     Grain,
+    /// Sheep on the livestock haulier's lorry, in or out (`amount` heads).
+    Livestock,
+    /// Hay from the hay merchant (`amount` kg).
+    Fodder,
 }
-persist_unit_enum!(Freight { Goods = 0, Grain = 1 });
+persist_unit_enum!(Freight { Goods = 0, Grain = 1, Livestock = 2, Fodder = 3 });
 
 /// One consignment over the boundary.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -189,6 +201,35 @@ persist_struct!(GatewayBook {
     shut_ticks
 });
 
+/// Sheep and hay over the county road (Section 41). Kept apart from
+/// [`GatewayBook`] and saved on a line of its own after the rest of the
+/// gateway chunk, only once anything has crossed, so saves made before
+/// Section 41 still load.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct StockBook {
+    /// Sheep the haulier brought in, and what the farms paid for them.
+    pub sheep_in: u32,
+    pub sheep_in_p: i64,
+    /// Sheep the haulier took to market, and what the farms were paid.
+    pub sheep_out: u32,
+    pub sheep_out_p: i64,
+    pub hay_kg_in: i64,
+    pub hay_p: i64,
+    /// The haulier's trips and the hay merchant's loads.
+    pub sheep_trips: u32,
+    pub hay_loads: u32,
+}
+persist_struct!(StockBook {
+    sheep_in,
+    sheep_in_p,
+    sheep_out,
+    sheep_out_p,
+    hay_kg_in,
+    hay_p,
+    sheep_trips,
+    hay_loads
+});
+
 /// The county road's contract. Off, with nothing recorded (no `gateway`
 /// chunk), in every world made before this section.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -217,6 +258,8 @@ pub struct Gateway {
     pub receipts: Vec<Receipt>,
     pub book: GatewayBook,
     pub log: Vec<(Tick, String)>,
+    /// Sheep and hay (saved apart: see [`StockBook`]).
+    pub stock: StockBook,
 }
 persist_struct!(Gateway {
     on,
@@ -234,17 +277,26 @@ persist_struct!(Gateway {
     receipts,
     book,
     log
-});
+} rest_default);
 
 pub(crate) fn save_chunk(w: &World) -> String {
     let mut e = Enc::new();
     e.put(&w.gateway);
     e.nl();
+    if w.gateway.stock != StockBook::default() {
+        e.put(&w.gateway.stock);
+        e.nl();
+    }
     e.finish()
 }
 
 pub(crate) fn load_chunk(s: &str) -> Result<Gateway, DecodeError> {
-    Dec::new(s).get()
+    let mut d = Dec::new(s);
+    let mut g: Gateway = d.get()?;
+    if !d.at_end() {
+        g.stock = d.get()?;
+    }
+    Ok(g)
 }
 
 pub(crate) fn wanted(w: &World) -> bool {
@@ -278,6 +330,9 @@ impl World {
             return Err(
                 "the county road still has things waiting to cross: let them go first".into(),
             );
+        }
+        if !on && self.visitors.on {
+            return Err("visitors come over the county road: stop them first".into());
         }
         self.gateway.on = on;
         if on {
@@ -744,6 +799,92 @@ impl World {
         ));
     }
 
+    // ------------------------------------------------------------ livestock
+
+    /// The livestock haulier's lorry took `heads` sheep (`kg` live) in to
+    /// a farm (`inward`) or out to market, for `pence`: on the books, with
+    /// a receipt.
+    pub(crate) fn gateway_sheep(
+        &mut self,
+        farm: PlaceId,
+        inward: bool,
+        heads: u32,
+        kg: i64,
+        pence: i64,
+        what: &str,
+    ) {
+        if !self.gateway.on || heads == 0 {
+            return;
+        }
+        self.gateway_vehicle(inward);
+        self.gateway_vehicle(!inward);
+        self.gateway.book.goods_vehicles += 2;
+        let b = &mut self.gateway.stock;
+        if inward {
+            b.sheep_in += heads;
+            b.sheep_in_p += pence;
+        } else {
+            b.sheep_out += heads;
+            b.sheep_out_p += pence;
+        }
+        b.sheep_trips += 1;
+        let n = b.sheep_trips;
+        let farm_name = self.place(farm).name.clone();
+        let (from, to) = if inward {
+            ("the livestock market".to_string(), farm_name.clone())
+        } else {
+            (farm_name.clone(), "the livestock market".to_string())
+        };
+        let t = self.tick;
+        self.push_receipt(Receipt {
+            freight: Freight::Livestock,
+            amount: heads as i64,
+            what: format!("{what} ({:.0} kg live)", kg as f64 / 1000.0),
+            from,
+            to,
+            ready_at: t,
+            crossed_at: t,
+            received_at: Some(t),
+            vehicle: format!("the livestock haulier's lorry, trip {n}"),
+            ..Default::default()
+        });
+        let money = self.pounds_of_day(pence);
+        self.gateway_log(if inward {
+            format!("the livestock haulier brought {what} to {farm_name} ({money})")
+        } else {
+            format!("the livestock haulier took {what} from {farm_name} to market ({money})")
+        });
+    }
+
+    /// The hay merchant's lorry brought `kg` of hay to a farm for `pence`.
+    pub(crate) fn gateway_hay(&mut self, farm: PlaceId, kg: i64, pence: i64) {
+        if !self.gateway.on {
+            return;
+        }
+        self.gateway_vehicle(true);
+        self.gateway_vehicle(false);
+        self.gateway.book.goods_vehicles += 2;
+        let b = &mut self.gateway.stock;
+        b.hay_kg_in += kg;
+        b.hay_p += pence;
+        b.hay_loads += 1;
+        let n = b.hay_loads;
+        let farm_name = self.place(farm).name.clone();
+        let t = self.tick;
+        self.push_receipt(Receipt {
+            freight: Freight::Fodder,
+            amount: kg,
+            what: format!("{:.1} t of hay", kg as f64 / 1000.0),
+            from: "the hay merchant".into(),
+            to: farm_name,
+            ready_at: t,
+            crossed_at: t,
+            received_at: Some(t),
+            vehicle: format!("the hay merchant's lorry, load {n}"),
+            ..Default::default()
+        });
+    }
+
     // ------------------------------------------------------------ people
 
     /// A household moved in over the county road.
@@ -923,6 +1064,18 @@ impl World {
             b.buses_in,
             b.buses_out
         ));
+        let st = &g.stock;
+        if st.sheep_trips + st.hay_loads > 0 {
+            v.push(format!(
+                "Livestock by road: {} sheep in ({}), {} out to market ({}); {:.1} t of hay in ({})",
+                st.sheep_in,
+                self.pounds_of_day(st.sheep_in_p),
+                st.sheep_out,
+                self.pounds_of_day(st.sheep_out_p),
+                st.hay_kg_in as f64 / 1000.0,
+                self.pounds_of_day(st.hay_p)
+            ));
+        }
         if !g.lots.is_empty() && g.shut_until.is_none() {
             v.push(format!(
                 "Grain waiting for the merchant: {:.1} t; lorries due {}",

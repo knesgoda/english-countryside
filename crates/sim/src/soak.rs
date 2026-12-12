@@ -741,7 +741,7 @@ pub fn soak_run(seed: u64, districts: bool, years: u64) -> SoakRun {
 }
 
 /// The farmer's spring: Brook Piece down to grass and a flock bought.
-fn pasture(w: &mut World, notes: &mut Vec<String>) {
+pub(crate) fn pasture(w: &mut World, notes: &mut Vec<String>) {
     let Some(farm) = w
         .places
         .iter()
@@ -1538,3 +1538,11 @@ pub const LIMITS: &[&str] = &[
 #[cfg(test)]
 #[path = "soak_tests.rs"]
 mod fix_tests;
+
+/// The farmer's spring (Brook Piece to grass and a flock bought), for
+/// other fixtures.
+pub fn pasture_pub(w: &mut World) -> Vec<String> {
+    let mut notes = Vec::new();
+    pasture(w, &mut notes);
+    notes
+}

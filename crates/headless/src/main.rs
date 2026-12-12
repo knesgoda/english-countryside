@@ -80,6 +80,7 @@ fn main() -> ExitCode {
         Some("grants") => grants_cmd(&out),
         Some("tenure") => tenure_cmd(&out),
         Some("gateway") => gateway_cmd(&out),
+        Some("visitors") => visitors_cmd(&out),
         Some("eras") => eras_cmd(&out),
         Some("condition") => condition_cmd(&out),
         Some("defences") => defences_cmd(&out),
@@ -117,7 +118,7 @@ fn main() -> ExitCode {
             ladder_cmd(&out, &sizes)
         }
         _ => {
-            eprintln!("usage: ec-headless acceptance | t04 | t05 | t07 | t11 | t22 | t28 | gp | t30 | t31 | t31g2 | t31g2b | t31g2c | t31g2d | t09 | t09b | t09c | t09d | t09e | works | regional | funerals | eras | condition | defences | winter | villages | shared | fire | medical | rail | t19 | soak | grants | tenure | gateway | life [--years N] | bench [--days N] | ladder [--sizes A,B] [--out DIR]");
+            eprintln!("usage: ec-headless acceptance | t04 | t05 | t07 | t11 | t22 | t28 | gp | t30 | t31 | t31g2 | t31g2b | t31g2c | t31g2d | t09 | t09b | t09c | t09d | t09e | works | regional | funerals | eras | condition | defences | winter | villages | shared | fire | medical | rail | t19 | soak | grants | tenure | gateway | visitors | life [--years N] | bench [--days N] | ladder [--sizes A,B] [--out DIR]");
             ExitCode::from(2)
         }
     }
@@ -619,6 +620,28 @@ fn tenure_cmd(out: &Path) -> ExitCode {
     println!("Wrote {}", path.display());
     let p = out.join("tenure_village.ecsave");
     fs::write(&p, &rep.save).expect("write Section 39 save");
+    println!("Wrote {}", p.display());
+    for c in &rep.checks {
+        println!("{} {}", if c.pass { "PASS" } else { "FAIL" }, c.name);
+    }
+    if rep.all_pass() {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
+}
+
+fn visitors_cmd(out: &Path) -> ExitCode {
+    use ec_sim::visitors_report as vr;
+    let t0 = Instant::now();
+    let rep = vr::run();
+    let wall = format!("{:.2?}", t0.elapsed());
+    let md = vr::markdown(&rep, &build_id(), &wall);
+    let path = out.join("visitors_report.md");
+    fs::write(&path, &md).expect("write Section 41 report");
+    println!("Wrote {}", path.display());
+    let p = out.join("visitors_weekend.ecsave");
+    fs::write(&p, &rep.save).expect("write Section 41 save");
     println!("Wrote {}", p.display());
     for c in &rep.checks {
         println!("{} {}", if c.pass { "PASS" } else { "FAIL" }, c.name);
