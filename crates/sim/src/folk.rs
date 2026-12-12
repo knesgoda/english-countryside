@@ -61,6 +61,9 @@ impl World {
     }
 
     /// Is a responsible adult for `child` (other than `except`) at `p`?
+    /// Their family, or, in a home, an adult who lives there (T-19: a
+    /// mother would not leave her small brother with her own partner at
+    /// home to fetch her son, who was left at school overnight).
     pub fn carers_present(
         &self,
         child: ResidentId,
@@ -69,15 +72,23 @@ impl World {
     ) -> bool {
         let c = self.resident(child);
         let hh = &self.households[c.household.index()];
+        let ok = |a: &ResidentId| {
+            Some(*a) != except
+                && *a != child
+                && is_adult(self.resident(*a).age)
+                && self.resident(*a).state == ResState::At(p)
+        };
         hh.members
             .iter()
             .chain(c.kin.iter().map(|k| &k.who))
-            .any(|a| {
-                Some(*a) != except
-                    && *a != child
-                    && is_adult(self.resident(*a).age)
-                    && self.resident(*a).state == ResState::At(p)
-            })
+            .any(ok)
+            || (self.place(p).kind == PlaceKind::Home
+                && self
+                    .households
+                    .iter()
+                    .filter(|h| h.home == p)
+                    .flat_map(|h| h.members.iter())
+                    .any(ok))
     }
 
     /// Is `rid` walking on a school run: taking or fetching children, being
