@@ -657,6 +657,9 @@ impl World {
         if let Some(f) = self.field_under(min, max) {
             return Err(format!("would stand in {f}"));
         }
+        if let Some(d) = self.defence_under(&fp) {
+            return Err(format!("would stand on {d}"));
+        }
         g.footprints.push(fp);
         let mut nodes = Vec::new();
         let mut warnings = Vec::new();

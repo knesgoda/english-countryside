@@ -67,6 +67,7 @@ impl World {
             funerals: Default::default(),
             calendar: Default::default(),
             condition: Default::default(),
+            defences: Default::default(),
             trace: vec![],
             trace_enabled: false,
             rejected_motion: 0,

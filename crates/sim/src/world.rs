@@ -613,6 +613,22 @@ pub enum Command {
         on: bool,
         parish_repairs: bool,
     },
+    /// Build a flood wall or bank along `points`, `crest_mm` above the
+    /// ground (SYS-13 part 4). Public works.
+    BuildFloodDefence {
+        kind: crate::defences::DefenceKind,
+        points: Vec<PosMm>,
+        crest_mm: u32,
+    },
+    /// Take a flood defence down (nothing refunded).
+    RemoveFloodDefence {
+        defence: u32,
+    },
+    /// Fit flood guards (door guards and airbrick covers) to a building's
+    /// ground floor. Public works (the parish's flood resilience grant).
+    FitFloodGuards {
+        building: BuildingId,
+    },
 }
 
 impl Persist for Command {
@@ -823,6 +839,24 @@ impl Persist for Command {
                 e.bool(*on);
                 e.bool(*parish_repairs)
             }
+            Command::BuildFloodDefence {
+                kind,
+                points,
+                crest_mm,
+            } => {
+                e.tag("defence");
+                e.put(kind);
+                e.put(points);
+                e.u32(*crest_mm)
+            }
+            Command::RemoveFloodDefence { defence } => {
+                e.tag("rmdefence");
+                e.u32(*defence)
+            }
+            Command::FitFloodGuards { building } => {
+                e.tag("floodguards");
+                e.put(building)
+            }
         }
     }
     fn load(d: &mut Dec) -> Result<Self, DecodeError> {
@@ -937,6 +971,15 @@ impl Persist for Command {
             "condition" => Command::SetBuildingCondition {
                 on: d.bool()?,
                 parish_repairs: d.bool()?,
+            },
+            "defence" => Command::BuildFloodDefence {
+                kind: d.get()?,
+                points: d.get()?,
+                crest_mm: d.u32()?,
+            },
+            "rmdefence" => Command::RemoveFloodDefence { defence: d.u32()? },
+            "floodguards" => Command::FitFloodGuards {
+                building: d.get()?,
             },
             "calendar" => Command::SetCalendar {
                 start_year: d.get()?,
@@ -1061,6 +1104,9 @@ pub struct World {
     pub calendar: crate::eras::Calendar,
     /// Building records: history, wear and upkeep (heritage, SYS-14).
     pub condition: crate::condition::Condition,
+    /// Flood walls and banks, and flood guards (SYS-13 part 4). None (no
+    /// `defences` chunk) until one is built.
+    pub defences: crate::defences::Defences,
     /// Transient human-readable trace. Not part of saved state or the hash.
     pub trace: Vec<String>,
     pub trace_enabled: bool,
@@ -1418,6 +1464,16 @@ impl World {
             Command::SetBuildingCondition { on, parish_repairs } => {
                 self.cmd_set_condition(*on, *parish_repairs)
             }
+            Command::BuildFloodDefence {
+                kind,
+                points,
+                crest_mm,
+            } => {
+                let points = points.clone();
+                self.cmd_build_defence(*kind, &points, *crest_mm)
+            }
+            Command::RemoveFloodDefence { defence } => self.cmd_remove_defence(*defence),
+            Command::FitFloodGuards { building } => self.cmd_fit_guards(*building),
         }
     }
 
@@ -1520,6 +1576,7 @@ impl World {
             funerals: Default::default(),
             calendar: Default::default(),
             condition: Default::default(),
+            defences: Default::default(),
             trace: Vec::new(),
             trace_enabled: false,
             rejected_motion: 0,
@@ -1701,5 +1758,10 @@ pub fn command_label(c: &Command) -> String {
             on: true,
             parish_repairs: false,
         } => "building records on, the parish paying for no repairs".into(),
+        Command::BuildFloodDefence { kind, crest_mm, .. } => {
+            format!("build a {} {} mm high", kind.label(), crest_mm)
+        }
+        Command::RemoveFloodDefence { defence } => format!("take down flood defence {defence}"),
+        Command::FitFloodGuards { building } => format!("fit flood guards to {building}"),
     }
 }

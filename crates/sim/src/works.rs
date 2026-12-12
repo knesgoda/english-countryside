@@ -447,6 +447,32 @@ impl World {
                     crossing: Some((*crossing, bit)),
                 })
             }
+            Command::BuildFloodDefence {
+                kind,
+                points,
+                crest_mm,
+            } => {
+                let d = self.plan_defence(*kind, points, *crest_mm).ok()?;
+                Some(Quote {
+                    what: World::defence_what(&d),
+                    p: d.price_p,
+                    lights: None,
+                    crossing: None,
+                })
+            }
+            Command::FitFloodGuards { building } => {
+                let n = self.guards_wanted(*building).len() as i64;
+                if n == 0 {
+                    return None;
+                }
+                let name = &self.buildings.get(building.index())?.name;
+                Some(Quote {
+                    what: format!("flood guards for {name}"),
+                    p: n * crate::defences::guards_price_p(),
+                    lights: None,
+                    crossing: None,
+                })
+            }
             Command::SetJunctionLights { junction, on: true } => {
                 // Not a junction: no quote, and the command itself says why.
                 self.junctions

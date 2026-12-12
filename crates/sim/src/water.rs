@@ -75,6 +75,20 @@ pub struct Exposure {
     pub brook: u32,
     pub low_mm: i64,
     pub under: Under,
+    /// The brook must rise past this to reach it: a flood defence stands
+    /// between them (0: none).
+    pub guard_mm: i64,
+}
+
+impl Exposure {
+    /// Water over it with the brook `depth_mm` deep (mm; 0 or less: none).
+    pub fn over(&self, depth_mm: i64) -> i64 {
+        if depth_mm <= self.guard_mm {
+            0
+        } else {
+            depth_mm - self.low_mm
+        }
+    }
 }
 
 /// A brook (the line upstream first; heights are taken from the brook).
@@ -364,7 +378,7 @@ impl Brook {
     }
 }
 
-fn flat(p: PosMm) -> PosMm {
+pub(crate) fn flat(p: PosMm) -> PosMm {
     PosMm::new(p.x, p.y, 0)
 }
 
@@ -383,7 +397,7 @@ fn in_brook(b: &Brook, f: &crate::geo::Footprint) -> bool {
 }
 
 /// Distance from `p` to the brook's line, mm.
-fn to_line(b: &Brook, p: PosMm) -> i64 {
+pub(crate) fn to_line(b: &Brook, p: PosMm) -> i64 {
     b.points
         .windows(2)
         .map(|s| {
@@ -394,9 +408,23 @@ fn to_line(b: &Brook, p: PosMm) -> i64 {
         .unwrap_or(i64::MAX)
 }
 
+/// The nearest point on the brook's line to `p` (on the ground).
+pub(crate) fn nearest_on_line(b: &Brook, p: PosMm) -> PosMm {
+    let p = flat(p);
+    let mut best = (i64::MAX, p);
+    for s in b.points.windows(2) {
+        let (q, _, _) = crate::geo::closest_on_segment(p, flat(s[0]), flat(s[1]));
+        let d = q.dist_mm(p);
+        if d < best.0 {
+            best = (d, q);
+        }
+    }
+    best.1
+}
+
 /// The least distance between the segment a-b and the brook's line, and
 /// whether it crosses the line.
-fn segment_to_line(b: &Brook, a: PosMm, c: PosMm) -> (i64, bool) {
+pub(crate) fn segment_to_line(b: &Brook, a: PosMm, c: PosMm) -> (i64, bool) {
     let (a, c) = (flat(a), flat(c));
     let mut best = i64::MAX;
     let mut crosses = false;
@@ -498,6 +526,7 @@ impl World {
             fmt_m(b.depth_mm)
         );
         self.water.brooks.push(b);
+        self.defence_reaches();
         self.note_water_day();
         if first {
             self.schedule_water_step((t / STEP + 1) * STEP);
@@ -599,6 +628,7 @@ impl World {
         }
         self.water.last = t;
         self.note_water_day();
+        self.defences_step(t);
         self.water_closures();
         self.damage_step(t);
     }
@@ -703,7 +733,20 @@ impl World {
                     brook: bi as u32,
                     low_mm: low,
                     under,
+                    guard_mm: 0,
                 });
+            }
+        }
+        // Ways behind a flood defence along all their length.
+        if self.defences.standing().next().is_some() {
+            for x in v.iter_mut().filter(|x| x.under == Under::Ground) {
+                let e = self.graph.edge(x.edge);
+                let (a, c) = (self.graph.node(e.a).pos, self.graph.node(e.b).pos);
+                let n = (flat(a).dist_mm(flat(c)) / 2_000).clamp(1, 500);
+                x.guard_mm = (0..=n)
+                    .map(|i| self.guard_level(x.brook as usize, a.lerp(c, i, n)))
+                    .min()
+                    .unwrap_or(0);
             }
         }
         self.water_ways = v;
@@ -711,13 +754,25 @@ impl World {
 
     /// Water standing on the ground at `p` now, mm (0: dry).
     pub fn water_at(&self, p: PosMm) -> i64 {
-        self.water
-            .brooks
-            .iter()
-            .filter_map(|b| b.ground_at(to_line(b, p)).map(|g| b.depth_mm - g))
+        (0..self.water.brooks.len())
+            .map(|i| self.water_from(i, p))
             .max()
             .unwrap_or(0)
-            .max(0)
+    }
+
+    /// Water from brook `bi` standing on the ground at `p` now, mm (0: dry,
+    /// or held back by a flood defence).
+    pub fn water_from(&self, bi: usize, p: PosMm) -> i64 {
+        let b = &self.water.brooks[bi];
+        let Some(g) = b.ground_at(to_line(b, p)) else {
+            return 0;
+        };
+        let over = b.depth_mm - g;
+        if over <= 0 || self.held_back(bi, p, b.depth_mm) {
+            0
+        } else {
+            over
+        }
     }
 
     /// Water over each exposed way now, mm (the deepest of its brooks).
@@ -725,7 +780,7 @@ impl World {
         self.water_ways
             .iter()
             .filter(|x| x.edge == e)
-            .map(|x| self.water.brooks[x.brook as usize].depth_mm - x.low_mm)
+            .map(|x| x.over(self.water.brooks[x.brook as usize].depth_mm))
             .max()
             .unwrap_or(0)
             .max(0)
@@ -738,7 +793,7 @@ impl World {
             return v;
         }
         for x in &self.water_ways {
-            let over = self.water.brooks[x.brook as usize].depth_mm - x.low_mm;
+            let over = x.over(self.water.brooks[x.brook as usize].depth_mm);
             let mut bits = 0u8;
             if over >= WADE_MM {
                 bits |= crate::geo::WATER_WALK;
