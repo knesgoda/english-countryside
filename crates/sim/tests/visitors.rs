@@ -366,6 +366,13 @@ fn visitors_need_the_county_roads_books_and_stay_on_while_any_are_here() {
             .is_err_and(|e| e.contains("let them go home first")),
         "{r:?}"
     );
+    // Nor can the county road stop keeping its books while visitors come.
+    let r = w.submit(Command::SetGateways { on: false });
+    assert!(
+        r.as_ref()
+            .is_err_and(|e| e.contains("visitors come over the county road")),
+        "{r:?}"
+    );
     // Once they have gone, it can be switched off; anyone still due is
     // called off and nobody else comes.
     while w.visitors_here() > 0 {
@@ -373,6 +380,7 @@ fn visitors_need_the_county_roads_books_and_stay_on_while_any_are_here() {
         w.run_until(t);
     }
     w.submit(Command::SetVisitors { on: false }).unwrap();
+    w.submit(Command::SetGateways { on: false }).unwrap();
     assert!(w.visitors.visits.iter().all(|v| v.phase != VisitPhase::Due));
     let came = w.visitors.book.parties_in;
     w.run_until(t + 7 * 86_400);

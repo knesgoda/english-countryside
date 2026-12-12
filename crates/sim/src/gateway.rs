@@ -310,6 +310,9 @@ impl World {
                 "the county road still has things waiting to cross: let them go first".into(),
             );
         }
+        if !on && self.visitors.on {
+            return Err("visitors come over the county road: stop them first".into());
+        }
         self.gateway.on = on;
         if on {
             self.gateway_log("the county road keeps its books: what crosses, when, and receipts for goods and grain".into());

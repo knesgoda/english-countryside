@@ -17,8 +17,9 @@ Design, sources, results and limits: `docs/sections/t25_visitors.md`.
    the market days and scanning wait for it to open, and the flock eats its hay store and then goes
    short.
 4. `ec_headless visitors` 11 of 11; `crates/sim/tests/visitors.rs` 12, each rule's test checked to
-   fail when the rule is taken out. Every earlier report is unchanged (visitors are off and the
-   county road's books are off in their worlds).
+   fail when the rule is taken out. Suite 458. Every earlier report gives the same results; only
+   the county road report's save hashes moved, because its books now hold eight more counts (all
+   zero there: it has no flock and no visitors).
 
 ## Section 40: the way in from outside (T-25 part 1; SYS-09, SYS-10): merged
 

@@ -18,6 +18,7 @@ One new journaled command:
   It needs the county road's books (Section 40), is on in a new game and off in every world made
   before this section, so nothing in them changes and no `visitors` chunk is saved. It cannot be
   switched off while visitors are in the village; switching it off calls off any visit still due.
+  While visitors come, the county road's books cannot be switched off.
 
 **Visitors.** Each morning at 06:00 every household is drawn for a visit that day. A party of two in
 one car crosses the county boundary between 11:00 and 15:00, drives to its hosts, stays three to five

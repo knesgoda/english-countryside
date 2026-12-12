@@ -390,7 +390,7 @@ fn visitor_checks(rep: &mut VisitorsReport, b: &Run) {
             return false;
         };
         let tod = i % ec_sim_core::time::TICKS_PER_DAY;
-        tod >= ARRIVE_FROM && tod < ARRIVE_FROM + ARRIVE_SPAN && o > i
+        (ARRIVE_FROM..ARRIVE_FROM + ARRIVE_SPAN).contains(&tod) && o > i
     });
     let stays: Vec<Tick> = gone
         .iter()
