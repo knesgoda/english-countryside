@@ -336,6 +336,9 @@ impl World {
         let from = self.places[here.index()].node;
         let to = self.places[dest.index()].node;
         let route = self.walk_route(from, to)?;
+        // Walking off: no longer waiting for a bus (someone paged or sent
+        // from the stop must not be picked up on the way).
+        self.leave_queue(rid);
         // Leaving a field: the work done there so far counts (SYS-12).
         self.farm_left(rid, here);
         // Farm workers going between the farmyard and the fields are still

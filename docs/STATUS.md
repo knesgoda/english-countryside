@@ -19,7 +19,7 @@ Design, sources, results and limits: `docs/sections/sys11_ambulance.md`.
    from hospital waits the same way.
 5. Report 11 of 11 (`ec_headless medical`): one Netherby evening call several ways (no scheme,
    Brookside's alone, shared, cut off), a weekday morning with nobody on duty, two paydays and
-   Netherby's share, a natural week, and a save mid-call. 13 new tests.
+   Netherby's share, a natural week, and a save mid-call. 18 new tests.
 
 ## Section 33: a shared fire station after a road closure (SYS-11 shared services; T-08 part 2): merged
 

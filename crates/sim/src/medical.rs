@@ -800,6 +800,9 @@ impl World {
             || self.on_fire(p)
             || self.farm.crew.iter().any(|c| c.resident == rid)
             || self.sheep.errands.iter().any(|e| e.shepherd == rid)
+            // Waiting for the bus with children: they would be left at the
+            // stop (a design call, as for someone out with the dog).
+            || self.bus.waiter(rid).is_some_and(|w| !w.carry.is_empty())
         {
             return None;
         }
@@ -907,6 +910,10 @@ impl World {
             return Ok(id);
         }
         bump(&mut st.by_cat, cat.index());
+        // Not waiting for the bus any more, and off work: the time worked
+        // so far today counts.
+        self.leave_queue(rid);
+        self.clock_off(rid, place);
         {
             let r = &mut self.residents[rid.index()];
             r.state = ResState::Patient { call: id };
@@ -1375,6 +1382,8 @@ impl World {
             r.state = ResState::At(place);
             r.last_note = note.to_string();
         }
+        // Treated at work: back on shift from now.
+        self.clock_on(rid, place);
         self.part_touch(rid);
         let hh = self.resident(rid).household;
         self.schedule(now, Event::Replan { household: hh });

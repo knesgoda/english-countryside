@@ -14,7 +14,7 @@ Status: in review. Evidence: `evidence/sys11_ambulance/medical_report.md` (11 of
 a volunteer with her, the ambulance held on the county road) and
 `evidence/sys11_ambulance/village_panel.png` (the village panel's calls and the scheme: its
 volunteers, who is on duty now, its calls). Tests: `crates/sim/tests/medical.rs` (10) and
-`crates/sim/src/medical_tests.rs` (3). Run it: `cargo run --release -p ec_headless -- medical`.
+`crates/sim/src/medical_tests.rs` (8, five of them the review's cases). Run it: `cargo run --release -p ec_headless -- medical`.
 
 ## Why first responders, not a village ambulance station
 
@@ -84,7 +84,9 @@ older world, fixture and save is unchanged. New games in the builder turn medica
 10. **People.** A patient is in a new state (with the ambulance crew, in hospital, or being brought
     home) and their household's plans go round them: a child is never left with only a patient to
     look after them, and the patient is not counted as at home. Their panel says where they are and
-    why.
+    why. Someone taken ill at work is clocked off (the time worked so far is paid) and, if treated
+    there, back on shift from then; someone taken ill at the bus stop leaves the queue. Anyone who
+    walks away from a bus stop (a volunteer or a firefighter sent from it) leaves the queue too.
 
 ## In the game
 
@@ -146,6 +148,8 @@ is scripted with a crew free after 10 minutes; category 1 goes at once.
 - **No deaths from emergencies,** no air ambulance, no hospital in the region; the towns stand in.
 - **The county's ambulances** are kept apart from those that answer road collisions (Section 14), so
   a crash and a 999 call never compete for a crew.
+- **Someone waiting for the bus with children** is not taken ill (the children would be left at
+  the stop), as for someone out with the dog.
 - **Only people at a place in the village** draw a call; someone taken ill on a walk, on the road or
   in the towns is not the village's call.
 - **Everyone is brought home** by patient transport; nobody is collected by family.
