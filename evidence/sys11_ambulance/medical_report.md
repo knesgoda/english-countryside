@@ -1,6 +1,6 @@
 # g2-shared-ambulance v1: 999 calls and shared first responders (T-08 part 3)
 
-Build ec_headless 0.1.0 (eaf506e, release, linux x86_64). Wall time 358.42ms. 11 of 11 checks pass. Final hash 6bca049789f2ef1c.
+Build ec_headless 0.1.0 (8a4df08, release, linux x86_64). Wall time 331.66ms. 11 of 11 checks pass. Final hash 6bca049789f2ef1c.
 
 ## Checks
 
