@@ -1,6 +1,6 @@
 # Section 39: who owns the homes (gp044-tenure v1)
 
-Build: ec_headless 0.1.0 (7021151, release, linux x86_64). Wall time: 47.10ms.
+Build: ec_headless 0.1.0 (39007f4, release, linux x86_64). Wall time: 47.26ms.
 
 GP-044 "Housing policies" (part 1): homes have owners. Council homes are let at social rent to households the market prices out; homes built by others are bought with a mortgage or outright, or let by landlords, and households take only what they can afford. The towns pay what jobs pay. Run it: `cargo run --release -p ec_headless -- tenure`.
 
@@ -14,7 +14,7 @@ GP-044 "Housing policies" (part 1): homes have owners. Council homes are let at 
 - **PASS** payday: mortgages to the bank, rent to landlords: two paydays: mortgage payments £1,760.40, rent to landlords £7,869.86, rent to the parish £0 (the parish owns no homes); council tax still to the parish
 - **PASS** the towns pay what jobs pay: 23 posts held, each in its holder's tenth of the pay spread, none below the living wage: Accountant (£29.94/h), Administrator (£16.90/h), Delivery driver (£14.46/h), Electrician (£19.45/h), Engineer (£25.62/h), Nurse (£22.27/h), Senior manager (£50.55/h), Shop worker (£12.71/h), Software developer (£36.40/h); wrong: []
 - **PASS** owners keep their own homes up: Cottage 1 is kept up by the owners of its homes
-- **PASS** saves, loads and replays: loaded hash 5723a6ea8f109d1b = saved 5723a6ea8f109d1b; a day on, 118508500b00ba58 = 118508500b00ba58; tenure chunk present: true
+- **PASS** saves, loads and replays: loaded hash 74539766c8fd118d = saved 74539766c8fd118d; a day on, f69662b79d0f858e = f69662b79d0f858e; tenure chunk present: true
 - **PASS** the parish buys the flats for social rent: the parish bought 6 homes at Block of flats 1 to let at social rent; social rent grant £780,000 from Homes England (6 homes let at social rent, £130,000 each); public works £1,311,378 from the parish (parish now £394,584.70); 6 homes at £218,563 each = £1,311,378, Homes England grant £780,000 (£130,000 a home), the parish's share £531,378
 - **PASS** council homes go to those the market prices out: 6 of 6 flats let; every council tenant could neither buy nor rent a flat on the market and had less than £16,000 put by: 4 bought, 7 rented, 6 council lets; broken: []
 - **PASS** council rent to the parish: social rent paid to the parish over two paydays: £675
@@ -26,7 +26,7 @@ GP-044 "Housing policies" (part 1): homes have owners. Council homes are let at 
 - **PASS** the home goes back on the market: The Pennock household bought it
 - **PASS** a young adult waits for a home they can afford: Stanley Daubeney (19, no work): "would like a home of their own; none is free"; then the parish bought 2 homes at Terrace pair 3 to let at social rent; social rent grant £260,000 from Homes England (2 homes let at social rent, £130,000 each); public works £494,742 from the parish (parish now £713,389.90); next night they moved to Terrace pair 3, left house, a council home
 
-New village after 14 days: 6 bought (2 outright), 11 rented, 0 priced out, 10 households drawn again; stamp duty £22,270.91, equity brought £1,051,504
+New village after 14 days: 6 bought (2 outright), 11 rented, 0 priced out, 10 households drawn again; stamp duty £22,270.91, equity brought £1,361,140
 
 ## Who took which home (the new village, 2026 money)
 
@@ -79,4 +79,4 @@ New village after 14 days: 6 bought (2 outright), 11 rented, 0 priced out, 10 ho
 
 - Council homes: the parish bought 6 homes at Block of flats 1 to let at social rent; social rent grant £780,000 from Homes England (6 homes let at social rent, £130,000 each); public works £1,311,378 from the parish (parish now £394,584.70)
 
-State hash (new village): 5723a6ea8f109d1b
+State hash (new village): 74539766c8fd118d

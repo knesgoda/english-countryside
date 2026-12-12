@@ -370,3 +370,97 @@ fn tenure_saves_in_its_own_chunk_and_old_worlds_have_none() {
     let mut bare = World::blank(TENURE_SEED);
     assert!(bare.submit(Command::SetTenure { on: true }).is_err());
 }
+
+/// Codex finding (PR #42): a household arriving with equity from a home
+/// sold elsewhere has that money whether it buys or rents here.
+#[test]
+fn newcomers_have_their_sold_homes_money_whether_they_buy_or_rent() {
+    let (w, _) = village(false);
+    let mut renters = 0;
+    for t in w.tenure.taken.iter().filter(|t| t.equity_p > 0) {
+        let paid: i64 = w
+            .ledger
+            .iter()
+            .filter(|e| {
+                e.ledger == Ledger::Money
+                    && e.reason == "proceeds of their home sold elsewhere"
+                    && e.to == Account::Household(t.household)
+            })
+            .map(|e| {
+                assert_eq!(e.from, Account::External);
+                e.amount
+            })
+            .sum();
+        assert_eq!(paid, t.equity_p, "{t:?}");
+        renters += usize::from(t.how == 2);
+    }
+    assert!(renters > 0, "no renter brought equity");
+    assert_eq!(
+        w.tenure.book.equity_in_p,
+        w.tenure.taken.iter().map(|t| t.equity_p).sum::<i64>()
+    );
+}
+
+/// Codex finding (PR #42): a villager whose household owns its home and
+/// moves out whole sells it to move, so the sale counts toward the next
+/// home (as a home mover, not a first-time buyer), and is paid once.
+#[test]
+fn villagers_who_sell_up_to_move_count_the_sale() {
+    let (mut w, _) = village(false);
+    w.run_until(at(RUN_DAYS + 2, 2, 0));
+    w.submit(Command::SetSettlement {
+        enabled: false,
+        max_households: 0,
+    })
+    .expect("settlement");
+    let x = w
+        .tenure
+        .holdings
+        .iter()
+        .find(|x| {
+            x.kind == Hold::Owned
+                && w.households[x.household.index()]
+                    .members
+                    .iter()
+                    .all(|m| is_adult(w.resident(*m).age))
+        })
+        .cloned()
+        .expect("an owner");
+    let h = x.household;
+    let members = w.households[h.index()].members.clone();
+    let me = members[0];
+    for m in &members[1..] {
+        assert!(w.pass_away(*m, "test"));
+    }
+    assert_eq!(w.households[h.index()].members, vec![me]);
+    // Empty homes on the market: a new block of flats.
+    w.submit(building("ec.flats_block", (194, 60, 1)))
+        .expect("flats");
+    let sale = w.home_type(x.home).price_p() - w.mortgage_left_p(&x) - x.owed_p;
+    assert!(sale > COUNCIL_ASSETS_P);
+    let mark = w.ledger.len();
+    assert!(w.want_own_home(me), "{}", w.resident(me).last_note);
+    let nh = w.resident(me).household;
+    assert_ne!(nh, h);
+    let t = w.tenure.taken.last().expect("taken").clone();
+    assert_eq!(t.household, nh);
+    assert_eq!(t.equity_p, sale, "{t:?}");
+    assert_eq!(t.how, 1, "{t:?}");
+    assert_eq!(t.sdlt_p, sdlt_p(t.price_p, false));
+    let new = &w.ledger[mark..];
+    assert_eq!(
+        new.iter()
+            .filter(|e| e.reason.starts_with("sale of "))
+            .count(),
+        1
+    );
+    assert!(!new
+        .iter()
+        .any(|e| e.reason == "proceeds of their home sold elsewhere"));
+    assert!(w.holding_at(x.home).is_none());
+    assert!(
+        w.check_invariants().is_empty(),
+        "{:?}",
+        w.check_invariants()
+    );
+}

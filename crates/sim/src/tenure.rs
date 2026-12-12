@@ -625,9 +625,42 @@ impl World {
         hh.cash_p * n / size
     }
 
+    /// What household `h` would have from selling the home it owns: its
+    /// price less what is still owed on it (nothing if it owns none).
+    pub fn sale_value_p(&self, h: HouseholdId) -> i64 {
+        match self.holding_of(h) {
+            Some(x) if x.kind == Hold::Owned => {
+                (self.home_type(x.home).price_p() - self.mortgage_left_p(x) - x.owed_p).max(0)
+            }
+            _ => 0,
+        }
+    }
+
+    /// What `unit` brings from a home sold when it moves: if it is the
+    /// whole of a household that owns its home, the home is sold as they
+    /// go (`wind_up_into`), and the sale goes toward the next one.
+    pub(crate) fn released_p(&self, unit: &[ResidentId]) -> i64 {
+        let h = self.resident(unit[0]).household;
+        if self.households[h.index()].members.len() <= unit.len() {
+            self.sale_value_p(h)
+        } else {
+            0
+        }
+    }
+
     /// Household `h` takes `home` on `offer` (it lives there now), with
-    /// means `m`.
-    pub(crate) fn tenure_take(&mut self, h: HouseholdId, home: PlaceId, offer: Offer, m: Means) {
+    /// means `m`. `outside`: it has come from beyond the village, so the
+    /// money from a home it sold there (`m.equity_p`) arrives with it,
+    /// whether it buys or rents here. A household moving within the
+    /// village has already had the sale of its old home.
+    pub(crate) fn tenure_take(
+        &mut self,
+        h: HouseholdId,
+        home: PlaceId,
+        offer: Offer,
+        m: Means,
+        outside: bool,
+    ) {
         let mut t = Taken {
             at: self.tick,
             home,
@@ -662,6 +695,16 @@ impl World {
             self.tenure.taken.remove(0);
         }
         let hh = Account::Household(h);
+        if outside && m.equity_p > 0 {
+            let got = self.move_money(
+                Account::External,
+                hh,
+                m.equity_p,
+                "proceeds of their home sold elsewhere",
+                None,
+            );
+            self.tenure.book.equity_in_p += got;
+        }
         let name = self.place(home).name.clone();
         let family = self.households[h.index()].name.clone();
         let now = self.tick;
@@ -696,26 +739,11 @@ impl World {
                 )
             }
             Offer::Buy {
-                price,
-                sdlt,
-                loan,
-                equity,
-                cash,
+                price, sdlt, loan, ..
             } => {
-                if equity > 0 {
-                    let got = self.move_money(
-                        Account::External,
-                        hh,
-                        equity,
-                        "proceeds of their home sold elsewhere",
-                        None,
-                    );
-                    self.tenure.book.equity_in_p += got;
-                }
                 if loan > 0 {
                     self.move_money(Account::External, hh, loan, "mortgage advance", None);
                 }
-                let _ = cash;
                 self.move_money(
                     hh,
                     Account::External,

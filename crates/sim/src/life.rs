@@ -1105,7 +1105,10 @@ impl World {
         // Under tenure (Section 39), a home they can take together.
         let means = self.tenure.on.then(|| {
             let both: Vec<ResidentId> = ua.iter().chain(ub.iter()).copied().collect();
-            self.means_of(&both, self.unit_cash(&ua) + self.unit_cash(&ub))
+            let mut m = self.means_of(&both, self.unit_cash(&ua) + self.unit_cash(&ub));
+            // Each partner's household moving out whole sells the home it owns.
+            m.equity_p = self.released_p(&ua) + self.released_p(&ub);
+            m
         });
         let home = vacant
             .get_or_insert_with(|| self.vacant_homes())
@@ -1127,7 +1130,7 @@ impl World {
         self.move_unit(&ua, nh);
         self.move_unit(&ub, nh);
         if let Some((o, m)) = offer {
-            self.tenure_take(nh, home, o, m);
+            self.tenure_take(nh, home, o, m, false);
         }
         true
     }
@@ -1341,10 +1344,12 @@ impl World {
         let reach = self.walk_reach(self.place(self.resident(rid).home).node);
         // Under tenure (Section 39), only a home they can buy, rent or (in
         // housing need) have from the council.
-        let means = self
-            .tenure
-            .on
-            .then(|| self.means_of(&unit, self.unit_cash(&unit)));
+        let means = self.tenure.on.then(|| {
+            let mut m = self.means_of(&unit, self.unit_cash(&unit));
+            // A household moving out whole sells the home it owns.
+            m.equity_p = self.released_p(&unit);
+            m
+        });
         let Some(home) = vacant
             .get_or_insert_with(|| self.vacant_homes())
             .iter()
@@ -1362,7 +1367,7 @@ impl World {
         let nh = self.new_household(home, &surname);
         self.move_unit(&unit, nh);
         if let Some((o, m)) = offer {
-            self.tenure_take(nh, home, o, m);
+            self.tenure_take(nh, home, o, m, false);
         }
         true
     }

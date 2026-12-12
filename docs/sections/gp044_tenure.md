@@ -6,8 +6,9 @@ second half of G1 decision 5 (the regional economy): households bring their own 
 so they can now be priced out of a home as well as into one. Until this section every home was let
 by the parish at one game rent, whoever built it.
 
-Status: in review. Evidence: `evidence/gp044_tenure/tenure_report.md` (19 of 19). Tests:
-`crates/sim/tests/tenure.rs` (11; seven rules each checked to fail its test when taken out). Run it:
+Status: in review; 2 Codex findings fixed (newcomers who rent keep the money from a home sold
+elsewhere; villagers who sell up to move count the sale). Evidence: `evidence/gp044_tenure/tenure_report.md` (19 of 19). Tests:
+`crates/sim/tests/tenure.rs` (13; ten rules each checked to fail its test when taken out). Run it:
 `cargo run --release -p ec_headless -- tenure`.
 
 ## Design
@@ -48,7 +49,9 @@ council for every home. A household that cannot pay in full owes the rest and pa
 paydays first; missed council rent is arrears as before.
 
 **Selling.** When the last of an owning household leaves, dies or moves in with someone else, the
-home is sold at its price. The household (or its estate) gets the price less what is still owed on
+home is sold at its price. A household moving out whole to another home in the village counts
+that sale toward the next one, as a home mover (it is not a first-time buyer, and it is not in
+housing need while the sale leaves it £16,000 or more). The household (or its estate) gets the price less what is still owed on
 the mortgage and any housing money it owed. The home goes back on the market. A tenancy just ends.
 
 **Repairs.** A building whose homes are all owned or let privately is kept up by "the owners of its
@@ -121,7 +124,8 @@ From `evidence/gp044_tenure/tenure_report.md`:
 - A new village of 17 homes after 14 days: 6 bought (2 outright, both by retired households who sold
   up), 11 rented from landlords, no council lets, 10 households drawn again. Every loan is within
   4.5 times income with at least 10% down; every tenant earns 30 times the rent. Stamp duty
-  £22,270.91; equity brought £1,051,504.
+  £22,270.91; equity brought £1,361,140 (two of the households renting
+  had sold homes elsewhere and keep the money).
 - Two paydays: mortgages £1,760.40 to the banks, rent £7,869.86 to landlords, nothing to the parish,
   which owns no homes; council tax still to the parish.
 - The parish buys a block of 6 flats: £1,311,378 less £780,000 from Homes England, £531,378 of its

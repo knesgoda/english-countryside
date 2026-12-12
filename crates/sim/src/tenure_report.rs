@@ -64,7 +64,7 @@ fn money(p: i64) -> String {
     crate::works::pounds(p)
 }
 
-fn building(def: &str, (x, y, rot): (i64, i64, u32)) -> Command {
+pub fn building(def: &str, (x, y, rot): (i64, i64, u32)) -> Command {
     Command::PlaceBuilding {
         def: def.into(),
         front: m(x, y),

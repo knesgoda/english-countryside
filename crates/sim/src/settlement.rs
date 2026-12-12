@@ -293,7 +293,7 @@ impl World {
             });
         }
         if let Some(o) = offer {
-            self.tenure_take(hid, home, o, means);
+            self.tenure_take(hid, home, o, means, true);
         }
         if let Some(fam) = grand_of {
             let parent = self.households[fam.index()]
@@ -825,7 +825,7 @@ impl World {
                 &self.households[hid.index()].members.clone(),
                 ARRIVAL_CASH_P,
             );
-            self.tenure_take(hid, home, offer, m);
+            self.tenure_take(hid, home, offer, m, true);
         }
         if let Some(k) = kin {
             self.link_kin(hid, k);

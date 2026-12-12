@@ -16,7 +16,7 @@ Design, sources, results and limits: `docs/sections/gp044_tenure.md`.
    a home from Homes England. Owners' homes are sold when they are gone; the estate gets the price
    less the mortgage still owed.
 4. The towns pay what jobs pay: tenths of the ASHE 2026 spread, £12.71 to £50.55 an hour.
-5. `ec_headless tenure` 19 of 19; `crates/sim/tests/tenure.rs` 11, seven rules each checked to fail
+5. `ec_headless tenure` 19 of 19; `crates/sim/tests/tenure.rs` 13, ten rules each checked to fail
    its test when taken out. Every earlier report is unchanged (tenure is off in their worlds).
 
 ## Section 38: government grants (GP-040; SYS-09, SYS-14, SYS-16): merged
