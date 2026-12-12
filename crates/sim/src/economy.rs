@@ -214,7 +214,16 @@ impl World {
         let tod = time_of_day(t);
         jobs.iter().any(|j| {
             let j = &self.jobs[j.index()];
-            j.holder.is_some() && j.days & (1 << wd) != 0 && j.start_tod <= tod && tod < j.end_tod
+            // Someone in hospital or the ambulance service's care is not
+            // coming in (the village knows; Section 37).
+            j.holder.is_some_and(|r| {
+                !matches!(
+                    self.resident(r).state,
+                    ResState::Care { .. } | ResState::Patient { .. }
+                )
+            }) && j.days & (1 << wd) != 0
+                && j.start_tod <= tod
+                && tod < j.end_tod
         })
     }
 
@@ -427,6 +436,21 @@ impl World {
         self.budget_mut(h).week.food_p += price;
     }
 
+    /// Someone wanted `qty` units from an empty shelf: the shop counts what
+    /// it could have sold, so its next order is not cut to what it had
+    /// (Section 37: a shop selling out by mid-afternoon every other day
+    /// kept ordering only what it had sold).
+    pub(crate) fn book_wanted(&mut self, s: ShopId, qty: i64) {
+        if !self.finance.enabled || qty <= 0 {
+            return;
+        }
+        if let Some(b) = self.business_of_shop(s) {
+            if let Some(r) = self.finance.businesses[b.index()].retail.as_mut() {
+                r.sold_today += qty;
+            }
+        }
+    }
+
     pub(crate) fn book_turned_away(&mut self, place: PlaceId) {
         if let Some(b) = self.business_at(place) {
             self.finance.businesses[b.index()].week.turned_away += 1;
@@ -553,6 +577,76 @@ impl World {
             .iter()
             .find(|b| b.cart == Some(cart))
             .map(|b| b.id)
+    }
+
+    /// Can a carter at yard `place` work: the post is filled and its holder
+    /// is not in hospital or an ambulance's care?
+    fn yard_has_fit_carter(&self, place: PlaceId) -> bool {
+        self.jobs
+            .iter()
+            .filter(|j| j.place == place && j.title == "Carter")
+            .filter_map(|j| j.holder)
+            .any(|r| {
+                !matches!(
+                    self.residents[r.index()].state,
+                    ResState::Care { .. } | ResState::Patient { .. } | ResState::Gone
+                )
+            })
+    }
+
+    /// A crate waiting at the county road for a yard whose carter is in
+    /// hospital, or whose carter's post is empty, goes to the least busy
+    /// other yard with a carter who can work and a cart route to the crate
+    /// and the shop. The first carrier passes the carriage on (Section 37:
+    /// two shops' crates sat at the county road for a week while the other
+    /// yard's carter had half of each day free).
+    pub(crate) fn carrier_hand_over(&mut self, sid: ShipmentId) -> bool {
+        let from_cart = self.shipments[sid.index()].cart;
+        let home = self.carts[from_cart.index()].depot;
+        if self.yard_has_fit_carter(home) {
+            return false;
+        }
+        let Some(from_biz) = self.carrier_of_cart(from_cart) else {
+            return false;
+        };
+        let (gw, shop) = (self.depot_node(sid), self.shop_service_node(sid));
+        let load = self.cart_load();
+        let to = self
+            .yards()
+            .into_iter()
+            .filter(|(_, c)| *c != from_cart)
+            .filter(|(_, c)| {
+                let depot = self.carts[c.index()].depot;
+                let yard = self.places[depot.index()].node;
+                self.yard_has_fit_carter(depot)
+                    && self.graph.route(yard, gw, crate::geo::Mode::Cart).is_ok()
+                    && self.graph.route(gw, shop, crate::geo::Mode::Cart).is_ok()
+            })
+            .min_by_key(|(b, c)| (load[c.index()], *b));
+        let Some((to_biz, to_cart)) = to else {
+            return false;
+        };
+        let why = if self
+            .jobs
+            .iter()
+            .any(|j| j.place == home && j.title == "Carter" && j.holder.is_some())
+        {
+            "its carter is in hospital"
+        } else {
+            "it has no carter"
+        };
+        let (a, b) = (self.business_account(from_biz), self.business_account(to_biz));
+        let paid = self.move_money(a, b, CARRIAGE_P, "carriage passed on", Some(sid));
+        self.finance.businesses[from_biz.index()].week.takings_p -= paid;
+        self.finance.businesses[to_biz.index()].week.takings_p += paid;
+        self.shipments[sid.index()].cart = to_cart;
+        let msg = format!(
+            "Handed from {} to {} ({why})",
+            self.place(home).name,
+            self.place(self.carts[to_cart.index()].depot).name
+        );
+        self.note(sid, msg);
+        true
     }
 
     /// Fallback for an order with no cart chosen: the least busy yard.

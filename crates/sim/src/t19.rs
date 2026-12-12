@@ -913,7 +913,7 @@ pub struct T19Report {
     pub repeat_hash: u64,
 }
 
-fn sqrt_ceil(x: u64) -> u64 {
+pub fn sqrt_ceil(x: u64) -> u64 {
     let mut r = (x as f64).sqrt() as u64;
     while r * r < x {
         r += 1;
@@ -923,7 +923,7 @@ fn sqrt_ceil(x: u64) -> u64 {
 
 /// Within two standard deviations of a Poisson count with expectation
 /// `e_milli` / 1000 (plus one, for small numbers).
-fn poisson_ok(obs: u64, e_milli: u64) -> bool {
+pub fn poisson_ok(obs: u64, e_milli: u64) -> bool {
     let band = 2 * sqrt_ceil(e_milli * 1000) + 1000;
     (obs * 1000).abs_diff(e_milli) <= band
 }

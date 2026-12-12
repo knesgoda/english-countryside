@@ -77,6 +77,7 @@ use crate::weather::{Sky, STEP};
 use crate::world::World;
 use ec_sim_core::ids::*;
 use ec_sim_core::time::{day_of, fmt_hm, time_of_day, TICKS_PER_HOUR};
+use ec_sim_core::codec::Persist;
 use ec_sim_core::{persist_struct, persist_unit_enum, Dec, DecodeError, Enc, Route, Tick};
 
 const HOUR: Tick = TICKS_PER_HOUR;
@@ -304,22 +305,50 @@ pub struct Winter {
     pub closed: Vec<EdgeId>,
     pub closures: Vec<SnowClosure>,
     pub days: Vec<RoadDay>,
+    /// Salt down on each other council's roads until (`Council(n)` at
+    /// `n - 1`; Section 37: every council grits its own roads, the first
+    /// council's are `salted_until`). Saved after the rest, when any.
+    pub councils_salted: Vec<Tick>,
 }
-persist_struct!(Winter {
-    on,
-    hold,
-    surface,
-    wet_until,
-    last_snow_um,
-    gritted,
-    salted_until,
-    last_run,
-    runs,
-    paces,
-    closed,
-    closures,
-    days
-});
+
+impl Persist for Winter {
+    fn save(&self, e: &mut Enc) {
+        e.tag("Winter");
+        self.on.save(e);
+        self.hold.save(e);
+        self.surface.save(e);
+        self.wet_until.save(e);
+        self.last_snow_um.save(e);
+        self.gritted.save(e);
+        self.salted_until.save(e);
+        self.last_run.save(e);
+        self.runs.save(e);
+        self.paces.save(e);
+        self.closed.save(e);
+        self.closures.save(e);
+        self.days.save(e);
+        e.nl();
+    }
+    fn load(d: &mut Dec) -> Result<Self, DecodeError> {
+        d.expect("Winter")?;
+        Ok(Winter {
+            on: Persist::load(d)?,
+            hold: Persist::load(d)?,
+            surface: Persist::load(d)?,
+            wet_until: Persist::load(d)?,
+            last_snow_um: Persist::load(d)?,
+            gritted: Persist::load(d)?,
+            salted_until: Persist::load(d)?,
+            last_run: Persist::load(d)?,
+            runs: Persist::load(d)?,
+            paces: Persist::load(d)?,
+            closed: Persist::load(d)?,
+            closures: Persist::load(d)?,
+            days: Persist::load(d)?,
+            councils_salted: vec![],
+        })
+    }
+}
 
 impl Winter {
     fn pace_of(&self, who: ResidentId, depart: Tick) -> Option<u32> {
@@ -373,11 +402,20 @@ pub(crate) fn save_chunk(w: &World) -> String {
     let mut e = Enc::new();
     e.put(&w.winter);
     e.nl();
+    if !w.winter.councils_salted.is_empty() {
+        e.put(&w.winter.councils_salted);
+        e.nl();
+    }
     e.finish()
 }
 
 pub(crate) fn load_chunk(s: &str) -> Result<Winter, DecodeError> {
-    Dec::new(s).get()
+    let mut d = Dec::new(s);
+    let mut w: Winter = d.get()?;
+    if !d.at_end() {
+        w.councils_salted = d.get()?;
+    }
+    Ok(w)
 }
 
 pub(crate) fn wanted(w: &World) -> bool {
@@ -460,15 +498,8 @@ impl World {
                 r.name
             ));
         }
-        if on && self.council_of_road(road) != Account::Parish {
-            return Err(format!(
-                "{} is in {}: the gritting route is {}'s contract, and councils do not share services yet",
-                r.name,
-                self.village_name(self.village_of_road(road)),
-                self.council_label(Account::Parish)
-            ));
-        }
         let name = r.name.clone();
+        let council = self.council_of_road(road);
         let at = self.winter.gritted.binary_search(&road);
         match (at, on) {
             (Ok(_), true) => return Err(format!("{name} is on the gritting route already")),
@@ -481,10 +512,17 @@ impl World {
         self.winter_update(self.tick, false);
         let metres = self.grit_metres() / 1000;
         let n = self.winter.gritted.len();
-        let head = if on {
-            format!("{name} is on the parish gritting route")
+        // Each council grits its own roads, from the same contractor
+        // (Section 37); the first council's route keeps its old name.
+        let route = if council == Account::Parish {
+            "the parish gritting route".to_string()
         } else {
-            format!("{name} is off the parish gritting route")
+            format!("{}'s gritting route", self.council_label(council))
+        };
+        let head = if on {
+            format!("{name} is on {route}")
+        } else {
+            format!("{name} is off {route}")
         };
         Ok(format!(
             "{head} ({n} road{}, {metres} m: {})",
@@ -546,6 +584,39 @@ impl World {
         self.winter.gritted.binary_search(&road).is_ok()
     }
 
+    /// Salt is down on this road now: it is on its council's gritting
+    /// route and that council's last run is still working.
+    pub fn road_salted(&self, road: RoadId) -> bool {
+        if !self.on_grit_route(road) {
+            return false;
+        }
+        let until = match self.council_of_road(road) {
+            Account::Council(n) => self
+                .winter
+                .councils_salted
+                .get(n as usize - 1)
+                .copied()
+                .unwrap_or(0),
+            _ => self.winter.salted_until,
+        };
+        self.tick < until
+    }
+
+    /// Length of one council's part of the gritting route, mm.
+    fn grit_metres_of(&self, council: Account) -> i64 {
+        self.graph
+            .edges
+            .iter()
+            .filter(|e| {
+                !e.removed
+                    && e.road.is_some_and(|r| {
+                        self.on_grit_route(r) && self.council_of_road(r) == council
+                    })
+            })
+            .map(|e| e.length_mm)
+            .sum()
+    }
+
     /// Salt is down on the gritting route now.
     pub fn salted_now(&self) -> bool {
         self.tick < self.winter.salted_until
@@ -562,8 +633,8 @@ impl World {
             return s;
         }
         let edge = self.graph.edge(e);
-        let parish = self.salted_now() && edge.road.is_some_and(|r| self.on_grit_route(r));
-        if parish || county_road(edge) {
+        let salted = edge.road.is_some_and(|r| self.road_salted(r));
+        if salted || county_road(edge) {
             s.treated(self.snowing())
         } else {
             s
@@ -677,7 +748,9 @@ impl World {
         }
     }
 
-    /// The gritter: the evening's precautionary run, and runs in snow.
+    /// The gritter: the evening's precautionary run, and runs in snow. Each
+    /// council with roads on the route pays for its own part of the run
+    /// (Section 37), and only the parts paid for are salted.
     fn gritter(&mut self, t: Tick) {
         if self.winter.gritted.is_empty() || !self.weather.on {
             return;
@@ -691,32 +764,61 @@ impl World {
         if !(snow_run || frost_run) {
             return;
         }
-        let metres = self.grit_metres() / 1000;
-        if metres == 0 {
-            return;
+        let councils: Vec<Account> = std::iter::once(Account::Parish)
+            .chain((1..=self.region.councils.len()).map(|n| Account::Council(n as u16)))
+            .collect();
+        let mut any = false;
+        for c in councils {
+            let metres = self.grit_metres_of(c) / 1000;
+            if metres > 0 && self.grit_run(t, c, metres, snow_run, forecast) {
+                any = true;
+            }
         }
+        if any {
+            self.winter.last_run = Some(t);
+        }
+    }
+
+    /// One council's part of a gritting run: paid for (or not), salted,
+    /// logged and recorded. Returns whether it went out.
+    fn grit_run(&mut self, t: Tick, c: Account, metres: i64, snow_run: bool, forecast: i64) -> bool {
         let price = run_price_p(metres);
         let what = format!(
             "gritting run, {metres} m ({})",
             if snow_run { "snow" } else { "frost forecast" }
         );
-        let paid = self.parish_pays(price, &what);
+        let (route, payer) = if c == Account::Parish {
+            ("the parish route".to_string(), "the parish".to_string())
+        } else {
+            let l = self.council_label(c);
+            (format!("{l}'s route"), l)
+        };
+        let paid = self.council_pays(c, price, &what);
         let (went, paid_p, by) = match paid {
             Some((p, by)) => (true, p, by),
             None => (
                 false,
                 0,
                 format!(
-                    "did not go out: the parish has {}",
-                    self.pounds_of_day(self.balance(Account::Parish))
+                    "did not go out: {payer} has {}",
+                    self.pounds_of_day(self.balance(c))
                 ),
             ),
         };
         if went {
-            self.winter.salted_until = t + SALT_LASTS;
-            self.winter.last_run = Some(t);
+            match c {
+                Account::Council(n) => {
+                    let i = n as usize - 1;
+                    let v = &mut self.winter.councils_salted;
+                    if v.len() <= i {
+                        v.resize(i + 1, 0);
+                    }
+                    v[i] = t + SALT_LASTS;
+                }
+                _ => self.winter.salted_until = t + SALT_LASTS,
+            }
             self.log(format!(
-                "The gritter went out on the parish route ({metres} m, {}): {} ({})",
+                "The gritter went out on {route} ({metres} m, {}): {} ({})",
                 if snow_run {
                     "salting and ploughing in the snow".to_string()
                 } else {
@@ -727,7 +829,7 @@ impl World {
             ));
         } else {
             self.log(format!(
-                "The gritter {by}: a run costs {}",
+                "The gritter {by}: a run of {route} costs {}",
                 self.pounds_of_day(price)
             ));
         }
@@ -741,32 +843,38 @@ impl World {
             by,
             went,
         });
+        went
     }
 
-    /// A recurring public service bill: what was paid and by whom, or None
-    /// if the parish cannot pay (Management).
-    fn parish_pays(&mut self, bill: i64, what: &str) -> Option<(i64, String)> {
+    /// A recurring public service bill to council `c`: what was paid and by
+    /// whom, or None if it cannot pay (Management).
+    fn council_pays(&mut self, c: Account, bill: i64, what: &str) -> Option<(i64, String)> {
         use crate::works::WorksMode;
+        let payer = if c == Account::Parish {
+            "the parish".to_string()
+        } else {
+            self.council_label(c)
+        };
         match self.works.mode {
             WorksMode::Off => Some((0, "no charge: public works are off".into())),
             _ if !self.finance.enabled => Some((0, "no charge: the books are off".into())),
             WorksMode::Creative => {
                 self.move_money(
                     Account::External,
-                    Account::Parish,
+                    c,
                     bill,
                     &format!("Creative subsidy for {what}"),
                     None,
                 );
-                let paid = self.move_money(Account::Parish, Account::External, bill, what, None);
+                let paid = self.move_money(c, Account::External, bill, what, None);
                 Some((paid, "the Creative subsidy".into()))
             }
             WorksMode::Management => {
-                if self.balance(Account::Parish) < bill {
+                if self.balance(c) < bill {
                     return None;
                 }
-                let paid = self.move_money(Account::Parish, Account::External, bill, what, None);
-                Some((paid, "the parish".into()))
+                let paid = self.move_money(c, Account::External, bill, what, None);
+                Some((paid, payer))
             }
         }
     }

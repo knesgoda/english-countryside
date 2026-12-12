@@ -633,13 +633,31 @@ impl World {
                 r.today.social = false;
                 r.exception(tick, note.clone());
                 r.last_note = note;
+                if purpose == Purpose::Shopping {
+                    self.shop_elsewhere(rid, to, "it was full");
+                }
+                let r = &mut self.residents[rid.index()];
                 r.plan_idx += 1;
+                // Nobody turned away stands about inside until they were
+                // due to leave: they set off home now (Section 37: six
+                // shoppers waiting in a full shop kept it full).
+                let home = self.households[r.household.index()].home;
+                if let Some(a) = r.plan.get_mut(r.plan_idx as usize) {
+                    if a.dest == home && a.purpose == Purpose::Home {
+                        a.depart_at = a.depart_at.min(tick);
+                    }
+                }
+                if purpose == Purpose::Shopping {
+                    self.shop_later(rid, to);
+                }
                 self.schedule_next(rid);
                 return;
             }
         }
         if purpose == Purpose::Shopping {
-            self.purchase(rid, to, seq);
+            if let Some(why) = self.purchase(rid, to, seq) {
+                self.shop_elsewhere(rid, to, &why);
+            }
         } else if self.finance.enabled
             && purpose == Purpose::Work
             && place.kind == PlaceKind::Shop
@@ -674,9 +692,12 @@ impl World {
         self.schedule_next(rid);
     }
 
-    fn purchase(&mut self, rid: ResidentId, place: PlaceId, seq: u64) {
+    /// Buy the household's food at the shop at `place`. Returns why the
+    /// shop turned them away (shut, nobody serving, empty shelves), if it
+    /// did.
+    fn purchase(&mut self, rid: ResidentId, place: PlaceId, seq: u64) -> Option<String> {
         let Some(si) = self.shops.iter().position(|s| s.place == place) else {
-            return;
+            return None;
         };
         let sid = self.shops[si].id;
         let hid = self.residents[rid.index()].household;
@@ -712,6 +733,9 @@ impl World {
         if let Some(reason) = fail {
             if econ {
                 self.book_turned_away(place);
+                if self.shops[si].shelf_units == 0 {
+                    self.book_wanted(sid, want);
+                }
             }
             let s = &mut self.shops[si];
             s.unmet_visits += 1;
@@ -723,7 +747,7 @@ impl World {
             r.exception(tick, note.clone());
             r.last_note = note;
             r.today.missed += 1;
-            return;
+            return Some(reason);
         }
         let cash = self.households[hid.index()].cash_p;
         let price_p = shop.price_p.max(1);
@@ -736,7 +760,7 @@ impl World {
             let r = &mut self.residents[rid.index()];
             r.exception(tick, "could not afford the shopping");
             r.last_note = "could not afford the shopping".into();
-            return;
+            return None;
         }
         let price = qty * price_p;
         self.shops[si].shelf_units -= qty;
@@ -766,5 +790,145 @@ impl World {
         let note = format!("bought {qty} at {}", self.shops[si].name);
         self.log(format!("{rid} {note}"));
         self.residents[rid.index()].last_note = note;
+        None
+    }
+
+    /// Turned away from the shop at `here` (`why`): walk on, with any
+    /// children along, to the next shop that is farther from home than this
+    /// one, within half an hour's walk, and open with someone serving when
+    /// they get there, if what they do next can wait for it (Section 37).
+    /// Shops are tried in order of distance from home, so nobody goes back
+    /// to one they have tried today.
+    fn shop_elsewhere(&mut self, rid: ResidentId, here: PlaceId, why: &str) {
+        if !self.finance.enabled {
+            return;
+        }
+        let r = self.resident(rid);
+        let idx = r.plan_idx as usize;
+        let Some(act) = r.plan.get(idx).cloned() else {
+            return;
+        };
+        if act.dest != here || act.purpose != Purpose::Shopping {
+            return;
+        }
+        let home = self.households[r.household.index()].home;
+        let then = r.plan.get(idx + 1).cloned();
+        let hp = self.graph.node(self.place(home).node).pos;
+        let key = |w: &World, p: PlaceId| (w.graph.node(w.place(p).node).pos.dist_mm(hp), p);
+        let this = key(self, here);
+        let reach = self.walk_reach(self.place(here).node);
+        let next = self
+            .shops
+            .iter()
+            .map(|s| (s.place, s.opens, s.closes))
+            .filter(|(p, ..)| *p != here && key(self, *p) > this)
+            .filter(|(p, ..)| reach[self.place(*p).node.index()] && !self.shut_for_repairs(*p))
+            .filter_map(|(p, opens, closes)| {
+                let est = self.walk_est(here, p);
+                let at = self.tick + est;
+                let tod = time_of_day(at);
+                let open = tod >= opens && tod + 15 * MIN <= closes;
+                // What comes next must still be reachable in time.
+                let fits = then.as_ref().is_none_or(|a| {
+                    a.purpose == Purpose::Home
+                        || a.depart_at >= at + 15 * MIN + self.walk_est(p, a.dest)
+                });
+                (est <= SHOP_ON_WALK && open && fits && self.staffed_at(p, at))
+                    .then_some((key(self, p), p))
+            })
+            .min()
+            .map(|(_, p)| p);
+        let Some(next) = next else {
+            return;
+        };
+        let note = format!(
+            "left {} empty-handed ({why}): trying {}",
+            self.place(here).name,
+            self.place(next).name
+        );
+        self.log(format!("{rid} {note}"));
+        let tick = self.tick;
+        let r = &mut self.residents[rid.index()];
+        r.last_note = note;
+        r.plan.insert(
+            idx + 1,
+            Activity {
+                depart_at: tick,
+                dest: next,
+                purpose: Purpose::Shopping,
+                carry: act.carry,
+            },
+        );
+    }
+
+    /// Turned away from a full shop with no other shop near: home now, and
+    /// back to the same shop in half an hour, if it is still open then and
+    /// nothing else planned is in the way. `plan_idx` already points at the
+    /// walk home.
+    fn shop_later(&mut self, rid: ResidentId, shop: PlaceId) {
+        if !self.finance.enabled {
+            return;
+        }
+        let r = self.resident(rid);
+        let idx = r.plan_idx as usize;
+        let home = self.households[r.household.index()].home;
+        let Some(next) = r.plan.get(idx).cloned() else {
+            return;
+        };
+        if next.dest != home || next.purpose != Purpose::Home || r.today.missed > SHOP_TRIES {
+            return;
+        }
+        let Some(s) = self.shops.iter().find(|s| s.place == shop) else {
+            return;
+        };
+        let (opens, closes) = (s.opens, s.closes);
+        let (out, back) = (self.walk_est(home, shop), self.walk_est(shop, home));
+        let again = self.tick + back + SHOP_AGAIN;
+        let arrive = again + out;
+        let tod = time_of_day(arrive);
+        let same_day = arrive / TICKS_PER_DAY == self.tick / TICKS_PER_DAY;
+        if !same_day || tod < opens || tod + 15 * MIN > closes {
+            return;
+        }
+        let done = arrive + 15 * MIN;
+        if r.plan
+            .get(idx + 1)
+            .is_some_and(|a| a.depart_at < done + back)
+        {
+            return;
+        }
+        let note = format!("will try {} again", self.place(shop).name);
+        self.log(format!("{rid} {note}"));
+        let r = &mut self.residents[rid.index()];
+        r.last_note = format!("{}; {note}", r.last_note);
+        let carry = next.carry;
+        r.plan.insert(
+            idx + 1,
+            Activity {
+                depart_at: again,
+                dest: shop,
+                purpose: Purpose::Shopping,
+                carry: carry.clone(),
+            },
+        );
+        r.plan.insert(
+            idx + 2,
+            Activity {
+                depart_at: done,
+                dest: home,
+                purpose: Purpose::Home,
+                carry,
+            },
+        );
     }
 }
+
+/// The furthest a shopper turned away walks on to another shop.
+pub const SHOP_ON_WALK: Tick = 30 * MIN;
+
+/// How long a shopper turned away from a full shop waits at home before
+/// trying again.
+pub const SHOP_AGAIN: Tick = 30 * MIN;
+
+/// Turned away from shops more than this many times today: try tomorrow.
+pub const SHOP_TRIES: u32 = 3;
