@@ -259,6 +259,10 @@ pub fn run() -> ErasReport {
     cmds.push(Command::FitFloodGuards {
         building: BuildingId(0),
     });
+    cmds.push(Command::GritRoad {
+        road: RoadId(0),
+        on: true,
+    });
     let untagged: Vec<String> = cmds
         .iter()
         .filter_map(command_definition)

@@ -243,7 +243,7 @@ impl World {
                 let ResState::Driving(t) = &self.resident(rid).state else {
                     return;
                 };
-                let dt = self.drive_times(t.from, t.to, route.length_mm);
+                let dt = self.drive_times_at(t.from, t.to, route.length_mm, self.car_speed(rid));
                 let r = &mut self.residents[rid.index()];
                 if let ResState::Driving(t) = &mut r.state {
                     t.arrive = t.depart + dt.before + dt.driving + dt.after + m.waited;

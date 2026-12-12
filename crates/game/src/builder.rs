@@ -270,6 +270,9 @@ pub fn run(out_dir: PathBuf, start: Start) {
             eprintln!("brook: {e}");
         }
         let _ = w.submit(Command::SetFloodHarm { on: true });
+        // Ice and snow on the roads, and a parish gritting route to keep
+        // (SYS-13 part 5).
+        let _ = w.submit(Command::SetWinterRoads { on: true });
         // Building costs money (G1 decision 3): in Management the parish
         // pays for its public works from a county start-up grant and the
         // builders' levy; `--creative` keeps them free (an explicit

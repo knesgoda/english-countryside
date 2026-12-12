@@ -338,13 +338,26 @@ impl World {
 
     /// How a drive between these places is split in time.
     pub fn drive_times(&self, from: PlaceId, to: PlaceId, length_mm: i64) -> DriveTimes {
+        self.drive_times_at(from, to, length_mm, CAR_MM_PER_TICK)
+    }
+
+    /// As `drive_times`, driving at `speed` mm a tick (slower on ice and
+    /// snow).
+    pub fn drive_times_at(
+        &self,
+        from: PlaceId,
+        to: PlaceId,
+        length_mm: i64,
+        speed: i64,
+    ) -> DriveTimes {
+        let speed = speed.max(1);
         DriveTimes {
             before: if self.is_region(from) {
                 REGION_LEG
             } else {
                 KERB
             },
-            driving: ((length_mm + CAR_MM_PER_TICK - 1) / CAR_MM_PER_TICK) as Tick,
+            driving: ((length_mm + speed - 1) / speed) as Tick,
             after: if self.is_region(to) { REGION_LEG } else { KERB },
         }
     }
@@ -365,7 +378,8 @@ impl World {
         let ResState::Driving(t) = &r.state else {
             return (self.resident_pos_at(rid, tick), false);
         };
-        let dt = self.drive_times(t.from, t.to, t.route.length_mm);
+        let speed = self.car_speed(rid);
+        let dt = self.drive_times_at(t.from, t.to, t.route.length_mm, speed);
         let since = tick.saturating_sub(t.depart);
         let start = *t.route.nodes.first().unwrap();
         let end = *t.route.nodes.last().unwrap();
@@ -378,7 +392,7 @@ impl World {
             .and_then(|c| self.mover_mm_at(MoverId::Car(c), tick))
         {
             Some(d) => d,
-            None => (since - dt.before) as i64 * CAR_MM_PER_TICK,
+            None => (since - dt.before) as i64 * speed,
         };
         if d >= t.route.length_mm {
             return (self.graph.node(end).pos, !self.is_region(t.to));
@@ -439,7 +453,12 @@ impl World {
         // Counted as going round only now it is setting off.
         self.drive_set_off(&route, round);
         self.clock_off(rid, here);
-        let dt = self.drive_times(here, act.dest, route.length_mm);
+        // Slower on ice and snow (SYS-13 part 5), stretch by stretch.
+        let driving = self.drive_ticks_now(rid, &route);
+        let dt = DriveTimes {
+            driving,
+            ..self.drive_times(here, act.dest, route.length_mm)
+        };
         let trip = Trip {
             from: here,
             to: act.dest,
@@ -458,12 +477,13 @@ impl World {
         r.last_note = format!("driving to {dest_name}");
         self.part_touch(rid);
         // Junction controls decide when it gets there.
+        let speed = self.car_speed(rid);
         self.set_motion(
             MoverId::Car(car),
             &route,
             start,
             0,
-            CAR_MM_PER_TICK,
+            speed,
             crate::traffic::CAR_SPACE_MM,
         );
         Ok(())

@@ -1002,12 +1002,10 @@ impl World {
                 .driven_by(rid)
                 .and_then(|c| self.traffic.mover(MoverId::Car(c)))
                 .map(|m| m.mm_at(self.tick))
-                .unwrap_or(
-                    (since.saturating_sub(dt.before) as i64) * crate::transport::CAR_MM_PER_TICK,
-                )
+                .unwrap_or((since.saturating_sub(dt.before) as i64) * self.car_speed(rid))
         } else {
             self.walk_mm_at(rid, self.tick)
-                .unwrap_or((since as i64) * crate::folk::WALK_MM_PER_TICK)
+                .unwrap_or((since as i64) * self.walk_speed(rid))
         };
         let mut cum = 0;
         let mut i = 0;
@@ -1075,10 +1073,10 @@ impl World {
             return broken;
         };
         let arrive = if matches!(res.state, ResState::Driving(_)) {
-            let dt = self.drive_times(t.from, to, route.length_mm);
+            let dt = self.drive_times_at(t.from, to, route.length_mm, self.car_speed(rid));
             t.depart + dt.before + dt.driving + dt.after
         } else {
-            let speed = crate::folk::WALK_MM_PER_TICK;
+            let speed = self.walk_speed(rid);
             t.depart + ((route.length_mm + speed - 1) / speed) as ec_sim_core::Tick
         };
         let res = &mut self.residents[rid.index()];
@@ -1117,12 +1115,13 @@ impl World {
             if let Some(car) = self.transport.driven_by(rid) {
                 let id = MoverId::Car(car);
                 let waited = self.traffic.mover(id).map(|m| m.waited).unwrap_or(0);
+                let speed = self.car_speed(rid);
                 self.set_motion(
                     id,
                     &route,
                     depart + before,
                     waited,
-                    crate::transport::CAR_MM_PER_TICK,
+                    speed,
                     crate::traffic::CAR_SPACE_MM,
                 );
                 return broken;

@@ -28,7 +28,6 @@
 //! roads, traffic lights or a signal crossing turn it on, and everyone
 //! walking then is picked up. Until then a world saves exactly as before.
 
-use crate::folk::WALK_MM_PER_TICK;
 use crate::geo::{unit, CrossingKind, Turn};
 use crate::model::*;
 use crate::world::{Event, World};
@@ -178,7 +177,7 @@ impl World {
         };
         let (route, start) = (t.route.clone(), t.depart);
         let old = old.filter(|o| o.start == start);
-        let speed = WALK_MM_PER_TICK;
+        let speed = self.walk_speed(rid);
         let here = match &old {
             Some(o) => o.mm_at(now),
             None => (now.saturating_sub(start) as i64 * speed).min(route.length_mm),
@@ -296,9 +295,8 @@ impl World {
         };
         Some(match self.walkers.walker(rid) {
             Some(w) => w.mm_at(t),
-            None => {
-                (t.saturating_sub(trip.depart) as i64 * WALK_MM_PER_TICK).min(trip.route.length_mm)
-            }
+            None => (t.saturating_sub(trip.depart) as i64 * self.walk_speed(rid))
+                .min(trip.route.length_mm),
         })
     }
 
@@ -325,10 +323,11 @@ impl World {
                 .iter()
                 .position(|k| k.kerb_mm >= here)
                 .unwrap_or(kerbs.len());
+            let speed = self.walk_speed(rid);
             self.walkers.put(Walker {
                 who: rid,
                 party: rid,
-                speed: WALK_MM_PER_TICK,
+                speed,
                 start,
                 route_mm: route.length_mm,
                 kerbs,

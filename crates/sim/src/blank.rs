@@ -68,6 +68,7 @@ impl World {
             calendar: Default::default(),
             condition: Default::default(),
             defences: Default::default(),
+            winter: Default::default(),
             trace: vec![],
             trace_enabled: false,
             rejected_motion: 0,

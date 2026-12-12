@@ -629,6 +629,20 @@ pub enum Command {
     FitFloodGuards {
         building: BuildingId,
     },
+    /// Winter roads (SYS-13 part 5): ice and snow on the roads and
+    /// pavements slow people down, deep snow closes roads.
+    SetWinterRoads {
+        on: bool,
+    },
+    /// Put a road on (or take it off) the parish gritting route.
+    GritRoad {
+        road: RoadId,
+        on: bool,
+    },
+    /// Creative: keep the untreated roads' surface until let go (None).
+    HoldRoads {
+        surface: Option<crate::winter::Surface>,
+    },
 }
 
 impl Persist for Command {
@@ -857,6 +871,19 @@ impl Persist for Command {
                 e.tag("floodguards");
                 e.put(building)
             }
+            Command::SetWinterRoads { on } => {
+                e.tag("winter");
+                e.bool(*on)
+            }
+            Command::GritRoad { road, on } => {
+                e.tag("grit");
+                e.put(road);
+                e.bool(*on)
+            }
+            Command::HoldRoads { surface } => {
+                e.tag("roadhold");
+                e.put(surface)
+            }
         }
     }
     fn load(d: &mut Dec) -> Result<Self, DecodeError> {
@@ -979,6 +1006,12 @@ impl Persist for Command {
             },
             "rmdefence" => Command::RemoveFloodDefence { defence: d.u32()? },
             "floodguards" => Command::FitFloodGuards { building: d.get()? },
+            "winter" => Command::SetWinterRoads { on: d.bool()? },
+            "grit" => Command::GritRoad {
+                road: d.get()?,
+                on: d.bool()?,
+            },
+            "roadhold" => Command::HoldRoads { surface: d.get()? },
             "calendar" => Command::SetCalendar {
                 start_year: d.get()?,
                 mode: d.get()?,
@@ -1105,6 +1138,9 @@ pub struct World {
     /// Flood walls and banks, and flood guards (SYS-13 part 4). None (no
     /// `defences` chunk) until one is built.
     pub defences: crate::defences::Defences,
+    /// Ice and snow on the roads, and the gritting route (SYS-13 part 5).
+    /// Off (no `winter` chunk) until a world turns it on.
+    pub winter: crate::winter::Winter,
     /// Transient human-readable trace. Not part of saved state or the hash.
     pub trace: Vec<String>,
     pub trace_enabled: bool,
@@ -1472,6 +1508,9 @@ impl World {
             }
             Command::RemoveFloodDefence { defence } => self.cmd_remove_defence(*defence),
             Command::FitFloodGuards { building } => self.cmd_fit_guards(*building),
+            Command::SetWinterRoads { on } => self.cmd_set_winter_roads(*on),
+            Command::GritRoad { road, on } => self.cmd_grit_road(*road, *on),
+            Command::HoldRoads { surface } => self.cmd_hold_roads(*surface),
         }
     }
 
@@ -1575,6 +1614,7 @@ impl World {
             calendar: Default::default(),
             condition: Default::default(),
             defences: Default::default(),
+            winter: Default::default(),
             trace: Vec::new(),
             trace_enabled: false,
             rejected_motion: 0,
@@ -1761,5 +1801,11 @@ pub fn command_label(c: &Command) -> String {
         }
         Command::RemoveFloodDefence { defence } => format!("take down flood defence {defence}"),
         Command::FitFloodGuards { building } => format!("fit flood guards to {building}"),
+        Command::SetWinterRoads { on: true } => "winter roads on".into(),
+        Command::SetWinterRoads { on: false } => "winter roads off".into(),
+        Command::GritRoad { road, on: true } => format!("grit {road}"),
+        Command::GritRoad { road, on: false } => format!("stop gritting {road}"),
+        Command::HoldRoads { surface: Some(s) } => format!("hold the roads {}", s.label()),
+        Command::HoldRoads { surface: None } => "let the roads follow the weather".into(),
     }
 }
