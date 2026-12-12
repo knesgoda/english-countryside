@@ -204,11 +204,25 @@ pub fn meadow_sig(w: &SimWorld, bi: usize) -> i64 {
     let Some(b) = w.water.brooks.get(bi) else {
         return 0;
     };
-    let mut sig = reach_mm(b) / 200;
-    for (i, d) in w.defences.standing() {
-        sig = sig * 31 + i as i64 + 1;
-        if let Some(r) = d.reach(bi as u32) {
-            sig = sig * 2 + (b.depth_mm <= r.level_mm) as i64;
+    sig_fold(
+        reach_mm(b) / 200,
+        w.defences
+            .standing()
+            .map(|(i, d)| (i, d.reach(bi as u32).map(|r| b.depth_mm <= r.level_mm))),
+    )
+}
+
+/// Folds the reach step and each standing defence (its index, and whether
+/// it holds the brook where it reaches it) into one number. The fold wraps,
+/// so any number of defences is fine, and both multipliers are odd so no
+/// earlier part is ever shifted out: it only has to change when the picture
+/// does.
+fn sig_fold(reach_steps: i64, defences: impl Iterator<Item = (usize, Option<bool>)>) -> i64 {
+    let mut sig = reach_steps;
+    for (i, holds) in defences {
+        sig = sig.wrapping_mul(31).wrapping_add(i as i64 + 1);
+        if let Some(h) = holds {
+            sig = sig.wrapping_mul(3).wrapping_add(h as i64);
         }
     }
     sig
@@ -311,5 +325,24 @@ pub fn draw(w: &SimWorld, gizmos: &mut Gizmos) {
         let top = flat(mid, 3.0);
         gizmos.line(foot, top, colour);
         gizmos.sphere(Isometry3d::from_translation(top), 0.9, colour);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::sig_fold;
+
+    #[test]
+    fn many_defences_fold_without_overflow() {
+        // Twelve standing defences, every one reaching the brook: the
+        // plain fold passes i64::MAX at about the tenth.
+        let parts = (0..12).map(|i| (i, Some(i % 3 == 0)));
+        let a = sig_fold(40, parts.clone());
+        assert_eq!(a, sig_fold(40, parts.clone()));
+        // Which defences hold still tells the states apart.
+        let other = (0..12).map(|i| (i, Some(i % 3 != 0)));
+        assert_ne!(a, sig_fold(40, other));
+        // So does the water's reach.
+        assert_ne!(a, sig_fold(41, parts));
     }
 }

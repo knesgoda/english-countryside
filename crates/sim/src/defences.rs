@@ -247,28 +247,34 @@ fn line_length(points: &[PosMm]) -> i64 {
         .sum()
 }
 
-/// How many times the segment a-c crosses the line (each of the line's
-/// points counted once, with the stretch that starts there).
+/// How many times the segment a-c crosses the line. A stretch crosses
+/// when its ends lie on opposite sides of a-c's line, a point exactly on
+/// it counting with the side to its right (so a way that only grazes a
+/// corner or runs along a stretch never changes sides, and a way through a
+/// corner crosses once).
 fn crossings(a: PosMm, c: PosMm, line: &[PosMm]) -> u32 {
     let (a, c) = (flat(a), flat(c));
     let (rx, ry) = ((c.x - a.x) as i128, (c.y - a.y) as i128);
+    let left = |q: PosMm| rx * (q.y - a.y) as i128 - ry * (q.x - a.x) as i128 > 0;
     let mut n = 0;
     for s in line.windows(2) {
         let (q1, q2) = (flat(s[0]), flat(s[1]));
+        if left(q1) == left(q2) {
+            continue;
+        }
+        // Where along a-c the stretch meets its line.
         let (sx, sy) = ((q2.x - q1.x) as i128, (q2.y - q1.y) as i128);
         let (wx, wy) = ((q1.x - a.x) as i128, (q1.y - a.y) as i128);
         let mut den = rx * sy - ry * sx;
+        let mut t = wx * sy - wy * sx;
         if den == 0 {
             continue;
         }
-        let mut t = wx * sy - wy * sx;
-        let mut u = wx * ry - wy * rx;
         if den < 0 {
             den = -den;
             t = -t;
-            u = -u;
         }
-        if (0..=den).contains(&t) && (0..den).contains(&u) {
+        if (0..=den).contains(&t) {
             n += 1;
         }
     }
@@ -872,15 +878,33 @@ mod tests {
     #[test]
     fn a_way_through_a_corner_crosses_once() {
         let line = [m(10, 0), m(0, 0), m(0, 10), m(10, 10)];
-        // Straight through the corner at (0, 0) along y = 0 is along the
-        // first stretch (no crossing) and through the second's start.
-        assert_eq!(crossings(m(5, 0), m(-5, 0), &line), 1);
+        // Straight along the first stretch and past the corner at (0, 0):
+        // the line never goes below y = 0, so the way never changes sides.
+        assert_eq!(crossings(m(5, 0), m(-5, 0), &line), 0);
+        // Through the corner at (0, 0) between its arms and out beyond.
+        assert_eq!(crossings(m(5, 5), m(-5, -5), &line), 1);
+        // Grazing the corner from outside its arms: no crossing.
+        assert_eq!(crossings(m(5, -5), m(-5, 5), &line), 0);
         // Through the middle stretch.
         assert_eq!(crossings(m(5, 5), m(-5, 5), &line), 1);
         // Above and below the arms: none.
         assert_eq!(crossings(m(5, 20), m(-5, 20), &line), 0);
         // In at one arm and out at the other.
         assert_eq!(crossings(m(5, -5), m(5, 15), &line), 2);
+    }
+
+    #[test]
+    fn a_way_that_only_touches_a_corner_does_not_cross() {
+        // A diamond ring; the way from (40, 20) west to a brook along x = 0
+        // grazes its top corner (20, 20) and stays outside.
+        let diamond = [m(10, 10), m(20, 20), m(30, 10), m(20, 0), m(10, 10)];
+        assert_eq!(crossings(m(40, 20), m(0, 20), &diamond) % 2, 0);
+        // Grazing its bottom corner from below the ring: outside too.
+        assert_eq!(crossings(m(40, 0), m(0, 0), &diamond) % 2, 0);
+        // Through the side corners from outside: in and out again.
+        assert_eq!(crossings(m(40, 10), m(0, 10), &diamond), 2);
+        // From inside, out through a side corner.
+        assert_eq!(crossings(m(20, 10), m(0, 10), &diamond), 1);
     }
 
     #[test]
