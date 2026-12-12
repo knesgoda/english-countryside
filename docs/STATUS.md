@@ -14,7 +14,7 @@ Branch `water/winter`. Design, sources, results and limits: `docs/sections/sys13
    real spending (£19.35 a km in 2026 money) and paid by the parish in Management.
 4. Report 12 of 12 (`ec_headless winter`): three winters with and without gritting; who pays; a
    snow day that shuts the lanes while the gritted streets stay open; braking on each surface.
-   9 new tests. Every earlier report unchanged except one new era entry.
+   10 new tests. Every earlier report unchanged except one new era entry.
 
 ## Section 29: flood defences (SYS-13 part 4; T-09 part 6): merged
 

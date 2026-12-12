@@ -6,7 +6,7 @@ rainfall and the weather affect water, travel and field conditions; disabled har
 Status: in review. Evidence: `evidence/sys13_winter/winter_report.md` (12 of 12) and
 `evidence/sys13_winter_icy_morning.png` (a frosty winter morning at six: the lanes and footpaths
 icy, pale blue; the gritted streets wet, with the gritting route's amber line). Tests:
-`crates/sim/tests/winter.rs` (9) and one unit test in `crates/game/src/winter_view.rs`. Run it:
+`crates/sim/tests/winter.rs` (10) and one unit test in `crates/game/src/winter_view.rs`. Run it:
 `cargo run --release -p ec_headless -- winter`.
 
 ## Design
