@@ -453,12 +453,14 @@ impl World {
             return false;
         }
         if !by_car {
-            // Only if a bus or train still goes home today afterwards.
+            // Only if a bus or train still gets them home today afterwards
+            // (from the towns a trip's start is when they are ready to go,
+            // so its arrival says which service it is).
             let home = self.households[h.index()].home;
             let after = self.tick + TOWNS_SHOP_TIME;
             if self
                 .transit_trip(here, home, after)
-                .is_none_or(|x| x.0 / TICKS_PER_DAY != self.tick / TICKS_PER_DAY)
+                .is_none_or(|x| x.1 / TICKS_PER_DAY != self.tick / TICKS_PER_DAY)
             {
                 return false;
             }

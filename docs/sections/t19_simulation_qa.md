@@ -9,7 +9,7 @@ actionable reason." O-11 asks for the recovery window to be measured.
 Status: in review. Evidence: `evidence/t19/t19_report.md` (26 of 26) and
 `evidence/t19/burst_main.png` (day 52 at noon, the link road shut by the burst main drawn red; the
 delivery panel says why Village shop 1's crate waits at the county road). Tests:
-`crates/sim/tests/t19.rs` (6). Run it: `cargo run --release -p ec_headless -- t19` (about 4 s);
+`crates/sim/tests/t19.rs` (6) and `crates/sim/src/t19.rs` (1, from the review). Run it: `cargo run --release -p ec_headless -- t19` (about 4 s);
 it also writes `t19_burst_main.ecsave` (day 52 12:00, the road shut) for the game.
 
 ## What runs
@@ -76,7 +76,8 @@ Each fix has a test in `crates/sim/tests/t19.rs` that fails without it.
 2. **Commuters by bus or train could not buy food on a working day** (regional.rs `towns_shop`).
    Only drivers stopped at a supermarket in the towns on the way home; bus and train commuters home
    after the village shop shut had no way to buy food. They now stop too, when a bus or train still
-   goes home that day afterwards. Year-1 hunger in the hamlet fell from 150-270 person-days a year
+   gets them home that day afterwards (from the review: the check first looked at when they were
+   ready to leave, not when the service got them home, so shopping could cost the last bus). Year-1 hunger in the hamlet fell from 150-270 person-days a year
    to under 10 after the first year.
 3. **A relative came after a lone parent had to leave for work** (daily.rs drop-off). The
    grandfather who takes a girl to school came at 08:15; her mother, the village's only carter,

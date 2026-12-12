@@ -1459,3 +1459,58 @@ pub fn markdown(rep: &T19Report, build: &str, wall: &str) -> String {
     ));
     md
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::bus::TOWN_CATCH;
+    use crate::regional::TOWNS_SHOP_TIME;
+
+    /// Codex review of PR #39: a commuter by bus ready to leave the towns
+    /// in time for the last bus home must not stop to shop if that makes
+    /// them miss it and wait in the towns overnight.
+    #[test]
+    fn no_shopping_in_the_towns_that_misses_the_last_bus_home() {
+        let mut w = hamlet(brookside::BROOKSIDE_SEED).w;
+        let day = 30;
+        let last = w
+            .bus_departures(at(day, 0, 0))
+            .into_iter()
+            .filter(|t| *t < at(day + 1, 0, 0))
+            .max()
+            .expect("a bus today");
+        // Ready to go home with just time to catch the last bus, not to
+        // shop first.
+        let ready = last - TOWN_CATCH - 10 * MIN;
+        assert!(ready + TOWNS_SHOP_TIME + TOWN_CATCH > last);
+        w.run_until(ready);
+        let towns = w.region_place().expect("the towns");
+        let rid = w
+            .residents
+            .iter()
+            .find(|r| {
+                r.state != ResState::Gone
+                    && r.job.is_some_and(|j| w.is_regional_job(j))
+                    && w.rides_bus(r.id)
+            })
+            .map(|r| r.id)
+            .expect("a bus commuter");
+        let h = w.resident(rid).household;
+        w.households[h.index()].shop_list = 3;
+        let home = w.households[h.index()].home;
+        let now = w.transit_trip(towns, home, ready).expect("a bus home now");
+        assert_eq!(now.1 / TICKS_PER_DAY, ready / TICKS_PER_DAY, "home today");
+        let pantry = w.households[h.index()].pantry_units;
+        assert!(
+            !w.towns_shop(rid, towns),
+            "stopped to shop and missed the last bus"
+        );
+        assert_eq!(w.households[h.index()].pantry_units, pantry);
+        // An hour earlier, with buses still to come, they shop.
+        let mut w2 = hamlet(brookside::BROOKSIDE_SEED).w;
+        w2.run_until(ready - HOUR);
+        w2.households[h.index()].shop_list = 3;
+        w2.households[h.index()].cash_p += 10_000;
+        assert!(w2.towns_shop(rid, towns));
+    }
+}
