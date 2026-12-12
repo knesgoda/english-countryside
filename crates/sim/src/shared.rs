@@ -272,12 +272,21 @@ impl World {
     /// A child with no place: on the list of the nearest shared school
     /// they can reach (`near`), or on none. Returns their place in its
     /// line (1 = next), for the note.
-    pub(crate) fn wait_for_place(&mut self, child: ResidentId, near: Option<PlaceId>) -> Option<usize> {
+    pub(crate) fn wait_for_place(
+        &mut self,
+        child: ResidentId,
+        near: Option<PlaceId>,
+    ) -> Option<usize> {
         self.shared
             .waiting
             .retain(|(p, (_, r))| *r != child || Some(*p) == near);
         let s = near.filter(|s| self.shared_school(*s))?;
-        if !self.shared.waiting.iter().any(|(p, (_, r))| *p == s && *r == child) {
+        if !self
+            .shared
+            .waiting
+            .iter()
+            .any(|(p, (_, r))| *p == s && *r == child)
+        {
             let e = (s, (self.tick, child));
             let i = self.shared.waiting.partition_point(|x| *x < e);
             self.shared.waiting.insert(i, e);
@@ -404,7 +413,9 @@ impl World {
             .iter()
             .any(|x| x.school == school && x.outcome == Outcome::Waiting)
         {
-            return Err(format!("an expansion of {name} is already waiting for an answer"));
+            return Err(format!(
+                "an expansion of {name} is already waiting for an answer"
+            ));
         }
         let host = self.council_of_place(school);
         let partner = match (partner, partner_seats) {
@@ -528,16 +539,15 @@ impl World {
         x.votes.push((p, (true, self.tick)));
         let note = self.expansion_build(&mut x);
         self.shared.expansions[n as usize] = x;
-        Ok(format!("{who} agrees: {}{note}", self.expansion_what(n as usize)))
+        Ok(format!(
+            "{who} agrees: {}{note}",
+            self.expansion_what(n as usize)
+        ))
     }
 
     fn expansion_what(&self, i: usize) -> String {
         let x = &self.shared.expansions[i];
-        format!(
-            "{} more places at {}",
-            x.seats,
-            self.place(x.school).name
-        )
+        format!("{} more places at {}", x.seats, self.place(x.school).name)
     }
 
     /// Pay for and open an agreed expansion; returns the message's note.
@@ -714,11 +724,21 @@ impl World {
         let mut v = Vec::new();
         for a in &self.shared.agreements {
             if a.host == a.partner || a.seats > self.school_capacity(a.school) {
-                v.push(format!("agreement at {} is not between two councils or keeps too many places", a.school));
+                v.push(format!(
+                    "agreement at {} is not between two councils or keeps too many places",
+                    a.school
+                ));
             }
         }
         for s in self.shared.agreements.iter().map(|a| a.school) {
-            if self.side_seats(s, None) + self.shared.agreements.iter().filter(|a| a.school == s).map(|a| a.seats).sum::<u32>()
+            if self.side_seats(s, None)
+                + self
+                    .shared
+                    .agreements
+                    .iter()
+                    .filter(|a| a.school == s)
+                    .map(|a| a.seats)
+                    .sum::<u32>()
                 != self.school_capacity(s)
             {
                 v.push(format!("{s} keeps more places than it has"));

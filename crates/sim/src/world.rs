@@ -1962,6 +1962,8 @@ pub fn command_label(c: &Command) -> String {
             expansion,
             approve: true,
         } => format!("agree expansion {expansion}"),
-        Command::DecideSchoolExpansion { expansion, .. } => format!("decline expansion {expansion}"),
+        Command::DecideSchoolExpansion { expansion, .. } => {
+            format!("decline expansion {expansion}")
+        }
     }
 }

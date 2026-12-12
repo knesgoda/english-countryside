@@ -82,6 +82,7 @@ fn main() -> ExitCode {
         Some("defences") => defences_cmd(&out),
         Some("winter") => winter_cmd(&out),
         Some("villages") => villages_cmd(&out),
+        Some("shared") => shared_cmd(&out),
         Some("t22") => t22_cmd(&out),
         Some("t11") => t11_cmd(&out),
         Some("t28") => t28_cmd(&out),
@@ -108,7 +109,7 @@ fn main() -> ExitCode {
             ladder_cmd(&out, &sizes)
         }
         _ => {
-            eprintln!("usage: ec-headless acceptance | t04 | t05 | t07 | t11 | t22 | t28 | gp | t30 | t31 | t31g2 | t31g2b | t31g2c | t31g2d | t09 | t09b | t09c | t09d | t09e | works | regional | funerals | eras | condition | defences | winter | villages | life [--years N] | bench [--days N] | ladder [--sizes A,B] [--out DIR]");
+            eprintln!("usage: ec-headless acceptance | t04 | t05 | t07 | t11 | t22 | t28 | gp | t30 | t31 | t31g2 | t31g2b | t31g2c | t31g2d | t09 | t09b | t09c | t09d | t09e | works | regional | funerals | eras | condition | defences | winter | villages | shared | life [--years N] | bench [--days N] | ladder [--sizes A,B] [--out DIR]");
             ExitCode::from(2)
         }
     }
@@ -660,6 +661,25 @@ fn villages_cmd(out: &Path) -> ExitCode {
     let p = out.join("villages_three.ecsave");
     fs::write(&p, &rep.save).expect("write Section 31 save");
     println!("Wrote {}", p.display());
+    for c in &rep.checks {
+        println!("{} {}", if c.pass { "PASS" } else { "FAIL" }, c.name);
+    }
+    if rep.checks.iter().all(|c| c.pass) {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
+}
+
+fn shared_cmd(out: &Path) -> ExitCode {
+    use ec_sim::shared_report as sr;
+    let t0 = Instant::now();
+    let rep = sr::run();
+    let wall = format!("{:.2?}", t0.elapsed());
+    let md = sr::markdown(&rep, &build_id(), &wall);
+    let path = out.join("shared_report.md");
+    fs::write(&path, &md).expect("write Section 32 report");
+    println!("Wrote {}", path.display());
     for c in &rep.checks {
         println!("{} {}", if c.pass { "PASS" } else { "FAIL" }, c.name);
     }
