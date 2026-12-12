@@ -1,8 +1,11 @@
 # Status
 
-## Section 33: a shared fire station after a road closure (SYS-11 shared services; T-08 part 2): in review
+## Section 33: a shared fire station after a road closure (SYS-11 shared services; T-08 part 2): merged
 
-Design, sources, results and limits: `docs/sections/sys11_fire.md`.
+Merged as PR #36 (14d7087) after 3 Codex findings fixed (a fire drawn before fires were turned off no
+longer starts; a firefighter waiting at the station for the engine is held there; crew pay a council
+could not afford is paid on a later Friday). Design, sources, results and limits:
+`docs/sections/sys11_fire.md`.
 
 1. Homes can catch fire (`SetFires`), at England's rate of dwelling fires spread over the village's
    28-day year; how far a fire goes depends on when the first engine arrives (the published shares

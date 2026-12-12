@@ -8,7 +8,7 @@ crewed on call, its cover shared with another council, and what a road closure d
 the shared school. The ambulance half (an ambulance station and medical emergencies at home) is
 Section 34.
 
-Status: in review. Evidence: `evidence/sys11_fire/fire_report.md` (10 of 10),
+Status: merged as PR #36 (14d7087). Evidence: `evidence/sys11_fire/fire_report.md` (10 of 10),
 `evidence/sys11_fire/burning_home.png` (a Netherby cottage on fire, the panel saying Brookside's
 engine is on its way) and `evidence/sys11_fire/station_panel.png` (the station: its engine, the
 eight on call, its calls and pay, and Netherby's share). Tests: `crates/sim/tests/fire.rs` (10) and
