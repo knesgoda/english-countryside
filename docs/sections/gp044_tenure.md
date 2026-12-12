@@ -6,7 +6,7 @@ second half of G1 decision 5 (the regional economy): households bring their own 
 so they can now be priced out of a home as well as into one. Until this section every home was let
 by the parish at one game rent, whoever built it.
 
-Status: in review; 2 Codex findings fixed (newcomers who rent keep the money from a home sold
+Status: merged as PR #42 (fc08e11) after 2 Codex findings fixed (newcomers who rent keep the money from a home sold
 elsewhere; villagers who sell up to move count the sale). Evidence: `evidence/gp044_tenure/tenure_report.md` (19 of 19). Tests:
 `crates/sim/tests/tenure.rs` (13; ten rules each checked to fail its test when taken out). Run it:
 `cargo run --release -p ec_headless -- tenure`.

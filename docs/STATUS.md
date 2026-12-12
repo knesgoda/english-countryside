@@ -1,8 +1,10 @@
 # Status
 
-## Section 39: who owns the homes (GP-044 part 1; SYS-08, SYS-09, SYS-16): in review
+## Section 39: who owns the homes (GP-044 part 1; SYS-08, SYS-09, SYS-16): merged
 
-Design, sources, results and limits: `docs/sections/gp044_tenure.md`.
+Merged as PR #42 (fc08e11) after 2 Codex findings fixed (newcomers who rent keep the money from a
+home sold elsewhere; villagers who sell up to move count the sale). Design, sources, results and
+limits: `docs/sections/gp044_tenure.md`.
 
 1. `SetTenure { on }` (tag `tenure`; on in a new game, off in older worlds, needs the regional
    economy). Homes standing when it is switched on become council homes, so a village carries on as
