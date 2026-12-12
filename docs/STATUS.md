@@ -1,8 +1,10 @@
 # Status
 
-## Section 30: ice and snow on the roads (SYS-13 part 5; T-09 part 7): in review
+## Section 30: ice and snow on the roads (SYS-13 part 5; T-09 part 7): merged
 
-Branch `water/winter`. Design, sources, results and limits: `docs/sections/sys13_winter.md`.
+Merged as PR #33 (b2641a6) after 1 Codex finding fixed (a road built or split in deep snow now
+closes at once, not at the next weather step). Design, sources, results and limits:
+`docs/sections/sys13_winter.md`.
 
 1. Winter roads (`SetWinterRoads`): the roads and pavements are dry, wet, icy, slushy, snowy or deep
    in snow with the weather, worked out every half hour. A road is colder than the air on a clear

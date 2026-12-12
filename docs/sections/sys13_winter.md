@@ -3,7 +3,7 @@
 Source: SYS-13 (Core + Next): weather drives "weather-dependent trips ... snow effects". T-09 (G2):
 rainfall and the weather affect water, travel and field conditions; disabled harm respected.
 
-Status: in review. Evidence: `evidence/sys13_winter/winter_report.md` (12 of 12) and
+Status: merged as PR #33 (b2641a6) after 1 review finding fixed. Evidence: `evidence/sys13_winter/winter_report.md` (12 of 12) and
 `evidence/sys13_winter_icy_morning.png` (a frosty winter morning at six: the lanes and footpaths
 icy, pale blue; the gritted streets wet, with the gritting route's amber line). Tests:
 `crates/sim/tests/winter.rs` (10) and one unit test in `crates/game/src/winter_view.rs`. Run it:
