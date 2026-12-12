@@ -269,7 +269,7 @@ pub fn run() -> VillagesReport {
         "Founding a village keeps the first one whole",
         kept_whole && near.is_err() && w.region_violations().is_empty(),
         format!(
-            "Netherby founded 400 m north of Brookside's main street with its own parish council ({}); the village already there became Brookside ({}), keeping all {before_b} buildings, {before_r} roads, its households and its council's {}. A third village 85 m from Netherby's centre was refused: {}",
+            "Netherby founded 400 m north of Brookside's main street with its own parish council ({}); the village already there became Brookside ({}), keeping all {before_b} buildings, {before_r} roads, its households and its council's {}. A third village 78 m from Netherby's centre was refused: {}",
             w.region.villages[1].id,
             w.region.villages[0].id,
             money(parish_before),

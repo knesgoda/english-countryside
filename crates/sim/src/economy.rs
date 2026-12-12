@@ -1422,7 +1422,13 @@ impl World {
             return vec![];
         }
         let p = &self.finance.parish;
-        let mut out = vec![format!("Parish account: {}", self.pounds_of_day(p.cash_p))];
+        // Once there are villages, the first one's council by name.
+        let who = if self.region.villages.is_empty() {
+            "Parish account".to_string()
+        } else {
+            format!("{} account", self.council_name(crate::region::FIRST))
+        };
+        let mut out = vec![format!("{who}: {}", self.pounds_of_day(p.cash_p))];
         let w = if self.finance.paydays > 0 {
             &p.last_week
         } else {

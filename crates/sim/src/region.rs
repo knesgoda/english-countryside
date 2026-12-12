@@ -437,6 +437,20 @@ impl World {
         }
     }
 
+    /// "In Netherby, looked after by Netherby Parish Council", for a
+    /// building's panel once there is more than one village.
+    pub fn building_village_line(&self, b: BuildingId) -> Option<String> {
+        if self.region.villages.is_empty() {
+            return None;
+        }
+        let v = self.village_of_building(b);
+        Some(format!(
+            "In {}, looked after by {}",
+            self.village_name(v),
+            self.council_name(v)
+        ))
+    }
+
     // ------------------------------------------------------------ panels
 
     /// The villages, each with its people, homes and council, for the
@@ -466,7 +480,7 @@ impl World {
                 "{}: {people} people in {homes} homes; {} ({})",
                 vil.name,
                 self.council_name(vil.id),
-                self.money_of_day(self.balance(acc))
+                self.pounds_of_day(self.balance(acc))
             ));
         }
         // Each council's last week, when there is more than one.
@@ -478,14 +492,14 @@ impl World {
             v.push(format!(
                 "{} last week: in {} (rent {}, council tax {}, rates {}, grants {}); out {} (wages {}, road upkeep {})",
                 c.name,
-                self.money_of_day(w.rent_p + w.council_tax_p + w.rates_p + w.grant_p),
-                self.money_of_day(w.rent_p),
-                self.money_of_day(w.council_tax_p),
-                self.money_of_day(w.rates_p),
-                self.money_of_day(w.grant_p),
-                self.money_of_day(w.school_wages_p + w.upkeep_p),
-                self.money_of_day(w.school_wages_p),
-                self.money_of_day(w.upkeep_p)
+                self.pounds_of_day(w.rent_p + w.council_tax_p + w.rates_p + w.grant_p),
+                self.pounds_of_day(w.rent_p),
+                self.pounds_of_day(w.council_tax_p),
+                self.pounds_of_day(w.rates_p),
+                self.pounds_of_day(w.grant_p),
+                self.pounds_of_day(w.school_wages_p + w.upkeep_p),
+                self.pounds_of_day(w.school_wages_p),
+                self.pounds_of_day(w.upkeep_p)
             ));
         }
         v

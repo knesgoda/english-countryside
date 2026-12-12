@@ -1,5 +1,22 @@
 # Status
 
+## Section 31: a second village with its own council (SYS-01 two settlements; G2): in review
+
+On branch `region/villages`. Design, results and limits: `docs/sections/sys01_villages.md`.
+
+1. Found a new village anywhere on the map (`FoundVillage`, F7 in the game), with its own parish
+   council or looked after by the first village's. The village already there keeps everything it
+   had and can be named (`RenameVillage`).
+2. New buildings and roads belong to the village whose centre is nearest when they are built, and
+   stay with it even if a nearer village is founded later.
+3. Each council collects rent, council tax and business rates from its own village, gets the grants
+   for its school and surgery, pays its staff, road upkeep and public works there, and is paid the
+   builders' levy. A new council in Management gets the county start-up grant.
+4. The boundary stops nobody: one road network, shops, school and bus for everyone.
+5. Report 10 of 10 (`ec_headless villages`): Netherby and Upcote built beside Brookside, who pays
+   for what, newcomers paying the right council, books reconciling, save and load. With one village
+   nothing changes (every earlier report unchanged against main). 6 new tests.
+
 ## Section 30: ice and snow on the roads (SYS-13 part 5; T-09 part 7): merged
 
 Merged as PR #33 (b2641a6) after 1 Codex finding fixed (a road built or split in deep snow now
