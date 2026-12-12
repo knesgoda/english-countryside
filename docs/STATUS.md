@@ -1,7 +1,9 @@
 # Status
 
-## Section 40: the way in from outside (T-25 part 1; SYS-09, SYS-10): in review
+## Section 40: the way in from outside (T-25 part 1; SYS-09, SYS-10): merged
 
+Merged as PR #43 (75884f6) after 2 Codex findings fixed (a villager waiting to move away who is
+out when the road opens still goes; a bus on its way in when it shuts turns back to the towns).
 Design, sources, results and limits: `docs/sections/t25_gateway.md`.
 
 1. `SetGateways { on }` (tag `gateways`; on in a new game, off in older worlds). The county road
