@@ -498,6 +498,9 @@ impl World {
             "household brought provisions",
             None,
         );
+        if self.regional.on {
+            self.moving_in_shop(hid);
+        }
         // Their own dawn planning from tomorrow on.
         let day = self.tick / ec_sim_core::TICKS_PER_DAY + 1;
         let t = crate::daily::plan_slot(hid, day + 1);

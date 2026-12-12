@@ -7,7 +7,7 @@ Source: the G1 decisions (Kevin, 11 December 2026: "follow all your recs"):
 - 7: "Arrivals get a spread of savings, some with a car already, when the regional economy lands."
 - 9: "Villagers looking for work stay a visible pressure; revisited with regional jobs."
 
-Status: in review. Evidence: `evidence/sys09_regional_economy/regional_report.md` (15 of 15), the
+Status: merged as PR #27 (6c05646). Evidence: `evidence/sys09_regional_economy/regional_report.md` (15 of 15), the
 save `evidence/sys09_regional_economy/regional_evening.ecsave` (day 5, 17:21, commuters coming
 home) and `evidence/sys09_regional_economy_panel.png`. Tests: `crates/sim/tests/regional.rs` (9).
 Run it: `cargo run --release -p ec_headless -- regional`.

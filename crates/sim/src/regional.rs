@@ -98,11 +98,6 @@ pub struct RegionalBook {
     pub jobs_brought: u32,
     pub jobs_lost_minding: u32,
     pub jobs_lost_no_way: u32,
-    /// Stops at a supermarket in the towns on the way home, units bought
-    /// and what they cost.
-    pub towns_shops: u32,
-    pub towns_units: i64,
-    pub towns_p: i64,
 }
 persist_struct!(RegionalBook {
     households,
@@ -114,10 +109,30 @@ persist_struct!(RegionalBook {
     looked_days,
     jobs_brought,
     jobs_lost_minding,
-    jobs_lost_no_way,
-    towns_shops,
-    towns_units,
-    towns_p
+    jobs_lost_no_way
+});
+
+/// Food bought in the towns (Section 25b). Saved after the rest of the
+/// regional chunk and optional on load, so saves from part 1 still load.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct TownsShopping {
+    /// Stops at a supermarket in the towns on the way home from work, the
+    /// units bought and what they cost.
+    pub stops: u32,
+    pub units: i64,
+    pub spent_p: i64,
+    /// The first shop households did on the way when moving in.
+    pub moving_shops: u32,
+    pub moving_units: i64,
+    pub moving_p: i64,
+}
+persist_struct!(TownsShopping {
+    stops,
+    units,
+    spent_p,
+    moving_shops,
+    moving_units,
+    moving_p
 });
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -136,26 +151,57 @@ pub struct Regional {
     /// Newcomers who moved with a job in the towns, to start the day after
     /// they move in, in ID order.
     pub bringing: Vec<ResidentId>,
+    /// Not in the `Regional` record itself: saved after it (see
+    /// `save_chunk`).
+    pub shopping: TownsShopping,
 }
-persist_struct!(Regional {
-    on,
-    lived,
-    empty,
-    book,
-    note,
-    moving,
-    bringing
-});
+
+/// Field by field as part 1 saved it; `shopping` follows in the chunk.
+impl ec_sim_core::codec::Persist for Regional {
+    fn save(&self, e: &mut Enc) {
+        e.tag("Regional");
+        e.put(&self.on);
+        e.put(&self.lived);
+        e.put(&self.empty);
+        e.put(&self.book);
+        e.put(&self.note);
+        e.put(&self.moving);
+        e.put(&self.bringing);
+        e.nl();
+    }
+    fn load(d: &mut Dec) -> Result<Self, DecodeError> {
+        d.expect("Regional")?;
+        Ok(Regional {
+            on: d.get()?,
+            lived: d.get()?,
+            empty: d.get()?,
+            book: d.get()?,
+            note: d.get()?,
+            moving: d.get()?,
+            bringing: d.get()?,
+            shopping: TownsShopping::default(),
+        })
+    }
+}
 
 pub(crate) fn save_chunk(w: &World) -> String {
     let mut e = Enc::new();
     e.put(&w.regional);
     e.nl();
+    if w.regional.shopping != TownsShopping::default() {
+        e.put(&w.regional.shopping);
+        e.nl();
+    }
     e.finish()
 }
 
 pub(crate) fn load_chunk(s: &str) -> Result<Regional, DecodeError> {
-    Dec::new(s).get()
+    let mut d = Dec::new(s);
+    let mut r: Regional = d.get()?;
+    if !d.at_end() {
+        r.shopping = d.get()?;
+    }
+    Ok(r)
 }
 
 pub(crate) fn wanted(w: &World) -> bool {
@@ -419,6 +465,23 @@ impl World {
             }
             return false;
         }
+        let price = self.buy_in_towns(h, qty);
+        let b = &mut self.regional.shopping;
+        b.stops += 1;
+        b.units += qty;
+        b.spent_p += price;
+        let note = format!(
+            "shopping at a supermarket in the towns on the way home ({qty} for {})",
+            crate::works::pounds(price)
+        );
+        self.log(format!("{rid} {note}"));
+        self.residents[rid.index()].last_note = note;
+        true
+    }
+
+    /// `qty` units of food bought at a supermarket in the towns, into the
+    /// household's pantry, paid from its cash through the ledger. The price.
+    fn buy_in_towns(&mut self, h: HouseholdId, qty: i64) -> i64 {
         let price = qty * TOWNS_PRICE_P;
         let hh = &mut self.households[h.index()];
         hh.cash_p -= price;
@@ -443,17 +506,25 @@ impl World {
         if self.finance.enabled {
             self.budget_mut(h).week.food_p += price;
         }
-        let b = &mut self.regional.book;
-        b.towns_shops += 1;
-        b.towns_units += qty;
-        b.towns_p += price;
-        let note = format!(
-            "shopping at a supermarket in the towns on the way home ({qty} for {})",
-            crate::works::pounds(price)
-        );
-        self.log(format!("{rid} {note}"));
-        self.residents[rid.index()].last_note = note;
-        true
+        price
+    }
+
+    /// A household moving in did a first shop on the way from the towns:
+    /// the three days' food a household keeps in (`daily`'s shopping
+    /// list), less the day's provisions it brings anyway, as far as its
+    /// savings go.
+    pub(crate) fn moving_in_shop(&mut self, h: HouseholdId) {
+        let hh = &self.households[h.index()];
+        let want = 3 * hh.members.len() as i64 - hh.pantry_units;
+        let qty = want.min(hh.cash_p / TOWNS_PRICE_P);
+        if qty <= 0 {
+            return;
+        }
+        let price = self.buy_in_towns(h, qty);
+        let b = &mut self.regional.shopping;
+        b.moving_shops += 1;
+        b.moving_units += qty;
+        b.moving_p += price;
     }
 
     /// Lines for the village panel.
@@ -482,12 +553,21 @@ impl World {
         if let Some(n) = &self.regional.note {
             out.push(n.clone());
         }
-        if b.towns_shops > 0 {
+        let t = &self.regional.shopping;
+        if t.moving_shops > 0 {
+            out.push(format!(
+                "First shop on the way in: {} household(s), {} units, {}",
+                t.moving_shops,
+                t.moving_units,
+                crate::works::pounds(t.moving_p)
+            ));
+        }
+        if t.stops > 0 {
             out.push(format!(
                 "Shopping in the towns on the way home from work: {} stop(s), {} units, {}",
-                b.towns_shops,
-                b.towns_units,
-                crate::works::pounds(b.towns_p)
+                t.stops,
+                t.units,
+                crate::works::pounds(t.spent_p)
             ));
         }
         let (mut applying, mut no_way, mut minding, mut moving) = (0, 0, 0, 0);

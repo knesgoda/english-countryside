@@ -624,14 +624,33 @@ pub fn run() -> RegionalReport {
             _ => (u, p + e.amount),
         });
     let person_days: usize = watch.hashes.len() * w.population().max(1);
+    let t = &w.regional.shopping;
+    // Households that arrived with the price of at least one unit.
+    let could = w
+        .ledger
+        .iter()
+        .filter(|e| e.reason == "household arrived with savings")
+        .filter(|e| e.amount >= crate::regional::TOWNS_PRICE_P)
+        .count() as u32;
+    rep.checks.push(check(
+        "Households moving in do a first shop on the way from the towns, as far as their savings go",
+        t.moving_shops > 0 && t.moving_shops == could,
+        format!(
+            "{} of {} households bought {} units on the way in for {} (three days' food, less the day's provisions they bring); the rest arrived with no savings",
+            t.moving_shops,
+            b.households,
+            t.moving_units,
+            pounds(t.moving_p)
+        ),
+    ));
     rep.checks.push(check(
         "Drivers coming home from the towns buy the household's food there when the village shop could not",
-        b.towns_shops > 0 && units == b.towns_units && spent == b.towns_p,
+        t.stops > 0 && units == t.units + t.moving_units && spent == t.spent_p + t.moving_p,
         format!(
-            "{} stops at a supermarket in the towns on the way home, {} units for {} (ledger {} units, {}); the village shop sold {} units; {} person-days of going hungry in the year (of about {})",
-            b.towns_shops,
-            b.towns_units,
-            pounds(b.towns_p),
+            "{} stops at a supermarket in the towns on the way home, {} units for {} (ledger, with the first shops: {} units, {}); the village shop sold {} units; {} person-days of going hungry (of about {})",
+            t.stops,
+            t.units,
+            pounds(t.spent_p),
             units,
             pounds(spent),
             w.shops.iter().map(|s| s.sales_units).sum::<u64>(),
