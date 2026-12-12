@@ -16,6 +16,7 @@ use crate::folk_ui;
 use crate::sheep_view;
 use crate::sky;
 use crate::water_view;
+use crate::winter_view;
 use crate::{cursor_ground, to_bevy, MainCamera, SPEEDS, SPEED_NAMES};
 use bevy::input::mouse::AccumulatedMouseScroll;
 use bevy::prelude::*;
@@ -919,6 +920,20 @@ fn input(
         });
         let m = r.unwrap_or_else(|e| e);
         v.msg(m);
+    }
+    if keys.just_pressed(KeyCode::F6) {
+        // The road under the cursor on or off the parish gritting route.
+        match v.cursor.and_then(|c| nearest_road(&v.w, c)) {
+            Some(road) => {
+                let on = !v.w.on_grit_route(road);
+                let r = v.w.submit(Command::GritRoad { road, on });
+                let m = r.unwrap_or_else(|e| format!("Cannot grit it: {e}"));
+                v.msg(m);
+            }
+            None => {
+                v.msg("Point at a road, then F6 puts it on the gritting route (or takes it off)")
+            }
+        }
     }
     if keys.just_pressed(KeyCode::F5) {
         let path = v.out_dir.join("village.ecsave");
@@ -2288,6 +2303,11 @@ fn draw(v: Res<Village>, mut gizmos: Gizmos) {
             EdgeLook::Closed => Color::srgb(0.95, 0.1, 0.1),
             EdgeLook::Removed => continue,
         };
+        let c = if e.look == EdgeLook::Closed {
+            c
+        } else {
+            winter_view::tint(&v.w, e.id, c)
+        };
         let (a, b) = (to_bevy(e.a) + Vec3::Y * 0.15, to_bevy(e.b) + Vec3::Y * 0.15);
         gizmos.line(a, b, c);
         // Kerb lines: a street's carriageway is two lanes wide (people
@@ -2314,6 +2334,7 @@ fn draw(v: Res<Village>, mut gizmos: Gizmos) {
     }
     draw_junctions(&v, &mut gizmos);
     water_view::draw(&v.w, &mut gizmos);
+    winter_view::draw(&v.w, &mut gizmos);
     field_view::draw(&v.w, &mut gizmos);
     // Carts, and crates on their way (placeholder boxes).
     let f = frame(&v.w, v.acc as f32);
@@ -3004,6 +3025,7 @@ fn village_text(w: &SimWorld) -> String {
         .into_iter()
         .chain(w.water_lines())
         .chain(w.defence_lines())
+        .chain(w.winter_lines())
         .chain(w.damage_lines().into_iter().map(|l| format!("Flood: {l}")))
         .chain(w.farm_lines())
         .chain(w.transport_lines())
@@ -3296,6 +3318,15 @@ fn ui(
         let pv = match &v.preview {
             Some(Ok(m)) => format!("\nOK: {m}"),
             Some(Err(e)) => format!("\nCannot build: {e}"),
+            // Pointing at a road with no tool: its surface and gritting.
+            None if v.tool == Tool::None => v
+                .cursor
+                .and_then(|c| nearest_road(w, c))
+                .and_then(|r| {
+                    w.road_winter_line(r)
+                        .map(|l| format!("\n{}: {l}", w.roads[r.index()].name))
+                })
+                .unwrap_or_default(),
             None => String::new(),
         };
         let season = if w.life.enabled {
@@ -3352,6 +3383,6 @@ fn ui(
         t.0 = s;
     }
     if let Ok(mut t) = help.single_mut() {
-        t.0 = "BUILD A VILLAGE\nR road tool (again: street,\n  footpath, service lane)\nC curved road on/off\nV bridge on/off\nB building tool (again: next type)\nX turn building   Esc/right-click stop\nBackspace bulldozer (remove a road)\nH field: click its corners near a\n  farmyard, Enter to finish\nField: G grass/arable, K buy ewes,\n  M move the flock there\nJ flood wall (again: bank): click\n  its line, Enter; [ ] lower/raise\nU flood guards on the building\nN newcomers welcome / closed\nClick (no tool) inspect a building,\n  person, handcart or junction\nP people in a building / family\nF follow the person or handcart\nI the delivery for a shop or yard\nJunction: Tab arm, G sign,\n  Z crossing, T automatic,\n  L lights, K plan, M turn,\n  Y ban/allow turn\nO sky preview (look only)\nShift+O hold the weather / let go\nSpace pause   1-4 speed\nWASD pan  Q/E rotate  wheel zoom\nF5 save   F9 load\n\nHow it works: the white ball in the\neast is the road to the region. New\nhouseholds arrive there on their\nown, on foot or in their own cars,\nfor an empty home they can reach.\nFront doors need a street within\n25 m. A shop's goods-in (orange)\nneeds a cart way behind it. A\nparish church holds the funerals;\nclick it to see its churchyard.".into();
+        t.0 = "BUILD A VILLAGE\nR road tool (again: street,\n  footpath, service lane)\nC curved road on/off\nV bridge on/off\nB building tool (again: next type)\nX turn building   Esc/right-click stop\nBackspace bulldozer (remove a road)\nH field: click its corners near a\n  farmyard, Enter to finish\nField: G grass/arable, K buy ewes,\n  M move the flock there\nJ flood wall (again: bank): click\n  its line, Enter; [ ] lower/raise\nU flood guards on the building\nN newcomers welcome / closed\nClick (no tool) inspect a building,\n  person, handcart or junction\nP people in a building / family\nF follow the person or handcart\nI the delivery for a shop or yard\nJunction: Tab arm, G sign,\n  Z crossing, T automatic,\n  L lights, K plan, M turn,\n  Y ban/allow turn\nO sky preview (look only)\nShift+O hold the weather / let go\nF6 grit the road you point at\n  (again: take it off the route)\nSpace pause   1-4 speed\nWASD pan  Q/E rotate  wheel zoom\nF5 save   F9 load\n\nHow it works: the white ball in the\neast is the road to the region. New\nhouseholds arrive there on their\nown, on foot or in their own cars,\nfor an empty home they can reach.\nFront doors need a street within\n25 m. A shop's goods-in (orange)\nneeds a cart way behind it. A\nparish church holds the funerals;\nclick it to see its churchyard.".into();
     }
 }

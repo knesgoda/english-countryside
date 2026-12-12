@@ -21,6 +21,7 @@ mod folk_ui;
 mod sheep_view;
 mod sky;
 mod water_view;
+mod winter_view;
 
 use bevy::input::mouse::AccumulatedMouseScroll;
 use bevy::prelude::*;

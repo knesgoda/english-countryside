@@ -1022,7 +1022,9 @@ impl World {
             if w.hold.is_some() { " (held)" } else { "" }
         )];
         if w.gritted.is_empty() {
-            v.push("No gritting route (inspect a road and press F6 to add it)".into());
+            v.push(
+                "No gritting route (point at a road with no tool and press F6 to add it)".into(),
+            );
         } else {
             let salt = if self.salted_now() {
                 format!(
@@ -1055,16 +1057,26 @@ impl World {
             ));
         }
         if !w.closed.is_empty() {
-            let mut names: Vec<String> = w
-                .closed
-                .iter()
-                .map(|e| self.graph.edge(*e).label.clone())
-                .collect();
-            names.dedup();
+            // Each way once, in the order they were built; the first few.
+            let mut names: Vec<String> = Vec::new();
+            for e in &w.closed {
+                let l = &self.graph.edge(*e).label;
+                if !names.contains(l) {
+                    names.push(l.clone());
+                }
+            }
+            const SHOWN: usize = 6;
+            let more = names.len().saturating_sub(SHOWN);
+            names.truncate(SHOWN);
             v.push(format!(
-                "Closed by snow ({} lying): {}",
+                "Closed by snow ({} lying): {}{}",
                 snow_depth(self.weather.snow_um),
-                names.join(", ")
+                names.join(", "),
+                if more > 0 {
+                    format!(" and {more} more")
+                } else {
+                    String::new()
+                }
             ));
         }
         if let Some(d) = w.days.last() {
@@ -1103,7 +1115,7 @@ impl World {
                 s.label()
             )
         } else {
-            let more = run_price_p(e.length_mm.max(self.road_length(road)) / 1000);
+            let more = run_price_p(self.road_length(road) / 1000);
             format!(
                 "Surface: {}; not gritted (F6 adds it: {} more a run)",
                 s.label(),

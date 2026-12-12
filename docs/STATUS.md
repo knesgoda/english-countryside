@@ -1,5 +1,21 @@
 # Status
 
+## Section 30: ice and snow on the roads (SYS-13 part 5; T-09 part 7): in review
+
+Branch `water/winter`. Design, sources, results and limits: `docs/sections/sys13_winter.md`.
+
+1. Winter roads (`SetWinterRoads`): the roads and pavements are dry, wet, icy, slushy, snowy or deep
+   in snow with the weather, worked out every half hour. A road is colder than the air on a clear
+   night, so it can frost over while the air is above freezing.
+2. On ice and snow people walk and drive more slowly and brake with less grip. Deep snow (15 cm)
+   closes the untreated roads to traffic, not to people on foot.
+3. A parish gritting route (`GritRoad`, F6 in the game): a gritter salts it at six on a frosty
+   forecast and every three hours in snow, ploughing as it goes. A run is priced from Suffolk's
+   real spending (£19.35 a km in 2026 money) and paid by the parish in Management.
+4. Report 12 of 12 (`ec_headless winter`): three winters with and without gritting; who pays; a
+   snow day that shuts the lanes while the gritted streets stay open; braking on each surface.
+   9 new tests. Every earlier report unchanged except one new era entry.
+
 ## Section 29: flood defences (SYS-13 part 4; T-09 part 6): merged
 
 Merged as PR #32 (b20600d) after 2 Codex findings fixed (a way that only grazes a defence's corner
