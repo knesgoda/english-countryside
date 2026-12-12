@@ -491,7 +491,7 @@ impl World {
         v
     }
 
-    pub(crate) fn region_violations(&self) -> Vec<String> {
+    pub fn region_violations(&self) -> Vec<String> {
         let mut v = Vec::new();
         if self.region.villages.is_empty() {
             if !self.region.councils.is_empty() {
