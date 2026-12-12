@@ -167,17 +167,23 @@ fn villages_survive_a_save_and_their_commands_are_journaled() {
     }
 }
 
+/// Section 37 (ten-year soak): every council grits its own roads, so a
+/// Netherby street goes on Netherby's route, not the first council's.
 #[test]
-fn the_gritting_route_stays_the_first_councils() {
+fn each_council_puts_its_own_roads_on_its_gritting_route() {
     let (mut w, _) = brookside_managed();
     w.submit(Command::SetWinterRoads { on: true }).unwrap();
     found_netherby(&mut w);
     build_netherby(&mut w);
     let road = RoadId(w.roads.len() as u32 - 1);
     assert_eq!(w.village_of_road(road), VillageId(1));
-    let e = w.submit(Command::GritRoad { road, on: true }).unwrap_err();
-    assert!(e.contains("is in Netherby"), "{e}");
-    // Brookside's own roads still go on it.
+    let said = w.submit(Command::GritRoad { road, on: true }).unwrap();
+    let theirs = format!(
+        "{}'s gritting route",
+        w.council_label(w.council_of(VillageId(1)))
+    );
+    assert!(said.contains(&theirs), "{said}");
+    // Brookside's own roads still go on the first council's.
     let mine = RoadId(0);
     assert_eq!(w.village_of_road(mine), FIRST);
     w.submit(Command::GritRoad {

@@ -75,9 +75,9 @@ use crate::geo::{Mode, WATER_WHEELS};
 use crate::model::*;
 use crate::weather::{Sky, STEP};
 use crate::world::World;
+use ec_sim_core::codec::Persist;
 use ec_sim_core::ids::*;
 use ec_sim_core::time::{day_of, fmt_hm, time_of_day, TICKS_PER_HOUR};
-use ec_sim_core::codec::Persist;
 use ec_sim_core::{persist_struct, persist_unit_enum, Dec, DecodeError, Enc, Route, Tick};
 
 const HOUR: Tick = TICKS_PER_HOUR;
@@ -781,7 +781,14 @@ impl World {
 
     /// One council's part of a gritting run: paid for (or not), salted,
     /// logged and recorded. Returns whether it went out.
-    fn grit_run(&mut self, t: Tick, c: Account, metres: i64, snow_run: bool, forecast: i64) -> bool {
+    fn grit_run(
+        &mut self,
+        t: Tick,
+        c: Account,
+        metres: i64,
+        snow_run: bool,
+        forecast: i64,
+    ) -> bool {
         let price = run_price_p(metres);
         let what = format!(
             "gritting run, {metres} m ({})",

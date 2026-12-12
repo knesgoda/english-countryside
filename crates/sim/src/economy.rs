@@ -30,6 +30,15 @@ pub const PRICE_STEP_DOWN_PCT: i64 = 2;
 pub const CRATE_UNITS: i64 = 20;
 /// Carriage a shop pays its carrier per crate.
 pub const CARRIAGE_P: i64 = 800;
+
+/// A stand-in carter's post, filled only while a yard's own carter is in
+/// hospital (Section 37).
+pub const RELIEF_CARTER: &str = "Relief carter";
+
+/// A carter's post: the yard's own, or a relief.
+pub fn is_carter(title: &str) -> bool {
+    title == "Carter" || title == RELIEF_CARTER
+}
 /// Other regional carrying work the yard does per hour the carter works.
 pub const HAULAGE_P_PER_HOUR: i64 = 900;
 /// Joinery sold to the region per hour worked, net of timber.
@@ -401,6 +410,21 @@ impl World {
     /// business hires an employee only with two weeks of their wages in hand
     /// beyond its stock money.
     pub fn hiring(&self, job: JobId) -> bool {
+        let j = &self.jobs[job.index()];
+        if j.title == RELIEF_CARTER {
+            // Only while the yard's own carter is away; the owner pays a
+            // relief from their own savings where the yard cannot.
+            if !self.relief_needed(j.place) {
+                return false;
+            }
+            if !self.finance.enabled {
+                return true;
+            }
+            return self.business_at(j.place).is_some_and(|b| {
+                let free = self.balance(self.business_account(b)) - self.wage_reserve(b);
+                free + self.owner_spare(b) >= 2 * self.weekly_wage_p(job)
+            });
+        }
         if !self.finance.enabled || self.is_proprietor_job(job) {
             return true;
         }
@@ -579,19 +603,108 @@ impl World {
             .map(|b| b.id)
     }
 
-    /// Can a carter at yard `place` work: the post is filled and its holder
-    /// is not in hospital or an ambulance's care?
+    /// Not in hospital, an ambulance's care or gone: able to come to work.
+    fn fit_for_work(&self, r: ResidentId) -> bool {
+        !matches!(
+            self.residents[r.index()].state,
+            ResState::Care { .. } | ResState::Patient { .. } | ResState::Gone
+        )
+    }
+
+    /// Can a carter at yard `place` work: a carter's post (its own or a
+    /// relief) is filled and its holder is not in hospital or an
+    /// ambulance's care?
     fn yard_has_fit_carter(&self, place: PlaceId) -> bool {
         self.jobs
             .iter()
-            .filter(|j| j.place == place && j.title == "Carter")
+            .filter(|j| j.place == place && is_carter(&j.title))
             .filter_map(|j| j.holder)
-            .any(|r| {
-                !matches!(
-                    self.residents[r.index()].state,
-                    ResState::Care { .. } | ResState::Patient { .. } | ResState::Gone
-                )
-            })
+            .any(|r| self.fit_for_work(r))
+    }
+
+    /// The yard's own carter's post is filled but nobody holding it can
+    /// work (in hospital, or in an ambulance's care): a relief carter is
+    /// wanted.
+    pub(crate) fn relief_needed(&self, yard: PlaceId) -> bool {
+        let mut own = self
+            .jobs
+            .iter()
+            .filter(|j| j.place == yard && j.title == "Carter")
+            .peekable();
+        own.peek().is_some() && own.all(|j| j.holder.is_some_and(|r| !self.fit_for_work(r)))
+    }
+
+    /// Crates wait at the county road and the yard's own carter is in
+    /// hospital, with no other yard to take them: a relief carter's post
+    /// opens at the yard, on the carter's hours, for someone looking for
+    /// work to take at their next day's planning (Section 37: a hamlet's
+    /// only carter was in hospital for eleven days and both shops ran out).
+    /// The post is opened once; afterwards it is only filled while the
+    /// carter is away (`hiring`) and given up when they are back
+    /// (`end_relief`).
+    pub(crate) fn open_relief_carter(&mut self, yard: PlaceId) {
+        if !self.relief_needed(yard)
+            || self
+                .jobs
+                .iter()
+                .any(|j| j.place == yard && j.title == RELIEF_CARTER)
+        {
+            return;
+        }
+        let Some(own) = self
+            .jobs
+            .iter()
+            .find(|j| j.place == yard && j.title == "Carter")
+            .cloned()
+        else {
+            return;
+        };
+        let id = JobId(self.jobs.len() as u32);
+        self.jobs.push(Job {
+            id,
+            place: yard,
+            title: RELIEF_CARTER.to_string(),
+            holder: None,
+            start_tod: own.start_tod,
+            end_tod: own.end_tod,
+            days: own.days,
+        });
+        let name = self.place(yard).name.clone();
+        self.log(format!(
+            "{id} a relief carter's post opened at {name}: its carter is in hospital"
+        ));
+    }
+
+    /// The carter is back: a relief carter gives up the post and looks for
+    /// work again, unless they are out with the cart. Their hours so far
+    /// are paid on payday as usual.
+    pub(crate) fn end_relief(&mut self, r: ResidentId) {
+        let Some(job) = self.resident(r).job else {
+            return;
+        };
+        let j = &self.jobs[job.index()];
+        if j.title != RELIEF_CARTER || j.holder != Some(r) || self.relief_needed(j.place) {
+            return;
+        }
+        if self
+            .shipments
+            .iter()
+            .any(|s| s.carter == Some(r) && !matches!(s.phase, Phase::Done | Phase::Scheduled))
+        {
+            return;
+        }
+        self.jobs[job.index()].holder = None;
+        let at = self.place(self.jobs[job.index()].place).name.clone();
+        if let Ok(i) = self.finance.on_shift.binary_search_by_key(&r, |e| e.0) {
+            self.finance.on_shift.remove(i);
+        }
+        let t = self.tick;
+        let res = &mut self.residents[r.index()];
+        res.job = None;
+        res.seeking_work = true;
+        let note = format!("relief work at {at} ended: the carter is back");
+        res.exception(t, note.clone());
+        res.last_note = note;
     }
 
     /// A crate waiting at the county road for a yard whose carter is in
@@ -635,7 +748,10 @@ impl World {
         } else {
             "it has no carter"
         };
-        let (a, b) = (self.business_account(from_biz), self.business_account(to_biz));
+        let (a, b) = (
+            self.business_account(from_biz),
+            self.business_account(to_biz),
+        );
         let paid = self.move_money(a, b, CARRIAGE_P, "carriage passed on", Some(sid));
         self.finance.businesses[from_biz.index()].week.takings_p -= paid;
         self.finance.businesses[to_biz.index()].week.takings_p += paid;
@@ -724,13 +840,26 @@ impl World {
     /// restock, as far as the household can spare above two weeks of
     /// essentials. Returns the amount invested.
     fn owner_tops_up(&mut self, b: BusinessId) -> i64 {
+        let acct = self.business_account(b);
+        let need = self.restock_cost(b).min(FLOAT_MAX_P) - self.balance(acct);
+        self.owner_puts_in(b, need)
+    }
+
+    /// What the owner of `b` can spare above two weeks of essentials.
+    fn owner_spare(&self, b: BusinessId) -> i64 {
+        self.owner_of(b).map_or(0, |o| {
+            (self.households[o.index()].cash_p - 2 * self.essentials_p(o)).max(0)
+        })
+    }
+
+    /// The owner of `b` puts up to `need` into the business, as far as
+    /// their household can spare. Returns the amount invested.
+    fn owner_puts_in(&mut self, b: BusinessId, need: i64) -> i64 {
         let Some(owner) = self.owner_of(b) else {
             return 0;
         };
         let acct = self.business_account(b);
-        let need = self.restock_cost(b).min(FLOAT_MAX_P) - self.balance(acct);
-        let spare = self.households[owner.index()].cash_p - 2 * self.essentials_p(owner);
-        let amount = need.min(spare);
+        let amount = need.min(self.owner_spare(b));
         if amount <= 0 {
             return 0;
         }
@@ -1062,6 +1191,16 @@ impl World {
                 Some(b) => self.wage_reserve(b),
                 None => 0,
             };
+            // A relief carter stands in for an owner in hospital, who puts
+            // in what the carriage did not earn (Section 37).
+            if self.jobs[a.job.index()].title == RELIEF_CARTER {
+                if let Some(b) = self.business_at(self.jobs[a.job.index()].place) {
+                    let short = due - (self.balance(from) - reserve).max(0);
+                    if short > 0 {
+                        self.owner_puts_in(b, short);
+                    }
+                }
+            }
             let can = (self.balance(from) - reserve).max(0);
             let paid = self.move_money(from, Account::Household(h), due.min(can), "wages", None);
             self.budget_mut(h).week.wages_p += paid;

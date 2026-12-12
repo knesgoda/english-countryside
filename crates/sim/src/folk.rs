@@ -696,9 +696,7 @@ impl World {
     /// shop turned them away (shut, nobody serving, empty shelves), if it
     /// did.
     fn purchase(&mut self, rid: ResidentId, place: PlaceId, seq: u64) -> Option<String> {
-        let Some(si) = self.shops.iter().position(|s| s.place == place) else {
-            return None;
-        };
+        let si = self.shops.iter().position(|s| s.place == place)?;
         let sid = self.shops[si].id;
         let hid = self.residents[rid.index()].household;
         let list = self.households[hid.index()].shop_list;
@@ -796,7 +794,8 @@ impl World {
     /// Turned away from the shop at `here` (`why`): walk on, with any
     /// children along, to the next shop that is farther from home than this
     /// one, within half an hour's walk, and open with someone serving when
-    /// they get there, if what they do next can wait for it (Section 37).
+    /// they get there, if what they do next can wait for it and they have
+    /// not been turned away more than `SHOP_TRIES` times today (Section 37).
     /// Shops are tried in order of distance from home, so nobody goes back
     /// to one they have tried today.
     fn shop_elsewhere(&mut self, rid: ResidentId, here: PlaceId, why: &str) {
@@ -808,11 +807,14 @@ impl World {
         let Some(act) = r.plan.get(idx).cloned() else {
             return;
         };
-        if act.dest != here || act.purpose != Purpose::Shopping {
+        // Turned away too often today: home, and try again tomorrow (a
+        // street of empty corner shops is not walked end to end).
+        if act.dest != here || act.purpose != Purpose::Shopping || r.today.missed > SHOP_TRIES {
             return;
         }
         let home = self.households[r.household.index()].home;
         let then = r.plan.get(idx + 1).cloned();
+        let after = r.plan.get(idx + 2).cloned();
         let hp = self.graph.node(self.place(home).node).pos;
         let key = |w: &World, p: PlaceId| (w.graph.node(w.place(p).node).pos.dist_mm(hp), p);
         let this = key(self, here);
@@ -828,11 +830,17 @@ impl World {
                 let at = self.tick + est;
                 let tod = time_of_day(at);
                 let open = tod >= opens && tod + 15 * MIN <= closes;
-                // What comes next must still be reachable in time.
-                let fits = then.as_ref().is_none_or(|a| {
-                    a.purpose == Purpose::Home
-                        || a.depart_at >= at + 15 * MIN + self.walk_est(p, a.dest)
-                });
+                // What comes next must still be reachable in time; after
+                // a walk home, so must what follows it (a child to fetch, an
+                // appointment).
+                let done = at + 15 * MIN;
+                let fits = match &then {
+                    None => true,
+                    Some(a) if a.purpose == Purpose::Home && a.dest == home => after
+                        .as_ref()
+                        .is_none_or(|b| b.depart_at >= done + self.walk_est(p, home)),
+                    Some(a) => a.depart_at >= done + self.walk_est(p, a.dest),
+                };
                 (est <= SHOP_ON_WALK && open && fits && self.staffed_at(p, at))
                     .then_some((key(self, p), p))
             })

@@ -36,7 +36,7 @@ use crate::t09c::{BROOK_PIECE, FARMYARD_FRONT, TOP_FIELD};
 use crate::works::{WorksMode, START_GRANT_P};
 use crate::world::{Command, World};
 use ec_sim_core::ids::*;
-use ec_sim_core::time::{at, fmt_tick, TICKS_PER_HOUR, TICKS_PER_MINUTE};
+use ec_sim_core::time::{at, fmt_tick, TICKS_PER_HOUR};
 use ec_sim_core::{PosMm, Tick};
 use ec_sim_geography::built::PlaceKind;
 
@@ -86,7 +86,6 @@ pub const FIRE_SHARE_PCT: u32 = 40;
 /// Ewes bought for the pasture.
 pub const EWES: u32 = 30;
 
-const MIN: Tick = TICKS_PER_MINUTE;
 const HOUR: Tick = TICKS_PER_HOUR;
 pub const THORNLEY_V: VillageId = VillageId(1);
 
@@ -218,7 +217,10 @@ pub fn region(seed: u64, districts: bool) -> Region {
     say("Thornley shop", r);
     // A service lane round the back to its goods-in.
     let (sx, sy) = THORNLEY_SHOP;
-    for (a, b) in [((sx + 12, STREET_Y), (sx + 12, sy - 18)), ((sx + 12, sy - 18), (sx - 6, sy - 18))] {
+    for (a, b) in [
+        ((sx + 12, STREET_Y), (sx + 12, sy - 18)),
+        ((sx + 12, sy - 18), (sx - 6, sy - 18)),
+    ] {
         let r = w.submit(Command::BuildRoad {
             a: m(a.0, a.1),
             b: m(b.0, b.1),
@@ -293,7 +295,11 @@ pub fn region(seed: u64, districts: bool) -> Region {
     say("church", r);
     // The railway: south from the main line, west past the farm, over the
     // brook on a bridge, on to Thornley.
-    let r = street(&mut w, (BROOKSIDE_STATION.0, -80), (BROOKSIDE_STATION.0, LINE_Y + 15));
+    let r = street(
+        &mut w,
+        (BROOKSIDE_STATION.0, -80),
+        (BROOKSIDE_STATION.0, LINE_Y + 15),
+    );
     say("Brookside station road", r);
     let r = street(&mut w, (STREET_WEST, STREET_Y), (STREET_WEST, LINE_Y + 15));
     say("Thornley station road", r);
@@ -716,7 +722,8 @@ pub fn soak_run(seed: u64, districts: bool, years: u64) -> SoakRun {
         y.reloads = match World::load_string(&save) {
             Ok(back) => back.state_hash() == w.state_hash(),
             Err(e) => {
-                y.violations.push(format!("year {year}: the save does not load: {e}"));
+                y.violations
+                    .push(format!("year {year}: the save does not load: {e}"));
                 false
             }
         };
@@ -801,8 +808,12 @@ fn council_books(w: &World, from: usize) -> Vec<(String, i64, i64, i64, i64)> {
 /// the other's, by what for.
 fn between(w: &World, from: usize) -> Vec<(String, i64, u32)> {
     let mut by: std::collections::BTreeMap<String, (i64, u32)> = Default::default();
-    for e in w.ledger[from..].iter().filter(|e| e.ledger == Ledger::Money) {
-        let (Some(a), Some(b)) = (village_of_account(w, e.from), village_of_account(w, e.to)) else {
+    for e in w.ledger[from..]
+        .iter()
+        .filter(|e| e.ledger == Ledger::Money)
+    {
+        let (Some(a), Some(b)) = (village_of_account(w, e.from), village_of_account(w, e.to))
+        else {
             continue;
         };
         if a == b {
@@ -963,7 +974,10 @@ pub fn checkpoint(first: &str, second: &str) -> Vec<(String, bool)> {
     let half = &second.as_bytes()[..second.len() / 2];
     let torn = std::fs::write(&tmp, half).is_ok();
     out.push((
-        format!("a crash left a half-written temp file ({} bytes)", half.len()),
+        format!(
+            "a crash left a half-written temp file ({} bytes)",
+            half.len()
+        ),
         torn,
     ));
     let back = World::load_from_path(&path).map(|w| w.state_hash());
@@ -982,14 +996,8 @@ pub fn checkpoint(first: &str, second: &str) -> Vec<(String, bool)> {
         "the next save goes through over it and loads".into(),
         next && now == Ok(hb),
     ));
-    out.push((
-        "and the one before is kept as .bak".into(),
-        bak == Ok(ha),
-    ));
-    out.push((
-        "no temp file left behind".into(),
-        !tmp.exists(),
-    ));
+    out.push(("and the one before is kept as .bak".into(), bak == Ok(ha)));
+    out.push(("no temp file left behind".into(), !tmp.exists()));
     let _ = std::fs::remove_dir_all(&dir);
     out
 }
@@ -1047,7 +1055,9 @@ fn per_k(p100k: u64) -> String {
 }
 
 fn checks(rep: &SoakReport) -> Vec<Check> {
-    use crate::t19::{poisson_ok, sqrt_ceil, HUNGER_PER_K, TFR_X100, UNEMPLOYED_PCT, WHEAT_ANY, WHEAT_MEAN};
+    use crate::t19::{
+        poisson_ok, sqrt_ceil, HUNGER_PER_K, TFR_X100, UNEMPLOYED_PCT, WHEAT_ANY, WHEAT_MEAN,
+    };
     use ec_sim_folk::life::YEAR_DAYS;
     let all = &rep.runs;
     let mut c = Vec::new();
@@ -1069,7 +1079,14 @@ fn checks(rep: &SoakReport) -> Vec<Check> {
         &format!("{} seeds each ran {YEARS} villager years", all.len()),
         all.iter().all(|r| r.years.len() as u64 == YEARS),
         all.iter()
-            .map(|r| format!("{:#x}: {} years in {:.1} s", r.seed, r.years.len(), r.wall_ms as f64 / 1000.0))
+            .map(|r| {
+                format!(
+                    "{:#x}: {} years in {:.1} s",
+                    r.seed,
+                    r.years.len(),
+                    r.wall_ms as f64 / 1000.0
+                )
+            })
             .collect::<Vec<_>>()
             .join("; "),
     ));
@@ -1114,7 +1131,9 @@ fn checks(rep: &SoakReport) -> Vec<Check> {
     ));
     let away: u64 = all.iter().map(|r| r.away_n).sum();
     c.push(check(
-        &format!("every hour: nobody away from home for more than {AWAY_HOURS} hours, outside hospital"),
+        &format!(
+            "every hour: nobody away from home for more than {AWAY_HOURS} hours, outside hospital"
+        ),
         away == 0,
         format!(
             "{away} found{}",
@@ -1142,9 +1161,16 @@ fn checks(rep: &SoakReport) -> Vec<Check> {
         "every week: no invariant broken (people, stock, money, places)",
         all.iter().all(|r| r.violations.is_empty()),
         {
-            let v: Vec<&String> = all.iter().flat_map(|r| r.violations.iter()).take(5).collect();
+            let v: Vec<&String> = all
+                .iter()
+                .flat_map(|r| r.violations.iter())
+                .take(5)
+                .collect();
             if v.is_empty() {
-                format!("{} weekly checks", all.iter().map(|r| r.years.len() * 4).sum::<usize>())
+                format!(
+                    "{} weekly checks",
+                    all.iter().map(|r| r.years.len() * 4).sum::<usize>()
+                )
             } else {
                 v.iter().map(|s| s.as_str()).collect::<Vec<_>>().join("; ")
             }
@@ -1195,8 +1221,16 @@ fn checks(rep: &SoakReport) -> Vec<Check> {
             .collect::<Vec<_>>()
             .join("; "),
     ));
-    let deaths: u64 = all.iter().flat_map(|r| r.all_years()).map(|y| y.deaths as u64).sum();
-    let e_deaths: u64 = all.iter().flat_map(|r| r.all_years()).map(|y| y.death_ppm_days).sum::<u64>()
+    let deaths: u64 = all
+        .iter()
+        .flat_map(|r| r.all_years())
+        .map(|y| y.deaths as u64)
+        .sum();
+    let e_deaths: u64 = all
+        .iter()
+        .flat_map(|r| r.all_years())
+        .map(|y| y.death_ppm_days)
+        .sum::<u64>()
         / (YEAR_DAYS * 1000);
     c.push(check(
         "deaths match the life table",
@@ -1207,8 +1241,16 @@ fn checks(rep: &SoakReport) -> Vec<Check> {
             e_deaths % 1000
         ),
     ));
-    let births: u64 = all.iter().flat_map(|r| r.all_years()).map(|y| y.births as u64).sum();
-    let fdays: u64 = all.iter().flat_map(|r| r.all_years()).map(|y| y.fertile_days).sum();
+    let births: u64 = all
+        .iter()
+        .flat_map(|r| r.all_years())
+        .map(|y| y.births as u64)
+        .sum();
+    let fdays: u64 = all
+        .iter()
+        .flat_map(|r| r.all_years())
+        .map(|y| y.fertile_days)
+        .sum();
     let e_at = |tfr: u64| fdays * tfr * 10 / (60 * YEAR_DAYS);
     let (lo, hi) = (e_at(*TFR_X100.start()), e_at(*TFR_X100.end()));
     let implied = births * 60 * YEAR_DAYS * 100 / fdays.max(1);
@@ -1229,7 +1271,8 @@ fn checks(rep: &SoakReport) -> Vec<Check> {
     ));
     c.push(check(
         "unemployment averages within 1-10% after the first year (ONS 4.6%)",
-        all.iter().all(|r| UNEMPLOYED_PCT.contains(&r.unemployed_pml().div_ceil(10))),
+        all.iter()
+            .all(|r| UNEMPLOYED_PCT.contains(&r.unemployed_pml().div_ceil(10))),
         all.iter()
             .map(|r| format!("{:#x}: {}", r.seed, pct(r.unemployed_pml())))
             .collect::<Vec<_>>()
@@ -1279,12 +1322,18 @@ fn checks(rep: &SoakReport) -> Vec<Check> {
             .collect::<Vec<_>>()
             .join("; "),
     ));
-    let wheat: Vec<i64> = all.iter().flat_map(|r| r.all_years()).flat_map(|y| y.wheat.iter().copied()).collect();
+    let wheat: Vec<i64> = all
+        .iter()
+        .flat_map(|r| r.all_years())
+        .flat_map(|y| y.wheat.iter().copied())
+        .collect();
     let mean = wheat.iter().sum::<i64>() / (wheat.len().max(1) as i64);
     let tha = |v: i64| format!("{}.{:02}", v / 100, v % 100);
     c.push(check(
         "wheat yields sit in Defra's range",
-        !wheat.is_empty() && WHEAT_MEAN.contains(&mean) && wheat.iter().all(|t| WHEAT_ANY.contains(t)),
+        !wheat.is_empty()
+            && WHEAT_MEAN.contains(&mean)
+            && wheat.iter().all(|t| WHEAT_ANY.contains(t)),
         format!(
             "{} field-years, mean {} t/ha (7-9), lowest {}, highest {}",
             wheat.len(),
@@ -1293,18 +1342,23 @@ fn checks(rep: &SoakReport) -> Vec<Check> {
             tha(wheat.iter().copied().max().unwrap_or(0))
         ),
     ));
-    let trade: Vec<String> = ["wages", "retail sale", "carriage", "places kept at Village school"]
-        .iter()
-        .filter(|k| {
-            !all.iter().all(|r| {
-                r.years
-                    .iter()
-                    .flat_map(|y| y.between.iter())
-                    .any(|b| b.0.ends_with(*k))
-            })
+    let trade: Vec<String> = [
+        "wages",
+        "retail sale",
+        "carriage",
+        "places kept at Village school",
+    ]
+    .iter()
+    .filter(|k| {
+        !all.iter().all(|r| {
+            r.years
+                .iter()
+                .flat_map(|y| y.between.iter())
+                .any(|b| b.0.ends_with(*k))
         })
-        .map(|k| k.to_string())
-        .collect();
+    })
+    .map(|k| k.to_string())
+    .collect();
     c.push(check(
         "the villages trade: wages, shopping, carriage and the shared school's places are paid between them every run",
         trade.is_empty(),
@@ -1349,7 +1403,9 @@ fn gbp(p: i64) -> String {
 
 pub fn markdown(rep: &SoakReport, build: &str, wall: &str) -> String {
     let mut md = String::new();
-    md.push_str(&format!("# G2 ten-year soak ({SOAK_NAME} v{SOAK_VERSION})\n\n"));
+    md.push_str(&format!(
+        "# G2 ten-year soak ({SOAK_NAME} v{SOAK_VERSION})\n\n"
+    ));
     md.push_str(&format!("Build: {build}. Wall time: {wall}.\n\n"));
     md.push_str("G2 exit evidence: \"Ten-year soak, scale and fidelity evidence, behavioral T-28, and successful blank start, shared service and small-hamlet recovery fixtures (T-08/T-19).\" T-28 at G2: \"verifies reconciled transfers and ledger, consistent time and access, and recovery after interruption.\" Two villages, Brookside and Thornley two kilometres west, with every G2 system on, run for ten villager years (28 game days each) with nobody touching them. Run it: `cargo run --release -p ec_headless -- soak`.\n\n");
     let passed = rep.checks.iter().filter(|c| c.pass).count();
@@ -1368,10 +1424,7 @@ pub fn markdown(rep: &SoakReport, build: &str, wall: &str) -> String {
         md.push_str(&format!("- {s}\n"));
     }
     for r in &rep.runs {
-        md.push_str(&format!(
-            "\n## Seed {:#x}: year by year\n\n",
-            r.seed
-        ));
+        md.push_str(&format!("\n## Seed {:#x}: year by year\n\n", r.seed));
         md.push_str("| Year | People (B / T) | Households | Births | Deaths | Moved away | Hungry days (B / T) | Seeking work | Councils' ordinary surplus | Wheat t/ha | Save | Wall |\n|---|---|---|---|---|---|---|---|---|---|---|---|\n");
         for y in &r.years {
             let seek = y.seeking_days * 1000 / (y.employed_days + y.seeking_days).max(1);
@@ -1480,273 +1533,5 @@ pub const LIMITS: &[&str] = &[
 ];
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn probe_seed() -> u64 {
-        SEEDS[std::env::var("SEED").ok().and_then(|v| v.parse::<usize>().ok()).unwrap_or(0)]
-    }
-
-    #[test]
-    #[ignore]
-    fn probe_run() {
-        let t = std::time::Instant::now();
-        let years: u64 = std::env::var("YEARS").ok().and_then(|y| y.parse().ok()).unwrap_or(1);
-        let r = soak_run(probe_seed(), true, years);
-        println!("wall {:?}", t.elapsed());
-        for m in r.setup.iter().filter(|m| m.contains("REFUSED") || m.starts_with("spring")) {
-            println!("{m}");
-        }
-        for y in &r.years {
-            println!(
-                "year {} people {:?} hh {:?} births {} deaths {} away {} hungry {:?} of {:?} emp {} seek {} councils {:?} wheat {:?} wall {} save {} ledger {} reload {} viol {:?}",
-                y.year, y.people, y.households, y.births, y.deaths, y.moved_away, y.hungry, y.person_days,
-                y.employed_days, y.seeking_days,
-                y.councils.iter().map(|c| (c.1 - c.2, c.4)).collect::<Vec<_>>(),
-                y.wheat, y.wall_ms, y.save_bytes, y.ledger, y.reloads, y.violations
-            );
-        }
-        println!("{:?}", r.years.last().map(|y| &y.between));
-        println!("stuck {}", r.stuck_n);
-        for x in &r.stuck {
-            println!("  {x}");
-        }
-        println!("away {} {:?}", r.away_n, r.away);
-        println!("wrong {} {:?}", r.wrong_district_n, r.wrong_district);
-        println!("looks {}", r.looks);
-    }
-
-    #[test]
-    #[ignore]
-    fn probe_shop() {
-        let r = region(probe_seed(), true);
-        let mut w = r.w;
-        w.trace_enabled = true;
-        for d in 0..6u64 {
-            w.run_until(at(r.day + d, 20, 0));
-            for s in &w.shops {
-                let pl = w.place(s.place);
-                let staff: Vec<String> = w
-                    .jobs
-                    .iter()
-                    .filter(|j| j.place == s.place)
-                    .map(|j| format!("{}:{:?}", j.title, j.holder))
-                    .collect();
-                println!(
-                    "day {} {} shelf {} unmet {} till {} staff {:?}",
-                    r.day + d,
-                    pl.name,
-                    s.shelf_units,
-                    s.unmet_visits,
-                    s.till_p,
-                    staff
-                );
-            }
-            let hungry: Vec<String> = w
-                .residents
-                .iter()
-                .filter(|x| x.state != ResState::Gone && x.today.went_hungry)
-                .map(|x| {
-                    let h = &w.households[x.household.index()];
-                    format!("{} pantry {} cash {} v{:?}", x.name, h.pantry_units, h.cash_p, w.village_of_household(x.household))
-                })
-                .collect();
-            println!("hungry {}: {:?}", hungry.len(), &hungry[..hungry.len().min(6)]);
-            if d >= 4 {
-                for x in w.residents.iter().filter(|x| x.state != ResState::Gone && x.today.went_hungry) {
-                    let h = &w.households[x.household.index()];
-                    let mem: Vec<String> = h.members.iter().map(|m| {
-                        let y = w.resident(*m);
-                        format!("{} {} job {:?} {:?} note '{}'", y.name, y.age, y.job.map(|j| w.jobs[j.index()].title.clone()), y.state, y.last_note)
-                    }).collect();
-                    println!("  {} hh {} home {}: {:?}", x.name, h.id, w.place(h.home).name, mem);
-                }
-            }
-        }
-        for l in w.trace.iter().filter(|l| l.contains("SHOP-0001") || l.contains("shop 2") || l.contains("SHIP")).take(60) {
-            println!("{l}");
-        }
-    }
-
-    #[test]
-    #[ignore]
-    fn probe_hunger() {
-        let r = region(probe_seed(), true);
-        let mut w = r.w;
-        let d0: u64 = std::env::var("D0").ok().and_then(|v| v.parse().ok()).unwrap_or(29);
-        let d1: u64 = std::env::var("D1").ok().and_then(|v| v.parse().ok()).unwrap_or(57);
-        w.run_until(at(d0, 0, 0));
-        let mut tally: std::collections::BTreeMap<HouseholdId, (u32, Vec<u64>)> = Default::default();
-        for day in d0..d1 {
-            w.run_until(at(day, 23, 0));
-            for x in w.residents.iter().filter(|x| x.state != ResState::Gone && x.today.went_hungry) {
-                let e = tally.entry(x.household).or_default();
-                e.0 += 1;
-                if !e.1.contains(&day) {
-                    e.1.push(day);
-                }
-            }
-        }
-        let mut v: Vec<_> = tally.into_iter().collect();
-        v.sort_by_key(|(_, (n, _))| std::cmp::Reverse(*n));
-        for (h, (n, days)) in v.iter().take(20) {
-            let hh = &w.households[h.index()];
-            let mem: Vec<String> = hh.members.iter().map(|m| {
-                let y = w.resident(*m);
-                let job = y.job.map(|j| {
-                    let j = &w.jobs[j.index()];
-                    format!("{} {}-{} at {}", j.title, j.start_tod / 3600, j.end_tod / 3600, w.place(j.place).name)
-                });
-                format!("{} {} {:?} {}", y.name, y.age, job, y.last_note)
-            }).collect();
-            println!("{n} {h} {:?} days {:?} cash {} home {}: {:?}", w.village_of_household(*h), days, hh.cash_p, w.place(hh.home).name, mem);
-        }
-    }
-
-    #[test]
-    #[ignore]
-    fn probe_trace() {
-        let hh: u32 = std::env::var("HH").unwrap().parse().unwrap();
-        let d0: u64 = std::env::var("D0").unwrap().parse().unwrap();
-        let d1: u64 = std::env::var("D1").unwrap().parse().unwrap();
-        let r = region(probe_seed(), true);
-        let mut w = r.w;
-        w.run_until(at(d0, 0, 0));
-        w.trace_enabled = true;
-        let h = HouseholdId(hh);
-        for day in d0..=d1 {
-            w.run_until(at(day, 23, 30));
-            let x = &w.households[h.index()];
-            println!("== day {day} pantry {} cash {} list {} weather {:?} surface {:?}", x.pantry_units, x.cash_p, x.shop_list, w.weather.now.sky, w.winter.surface);
-            for s in &w.shops {
-                println!("   {} shelf {} unmet {}", w.place(s.place).name, s.shelf_units, s.unmet_visits);
-            }
-        }
-        let ids: Vec<String> = w.households[h.index()].members.iter().map(|m| format!("{m} ")).collect();
-        println!("members {ids:?}");
-        let hs = format!("{h}");
-        for l in w.trace.iter().filter(|l| l.contains(&hs) || ids.iter().any(|i| l.contains(i.as_str()))) {
-            println!("{l}");
-        }
-    }
-
-    #[test]
-    #[ignore]
-    fn probe_job() {
-        let d0: u64 = std::env::var("D0").unwrap().parse().unwrap();
-        let d1: u64 = std::env::var("D1").unwrap().parse().unwrap();
-        let title = std::env::var("TITLE").unwrap();
-        let r = region(probe_seed(), true);
-        let mut w = r.w;
-        for day in d0..=d1 {
-            for h in [7u64, 12, 17] {
-                w.run_until(at(day, h, 0));
-                for j in w.jobs.iter().filter(|j| j.title == title) {
-                    let who = j.holder.map(|x| {
-                        let y = w.resident(x);
-                        format!("{} {} | {}", y.name, state_label(&w, &y.state), y.last_note)
-                    });
-                    println!("{} {} at {} days {:07b} {}-{}: {:?}", fmt_tick(w.tick), j.title, w.place(j.place).name, j.days, j.start_tod / 3600, j.end_tod / 3600, who);
-                }
-            }
-        }
-        for s in &w.shipments {
-            if s.blocked.is_some() {
-                println!("{} {:?} {:?}", s.id, s.phase, s.blocked);
-            }
-        }
-    }
-
-    #[test]
-    #[ignore]
-    fn probe_place() {
-        let d0: u64 = std::env::var("D0").unwrap().parse().unwrap();
-        let hh: u64 = std::env::var("HM").unwrap().parse().unwrap();
-        let pname = std::env::var("PLACE").unwrap();
-        let r = region(probe_seed(), true);
-        let mut w = r.w;
-        w.run_until(at(d0, 0, 0) + hh * MIN + 1);
-        let p = w.places.iter().find(|p| p.name == pname).unwrap().id;
-        for x in w.residents.iter().filter(|x| x.state == ResState::At(p)) {
-            let job = x.job.map(|j| w.jobs[j.index()].title.clone());
-            println!("{} {} {} {:?} hh {} | {} | plan {:?}", x.id, x.name, x.age, job, x.household, x.last_note,
-                x.plan.iter().map(|a| format!("{} {} {:?}", fmt_tick(a.depart_at), w.place(a.dest).name, a.purpose)).collect::<Vec<_>>());
-        }
-    }
-
-    #[test]
-    #[ignore]
-    fn probe_person() {
-        let d0: u64 = std::env::var("D0").unwrap().parse().unwrap();
-        let r = region(probe_seed(), true);
-        let mut w = r.w;
-        w.run_until(at(d0, 0, 0));
-        let x = match std::env::var("NAME") {
-            Ok(n) => w.residents.iter().find(|y| y.name == n).unwrap().id,
-            Err(_) => ResidentId(std::env::var("RID").unwrap().parse().unwrap()),
-        };
-        w.trace_enabled = true;
-        let hh = w.resident(x).household;
-        for m in w.households[hh.index()].members.clone() {
-            let y = w.resident(m);
-            println!("member {} {} age {} job {:?}", m, y.name, y.age, y.job.map(|j| w.jobs[j.index()].title.clone()));
-        }
-        let y = w.resident(x);
-        println!("{} {} age {} job {:?}", x, y.name, y.age, y.job.map(|j| w.jobs[j.index()].title.clone()));
-        let step: u64 = std::env::var("STEP").ok().and_then(|v| v.parse().ok()).unwrap_or(30);
-        let h0: u64 = std::env::var("H0").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
-        let h1: u64 = std::env::var("H1").ok().and_then(|v| v.parse().ok()).unwrap_or(24);
-        for half in (h0 * 60 / step)..(h1 * 60 / step) {
-            w.run_until(at(d0, 0, 0) + half * step * MIN + 1);
-            let y = w.resident(x);
-            let st = match &y.state {
-                ResState::At(p) => format!("at {}", w.place(*p).name),
-                ResState::Walking(t) => format!("walking {} -> {} ({:?})", w.place(t.from).name, w.place(t.to).name, t.purpose),
-                s => format!("{s:?}"),
-            };
-            println!("{} {} | {} | idx {} gen {}", fmt_tick(w.tick), st, y.last_note, y.plan_idx, y.plan_gen);
-        }
-        let id = format!("{x} ");
-        for l in w.trace.iter().filter(|l| l.contains(&id) || l.contains(&format!("{hh} "))) {
-            println!("{l}");
-        }
-        let y = w.resident(x);
-        for (i, a) in y.plan.iter().enumerate() {
-            println!("plan {i}{} {} {} {:?} carry {:?}", if i as u32 == y.plan_idx { "*" } else { "" }, fmt_tick(a.depart_at), w.place(a.dest).name, a.purpose, a.carry);
-        }
-    }
-
-    #[test]
-    #[ignore]
-    fn probe_shops() {
-        let r = region(probe_seed(), true);
-        let mut w = r.w;
-        w.run_until(year_start(2));
-        let mut last: Vec<u64> = w.shops.iter().map(|s| s.unmet_visits).collect();
-        for day in 29..57u64 {
-            let mut line = format!("day {day} wd {}:", crate::daily::weekday(day));
-            for (h, m) in [(9u64, 0u64), (13, 0), (17, 0), (23, 0)] {
-                w.run_until(at(day, h, m));
-                let v: Vec<String> = w.shops.iter().map(|s| format!("{}", s.shelf_units)).collect();
-                line.push_str(&format!(" {h}h[{}]", v.join(",")));
-            }
-            let un: Vec<String> = w.shops.iter().enumerate().map(|(i, s)| format!("{}", s.unmet_visits - last[i])).collect();
-            last = w.shops.iter().map(|s| s.unmet_visits).collect();
-            let notes: Vec<String> = w.finance.businesses.iter().filter_map(|b| b.retail.as_ref().map(|r| format!("{:?} {}", r.daily_sales, r.order_note.chars().take(50).collect::<String>()))).collect();
-            println!("{line} unmet[{}] {notes:?}", un.join(","));
-        }
-    }
-
-    #[test]
-    #[ignore]
-    fn probe() {
-        let r = region(probe_seed(), true);
-        for m in &r.messages {
-            println!("{m}");
-        }
-        println!("cap {} households {}", r.cap, r.w.live_households());
-        for p in &r.w.places {
-            println!("{} {:?} {} {:?}", p.id, p.kind, p.name, r.w.village_of_place(p.id));
-        }
-    }
-}
+#[path = "soak_tests.rs"]
+mod fix_tests;

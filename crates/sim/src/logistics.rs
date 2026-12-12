@@ -63,7 +63,7 @@ impl World {
         for j in self
             .jobs
             .iter()
-            .filter(|j| j.place == home && j.title == "Carter")
+            .filter(|j| j.place == home && crate::economy::is_carter(&j.title))
         {
             if j.holder.is_none() {
                 continue;
@@ -228,7 +228,7 @@ impl World {
     /// look again later. A carter back from a round after their shift has
     /// ended goes home rather than straight out again (Section 37: one cart
     /// ran rounds until nine at night while crates kept coming).
-    fn carter_at_home(&mut self, sid: ShipmentId, fetch: bool) -> Option<ResidentId> {
+    pub(crate) fn carter_at_home(&mut self, sid: ShipmentId, fetch: bool) -> Option<ResidentId> {
         let home = self.cart_home(sid);
         let (day0, tod) = (self.tick / TICKS_PER_DAY, self.tick % TICKS_PER_DAY);
         let wd = (day0 % 7) as u32;
@@ -237,7 +237,7 @@ impl World {
         for j in self
             .jobs
             .iter()
-            .filter(|j| j.place == home && j.title == "Carter")
+            .filter(|j| j.place == home && crate::economy::is_carter(&j.title))
         {
             let Some(r) = j.holder else { continue };
             if !matches!(self.residents[r.index()].state, ResState::At(p) if p == home) {
@@ -259,12 +259,16 @@ impl World {
             self.schedule(t, Event::ShipmentDue { shipment: sid });
             return None;
         }
-        let msg = if fetch {
-            if self
-                .jobs
-                .iter()
-                .any(|j| j.place == home && j.title == "Carter" && j.holder.is_some())
-            {
+        let relief = self.relief_needed(home);
+        if relief {
+            self.open_relief_carter(home);
+        }
+        let msg = if relief {
+            "The carter is in hospital: waiting for a relief carter.".to_string()
+        } else if fetch {
+            if self.jobs.iter().any(|j| {
+                j.place == home && crate::economy::is_carter(&j.title) && j.holder.is_some()
+            }) {
                 "Waiting for the carter to be at the yard.".to_string()
             } else {
                 "No carter: the yard's carter job is vacant.".to_string()

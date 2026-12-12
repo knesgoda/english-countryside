@@ -677,6 +677,10 @@ impl World {
                 }
             }
         }
+        // A relief carter whose carter is back gives up the post first.
+        for m in &members {
+            self.end_relief(*m);
+        }
         // Work: adults who want a job take the nearest vacancy in reach.
         for m in &members {
             let r = self.resident(*m);
@@ -1306,10 +1310,25 @@ impl World {
                         Duty::CollectFrom { kids, .. } => kids.contains(&k),
                         _ => false,
                     });
+                    // A grown-up who is there; else one free today; else
+                    // whoever finishes work first, who leaves work for them.
                     let there = adults
                         .iter()
                         .copied()
-                        .find(|a| stranded && pos[a].0 == p);
+                        .find(|a| stranded && pos[a].0 == p)
+                        .or_else(|| {
+                            adults
+                                .iter()
+                                .copied()
+                                .find(|a| stranded && free(a, &duties))
+                        })
+                        .or_else(|| {
+                            adults
+                                .iter()
+                                .copied()
+                                .filter(|_| stranded)
+                                .min_by_key(|a| (work.get(a).map(|w| w.2).unwrap_or(0), *a))
+                        });
                     if !fetched {
                         if let Some(a) = there.as_ref().or(adults.first()) {
                             // Brothers and sisters in the same place are
@@ -1682,11 +1701,20 @@ impl World {
                 Duty::CollectFrom { kids, from } => Some((kids.clone(), *from)),
                 _ => None,
             });
-            // With the children already: take them home first.
+            // Children left somewhere that is not a home (a grown-up with
+            // them was taken ill) are fetched first, from work if need be,
+            // and that grown-up stays home with them (Section 37: two girls
+            // of seven and eight waited at the shop until their mother
+            // finished work in the towns).
+            let mut day_off = day_off;
             if let Some((kids, from)) = fetch.clone() {
-                if from == tl.at && self.place(from).kind != PlaceKind::Home {
+                if self.place(from).kind != PlaceKind::Home {
+                    if from != tl.at {
+                        tl.go(self, from, Purpose::Collect, tl.t, with(&[]));
+                    }
                     tl.go(self, r.home, Purpose::Home, tl.t, with(&kids));
                     fetch = None;
+                    day_off = true;
                 }
             }
             let regular = r.traits.sociable >= 8 && wd < 5;
