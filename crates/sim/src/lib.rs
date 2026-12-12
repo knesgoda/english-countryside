@@ -51,6 +51,7 @@ pub mod settlement;
 pub mod shared;
 pub mod fire;
 pub mod shared_report;
+pub mod fire_report;
 pub mod sheep;
 pub mod t04;
 pub mod t05;

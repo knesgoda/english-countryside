@@ -659,7 +659,9 @@ impl World {
     /// Station `si`'s crew who could answer a page now: (who, where, walk),
     /// quickest first.
     pub fn crew_available(&mut self, si: usize) -> Vec<(ResidentId, PlaceId, Tick)> {
-        let st = self.fires.stations[si].clone();
+        let Some(st) = self.fires.stations.get(si).cloned() else {
+            return vec![];
+        };
         let burning: Vec<PlaceId> = self
             .fires
             .fires
@@ -689,7 +691,53 @@ impl World {
             }
         }
         v.sort_by_key(|x| (x.2, x.0));
-        v
+        // Two parents on call at home with their children: only one goes.
+        let mut chosen: Vec<(ResidentId, PlaceId, Tick)> = Vec::new();
+        for c in v {
+            let mut leavers: Vec<ResidentId> = chosen
+                .iter()
+                .filter(|x| x.1 == c.1)
+                .map(|x| x.0)
+                .collect();
+            leavers.push(c.0);
+            if !self.child_left_alone(&leavers, c.1) {
+                chosen.push(c);
+            }
+        }
+        chosen
+    }
+
+    /// Would a young child at `here` be left with no adult if all of
+    /// `leavers` went?
+    fn child_left_alone(&self, leavers: &[ResidentId], here: PlaceId) -> bool {
+        if self.school_cares(here) {
+            return false;
+        }
+        for l in leavers {
+            let r = self.resident(*l);
+            let hh = &self.households[r.household.index()];
+            for d in hh.members.iter().chain(r.kin.iter().map(|k| &k.who)) {
+                let dr = self.resident(*d);
+                if !needs_escort(dr.age) || dr.state != ResState::At(here) {
+                    continue;
+                }
+                let dh = &self.households[dr.household.index()];
+                let cared = dh
+                    .members
+                    .iter()
+                    .chain(dr.kin.iter().map(|k| &k.who))
+                    .any(|a| {
+                        *a != *d
+                            && !leavers.contains(a)
+                            && is_adult(self.resident(*a).age)
+                            && self.resident(*a).state == ResState::At(here)
+                    });
+                if !cared {
+                    return true;
+                }
+            }
+        }
+        false
     }
 
     fn station_of_engine(&self, u: ResponderId) -> Option<usize> {
@@ -1388,6 +1436,13 @@ impl World {
     /// The roads changed: held engines look again, and so does every call
     /// waiting for one.
     pub(crate) fn fire_network_changed(&mut self) {
+        // A station just built gets its engine and crew at once.
+        let unsynced = self.places.iter().any(|p| {
+            p.kind == PlaceKind::FireStation && !self.fires.stations.iter().any(|s| s.place == p.id)
+        });
+        if unsynced {
+            self.fire_sync_stations();
+        }
         if self.fires == Fires::default() {
             return;
         }
