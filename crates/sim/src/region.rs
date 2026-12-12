@@ -195,11 +195,19 @@ impl World {
             centre,
             council,
         });
-        let by = if own_council {
+        let mut by = if own_council {
             "with its own parish council".to_string()
         } else {
             format!("looked after by {}", self.council_name(FIRST))
         };
+        if let Some(n) = council {
+            if let Some(got) = self.council_start_up_grant(n as u16) {
+                by.push_str(&format!(
+                    " (county start-up grant {})",
+                    self.pounds_of_day(got)
+                ));
+            }
+        }
         Ok(format!(
             "{name} is founded, {by}: new buildings and roads nearer its centre than any other village's belong to it"
         ))
@@ -229,6 +237,29 @@ impl World {
         self.region.villages[village.index()].name = name.to_string();
         // A council keeps its own name.
         Ok(format!("{old} is now called {name}"))
+    }
+
+    /// A new council in Management gets the county's start-up grant for
+    /// public works, as the first parish did (the same sum), once. None if
+    /// the first parish had none or the council has had its own.
+    pub(crate) fn council_start_up_grant(&mut self, n: u16) -> Option<i64> {
+        const WHY: &str = "county start-up grant for public works";
+        if self.works.mode != crate::works::WorksMode::Management || !self.works.granted {
+            return None;
+        }
+        let acc = Account::Council(n);
+        if self.ledger.iter().any(|e| e.to == acc && e.reason == WHY) {
+            return None;
+        }
+        let sum = self
+            .ledger
+            .iter()
+            .find(|e| e.to == Account::Parish && e.reason == WHY)?
+            .amount;
+        let got = self.move_money(Account::External, acc, sum, WHY, None);
+        self.works.week.grant_p += got;
+        self.works.total.grant_p += got;
+        Some(got)
     }
 
     /// Where the buildings stand: the middle of their footprints (the
@@ -342,6 +373,27 @@ impl World {
         }
     }
 
+    /// Who a council is in messages: "the parish" while there is one
+    /// village, otherwise the council's name.
+    pub fn council_label(&self, a: Account) -> String {
+        if self.region.villages.is_empty() {
+            return "the parish".into();
+        }
+        match a {
+            Account::Council(n) => self.region.councils[n as usize - 1].name.clone(),
+            _ => self.council_name(FIRST),
+        }
+    }
+
+    /// The council of the village nearest a point (where something is to
+    /// be built).
+    pub fn council_at(&self, p: PosMm) -> Account {
+        if self.region.villages.is_empty() {
+            return Account::Parish;
+        }
+        self.council_of(nearest(&self.region.villages, p))
+    }
+
     /// Every council's account: the first parish, then the rest.
     pub fn council_accounts(&self) -> Vec<Account> {
         std::iter::once(Account::Parish)
@@ -399,8 +451,7 @@ impl World {
                 .places
                 .iter()
                 .filter(|p| {
-                    p.kind == crate::model::PlaceKind::Home
-                        && self.village_of_place(p.id) == vil.id
+                    p.kind == crate::model::PlaceKind::Home && self.village_of_place(p.id) == vil.id
                 })
                 .count();
             let people: usize = self
@@ -416,6 +467,25 @@ impl World {
                 vil.name,
                 self.council_name(vil.id),
                 self.money_of_day(self.balance(acc))
+            ));
+        }
+        // Each council's last week, when there is more than one.
+        for (i, c) in self.region.councils.iter().enumerate() {
+            if self.finance.paydays == 0 {
+                break;
+            }
+            let (_, w) = self.book_of(Account::Council(i as u16 + 1));
+            v.push(format!(
+                "{} last week: in {} (rent {}, council tax {}, rates {}, grants {}); out {} (wages {}, road upkeep {})",
+                c.name,
+                self.money_of_day(w.rent_p + w.council_tax_p + w.rates_p + w.grant_p),
+                self.money_of_day(w.rent_p),
+                self.money_of_day(w.council_tax_p),
+                self.money_of_day(w.rates_p),
+                self.money_of_day(w.grant_p),
+                self.money_of_day(w.school_wages_p + w.upkeep_p),
+                self.money_of_day(w.school_wages_p),
+                self.money_of_day(w.upkeep_p)
             ));
         }
         v

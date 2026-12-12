@@ -1102,22 +1102,10 @@ impl World {
             let mut spare = (self.households[i].cash_p - food).max(0);
             let r = self.move_money(hh, council, rent.min(spare), "rent", None);
             spare -= r;
-            let t = self.move_money(
-                hh,
-                council,
-                COUNCIL_TAX_P.min(spare),
-                "council tax",
-                None,
-            );
+            let t = self.move_money(hh, council, COUNCIL_TAX_P.min(spare), "council tax", None);
             spare -= t;
             let owed_before = self.budget(h).arrears_p;
-            let back = self.move_money(
-                hh,
-                council,
-                owed_before.min(spare),
-                "rent arrears",
-                None,
-            );
+            let back = self.move_money(hh, council, owed_before.min(spare), "rent arrears", None);
             let short = rent - r + COUNCIL_TAX_P - t;
             let p = self.book_mut(council);
             p.rent_p += r + back;
@@ -1141,8 +1129,7 @@ impl World {
         for (council, mm) in lengths {
             let upkeep = mm / 1000 * ROAD_UPKEEP_P_PER_KM / 1000;
             if upkeep > 0 {
-                let paid =
-                    self.move_money(council, Account::External, upkeep, "road upkeep", None);
+                let paid = self.move_money(council, Account::External, upkeep, "road upkeep", None);
                 let book = self.book_mut(council);
                 book.upkeep_p += paid;
                 book.upkeep_short_p += upkeep - paid;

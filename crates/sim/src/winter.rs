@@ -460,6 +460,14 @@ impl World {
                 r.name
             ));
         }
+        if on && self.council_of_road(road) != Account::Parish {
+            return Err(format!(
+                "{} is in {}: the gritting route is {}'s contract, and councils do not share services yet",
+                r.name,
+                self.village_name(self.village_of_road(road)),
+                self.council_label(Account::Parish)
+            ));
+        }
         let name = r.name.clone();
         let at = self.winter.gritted.binary_search(&road);
         match (at, on) {

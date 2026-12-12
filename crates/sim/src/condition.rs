@@ -944,10 +944,10 @@ impl World {
         let keeper = self.keeper_of(b);
         let name = self.buildings[b.index()].name.clone();
         let what = format!("{} at {name}", f.part.job());
-        let paid = self.upkeep_pay(keeper, bill, &what);
+        let paid = self.upkeep_pay(keeper, b, bill, &what);
         let Some((paid_p, by)) = paid else {
             if f.waiting.is_none() {
-                let why = self.upkeep_wait_reason(keeper, bill);
+                let why = self.upkeep_wait_reason(keeper, b, bill);
                 self.condition.records[i].parts[j].waiting = Some(now);
                 self.condition.year.waits += 1;
                 self.condition.total.waits += 1;
@@ -1013,7 +1013,13 @@ impl World {
     }
 
     /// Pay for a job: what was paid and by whom, or None if it must wait.
-    fn upkeep_pay(&mut self, k: Keeper, bill: i64, what: &str) -> Option<(i64, String)> {
+    fn upkeep_pay(
+        &mut self,
+        k: Keeper,
+        b: BuildingId,
+        bill: i64,
+        what: &str,
+    ) -> Option<(i64, String)> {
         use crate::works::WorksMode;
         let reason = format!("upkeep: {what}");
         match k {
@@ -1021,38 +1027,28 @@ impl World {
                 if !self.condition.parish_repairs {
                     return None;
                 }
+                // The council of the building's village.
+                let council = self.council_of_building(b);
                 match self.works.mode {
                     WorksMode::Off => Some((0, "no charge: public works are off".into())),
                     _ if !self.finance.enabled => Some((0, "no charge: the books are off".into())),
                     WorksMode::Creative => {
                         self.move_money(
                             Account::External,
-                            Account::Parish,
+                            council,
                             bill,
                             &format!("Creative subsidy for {reason}"),
                             None,
                         );
-                        let paid = self.move_money(
-                            Account::Parish,
-                            Account::External,
-                            bill,
-                            &reason,
-                            None,
-                        );
+                        let paid = self.move_money(council, Account::External, bill, &reason, None);
                         Some((paid, "the Creative subsidy".into()))
                     }
                     WorksMode::Management => {
-                        if self.balance(Account::Parish) < bill {
+                        if self.balance(council) < bill {
                             return None;
                         }
-                        let paid = self.move_money(
-                            Account::Parish,
-                            Account::External,
-                            bill,
-                            &reason,
-                            None,
-                        );
-                        Some((paid, "the parish".into()))
+                        let paid = self.move_money(council, Account::External, bill, &reason, None);
+                        Some((paid, self.council_label(council)))
                     }
                 }
             }
@@ -1072,14 +1068,19 @@ impl World {
         }
     }
 
-    fn upkeep_wait_reason(&self, k: Keeper, bill: i64) -> String {
+    fn upkeep_wait_reason(&self, k: Keeper, b: BuildingId, bill: i64) -> String {
+        let council = self.council_of_building(b);
         match k {
             Keeper::Parish if !self.condition.parish_repairs => {
-                "waiting: the parish is paying for no repairs".into()
+                format!(
+                    "waiting: {} is paying for no repairs",
+                    self.council_label(council)
+                )
             }
             Keeper::Parish => format!(
-                "waiting for money (the parish has {}, the job is {})",
-                self.money_of_day(self.balance(Account::Parish)),
+                "waiting for money ({} has {}, the job is {})",
+                self.council_label(council),
+                self.money_of_day(self.balance(council)),
                 self.money_of_day(bill)
             ),
             Keeper::Business(b) => format!(

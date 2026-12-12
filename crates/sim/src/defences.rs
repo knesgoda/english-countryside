@@ -803,7 +803,8 @@ impl World {
             s.push_str(&format!("; flood gates on {}", gates.join(", ")));
         }
         if self.works.mode != crate::works::WorksMode::Off {
-            s.push_str(&format!("; {}", self.works_price_note(d.price_p)));
+            let payer = self.council_at(d.points[0]);
+            s.push_str(&format!("; {}", self.works_price_note(d.price_p, payer)));
         }
         Ok(s)
     }
@@ -824,7 +825,11 @@ impl World {
             let price = if self.works.mode == crate::works::WorksMode::Off {
                 String::new()
             } else {
-                format!(", {}", self.works_price_note(want * guards_price_p()))
+                let payer = self.council_of_building(b);
+                format!(
+                    ", {}",
+                    self.works_price_note(want * guards_price_p(), payer)
+                )
             };
             format!("No flood guards (U fits door guards and airbrick covers{price})")
         })

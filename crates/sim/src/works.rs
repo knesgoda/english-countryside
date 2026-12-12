@@ -56,7 +56,7 @@ use crate::geo::{CrossingKind, EdgeKind, Graph};
 use crate::model::*;
 use crate::world::{Command, World};
 use ec_sim_core::ids::*;
-use ec_sim_core::{persist_struct, persist_unit_enum, Dec, DecodeError, Enc, Tick};
+use ec_sim_core::{persist_struct, persist_unit_enum, Dec, DecodeError, Enc, PosMm, Tick};
 
 /// Who pays for public works.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
@@ -206,6 +206,8 @@ pub struct Quote {
     /// Hardware fitted by it, to remember.
     pub lights: Option<JunctionId>,
     pub crossing: Option<(CrossingId, u32)>,
+    /// The council that pays: the one for the village where it is built.
+    pub payer: Account,
 }
 
 pub(crate) fn save_chunk(w: &World) -> String {
@@ -402,21 +404,26 @@ impl World {
                     .ok()?;
                 let name = self.road_name(*kind);
                 let (p, what) = road_price(&g, rid, &name);
+                let mid = PosMm::new((a.x + b.x) / 2, (a.y + b.y) / 2, 0);
                 Some(Quote {
                     what,
                     p,
                     lights: None,
                     crossing: None,
+                    payer: self.council_at(mid),
                 })
             }
-            Command::PlaceBuilding { def, .. } => {
+            Command::PlaceBuilding { def, front, rot } => {
                 let d = content::find(def)?;
                 let p = building_price(&d)?;
+                let (lo, hi) = crate::construction::footprint_of(&d, *front, *rot);
+                let mid = PosMm::new((lo.x + hi.x) / 2, (lo.y + hi.y) / 2, 0);
                 Some(Quote {
                     what: d.name.to_string(),
                     p,
                     lights: None,
                     crossing: None,
+                    payer: self.council_at(mid),
                 })
             }
             Command::SetCrossing { crossing, kind } => {
@@ -445,6 +452,7 @@ impl World {
                     p,
                     lights: None,
                     crossing: Some((*crossing, bit)),
+                    payer: self.council_at_junction(x.junction),
                 })
             }
             Command::BuildFloodDefence {
@@ -458,6 +466,7 @@ impl World {
                     p: d.price_p,
                     lights: None,
                     crossing: None,
+                    payer: self.council_at(points[0]),
                 })
             }
             Command::FitFloodGuards { building } => {
@@ -471,6 +480,7 @@ impl World {
                     p: n * crate::defences::guards_price_p(),
                     lights: None,
                     crossing: None,
+                    payer: self.council_of_building(*building),
                 })
             }
             Command::SetJunctionLights { junction, on: true } => {
@@ -487,6 +497,7 @@ impl World {
                     p: JUNCTION_LIGHTS_P,
                     lights: Some(*junction),
                     crossing: None,
+                    payer: self.council_at_junction(*junction),
                 })
             }
             _ => None,
@@ -514,7 +525,7 @@ impl World {
     }
 
     /// "would cost £X" for a preview, saying who pays.
-    pub fn works_price_note(&self, p: i64) -> String {
+    pub fn works_price_note(&self, p: i64, payer: Account) -> String {
         match self.works.mode {
             WorksMode::Creative => {
                 format!(
@@ -523,11 +534,18 @@ impl World {
                 )
             }
             _ => format!(
-                "would cost {} (the parish has {})",
+                "would cost {} ({} has {})",
                 self.pounds_of_day(p),
-                self.pounds_of_day(self.balance(Account::Parish))
+                self.council_label(payer),
+                self.pounds_of_day(self.balance(payer))
             ),
         }
+    }
+
+    /// The council for the village a junction is in.
+    pub fn council_at_junction(&self, j: JunctionId) -> Account {
+        let node = self.junctions.junctions[j.index()].node;
+        self.council_at(self.graph.node(node).pos)
     }
 
     /// The junction panel's price line, with public works on.
@@ -551,10 +569,11 @@ impl World {
     /// (Management only).
     pub(crate) fn works_refusal(&self, q: &Option<Quote>) -> Option<String> {
         let q = q.as_ref()?;
-        let has = self.balance(Account::Parish);
+        let has = self.balance(q.payer);
         (self.works.mode == WorksMode::Management && q.p > has).then(|| {
+            let who = self.council_label(q.payer);
             format!(
-                "the parish cannot afford it: {} costs {} and the parish has {}",
+                "{who} cannot afford it: {} costs {} and {who} has {}",
                 q.what,
                 self.pounds_of_day(q.p),
                 self.pounds_of_day(has)
@@ -582,9 +601,13 @@ impl World {
                     .last()
                     .map_or(d.name.to_string(), |b| b.name.clone());
                 let what = format!("{name} ({})", d.name);
+                let council = self
+                    .buildings
+                    .last()
+                    .map_or(Account::Parish, |b| self.council_of_building(b.id));
                 let got = self.move_money(
                     Account::External,
-                    Account::Parish,
+                    council,
                     levy,
                     &format!("infrastructure levy: {what}"),
                     None,
@@ -598,11 +621,20 @@ impl World {
                     levy: true,
                     subsidised: false,
                 });
-                return format!(
-                    "; levy {} paid to the parish by the builder (parish now {})",
-                    self.pounds_of_day(got),
-                    self.pounds_of_day(self.balance(Account::Parish))
-                );
+                return if self.region.villages.is_empty() {
+                    format!(
+                        "; levy {} paid to the parish by the builder (parish now {})",
+                        self.pounds_of_day(got),
+                        self.pounds_of_day(self.balance(council))
+                    )
+                } else {
+                    format!(
+                        "; levy {} paid to {} by the builder (now {})",
+                        self.pounds_of_day(got),
+                        self.council_label(council),
+                        self.pounds_of_day(self.balance(council))
+                    )
+                };
             }
         }
         String::new()
@@ -610,17 +642,18 @@ impl World {
 
     fn works_pay(&mut self, q: Quote) -> String {
         let creative = self.works.mode == WorksMode::Creative;
+        let payer = q.payer;
         if creative {
             self.move_money(
                 Account::External,
-                Account::Parish,
+                payer,
                 q.p,
                 &format!("Creative subsidy for public works: {}", q.what),
                 None,
             );
         }
         let paid = self.move_money(
-            Account::Parish,
+            payer,
             Account::External,
             q.p,
             &format!("public works: {}", q.what),
@@ -650,11 +683,18 @@ impl World {
                 "; public works {} (Creative: paid by the subsidy)",
                 self.pounds_of_day(paid)
             )
-        } else {
+        } else if self.region.villages.is_empty() {
             format!(
                 "; public works {} from the parish (parish now {})",
                 self.pounds_of_day(paid),
-                self.pounds_of_day(self.balance(Account::Parish))
+                self.pounds_of_day(self.balance(payer))
+            )
+        } else {
+            format!(
+                "; public works {} from {} (now {})",
+                self.pounds_of_day(paid),
+                self.council_label(payer),
+                self.pounds_of_day(self.balance(payer))
             )
         }
     }
@@ -695,6 +735,10 @@ impl World {
                 "; county start-up grant {}",
                 self.pounds_of_day(got)
             ));
+            // Other villages' own councils get theirs too.
+            for n in 1..=self.region.councils.len() as u16 {
+                self.council_start_up_grant(n);
+            }
         }
         msg.push_str(&format!(
             "; parish account {}",

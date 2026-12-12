@@ -474,8 +474,9 @@ impl World {
         let hh = Account::Household(h);
         let owed = self.budget(h).arrears_p;
         if owed > 0 {
-            let paid = self.move_money(hh, Account::Parish, owed, "rent arrears (estate)", None);
-            self.finance.parish.week.rent_p += paid;
+            let council = self.council_of_household(h);
+            let paid = self.move_money(hh, council, owed, "rent arrears (estate)", None);
+            self.book_mut(council).rent_p += paid;
             // Whatever the estate cannot cover is written off.
             self.budget_mut(h).arrears_p = 0;
         }
@@ -537,14 +538,15 @@ impl World {
     fn wind_up_into(&mut self, from: HouseholdId, to: HouseholdId, why: &str) {
         let owed = self.budget(from).arrears_p;
         if owed > 0 {
+            let council = self.council_of_household(from);
             let paid = self.move_money(
                 Account::Household(from),
-                Account::Parish,
+                council,
                 owed,
                 "rent arrears",
                 None,
             );
-            self.finance.parish.week.rent_p += paid;
+            self.book_mut(council).rent_p += paid;
             let left = owed - paid;
             self.budget_mut(from).arrears_p = 0;
             self.budget_mut(to).arrears_p += left;
