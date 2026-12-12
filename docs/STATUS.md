@@ -1,8 +1,10 @@
 # Status
 
-## Section 41: visitors and livestock over the county road (T-25 part 2; SYS-09, SYS-10): in review
+## Section 41: visitors and livestock over the county road (T-25 part 2; SYS-09, SYS-10): merged
 
-Design, sources, results and limits: `docs/sections/t25_visitors.md`.
+Merged as PR #44 (e94ff67) after 1 Codex finding fixed (games saved by the Section 40 build failed to
+load: the sheep and hay counts are now saved on a line of their own). Design, sources, results and
+limits: `docs/sections/t25_visitors.md`.
 
 1. `SetVisitors { on }` (tag `visitors`; needs the county road's books; on in a new game, off in
    older worlds). Friends and relatives come from the towns for the day at the Great Britain
