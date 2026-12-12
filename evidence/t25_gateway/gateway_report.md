@@ -1,6 +1,6 @@
 # Section 40: the way in from outside (t25-gateway v1)
 
-Build: ec_headless 0.1.0 (d0951ec, release, linux x86_64). Wall time: 888.77ms.
+Build: ec_headless 0.1.0 (f6410fb, release, linux x86_64). Wall time: 880.93ms.
 
 T-25 (part 1): "External road/rail gateway imports goods, carries visitors/migrants/freight, accounts for capacity and receipts; interruption/recovery no duplicate deliveries or inflow." Brookside and Thornley's second villager year runs twice from the same start: as it comes, and with the county road shut beyond the boundary for two days just after the harvest. Run it: `cargo run --release -p ec_headless -- gateway`.
 
@@ -18,7 +18,7 @@ T-25 (part 1): "External road/rail gateway imports goods, carries visitors/migra
 - **PASS** leavers go once, when the road opens: Amos Kemble left Day 42 06:03:18 before it shut; Ada Bramley reached the boundary just after it shut, went home and left Day 45 20:05:17 (without the shut: Day 43 20:05:17); Frank Pitman decided to go while it was shut and left Day 45 20:05:47
 - **PASS** newcomers come once, after the road opens: Amos Kemble's home stood empty when the road shut; 1 household moved in once it opened, Day 45 20:00:00 (Edwin Daubeney); without the shut they came Day 44 02:40:00; every home lived in holds one household
 - **PASS** the books balance: invariants with the shut [] and without []; nothing left waiting at the year's end
-- **PASS** a save made while the road is shut replays the same: loaded at Day 44 20:00:00 (hash 6292f20f6590a0f5), ran to the year's end: 9486998bd7fcf59b = 9486998bd7fcf59b; gateway chunk present: true
+- **PASS** a save made while the road is shut replays the same: loaded at Day 44 20:00:00 (hash 0e38b51dcd03abbe), ran to the year's end: 37248ccf65e8db21 = 37248ccf65e8db21; gateway chunk present: true
 - **PASS** off unless switched on; shut for at most three days: a world without the contract saves no gateway chunk (true), and shutting the road: REFUSED the county road keeps no books (the gateway contract is off); with it on, 73 hours: REFUSED the county road can be shut for at most 72 hours at a time; opening an open road: REFUSED the county road is open
 
 As it comes: 221 crate(s), 25.2 t of grain out, 5 household(s) in, 3 moved away, busiest hour 17. With the road shut two days: 221 crate(s), 25.2 t, 5 household(s) in, 3 moved away, 112 drive(s) refused.

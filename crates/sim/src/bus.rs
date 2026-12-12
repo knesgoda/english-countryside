@@ -441,6 +441,15 @@ impl World {
                 }
             }
             RunPhase::ToBoundary => {
+                // The county road shut while it was on its way in (T-25):
+                // it turns back and waits in the towns.
+                if let Some(why) = self.road_shut_why() {
+                    let r = self.bus.run_mut(run).unwrap();
+                    r.phase = RunPhase::HeldInTowns;
+                    r.note = format!("turned back to the towns: {why}");
+                    self.run_step_at(run, now + REGION_LEG);
+                    return;
+                }
                 self.gateway_bus(true);
                 self.bus_next_leg(run)
             }

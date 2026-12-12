@@ -306,3 +306,94 @@ fn without_the_contract_grain_is_sold_at_harvest_as_before() {
     assert!(w.gateway.receipts.is_empty() && w.gateway.lots.is_empty());
     assert_eq!(w.gateway.book.crates_in, 0);
 }
+
+/// Review finding: a villager waiting to move away who is out (here,
+/// walking home after turning back at the boundary) when the road opens
+/// still goes once they can set off.
+#[test]
+fn a_leaver_still_on_the_way_home_when_it_opens_still_goes() {
+    let mut w = start();
+    w.run_until(shut_at());
+    let rid = movers(&w)[0];
+    assert!(w.begin_leaving(rid, "a job far away"));
+    w.submit(Command::ShutCountyRoad { hours: SHUT_HOURS })
+        .expect("shut");
+    let turned = |w: &World| {
+        w.resident(rid)
+            .exceptions
+            .iter()
+            .any(|e| e.1.starts_with("turned back at the county boundary"))
+    };
+    let until = w.tick + 3_600;
+    while !turned(&w) && w.tick < until {
+        let t = w.tick + 10;
+        w.run_until(t);
+    }
+    assert!(turned(&w), "never reached the boundary");
+    assert!(
+        !matches!(w.resident(rid).state, ResState::At(_)),
+        "{:?}",
+        w.resident(rid).state
+    );
+    w.submit(Command::ShutCountyRoad { hours: 0 })
+        .expect("open");
+    let t = w.tick + 6 * 3_600;
+    w.run_until(t);
+    assert_eq!(
+        moved_away(&w, rid).len(),
+        1,
+        "{}",
+        w.resident(rid).last_note
+    );
+    assert!(w.gateway.to_leave.is_empty());
+    assert!(
+        w.check_invariants().is_empty(),
+        "{:?}",
+        w.check_invariants()
+    );
+}
+
+/// Review finding: a bus already on its way in from the towns when the road
+/// shuts does not come in over it.
+#[test]
+fn a_bus_on_its_way_in_when_the_road_shuts_does_not_cross() {
+    use ec_sim_logistics::bus::RunPhase;
+    let mut w = start();
+    let on_way = |w: &World| {
+        w.bus
+            .runs
+            .iter()
+            .find(|r| r.phase == RunPhase::ToBoundary)
+            .map(|r| r.id)
+    };
+    let until = w.tick + 86_400;
+    while on_way(&w).is_none() && w.tick < until {
+        let t = w.tick + 60;
+        w.run_until(t);
+    }
+    let run = on_way(&w).expect("a bus on its way in");
+    w.submit(Command::ShutCountyRoad { hours: 2 })
+        .expect("shut");
+    let buses_in = w.gateway.book.buses_in;
+    let t = w.tick + 3_600;
+    w.run_until(t);
+    assert_eq!(
+        w.gateway.book.buses_in, buses_in,
+        "a bus crossed a shut road"
+    );
+    let r = w.bus.runs.iter().find(|r| r.id == run).expect("the run");
+    assert!(
+        matches!(r.phase, RunPhase::HeldInTowns | RunPhase::ToBoundary),
+        "{:?}: {}",
+        r.phase,
+        r.note
+    );
+    let t = w.tick + 2 * 3_600;
+    w.run_until(t);
+    assert!(w.gateway.book.buses_in > buses_in, "the bus never came in");
+    assert!(
+        w.check_invariants().is_empty(),
+        "{:?}",
+        w.check_invariants()
+    );
+}

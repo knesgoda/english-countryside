@@ -1,6 +1,6 @@
 # Status
 
-## Section 40: the way in from outside (T-25 part 1; SYS-10, SYS-04, SYS-09): in review
+## Section 40: the way in from outside (T-25 part 1; SYS-09, SYS-10): in review
 
 Design, sources, results and limits: `docs/sections/t25_gateway.md`.
 
@@ -14,7 +14,7 @@ Design, sources, results and limits: `docs/sections/t25_gateway.md`.
    Crates and grain wait, nobody moves in, leavers wait at home (one who reaches the boundary turns
    back), drives out are refused and the bus waits in the towns. The railway keeps running. When it
    opens everything that waited crosses once.
-4. `ec_headless gateway` 14 of 14; `crates/sim/tests/gateway.rs` 10 and a unit test, each checked
+4. `ec_headless gateway` 14 of 14; `crates/sim/tests/gateway.rs` 12 and a unit test, each checked
    to fail when its rule is taken out. Every earlier report is unchanged (the contract is off in
    their worlds).
 

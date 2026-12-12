@@ -51,6 +51,9 @@ pub const LORRIES_A_DAY: u32 = 2;
 pub const COLLECT_AT: Tick = 8 * TICKS_PER_HOUR;
 /// The longest the county road can be shut at once.
 pub const MAX_SHUT_HOURS: u32 = 72;
+/// How often a villager still waiting to move away after the road opens
+/// (because they were out) tries again.
+pub const LEAVE_RETRY: Tick = 15 * 60;
 const RECEIPTS: usize = 400;
 const LOG: usize = 12;
 
@@ -196,8 +199,10 @@ pub struct Gateway {
     pub shut_until: Option<Tick>,
     /// Orders the van could not bring yet (the road shut), in ID order.
     pub held_orders: Vec<OrderId>,
-    /// Villagers waiting at home to move away, and why.
+    /// Villagers waiting to move away, and why.
     pub to_leave: Vec<(ResidentId, String)>,
+    /// When those still waiting after the road opened try again.
+    pub leave_retry: Option<Tick>,
     /// Households whose children wait for a relative from the towns.
     pub relatives: Vec<HouseholdId>,
     /// Grain waiting for the merchant, oldest first.
@@ -219,6 +224,7 @@ persist_struct!(Gateway {
     shut_until,
     held_orders,
     to_leave,
+    leave_retry,
     relatives,
     lots,
     collect_at,
@@ -337,8 +343,52 @@ impl World {
     }
 
     pub(crate) fn on_road_open(&mut self, at: Tick) {
+        let retry = self.gateway.leave_retry == Some(at);
+        if retry {
+            self.gateway.leave_retry = None;
+        }
         if self.gateway.shut_until == Some(at) {
             self.road_reopen();
+        } else if retry {
+            // Those still waiting to move away try again.
+            self.leavers_set_off();
+        }
+    }
+
+    /// Villagers waiting to move away set off over the open road. One who
+    /// is out (on the way home, or in the towns) keeps waiting and tries
+    /// again every quarter of an hour until they can.
+    fn leavers_set_off(&mut self) {
+        if self.road_shut() || self.gateway.to_leave.is_empty() {
+            return;
+        }
+        let mut keep = Vec::new();
+        for (rid, why) in std::mem::take(&mut self.gateway.to_leave) {
+            if self.is_gone(rid) || self.life.is_leaving(rid) {
+                continue;
+            }
+            let home_side = match self.resident(rid).state {
+                ResState::At(here) => !self.is_region(here),
+                _ => false,
+            };
+            if home_side {
+                // If it cannot be done now for a lasting reason (children
+                // who would be left alone), they stay, as any villager
+                // whose move falls through.
+                self.begin_leaving(rid, &why);
+            } else {
+                keep.push((rid, why));
+            }
+        }
+        for k in keep {
+            if !self.gateway.to_leave.iter().any(|x| x.0 == k.0) {
+                self.gateway.to_leave.push(k);
+            }
+        }
+        if !self.gateway.to_leave.is_empty() && self.gateway.leave_retry.is_none() {
+            let t = self.tick + LEAVE_RETRY;
+            self.gateway.leave_retry = Some(t);
+            self.schedule(t, Event::RoadOpen { at: t });
         }
     }
 
@@ -352,12 +402,8 @@ impl World {
         let msg = format!("the county road is open again after {hours} hours");
         self.gateway_log(msg.clone());
         self.log(msg);
-        // Those waiting at home to move away set off.
-        for (rid, why) in std::mem::take(&mut self.gateway.to_leave) {
-            if !self.is_gone(rid) {
-                self.begin_leaving(rid, &why);
-            }
-        }
+        // Those waiting to move away set off.
+        self.leavers_set_off();
         // Children still with no adult: a relative comes now.
         for h in std::mem::take(&mut self.gateway.relatives) {
             let here = self.present_members(h);
@@ -920,10 +966,13 @@ impl World {
                 v.push(format!("an empty lot of grain from {}", l.field));
             }
         }
-        if self.gateway.shut_until.is_none()
-            && !(self.gateway.to_leave.is_empty() && self.gateway.relatives.is_empty())
-        {
-            v.push("people wait for the county road while it is open".into());
+        if self.gateway.shut_until.is_none() && !self.gateway.relatives.is_empty() {
+            v.push("relatives wait for the county road while it is open".into());
+        }
+        for (rid, _) in &self.gateway.to_leave {
+            if self.is_gone(*rid) || self.life.is_leaving(*rid) {
+                v.push(format!("{rid} waits to move away but has gone or is going"));
+            }
         }
         v
     }

@@ -1,4 +1,4 @@
-# Section 40: the way in from outside (T-25 part 1; SYS-10, SYS-04, SYS-09)
+# Section 40: the way in from outside (T-25 part 1; SYS-09, SYS-10)
 
 Source: T-25 (G2): "External road/rail gateway imports goods, carries visitors/migrants/freight,
 accounts for capacity and receipts; interruption/recovery no duplicate deliveries or inflow."
@@ -6,8 +6,10 @@ Until this section the county road at the village's edge was only a place on the
 the wholesaler appeared at it, newcomers walked in from it, leavers walked out to it and grain was
 sold the moment it was cut. Nothing counted what crossed, and nothing could stop it crossing.
 
-Status: in review. Evidence: `evidence/t25_gateway/gateway_report.md` (14 of 14). Tests:
-`crates/sim/tests/gateway.rs` (10) and one unit test in `crates/sim/src/gateway.rs`; each was checked
+Status: in review (PR #43; 2 Codex findings fixed: a leaver who is out when the road opens still
+goes; a bus on its way in when it shuts turns back). Evidence:
+`evidence/t25_gateway/gateway_report.md` (14 of 14). Tests: `crates/sim/tests/gateway.rs` (12) and
+one unit test in `crates/sim/src/gateway.rs`; each was checked
 to fail when the rule it covers is taken out. Run it: `cargo run --release -p ec_headless -- gateway`.
 
 ## Design
@@ -53,13 +55,16 @@ cannot reach the farmyard by road says so and tries the next weekday.
   way who reaches the boundary after it shut turns back, goes home and waits too.
 - Villagers cannot drive to the towns or take a car-only post there; the drive is refused with the
   reason.
-- The bus waits in the towns ("held in the towns: the road into the village is closed"), and one
-  already in the village waits at the boundary before heading out.
+- The bus waits in the towns ("held in the towns: the road into the village is closed"). One on its
+  way in when it shuts turns back to the towns and waits there; one already in the village waits at
+  the boundary before heading out.
 - A relative coming from the towns for children left without an adult comes when it opens.
 - **The railway keeps running** (Section 35). It is another way in and out of the map.
 
 **When it opens** the van's next call brings everything that waited, once each; the next weekday's
-lorry takes the grain; leavers set off; newcomers come for the homes that stood empty. Nothing that
+lorry takes the grain; leavers set off (one who is out when it opens, on the way home or in the
+towns, tries every quarter of an hour and sets off once back); newcomers come for the homes that
+stood empty. Nothing that
 waited is lost and nothing crosses twice. A save made while it is shut carries all of it.
 
 ## Sources
