@@ -566,7 +566,7 @@ impl World {
     // ------------------------------------------------------------ buildings
 
     pub fn preview_building(&self, def_id: &str, front: PosMm, rot: u32) -> BuildingPreview {
-        match content::find(def_id) {
+        match self.find_def(def_id) {
             None => BuildingPreview {
                 min: front,
                 max: front,
@@ -771,7 +771,7 @@ impl World {
         front: PosMm,
         rot: u32,
     ) -> Result<String, String> {
-        let def = content::find(def_id).ok_or_else(|| format!("unknown building `{def_id}`"))?;
+        let def = self.find_def(def_id).ok_or_else(|| format!("unknown building `{def_id}`"))?;
         let mut g = self.graph.clone();
         let (nodes, warnings) = self.plan_building(&mut g, &def, front, rot)?;
         self.graph = g;
@@ -949,7 +949,7 @@ impl World {
         let def = self
             .building_defs
             .get(b.id.index())
-            .and_then(|d| content::find_ref(d));
+            .and_then(|d| self.def_ref(d));
         match def {
             Some(def) => b
                 .units

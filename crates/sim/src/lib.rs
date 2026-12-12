@@ -48,6 +48,8 @@ pub mod logistics;
 pub mod medical;
 pub mod medical_report;
 pub mod model;
+pub mod packs;
+pub mod packs_report;
 pub mod paired;
 pub mod partition;
 pub mod persist;

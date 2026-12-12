@@ -58,7 +58,7 @@
 //! **Flooding** goes into the history, and the flood repairs (SYS-13 part
 //! 3) leave a new kitchen and new wiring behind them, paid by the insurer.
 
-use crate::content::{self, BuildingDef};
+use crate::content::BuildingDef;
 use crate::model::*;
 use crate::world::{Event, World};
 use ec_sim_core::ids::*;
@@ -665,7 +665,7 @@ impl World {
         match self
             .building_defs
             .get(b.index())
-            .and_then(|d| content::find_ref(d))
+            .and_then(|d| self.def_ref(d))
         {
             Some(def) => shape_of(def),
             None => {
@@ -744,7 +744,7 @@ impl World {
             .get(b.index())
             .cloned()
             .unwrap_or_default();
-        let def = content::find_ref(&def_id);
+        let def = self.find_def(&def_id);
         let shape = self.shape(b);
         let seed = self.seed;
         let mut parts = Vec::new();
@@ -766,7 +766,7 @@ impl World {
                 waiting: None,
             });
         }
-        let builder = match (built, def) {
+        let builder = match (built, def.as_ref()) {
             (None, _) => Builder::BeforeRecords,
             (Some(_), Some(d)) if d.id == "ec.church" => Builder::Diocese,
             (Some(_), Some(d)) if crate::works::building_price(d).is_some() => Builder::Parish,
@@ -885,7 +885,7 @@ impl World {
             }
         }
         let public = def
-            .and_then(content::find_ref)
+            .and_then(|d| self.def_ref(d))
             .is_some_and(|d| crate::works::building_price(d).is_some());
         let (homes, _) = uses(self, b);
         // Under tenure (Section 39) homes the council does not own are kept
@@ -1186,7 +1186,7 @@ impl World {
             .get(b.index())
             .cloned()
             .unwrap_or_default();
-        let (style, materials) = style_of(&def_id);
+        let (style, materials) = self.style_of_def(&def_id);
         let mut v = Vec::new();
         match r.built {
             Some(t) => v.push(format!(

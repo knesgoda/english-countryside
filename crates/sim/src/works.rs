@@ -51,7 +51,7 @@
 //! (it is remembered when works are switched on). Removing a road refunds
 //! nothing and costs nothing.
 
-use crate::content::{self, BuildingDef};
+use crate::content::BuildingDef;
 use crate::geo::{CrossingKind, EdgeKind, Graph};
 use crate::model::*;
 use crate::world::{Command, World};
@@ -427,7 +427,7 @@ impl World {
                 })
             }
             Command::PlaceBuilding { def, front, rot } => {
-                let d = content::find(def)?;
+                let d = self.find_def(def)?;
                 let p = building_price(&d)?;
                 let (lo, hi) = crate::construction::footprint_of(&d, *front, *rot);
                 let mid = PosMm::new((lo.x + hi.x) / 2, (lo.y + hi.y) / 2, 0);
@@ -654,7 +654,7 @@ impl World {
             return self.works_pay(q);
         }
         if let Command::PlaceBuilding { def, .. } = c {
-            let Some(d) = content::find(def) else {
+            let Some(d) = self.find_def(def) else {
                 return String::new();
             };
             let levy = building_levy(&d);

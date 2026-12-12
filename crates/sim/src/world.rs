@@ -902,6 +902,15 @@ pub enum Command {
     Unwatch {
         resident: ResidentId,
     },
+    /// Use a content pack, or a newer version of one in use (T-13). The
+    /// pack's whole text travels with the command.
+    UsePack {
+        text: String,
+    },
+    /// Stop using a content pack nothing stands from or needs.
+    DropPack {
+        pack: String,
+    },
 }
 
 impl Persist for Command {
@@ -1263,6 +1272,14 @@ impl Persist for Command {
                 e.tag("unwatch");
                 e.put(resident)
             }
+            Command::UsePack { text } => {
+                e.tag("usepack");
+                e.put(text)
+            }
+            Command::DropPack { pack } => {
+                e.tag("droppack");
+                e.put(pack)
+            }
         }
     }
     fn load(d: &mut Dec) -> Result<Self, DecodeError> {
@@ -1449,6 +1466,8 @@ impl Persist for Command {
             "visitors" => Command::SetVisitors { on: d.bool()? },
             "watch" => Command::Watch { resident: d.get()? },
             "unwatch" => Command::Unwatch { resident: d.get()? },
+            "usepack" => Command::UsePack { text: d.get()? },
+            "droppack" => Command::DropPack { pack: d.get()? },
             "calendar" => Command::SetCalendar {
                 start_year: d.get()?,
                 mode: d.get()?,
@@ -1606,6 +1625,9 @@ pub struct World {
     /// Who is watched at full detail (T-16). Nobody, with nothing recorded
     /// (no `fidelity` chunk), until someone is.
     pub fidelity: crate::fidelity::Fidelity,
+    /// Content packs in use (T-13). None, with nothing recorded (no
+    /// `packs` chunk), until a pack is used.
+    pub packs: crate::packs::Packs,
     /// Transient human-readable trace. Not part of saved state or the hash.
     pub trace: Vec<String>,
     pub trace_enabled: bool,
@@ -2045,6 +2067,8 @@ impl World {
             Command::SetVisitors { on } => self.cmd_set_visitors(*on),
             Command::Watch { resident } => self.cmd_watch(*resident),
             Command::Unwatch { resident } => self.cmd_unwatch(*resident),
+            Command::UsePack { text } => self.cmd_use_pack(text),
+            Command::DropPack { pack } => self.cmd_drop_pack(pack),
         }
     }
 
@@ -2159,6 +2183,7 @@ impl World {
             gateway: Default::default(),
             visitors: Default::default(),
             fidelity: Default::default(),
+            packs: Default::default(),
             trace: Vec::new(),
             trace_enabled: false,
             rejected_motion: 0,
@@ -2435,5 +2460,10 @@ pub fn command_label(c: &Command) -> String {
         Command::SetVisitors { on: false } => "no visitors come from the towns".into(),
         Command::Watch { resident } => format!("watch {resident}"),
         Command::Unwatch { resident } => format!("stop watching {resident}"),
+        Command::UsePack { text } => format!(
+            "use content pack {}",
+            crate::packs::declared_id(text).unwrap_or_else(|| "(no id)".into())
+        ),
+        Command::DropPack { pack } => format!("stop using content pack {pack}"),
     }
 }

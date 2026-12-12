@@ -48,7 +48,6 @@
 //! housing grants for council and housing association homes (home
 //! ownership, next).
 
-use crate::content;
 use crate::daily::SCHOOL_ROLL;
 use crate::model::{school_age, Account, PlaceKind};
 use crate::works::{pounds, Quote, WorksMode};
@@ -326,7 +325,7 @@ impl World {
         }
         let (scheme, p, object, why) = match c {
             Command::PlaceBuilding { def, .. } => {
-                let d = content::find(def)?;
+                let d = self.find_def(def)?;
                 let has = |k: PlaceKind| d.units.iter().any(|u| u.place == k);
                 let object = self.buildings.len() as u32;
                 if has(PlaceKind::School) {
