@@ -53,6 +53,14 @@ pub fn with_utilities(mut p: Paired) -> Paired {
     p
 }
 
+/// The longest a burst can leave anyone without water with the roads open,
+/// in minutes: told, getting going, the county road, half an hour on the
+/// village roads, and the longest repair.
+pub const LONGEST_WATER_CUT_MIN: i64 =
+    ((WATER_TOLD + WATER_MOBILISE + crate::transport::REGION_LEG) / TICKS_PER_MINUTE) as i64
+        + 30
+        + WATER_FIX_LONG_MIN.1;
+
 /// The street a building's supply comes from (its first street edge).
 pub fn street_of(w: &World, b: BuildingId) -> Option<EdgeId> {
     let net = w.utility_network();
@@ -927,10 +935,13 @@ pub fn checks(r: &UtilReport) -> Vec<Check> {
         ),
     ));
     c.push(check(
-        "Ten villager years: each fault mended, power back in about an hour and a quarter on average, water within a working day",
-        yr.open_at_end <= 1 && (40.0..=150.0).contains(&yr.mean_power_min) && yr.mean_water_min > 0.0 && yr.mean_water_min < 12.0 * 60.0,
+        "Ten villager years: each fault mended, power back in about an hour and a quarter on average, no burst longer than the longest repair and the crew's journey",
+        yr.open_at_end <= 1
+            && (40.0..=150.0).contains(&yr.mean_power_min)
+            && yr.mean_water_min > 0.0
+            && yr.longest_min <= LONGEST_WATER_CUT_MIN,
         format!(
-            "mean power cut {:.0} min (UKPN 29.0 min lost over 0.376 interruptions: 77), mean water cut {:.0} min, longest {} min; {} guarantee payments ({}); open at the end {}",
+            "mean power cut {:.0} min (UKPN 29.0 min lost over 0.376 interruptions: 77), mean water cut {:.0} min, longest {} min (at most {LONGEST_WATER_CUT_MIN}); {} guarantee payments ({}); open at the end {}",
             yr.mean_power_min, yr.mean_water_min, yr.longest_min, yr.payments, pounds(yr.paid_p), yr.open_at_end
         ),
     ));

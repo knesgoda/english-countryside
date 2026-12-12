@@ -420,21 +420,54 @@ pub struct Network {
     pub consumer: Vec<bool>,
     pub unserved: Vec<bool>,
     pub any_unserved: bool,
+    /// Edges that carry mains, by edge.
+    pub main_edge: Vec<bool>,
 }
 
 fn is_main(k: EdgeKind) -> bool {
     k == EdgeKind::Street
 }
 
+/// Whether a removed edge was split to take a junction: its main is now
+/// the two later edges of the same road meeting at a new node between its
+/// ends. (A stopped-up road's edges have no such replacement, and keep
+/// their mains.)
+fn superseded(g: &ec_sim_geography::graph::Graph, e: &ec_sim_geography::graph::Edge) -> bool {
+    if !e.removed {
+        return false;
+    }
+    let slack = e.length_mm / 1_000 + 1_000;
+    let half = |from: NodeId, x: &ec_sim_geography::graph::Edge| {
+        x.id > e.id && x.kind == e.kind && x.road == e.road && x.other(from) != e.other(from)
+    };
+    g.adjacency[e.a.index()].iter().any(|x| {
+        let ex = g.edge(*x);
+        if !half(e.a, ex) {
+            return false;
+        }
+        let m = ex.other(e.a);
+        g.adjacency[m.index()].iter().any(|y| {
+            let ey = g.edge(*y);
+            ey.id != ex.id
+                && ey.id > e.id
+                && ey.kind == e.kind
+                && ey.road == e.road
+                && ey.other(m) == e.b
+                && ex.length_mm + ey.length_mm <= e.length_mm + slack
+        })
+    })
+}
+
 impl Network {
     fn build(w: &World) -> Network {
         let g = &w.graph;
         let n = g.nodes.len();
-        let street_node = |x: NodeId| {
-            g.adjacency[x.index()]
-                .iter()
-                .any(|e| is_main(g.edge(*e).kind))
-        };
+        let main_edge: Vec<bool> = g
+            .edges
+            .iter()
+            .map(|e| is_main(e.kind) && !superseded(g, e))
+            .collect();
+        let street_node = |x: NodeId| g.adjacency[x.index()].iter().any(|e| main_edge[e.index()]);
         // Each building's street: the nearest street node to any of its
         // doors along paths, stairs and yards (at most 500 m).
         let mut service = vec![None; w.buildings.len()];
@@ -483,7 +516,7 @@ impl Network {
             order.push(x);
             for e in &g.adjacency[x.index()] {
                 let ed = g.edge(*e);
-                if !is_main(ed.kind) {
+                if !main_edge[e.index()] {
                     continue;
                 }
                 let y = ed.other(x);
@@ -515,7 +548,7 @@ impl Network {
         let mains: Vec<EdgeId> = g
             .edges
             .iter()
-            .filter(|e| is_main(e.kind) && (reach[e.a.index()] || reach[e.b.index()]))
+            .filter(|e| main_edge[e.id.index()] && (reach[e.a.index()] || reach[e.b.index()]))
             .map(|e| e.id)
             .collect();
         let main_mm = mains.iter().map(|e| g.edge(*e).length_mm).sum();
@@ -536,6 +569,7 @@ impl Network {
             consumer: consumer_b,
             unserved,
             any_unserved,
+            main_edge,
         }
     }
 
@@ -593,7 +627,7 @@ impl Network {
                 while let Some(x) = q.pop_front() {
                     for f in &g.adjacency[x.index()] {
                         let fe = g.edge(*f);
-                        if *f == e || !is_main(fe.kind) {
+                        if *f == e || !self.main_edge[f.index()] {
                             continue;
                         }
                         let y = fe.other(x);
@@ -828,20 +862,46 @@ impl World {
             .map(|s| format!("{} is shut today: {} this morning", p.name, s.1))
     }
 
-    /// Seconds `b` was without `u` in [from, to).
+    /// Seconds `b` was without `u` in [from, to): all of it if no main
+    /// reaches it, else the time any fault had it cut (faults that cut it
+    /// at once counted once).
     pub fn seconds_off(&self, b: BuildingId, u: Utility, from: Tick, to: Tick) -> Tick {
-        self.utilities
+        if !self.utilities.on || to <= from {
+            return 0;
+        }
+        let net = self.utility_network();
+        if !net.consumer.get(b.index()).copied().unwrap_or(false) {
+            return 0;
+        }
+        if net.unserved[b.index()] {
+            return to - from;
+        }
+        let mut spans: Vec<(Tick, Tick)> = self
+            .utilities
             .faults
             .iter()
             .filter(|f| f.utility == u && f.at < to && f.fixed.is_none_or(|x| x > from))
             .filter(|f| f.cut.binary_search(&b).is_ok())
-            .map(|f| {
-                f.fixed
-                    .unwrap_or(self.tick)
-                    .min(to)
-                    .saturating_sub(f.at.max(from))
-            })
-            .sum()
+            .map(|f| (f.at.max(from), f.fixed.unwrap_or(self.tick).min(to)))
+            .filter(|(x, y)| y > x)
+            .collect();
+        spans.sort_unstable();
+        let mut off = 0;
+        let mut open: Option<(Tick, Tick)> = None;
+        for (x, y) in spans {
+            match open {
+                Some((ox, oy)) if x <= oy => open = Some((ox, oy.max(y))),
+                Some((ox, oy)) => {
+                    off += oy - ox;
+                    open = Some((x, y));
+                }
+                None => open = Some((x, y)),
+            }
+        }
+        if let Some((ox, oy)) = open {
+            off += oy - ox;
+        }
+        off
     }
 
     /// Wellbeing taken from a home's household by yesterday's cuts: cold

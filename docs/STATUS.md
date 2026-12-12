@@ -16,8 +16,10 @@ Design, sources, results, findings and limits: `docs/sections/t22_utilities.md`.
    hours on a heating day are cold.
 4. Each household pays a week of water, electricity, gas and broadband on payday at this winter's
    price cap (£41 to £65 a week); what it cannot pay is owed, never lost, and nobody is cut off.
-5. `ec_headless utilities` 17 of 17 in both reference worlds; `crates/sim/tests/utilities.rs` 15,
-   each checked to fail when its rule is taken out. Finding: households with nobody in work and no
+5. `ec_headless utilities` 17 of 17 in both reference worlds; `crates/sim/tests/utilities.rs` 18,
+   each checked to fail when its rule is taken out. Review: split-street tombstones no longer carry
+   mains (they made the mains five times too long), homes no main reaches count as without supply,
+   and overlapping cuts count once (Codex findings; tests added). Finding: households with nobody in work and no
    benefits (no Universal Credit yet) run up utility debt as they already do rent arrears.
 
 ## Section 44: scaling curves across the Core reference sizes (T-15 G2; SYS-24): merged (PR #47, bec4b2c)

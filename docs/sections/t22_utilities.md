@@ -7,8 +7,8 @@ industry's own rates, mends them with crews that come in over the county road, p
 Guaranteed Standards when they are slow, and bills every household weekly. Part 2 of T-22 G2
 (underground and surface transit with transfers) is a later section.
 
-Status: in review. Evidence: `evidence/t22_utilities/utilities_report.md` (17 of 17). Tests:
-`crates/sim/tests/utilities.rs` (15); each was checked to fail when the rule it covers is taken
+Status: in review (3 Codex findings fixed, below). Evidence: `evidence/t22_utilities/utilities_report.md` (17 of 17). Tests:
+`crates/sim/tests/utilities.rs` (18); each was checked to fail when the rule it covers is taken
 out. A game test checks the panels (`builder.rs`, `utilities_tests`). Run it:
 `cargo run --release -p ec_headless -- utilities`.
 
@@ -49,7 +49,12 @@ connect, so reinforcing costs the village nothing; each reinforcement is recorde
   radially (each section feeds what lies beyond it, with open points between), so a fault cuts
   everything fed through it, and a fault on a section that feeds nobody cuts nobody. Water mains
   are meshed: a burst cuts the section's own buildings (valves shut either side) and any that then
-  have no other way back.
+  have no other way back. Where streets loop, water comes round the other way; where they branch
+  like a tree (as in both reference worlds), a burst cuts everything beyond it.
+
+A street split to take a new junction leaves its old edge as a tombstone; its mains are the two new
+halves, so building a road onto a street adds only the new road's length. A stopped-up road's edges
+keep their mains.
 
 A villager year is 28 days, so these yearly rates are drawn a villager year's worth each villager
 year, the same as every other yearly risk.
@@ -118,29 +123,46 @@ feeder reinforced at 80%; sewage 95% of water; household size bands; the 03:59:5
 
 `ec_headless utilities` (1.6 s) in both reference worlds:
 
-- Village: 27 of 29 buildings need a supply and all 27 are served
-  from 4.4 km of mains; power peak 84 kW of 5,000; 16.0 m3 of water a day for 88 people. Dense
-  district: 294 of 296 served from 25.5 km; 2,169 kW; 589.1 m3 for 3,241 people.
-- A burst at 09:00 on the shop's street shuts the shop ("no water"), turns 12 people away and cuts
-  nobody else. The crew is told at 09:30, is at the boundary at 10:50, digs the street up and mends
-  it by 16:16; the shop trades again (28 sold after). Within 12 hours: no payments.
-- With the county road shut for 24 hours the crew waits at the boundary saying why, comes in when it
-  opens and mends it the next afternoon: 29 hours off, two payments (£300: the shop and the flat),
-  all in the books.
+- Village: 27 of 29 buildings need a supply and all 27 are served from 0.8 km of mains; power peak
+  84 kW of 5,000; 16.0 m3 of water a day for 88 people. Dense district: 294 of 296 served from
+  3.4 km; 2,169 kW; 589.1 m3 for 3,241 people.
+- A burst at 09:00 on the shop's street, near where the main comes in, cuts the 24 buildings beyond
+  it, shuts the shop ("no water"), turns 33 people away and cuts nobody else. The crew is told at
+  09:30, is at the boundary at 10:50, digs the street up and mends it by 16:16; the shop trades
+  again (26 sold after). Within 12 hours: no payments.
+- With the county road shut for 24 hours the crew waits at the boundary saying why ("the county
+  road is shut beyond the boundary until Wednesday 09:00"), comes in when it opens and mends it the
+  next afternoon: 29 hours off, 40 payments (£4,400 to the households and businesses cut), all in
+  the books.
 - Saved 45 minutes into a burst and reloaded: the same world twelve hours on.
-- A power cut on a winter evening with the county road shut for three hours: 19 homes cut for
-  206 minutes; all 19 households cold the next morning; none in the twin.
+- A power cut on a winter evening with the county road shut for three hours: 20 homes cut for
+  206 minutes; all 20 households cold the next morning; none in the twin.
 - A school whose feeder fails at 03:30 and comes back at 04:38: no pupils at school at 11:00 (120 in
   the twin), all 120 the next school day.
 - A week of bills: all 41 households billed £2,064.73, all paid, all in the books.
-- Ten villager years: 8 bursts (6.6 expected), 63 power faults (50.9 expected); power back in 75
-  minutes on average (UK Power Networks: about 77), water in 467 (longest 1,033); two guarantee
-  payments; nothing open at the end.
+- Ten villager years: 1 burst (1.2 expected on 0.8 km), 12 power faults (9.3 expected); power back
+  in 76 minutes on average (UK Power Networks: about 77); the one burst was a long repair (1,035
+  minutes, within the 1,100 the longest repair and the crew's journey allow); nothing open at the
+  end.
+
+## Review
+
+Codex found three things, each reproduced by a failing test first:
+
+1. A street split to take a junction kept its old edge as a tombstone, and the mains counted it as
+   well as the two new halves. The reference worlds were built that way, so their mains were five
+   or six times too long (village 4.4 km, really 0.8; dense 25.5, really 3.4) and bursts came that
+   much too often; the tombstones also made loops that let water come round a burst. Now a removed
+   edge replaced by two later edges of the same road meeting between its ends carries no main.
+2. A home no main reaches is without water and power all day, and now counts as such for cold and
+   for water (it counted nothing before).
+3. Two faults cutting one home at once counted their overlap twice toward the two hours; now the
+   time off is the union of the cuts.
 
 ## Findings
 
 - Households with no work and no benefits run up utility debt. Over ten villager years in the paired
-  village £85,940 was billed and £52,479 paid; 22 of 41 households owe at the end. They are the
+  village £85,940 was billed and £52,401 paid; 22 of 41 households owe at the end. They are the
   households of working age with nobody in work: the sim has no Universal Credit yet, so they have
   nothing coming in. They already fall behind on rent the same way. This is the benefits gap, not a
   billing fault; it needs welfare (GP-044 part 2 or later).

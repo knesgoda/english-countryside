@@ -210,9 +210,64 @@ fn mesh_edge(w: &World) -> Option<ec_sim_core::ids::EdgeId> {
     })
 }
 
+/// Join two street ends a short way apart with a new street, making a
+/// loop (the reference worlds' streets branch like trees).
+fn close_a_loop(w: &mut World) -> bool {
+    let g = &w.graph;
+    let live: Vec<_> = g
+        .edges
+        .iter()
+        .filter(|e| e.kind == EdgeKind::Street && !e.removed)
+        .collect();
+    let mut nodes: Vec<_> = live.iter().flat_map(|e| [e.a, e.b]).collect();
+    nodes.sort();
+    nodes.dedup();
+    // Ends on different roads (a new street along a road is refused).
+    let roads = |n: ec_sim_core::ids::NodeId| {
+        g.adjacency[n.index()]
+            .iter()
+            .filter_map(|e| g.edge(*e).road)
+            .collect::<Vec<_>>()
+    };
+    let mut pairs = vec![];
+    for (i, a) in nodes.iter().enumerate() {
+        let ra = roads(*a);
+        for b in &nodes[i + 1..] {
+            let d = g.node(*a).pos.dist_mm(g.node(*b).pos);
+            if (15_000..=60_000).contains(&d)
+                && !g.connected_directly(*a, *b)
+                && roads(*b).iter().all(|r| !ra.contains(r))
+            {
+                pairs.push((d, *a, *b));
+            }
+        }
+    }
+    pairs.sort();
+    for (_, a, b) in pairs.into_iter().take(200) {
+        let (pa, pb) = (w.graph.node(a).pos, w.graph.node(b).pos);
+        if w.submit(Command::BuildRoad {
+            a: pa,
+            b: pb,
+            kind: EdgeKind::Street,
+            bend: None,
+            raised: false,
+        })
+        .is_ok()
+        {
+            return true;
+        }
+    }
+    false
+}
+
 #[test]
 fn water_mains_are_meshed_and_power_runs_radially() {
     let mut w = dense().w.clone();
+    assert!(
+        mesh_edge(&w).is_none(),
+        "the dense district's streets branch"
+    );
+    assert!(close_a_loop(&mut w), "somewhere to close a loop");
     let e = mesh_edge(&w).expect("a meshed section");
     let ends = {
         let ed = w.graph.edge(e);
@@ -263,6 +318,139 @@ fn ten_years_of_faults_come_at_the_industry_rates_and_are_all_mended() {
     assert!(within(y.power, y.power_expected), "{y:?}");
     assert!(y.open_at_end <= 1, "{y:?}");
     assert!((40.0..=150.0).contains(&y.mean_power_min), "{y:?}");
-    assert!(y.mean_water_min < 12.0 * 60.0, "{y:?}");
+    assert!(y.longest_min <= LONGEST_WATER_CUT_MIN, "{y:?}");
     assert!(y.billed_p >= y.paid_bills_p && y.paid_bills_p > 0);
+}
+
+// ------------------------------------------------- Codex review of PR 48
+
+/// A street split to take a new junction keeps its old edge as a
+/// tombstone; its main is the two new halves, not three.
+#[test]
+fn a_street_split_for_a_junction_does_not_count_its_main_twice() {
+    use ec_sim_core::PosMm;
+    let mut w = village().w.clone();
+    let before = w.utility_network().main_mm;
+    let n0 = w.graph.edges.len();
+    let removed0: Vec<bool> = w.graph.edges.iter().map(|e| e.removed).collect();
+    // A short lane off the middle of the first street that will take one.
+    let streets: Vec<_> = w
+        .graph
+        .edges
+        .iter()
+        .filter(|e| e.kind == EdgeKind::Street && !e.removed && e.length_mm > 60_000)
+        .map(|e| e.id)
+        .collect();
+    let mut built = false;
+    'outer: for e in streets {
+        let (a, b) = {
+            let ed = w.graph.edge(e);
+            (w.graph.node(ed.a).pos, w.graph.node(ed.b).pos)
+        };
+        let mid = PosMm::new((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2);
+        let (dx, dy) = (b.x - a.x, b.y - a.y);
+        let len = ((dx as f64).hypot(dy as f64)) as i64;
+        for side in [1, -1] {
+            let end = PosMm::new(
+                mid.x - side * dy * 30_000 / len,
+                mid.y + side * dx * 30_000 / len,
+                mid.z,
+            );
+            let r = w.submit(Command::BuildRoad {
+                a: mid,
+                b: end,
+                kind: EdgeKind::Street,
+                bend: None,
+                raised: false,
+            });
+            if r.is_ok() {
+                built = true;
+                break 'outer;
+            }
+        }
+    }
+    assert!(built, "somewhere to build a lane");
+    let g = &w.graph;
+    let newly_removed: i64 = g.edges[..n0]
+        .iter()
+        .zip(&removed0)
+        .filter(|(e, was)| e.removed && !**was && e.kind == EdgeKind::Street)
+        .map(|(e, _)| e.length_mm)
+        .sum();
+    assert!(newly_removed > 0, "a street was split");
+    let added: i64 = g.edges[n0..]
+        .iter()
+        .filter(|e| e.kind == EdgeKind::Street && !e.removed)
+        .map(|e| e.length_mm)
+        .sum();
+    let after = w.utility_network().main_mm;
+    assert_eq!(after, before - newly_removed + added);
+}
+
+/// A home no main reaches is without water and power all day.
+#[test]
+fn a_home_no_main_reaches_is_without_supply_all_day() {
+    let mut w = village().w.clone();
+    // Take away the county's way in: the mains have nowhere to come from.
+    let gws: Vec<_> = w
+        .places
+        .iter()
+        .filter(|p| p.kind == ec_sim::model::PlaceKind::Gateway)
+        .map(|p| p.id)
+        .collect();
+    assert!(!gws.is_empty());
+    for g in &gws {
+        w.places[g.index()].kind = ec_sim::model::PlaceKind::Field;
+    }
+    // Saved and loaded: the networks worked out afresh.
+    let w = World::load_string(&w.save_string()).unwrap();
+    let net = w.utility_network();
+    let b = (0..w.buildings.len())
+        .find(|i| net.consumer[*i])
+        .map(|i| w.buildings[i].id)
+        .unwrap();
+    assert!(net.unserved[b.index()]);
+    let day = w.tick / TICKS_PER_DAY + 1;
+    let (from, to) = (at(day, 0, 0), at(day + 1, 0, 0));
+    assert!(w.supply_off(b, Utility::Power));
+    assert_eq!(w.seconds_off(b, Utility::Power, from, to), to - from);
+    assert_eq!(w.seconds_off(b, Utility::Water, from, to), to - from);
+}
+
+/// Two power faults cutting one home at once are one cut, not two.
+#[test]
+fn overlapping_cuts_count_once() {
+    let d = dense();
+    let mut w = d.w.clone();
+    let day = d.day;
+    w.run_until(at(day, 10, 0));
+    // A home two feeding sections from its street node.
+    let net = w.utility_network();
+    let (b, near, far) = (0..w.buildings.len())
+        .filter(|i| net.consumer[*i] && !net.unserved[*i])
+        .find_map(|i| {
+            let s = net.service[i]?;
+            let e1 = net.parent[s.index()]?;
+            let up = w.graph.edge(e1).other(s);
+            let e2 = net.parent[up.index()]?;
+            Some((w.buildings[i].id, e1, e2))
+        })
+        .unwrap();
+    for e in [far, near] {
+        w.submit(Command::BreakMain {
+            utility: Utility::Power,
+            edge: e,
+        })
+        .unwrap();
+        w.run_until(w.tick + 10 * 60);
+    }
+    w.run_until(at(day + 1, 0, 0));
+    let faults: Vec<_> = w.utilities.faults.iter().rev().take(2).cloned().collect();
+    assert!(faults
+        .iter()
+        .all(|f| f.cut.binary_search(&b).is_ok() && f.fixed.is_some()));
+    let first = faults.iter().map(|f| f.at).min().unwrap();
+    let last = faults.iter().map(|f| f.fixed.unwrap()).max().unwrap();
+    let off = w.seconds_off(b, Utility::Power, at(day, 0, 0), at(day + 1, 0, 0));
+    assert!(off <= last - first, "{off} > {}", last - first);
 }
