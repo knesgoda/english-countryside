@@ -7,19 +7,25 @@
 //! (at or below 0 °C while wet, or in freezing fog and on damp overcast
 //! nights: hoar frost; it stays until the air is above freezing); snow
 //! (lying a millimetre or more, or falling); and deep snow (15 cm or more
-//! lying: deeper than a family car's ground clearance).
+//! lying: deeper than a family car's ground clearance). A road is colder
+//! than the air after dark: on a clear night surfaces fall "a few degrees"
+//! below the air (the Met Office, *Forecasting frost*), three degrees here,
+//! a degree and a half under fair-weather cloud, half that in a wind of
+//! 20 km/h or more, none under overcast skies; with the dew of a clear
+//! night (80% humidity or more) a road at or below freezing frosts over.
 //!
 //! **Gritting.** Pavements are never treated (councils treat roads, and
 //! pavements only in town centres). The parish keeps a gritting route
 //! (`GritRoad`): a contractor's gritter salts those roads in a
-//! precautionary run at six in the evening whenever the forecast for the
-//! next sixteen hours falls to +0.5 °C or below (Buckinghamshire Council's
-//! trigger for its priority routes), and every three hours while snow
+//! precautionary run at six in the evening whenever the road temperature
+//! forecast for the next sixteen hours falls to +0.5 °C or below
+//! (Buckinghamshire Council's trigger for its priority routes), and every
+//! three hours while snow
 //! falls, salting and ploughing. Salt keeps a road it is on from icing for
 //! a day; in snow the road is slush while it falls and wet after it.
-//! The forecast is the present spell's air through the night: when the
-//! spell turns colder than forecast, the night can freeze with no salt
-//! down, as real forecasts are sometimes wrong. A run is priced by the
+//! The forecast is the weather the village will have (councils buy road
+//! forecasts and they are good; this one is right unless the sky is held
+//! or let go in the night). A run is priced by the
 //! length of the route: £18.21 a kilometre a run in 2024 money (Suffolk
 //! County Council, Freedom of Information response 26753: £3,320,167.20
 //! spent in 2024-25 on 90 runs of its 1,259 miles of priority network,
@@ -55,6 +61,11 @@
 //!   (not to people on foot), as flood water does: those already on their
 //!   way go another way or turn back; a gritted (ploughed) road stays open.
 //!
+//! The regional road into the map is the county's: its own gritters treat
+//! it as part of their priority network (A and B roads and bus routes
+//! first), so it neither ices nor closes, and the parish pays nothing for
+//! it.
+//!
 //! Limits (G2): the county bus and the emergency services drive at their
 //! usual speed; the police do not yet judge "too fast for the conditions";
 //! nobody slips and falls; schools stay open; salt is never washed off by
@@ -62,7 +73,7 @@
 
 use crate::geo::{Mode, WATER_WHEELS};
 use crate::model::*;
-use crate::weather::{temp_at, Sky, STEP};
+use crate::weather::{Sky, STEP};
 use crate::world::World;
 use ec_sim_core::ids::*;
 use ec_sim_core::time::{day_of, fmt_hm, time_of_day, TICKS_PER_HOUR};
@@ -77,8 +88,16 @@ pub const SNOW_LYING_UM: i64 = 100;
 /// Snow lying (as water) from which untreated roads are closed to wheels:
 /// 15 cm.
 pub const DEEP_UM: i64 = 15_000;
-/// Damp air in which a road below freezing frosts over.
-pub const FROST_HUMIDITY: u32 = 95;
+/// Damp air in which a road below freezing frosts over (dew on a clear
+/// night, hoar frost; freezing fog).
+pub const FROST_HUMIDITY: u32 = 80;
+/// How much colder than the air a road gets after dark under a clear sky,
+/// and under fair-weather cloud, tenths of a degree (the Met Office: on a
+/// clear night surfaces can fall "a few degrees" below the air; cloud
+/// keeps them close to it; wind stirs the air and halves it here).
+pub const CLEAR_NIGHT_DC: i64 = 30;
+pub const CLOUDY_NIGHT_DC: i64 = 15;
+pub const WINDY_KPH: u32 = 20;
 /// Precautionary run when the forecast falls to this, tenths of a degree.
 pub const FORECAST_DC: i64 = 5;
 /// The precautionary run's hour, and how far ahead its forecast looks.
@@ -195,7 +214,7 @@ persist_struct!(Pace {
 
 /// A gritter's run (or one that did not go out).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Run {
+pub struct GritRun {
     pub at: Tick,
     /// For snow (else a precautionary run for frost).
     pub snow: bool,
@@ -208,7 +227,7 @@ pub struct Run {
     pub by: String,
     pub went: bool,
 }
-persist_struct!(Run {
+persist_struct!(GritRun {
     at,
     snow,
     forecast_dc,
@@ -278,7 +297,7 @@ pub struct Winter {
     pub salted_until: Tick,
     /// The last run that went out.
     pub last_run: Option<Tick>,
-    pub runs: Vec<Run>,
+    pub runs: Vec<GritRun>,
     /// Trips under way at less than the usual speed, sorted by who.
     pub paces: Vec<Pace>,
     /// Edges closed to wheels by deep snow now, sorted.
@@ -365,6 +384,21 @@ pub(crate) fn wanted(w: &World) -> bool {
     w.winter != Winter::default()
 }
 
+/// The road's temperature with the air at `air_dc` under `sky` at `t`:
+/// colder than the air after dark under a clear or fair sky.
+pub fn road_temp_dc(t: Tick, sky: Sky, air_dc: i64, wind_kph: u32) -> i64 {
+    if !crate::weather::dark_at(t) {
+        return air_dc;
+    }
+    let cool = match sky {
+        Sky::Clear => CLEAR_NIGHT_DC,
+        Sky::Cloudy => CLOUDY_NIGHT_DC,
+        _ => 0,
+    };
+    let cool = if wind_kph >= WINDY_KPH { cool / 2 } else { cool };
+    air_dc - cool
+}
+
 /// A run's price for a route of `metres`, in 2026 money.
 pub fn run_price_p(metres: i64) -> i64 {
     let p = (metres * RUN_P_PER_KM + 500) / 1000;
@@ -416,7 +450,7 @@ impl World {
             .get(road.index())
             .filter(|r| !r.removed)
             .ok_or_else(|| format!("there is no road {road}"))?;
-        if !r.kind.allows(Mode::Car) {
+        if !wheeled(r.kind) {
             return Err(format!(
                 "{} is a path: the gritter treats roads (pavements and paths are not gritted)",
                 r.name
@@ -516,8 +550,9 @@ impl World {
         if !self.winter.on || s == Surface::Dry {
             return s;
         }
-        let road = self.graph.edge(e).road;
-        if self.salted_now() && road.is_some_and(|r| self.on_grit_route(r)) {
+        let edge = self.graph.edge(e);
+        let parish = self.salted_now() && edge.road.is_some_and(|r| self.on_grit_route(r));
+        if parish || county_road(edge) {
             s.treated(self.snowing())
         } else {
             s
@@ -538,7 +573,7 @@ impl World {
             Surface::Deep
         } else if w.snow_um >= SNOW_LYING_UM || n.sky == Sky::Snow {
             Surface::Snow
-        } else if n.temp_dc <= 0
+        } else if road_temp_dc(t, n.sky, n.temp_dc, n.wind_kph) <= 0
             && (t < self.winter.wet_until
                 || self.winter.surface == Surface::Ice
                 || n.humidity >= FROST_HUMIDITY)
@@ -551,22 +586,32 @@ impl World {
         }
     }
 
-    /// The forecast low over the next `FORECAST_SPAN`: the present spell's
-    /// air (or the held sky's) through the night.
+    /// The forecast road surface low from `t` over the next
+    /// `FORECAST_SPAN`: the weather the village will have (worked out
+    /// ahead on a copy; the road forecasts councils buy are good, and this
+    /// one is right unless the sky is held or let go in the night).
     pub fn frost_forecast(&self, t: Tick) -> i64 {
-        let w = &self.weather;
-        let base = w.hold.unwrap_or(w.kind);
-        let mut low = i64::MAX;
+        if !self.weather.on {
+            return i64::MAX;
+        }
+        let mut w = self.weather.clone();
+        w.days.clear();
+        let n = &w.now;
+        let mut low = road_temp_dc(t, n.sky, n.temp_dc, n.wind_kph);
         let mut s = t;
-        while s <= t + FORECAST_SPAN {
-            let mut dc = temp_at(s, base, w.anomaly_dc);
-            if w.hold == Some(Sky::Snow) {
-                dc = dc.min(0);
-            }
-            low = low.min(dc);
+        while s < t + FORECAST_SPAN {
             s += STEP;
+            w.advance(self.seed, s);
+            let n = &w.now;
+            low = low.min(road_temp_dc(s, n.sky, n.temp_dc, n.wind_kph));
         }
         low
+    }
+
+    /// The road's temperature now, tenths of a degree.
+    pub fn road_temp_now(&self) -> i64 {
+        let n = &self.weather.now;
+        road_temp_dc(self.tick, n.sky, n.temp_dc, n.wind_kph)
     }
 
     // ------------------------------------------------------------ the step
@@ -675,7 +720,7 @@ impl World {
                 self.pounds_of_day(price)
             ));
         }
-        self.winter.runs.push(Run {
+        self.winter.runs.push(GritRun {
             at: t,
             snow: snow_run,
             forecast_dc: forecast,
@@ -717,8 +762,8 @@ impl World {
 
     // ------------------------------------------------------------ closures
 
-    /// Edges deep snow closes to wheels now: untreated roads while snow
-    /// lies 15 cm deep.
+    /// Edges deep snow closes to wheels now: untreated roads and lanes
+    /// while snow lies 15 cm deep.
     fn snow_closed_now(&self) -> Vec<EdgeId> {
         if !self.winter.on || self.winter.surface != Surface::Deep {
             return vec![];
@@ -727,9 +772,7 @@ impl World {
             .edges
             .iter()
             .filter(|e| {
-                !e.removed
-                    && e.kind.allows(Mode::Car)
-                    && self.edge_surface(e.id) == Surface::Deep
+                !e.removed && wheeled(e.kind) && self.edge_surface(e.id) == Surface::Deep
             })
             .map(|e| e.id)
             .collect()
@@ -1050,7 +1093,7 @@ impl World {
             .iter()
             .find(|e| !e.removed && e.road == Some(road))?;
         let s = self.edge_surface(e.id);
-        if !e.kind.allows(Mode::Car) {
+        if !wheeled(e.kind) {
             return Some(format!("Surface: {} (paths are not gritted)", s.label()));
         }
         Some(if self.on_grit_route(road) {
@@ -1104,6 +1147,20 @@ impl World {
         }
         v
     }
+}
+
+/// The county's own road into the map (the regional road from the county
+/// boundary: a street with no village road behind it). The county grits
+/// it on its priority network, so it never ices and its ploughs keep it
+/// open; the parish pays nothing for it.
+pub fn county_road(e: &crate::geo::Edge) -> bool {
+    e.kind == crate::geo::EdgeKind::Street && e.road.is_none()
+}
+
+/// Roads with wheels on them (cars, vans, carts): the gritter's and the
+/// snow's.
+pub fn wheeled(kind: crate::geo::EdgeKind) -> bool {
+    kind.allows(Mode::Car) || kind.allows(Mode::Cart)
 }
 
 /// Snow depth for messages: "19 cm".
