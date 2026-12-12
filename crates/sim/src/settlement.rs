@@ -42,6 +42,24 @@ persist_struct!(Settlement {
 /// One arriving person: given name, age, wants work, named job, sociability.
 type Arrival = (String, u32, bool, Option<String>, Option<u32>);
 
+/// A household drawn to move in, before it sets off.
+#[derive(Clone, Debug, Default)]
+struct Draft {
+    /// (given name, age, wants work)
+    people: Vec<(String, u32, bool)>,
+    grand_of: Option<HouseholdId>,
+    surname: String,
+    cash: i64,
+    cars: usize,
+    /// Work within reach of the home.
+    work: bool,
+    /// Under tenure: who moves with a job, each one's tenth of the towns'
+    /// pay, and what the household can put toward a home.
+    employed: Vec<bool>,
+    tenths: Vec<u8>,
+    means: crate::tenure::Means,
+}
+
 impl World {
     pub fn gateway_place(&self) -> Option<PlaceId> {
         self.places
@@ -140,21 +158,219 @@ impl World {
         } else {
             open
         };
+        // Who owns the homes (Section 39): a home nobody could take stays on
+        // the market a while before it is offered again.
+        let open = if self.tenure.on {
+            let (open, waiting) = self.tenure_open(open);
+            if open.is_empty() {
+                let why = self.tenure.note.clone().unwrap_or_else(|| {
+                    format!("{waiting} empty home(s) on the market, waiting for buyers")
+                });
+                self.settlement.last_block = Some(why);
+                return;
+            }
+            open
+        } else {
+            open
+        };
         self.settlement.last_block = None;
         // More empty homes draw more people: 1 + 1 per 20 reachable vacancies.
         let room = (self.settlement.max_households as usize).saturating_sub(households);
         let batch = (1 + open.len() / 20).min(room);
-        for home in open.into_iter().take(batch) {
+        let mut moved = 0;
+        for home in open {
+            if moved >= batch {
+                break;
+            }
             match self.walk_route(gnode, self.place(home).node) {
-                Ok(route) => self.move_in(gw, home, route),
+                // A home nobody drawn can take does not hold up the rest.
+                Ok(route) => moved += usize::from(self.move_in(gw, home, route)),
                 Err(_) => break,
             }
         }
     }
 
-    fn move_in(&mut self, gw: PlaceId, home: PlaceId, route: ec_sim_core::Route) {
+    /// A household moves in to `home`. False if nobody drawn could take it
+    /// (under tenure).
+    fn move_in(&mut self, gw: PlaceId, home: PlaceId, route: ec_sim_core::Route) -> bool {
         let n = self.settlement.arrivals as u64;
-        let mut rng = SimRng::stream(self.seed, "arrival", n);
+        // Who owns the homes (Section 39): the household drawn must be able
+        // to take the home: buy or rent it on the market, or be in housing
+        // need for a council home. Otherwise another is drawn.
+        let (draft, offer) = if self.tenure.on {
+            let mut found = None;
+            for k in 0..crate::tenure::TRIES {
+                let key = if k == 0 {
+                    None
+                } else {
+                    self.tenure.tries += 1;
+                    self.tenure.book.redraws += 1;
+                    Some(self.tenure.tries)
+                };
+                let d = self.draft_arrival(n, key, home);
+                if let Some(o) = self.tenure_offer(home, &d.means) {
+                    found = Some((d, Some(o)));
+                    break;
+                }
+            }
+            match found {
+                Some(x) => x,
+                None => {
+                    self.tenure_priced_out(home);
+                    return false;
+                }
+            }
+        } else {
+            (self.draft_arrival(n, None, home), None)
+        };
+        let Draft {
+            people,
+            grand_of,
+            surname,
+            cash,
+            cars,
+            work,
+            employed,
+            tenths,
+            means,
+        } = draft;
+        let regional = self.regional.on;
+        let specs: Vec<Arrival> = people
+            .into_iter()
+            .map(|(g, a, w)| (g, a, w, None, None))
+            .collect();
+        let relet = regional
+            && self
+                .regional
+                .empty
+                .binary_search_by_key(&home, |e| e.0)
+                .is_ok();
+        let hid = self.arrive(gw, home, route, &surname, specs, cash, cars);
+        if regional {
+            let today = self.tick / ec_sim_core::TICKS_PER_DAY;
+            self.regional.moving.push((hid, today));
+            // Most working people move with their job (in the towns). Under
+            // tenure, as drawn with the household (their pay counted toward
+            // the home).
+            let members = self.households[hid.index()].members.clone();
+            for (i, m) in members.into_iter().enumerate() {
+                if offer.is_some() {
+                    let r = self.resident(m);
+                    if is_adult(r.age) && !is_retired(r.age) {
+                        self.set_pay_tenth(m, tenths[i]);
+                    }
+                }
+                let moves_with_job = if offer.is_some() {
+                    employed[i]
+                } else {
+                    arrives_employed(self.seed, m)
+                };
+                if self.resident(m).seeking_work && moves_with_job {
+                    self.regional.bringing.push(m);
+                }
+            }
+            let b = &mut self.regional.book;
+            b.households += 1;
+            b.retired_only += u32::from(!work);
+            b.cars += cars as u32;
+            b.savings_p += cash;
+            b.relets += u32::from(relet);
+            // Lived in from now: no longer between tenants.
+            if let Ok(i) = self.regional.empty.binary_search_by_key(&home, |e| e.0) {
+                self.regional.empty.remove(i);
+            }
+            self.regional.note = Some(if work && self.tenure.on {
+                "Housing demand: homes within reach of work are taken as soon as they are ready, by households who can afford them"
+                    .into()
+            } else if work {
+                "Housing demand: homes within reach of work are taken as soon as they are ready"
+                    .into()
+            } else {
+                format!(
+                    "Only retired people are moving in to {}: no work within reach (no free job in the village, no road to the towns, no bus stop near)",
+                    self.place(home).name
+                )
+            });
+        }
+        if let Some(o) = offer {
+            self.tenure_take(hid, home, o, means);
+        }
+        if let Some(fam) = grand_of {
+            let parent = self.households[fam.index()]
+                .members
+                .iter()
+                .copied()
+                .find(|m| is_adult(self.resident(*m).age));
+            if let Some(p) = parent {
+                let kin = KinSpec {
+                    member: 0,
+                    of: p,
+                    rel: Rel::Parent,
+                };
+                self.link_kin(hid, kin);
+            }
+        }
+        self.settlement.arrivals += 1;
+        true
+    }
+
+    /// Under tenure: whether each newcomer moves with a job, the tenth of
+    /// the towns' pay they fall in, and any home they sell to move, and so
+    /// what the household can put toward a home.
+    fn draft_means(&self, d: &mut Draft, n: u64, key: Option<u64>) {
+        use crate::tenure::*;
+        let mut rng = match key {
+            None => SimRng::stream(self.seed, "arrival_home", n),
+            Some(k) => SimRng::stream(self.seed, "arrival_home_redraw", k),
+        };
+        let mut m = crate::tenure::Means {
+            cash_p: d.cash,
+            ..Default::default()
+        };
+        for (_, age, wants) in &d.people {
+            let tenth = rng.below(10) as u8;
+            let job = rng.below(1000) < crate::regional::ARRIVE_EMPLOYED_PER_1000;
+            let working = *wants && is_adult(*age) && !is_retired(*age);
+            d.tenths.push(tenth);
+            d.employed.push(working && job);
+            if working && job {
+                let w = trade_week_p(tenth);
+                m.income_p += w;
+                m.work_p += w;
+            }
+            if is_retired(*age) {
+                m.income_p += crate::economy::PENSION_P;
+            }
+        }
+        let oldest = d
+            .people
+            .iter()
+            .filter(|p| is_adult(p.1))
+            .map(|p| p.1)
+            .max()
+            .unwrap_or(0);
+        let pct = match oldest {
+            65.. => OWNERS_65_PCT,
+            35.. => OWNERS_35_64_PCT,
+            _ => OWNERS_16_34_PCT,
+        };
+        if rng.below(100) < pct {
+            m.equity_p = if oldest >= 65 {
+                ENGLAND_AVERAGE_P
+            } else {
+                MOVER_EQUITY_P
+            };
+        }
+        d.means = m;
+    }
+
+    /// Draw a household to move in to `home` (the `n`th arrival; `key`, a
+    /// fresh draw when an earlier one could not take the home).
+    fn draft_arrival(&mut self, n: u64, key: Option<u64>, home: PlaceId) -> Draft {
+        let mut rng = match key {
+            None => SimRng::stream(self.seed, "arrival", n),
+            Some(k) => SimRng::stream(self.seed, "arrival_redraw", k),
+        };
         let cap = self.dwelling_capacity(home).max(1) as usize;
         let given = |rng: &mut SimRng| GIVEN[rng.below(GIVEN.len() as u64) as usize].to_string();
         let roll = rng.below(100);
@@ -245,67 +461,27 @@ impl World {
         };
         let (cash, cars) = if regional {
             let ages: Vec<u32> = people.iter().map(|p| p.1).collect();
-            self.regional_means(n, home, &ages)
+            let mut means = match key {
+                None => SimRng::stream(self.seed, "arrival_means", n),
+                Some(k) => SimRng::stream(self.seed, "arrival_means_redraw", k),
+            };
+            self.regional_means_from(&mut means, home, &ages)
         } else {
             (ARRIVAL_CASH_P, 0)
         };
-        let specs: Vec<Arrival> = people
-            .into_iter()
-            .map(|(g, a, w)| (g, a, w, None, None))
-            .collect();
-        let relet = regional
-            && self
-                .regional
-                .empty
-                .binary_search_by_key(&home, |e| e.0)
-                .is_ok();
-        let hid = self.arrive(gw, home, route, &surname, specs, cash, cars);
-        if regional {
-            let today = self.tick / ec_sim_core::TICKS_PER_DAY;
-            self.regional.moving.push((hid, today));
-            // Most working people move with their job (in the towns).
-            let members = self.households[hid.index()].members.clone();
-            for m in members {
-                if self.resident(m).seeking_work && arrives_employed(self.seed, m) {
-                    self.regional.bringing.push(m);
-                }
-            }
-            let b = &mut self.regional.book;
-            b.households += 1;
-            b.retired_only += u32::from(!work);
-            b.cars += cars as u32;
-            b.savings_p += cash;
-            b.relets += u32::from(relet);
-            // Lived in from now: no longer between tenants.
-            if let Ok(i) = self.regional.empty.binary_search_by_key(&home, |e| e.0) {
-                self.regional.empty.remove(i);
-            }
-            self.regional.note = Some(if work {
-                "Housing demand: homes within reach of work are taken as soon as they are ready"
-                    .into()
-            } else {
-                format!(
-                    "Only retired people are moving in to {}: no work within reach (no free job in the village, no road to the towns, no bus stop near)",
-                    self.place(home).name
-                )
-            });
+        let mut d = Draft {
+            people,
+            grand_of,
+            surname,
+            cash,
+            cars,
+            work,
+            ..Default::default()
+        };
+        if self.tenure.on {
+            self.draft_means(&mut d, n, key);
         }
-        if let Some(fam) = grand_of {
-            let parent = self.households[fam.index()]
-                .members
-                .iter()
-                .copied()
-                .find(|m| is_adult(self.resident(*m).age));
-            if let Some(p) = parent {
-                let kin = KinSpec {
-                    member: 0,
-                    of: p,
-                    rel: Rel::Parent,
-                };
-                self.link_kin(hid, kin);
-            }
-        }
-        self.settlement.arrivals += 1;
+        d
     }
 
     /// A household walks in from the region: residents exist from the gateway
@@ -635,6 +811,22 @@ impl World {
             .map(|m| (m.given.clone(), m.age, true, m.job.clone(), m.sociable))
             .collect();
         let hid = self.arrive(gw, home, route, surname, specs, ARRIVAL_CASH_P, 0);
+        // Under tenure a household placed by command rents a market home
+        // from a landlord (or is the council's tenant).
+        if self.tenure.on {
+            let offer = if self.is_council_home(home) {
+                crate::tenure::Offer::Council
+            } else {
+                crate::tenure::Offer::Rent {
+                    rent: self.home_type(home).rent_pm() * 12 / 52,
+                }
+            };
+            let m = self.means_of(
+                &self.households[hid.index()].members.clone(),
+                ARRIVAL_CASH_P,
+            );
+            self.tenure_take(hid, home, offer, m);
+        }
         if let Some(k) = kin {
             self.link_kin(hid, k);
         }

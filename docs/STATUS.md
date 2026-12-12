@@ -1,5 +1,24 @@
 # Status
 
+## Section 39: who owns the homes (GP-044 part 1; SYS-08, SYS-09, SYS-16): in review
+
+Design, sources, results and limits: `docs/sections/gp044_tenure.md`.
+
+1. `SetTenure { on }` (tag `tenure`; on in a new game, off in older worlds, needs the regional
+   economy). Homes standing when it is switched on become council homes, so a village carries on as
+   it was; homes built after it are sold or let at 2026 prices (UK HPI, ONS private rents).
+2. Households take only what they can afford: buy outright with savings and equity from a home sold
+   elsewhere, buy with a mortgage (4.70%, at most 4.5 times income, 10% down, stamp duty at the 2025
+   rates), rent from a landlord (income 30 times the rent), or a council home if the market prices
+   them out and they have under £16,000. Up to 8 households are drawn for a home; a home nobody can
+   take stands empty and the panel says who was priced out.
+3. `BuyCouncilHomes { building }` (Shift+U): a council buys empty homes for social rent, with £130,000
+   a home from Homes England. Owners' homes are sold when they are gone; the estate gets the price
+   less the mortgage still owed.
+4. The towns pay what jobs pay: tenths of the ASHE 2026 spread, £12.71 to £50.55 an hour.
+5. `ec_headless tenure` 19 of 19; `crates/sim/tests/tenure.rs` 11, seven rules each checked to fail
+   its test when taken out. Every earlier report is unchanged (tenure is off in their worlds).
+
 ## Section 38: government grants (GP-040; SYS-09, SYS-14, SYS-16): merged
 
 Merged as PR #41 (72b333f); Codex had no findings. Design, sources, results and limits:

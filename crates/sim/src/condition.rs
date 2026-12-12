@@ -442,6 +442,9 @@ pub enum Keeper {
     Diocese,
     /// Owners in the towns.
     Owners,
+    /// Under tenure (Section 39), the households and landlords who own a
+    /// building's homes.
+    HomeOwners,
 }
 
 /// The usual daily mean below the heating base?
@@ -885,8 +888,17 @@ impl World {
             .and_then(content::find_ref)
             .is_some_and(|d| crate::works::building_price(d).is_some());
         let (homes, _) = uses(self, b);
-        if public || homes > 0 {
+        // Under tenure (Section 39) homes the council does not own are kept
+        // by their owners: households or landlords.
+        let council = !self.tenure.on
+            || self
+                .places
+                .iter()
+                .any(|p| p.building == b && self.is_council_home(p.id));
+        if public || (homes > 0 && council) {
             Keeper::Parish
+        } else if homes > 0 {
+            Keeper::HomeOwners
         } else {
             Keeper::Owners
         }
@@ -898,6 +910,7 @@ impl World {
             Keeper::Business(b) => self.business(b).name.clone(),
             Keeper::Diocese => "the diocese".into(),
             Keeper::Owners => "its owners in the towns".into(),
+            Keeper::HomeOwners => "the owners of its homes".into(),
         }
     }
 
@@ -1007,7 +1020,7 @@ impl World {
                 Keeper::Parish if by.contains("subsidy") => book.subsidy_p += paid_p,
                 Keeper::Parish => book.parish_p += paid_p,
                 Keeper::Business(_) => book.business_p += paid_p,
-                Keeper::Diocese | Keeper::Owners => book.outside_p += paid_p,
+                Keeper::Diocese | Keeper::Owners | Keeper::HomeOwners => book.outside_p += paid_p,
             }
         }
     }
@@ -1073,6 +1086,7 @@ impl World {
             }
             Keeper::Diocese => Some((bill, "the diocese".into())),
             Keeper::Owners => Some((bill, "its owners in the towns".into())),
+            Keeper::HomeOwners => Some((bill, "the owners of its homes".into())),
         }
     }
 

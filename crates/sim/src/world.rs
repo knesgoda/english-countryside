@@ -830,6 +830,16 @@ pub enum Command {
     SetGrants {
         on: bool,
     },
+    /// Who owns the homes (GP-044 part 1): council homes, homes bought
+    /// with a mortgage or outright, and homes let by landlords.
+    SetTenure {
+        on: bool,
+    },
+    /// The council buys a building's empty market homes to let at social
+    /// rent.
+    BuyCouncilHomes {
+        building: BuildingId,
+    },
 }
 
 impl Persist for Command {
@@ -1163,6 +1173,14 @@ impl Persist for Command {
                 e.tag("grants");
                 e.bool(*on)
             }
+            Command::SetTenure { on } => {
+                e.tag("tenure");
+                e.bool(*on)
+            }
+            Command::BuyCouncilHomes { building } => {
+                e.tag("councilhomes");
+                e.put(building)
+            }
         }
     }
     fn load(d: &mut Dec) -> Result<Self, DecodeError> {
@@ -1342,6 +1360,8 @@ impl Persist for Command {
                 cancel: d.bool()?,
             },
             "grants" => Command::SetGrants { on: d.bool()? },
+            "tenure" => Command::SetTenure { on: d.bool()? },
+            "councilhomes" => Command::BuyCouncilHomes { building: d.get()? },
             "calendar" => Command::SetCalendar {
                 start_year: d.get()?,
                 mode: d.get()?,
@@ -1487,6 +1507,9 @@ pub struct World {
     /// Government grants and their conditions (GP-040). Off, with none (no
     /// `grants` chunk), until a world turns them on.
     pub grants: crate::grants::Grants,
+    /// Who owns the homes (GP-044 part 1). Off, with nothing recorded (no
+    /// `tenure` chunk), until a world turns it on.
+    pub tenure: crate::tenure::Tenure,
     /// Transient human-readable trace. Not part of saved state or the hash.
     pub trace: Vec<String>,
     pub trace_enabled: bool,
@@ -1915,6 +1938,8 @@ impl World {
             }
             Command::DisruptTrain { leaves, cancel } => self.cmd_disrupt_train(*leaves, *cancel),
             Command::SetGrants { on } => self.cmd_set_grants(*on),
+            Command::SetTenure { on } => self.cmd_set_tenure(*on),
+            Command::BuyCouncilHomes { building } => self.cmd_buy_council_homes(*building),
         }
     }
 
@@ -2025,6 +2050,7 @@ impl World {
             medical: Default::default(),
             rail: Default::default(),
             grants: Default::default(),
+            tenure: Default::default(),
             trace: Vec::new(),
             trace_enabled: false,
             rejected_motion: 0,
@@ -2290,5 +2316,8 @@ pub fn command_label(c: &Command) -> String {
         ),
         Command::SetGrants { on: true } => "grants on".into(),
         Command::SetGrants { on: false } => "grants off".into(),
+        Command::SetTenure { on: true } => "homes have owners".into(),
+        Command::SetTenure { on: false } => "homes have no owners".into(),
+        Command::BuyCouncilHomes { building } => format!("council buys the homes at {building}"),
     }
 }

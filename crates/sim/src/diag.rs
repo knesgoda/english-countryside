@@ -348,6 +348,7 @@ impl World {
         v.extend(self.damage_violations());
         v.extend(self.defence_violations());
         v.extend(self.grants_violations());
+        v.extend(self.tenure_violations());
         v.extend(self.winter_violations());
         // Every resident in the village belongs to exactly one household,
         // which lists them and whose home is theirs. People who died or

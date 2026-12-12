@@ -222,6 +222,9 @@ fn chunks(w: &World) -> Vec<(&'static str, String)> {
     if crate::grants::wanted(w) {
         out.push(("grants", crate::grants::save_chunk(w)));
     }
+    if crate::tenure::wanted(w) {
+        out.push(("tenure", crate::tenure::save_chunk(w)));
+    }
     if crate::region::wanted(w) {
         out.push(("region", crate::region::save_chunk(w)));
     }
@@ -507,6 +510,10 @@ impl World {
             Some(body) => crate::grants::load_chunk(body)?,
             None => Default::default(),
         };
+        let tenure = match bodies.get("tenure") {
+            Some(body) => crate::tenure::load_chunk(body)?,
+            None => Default::default(),
+        };
         let (partitions, district_checks) = match bodies.get("districts") {
             Some(body) => crate::partition::load_chunk(body)?,
             None => (Default::default(), vec![]),
@@ -571,6 +578,7 @@ impl World {
             medical,
             rail,
             grants,
+            tenure,
             trace: Vec::new(),
             trace_enabled: false,
             rejected_motion: 0,

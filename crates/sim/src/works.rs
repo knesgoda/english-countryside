@@ -500,6 +500,21 @@ impl World {
                     grant: None,
                 })
             }
+            Command::BuyCouncilHomes { building } => {
+                let (n, p) = self.council_homes_price(*building)?;
+                let name = &self.buildings.get(building.index())?.name;
+                Some(Quote {
+                    what: format!(
+                        "{n} home{} at {name} for social rent",
+                        if n == 1 { "" } else { "s" }
+                    ),
+                    p,
+                    lights: None,
+                    crossing: None,
+                    payer: self.council_of_building(*building),
+                    grant: None,
+                })
+            }
             Command::SetJunctionLights { junction, on: true } => {
                 // Not a junction: no quote, and the command itself says why.
                 self.junctions

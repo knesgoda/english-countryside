@@ -477,6 +477,8 @@ impl World {
         if !self.households[h.index()].members.is_empty() {
             return;
         }
+        // A home the household owned is sold first (Section 39).
+        self.tenure_release(h);
         let hh = Account::Household(h);
         let owed = self.budget(h).arrears_p;
         if owed > 0 {
@@ -540,6 +542,8 @@ impl World {
     /// All of a household's money and food to another household, when the
     /// last people in it move there. Rent arrears are paid first.
     pub(crate) fn wind_up_into(&mut self, from: HouseholdId, to: HouseholdId, why: &str) {
+        // A home it owned is sold, and the money goes with its people.
+        self.tenure_release(from);
         let owed = self.budget(from).arrears_p;
         if owed > 0 {
             self.pay_arrears(from, Account::Household(from), owed, "rent arrears");
@@ -1098,21 +1102,33 @@ impl World {
         }
         let need = ua.len() + ub.len();
         let rb = self.walk_reach(self.place(self.resident(b).home).node);
+        // Under tenure (Section 39), a home they can take together.
+        let means = self.tenure.on.then(|| {
+            let both: Vec<ResidentId> = ua.iter().chain(ub.iter()).copied().collect();
+            self.means_of(&both, self.unit_cash(&ua) + self.unit_cash(&ub))
+        });
         let home = vacant
             .get_or_insert_with(|| self.vacant_homes())
             .iter()
             .copied()
             .find(|p| {
                 let n = self.place(*p).node.index();
-                reach[n] && rb[n] && self.dwelling_capacity(*p) as usize >= need
+                reach[n]
+                    && rb[n]
+                    && self.dwelling_capacity(*p) as usize >= need
+                    && means.is_none_or(|m| self.tenure_offer(*p, &m).is_some())
             });
         let Some(home) = home else {
             return false;
         };
+        let offer = means.and_then(|m| self.tenure_offer(home, &m).map(|o| (o, m)));
         let surname = self.surname_of(ha);
         let nh = self.new_household(home, &surname);
         self.move_unit(&ua, nh);
         self.move_unit(&ub, nh);
+        if let Some((o, m)) = offer {
+            self.tenure_take(nh, home, o, m);
+        }
         true
     }
 
@@ -1323,6 +1339,12 @@ impl World {
             return false;
         }
         let reach = self.walk_reach(self.place(self.resident(rid).home).node);
+        // Under tenure (Section 39), only a home they can buy, rent or (in
+        // housing need) have from the council.
+        let means = self
+            .tenure
+            .on
+            .then(|| self.means_of(&unit, self.unit_cash(&unit)));
         let Some(home) = vacant
             .get_or_insert_with(|| self.vacant_homes())
             .iter()
@@ -1330,13 +1352,18 @@ impl World {
             .find(|p| {
                 reach[self.place(*p).node.index()]
                     && self.dwelling_capacity(*p) as usize >= unit.len()
+                    && means.is_none_or(|m| self.tenure_offer(*p, &m).is_some())
             })
         else {
             return false;
         };
+        let offer = means.and_then(|m| self.tenure_offer(home, &m).map(|o| (o, m)));
         let surname = self.surname_of(self.resident(rid).household);
         let nh = self.new_household(home, &surname);
         self.move_unit(&unit, nh);
+        if let Some((o, m)) = offer {
+            self.tenure_take(nh, home, o, m);
+        }
         true
     }
 
@@ -1456,6 +1483,10 @@ impl World {
         }
         let tick = self.tick;
         let h = self.resident(rid).household;
+        // The last of a household to go sells a home it owned first.
+        if self.households[h.index()].members == [rid] {
+            self.tenure_release(h);
+        }
         self.share_out(h, Account::External, 1, "moved away with savings");
         self.households[h.index()].members.retain(|m| *m != rid);
         let reason = self

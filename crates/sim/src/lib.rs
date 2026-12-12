@@ -78,6 +78,8 @@ pub mod t31g2;
 pub mod t31g2b;
 pub mod t31g2c;
 pub mod t31g2d;
+pub mod tenure;
+pub mod tenure_report;
 pub mod town;
 pub mod traffic;
 pub mod transport;

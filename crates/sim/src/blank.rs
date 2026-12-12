@@ -75,6 +75,7 @@ impl World {
             medical: Default::default(),
             rail: Default::default(),
             grants: Default::default(),
+            tenure: Default::default(),
             trace: vec![],
             trace_enabled: false,
             rejected_motion: 0,
