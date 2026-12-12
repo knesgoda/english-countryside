@@ -118,8 +118,9 @@ connects it to the towns. Open it and everything that waited comes through once.
 
 ## Limits
 
-- Visitors (day trippers, shoppers and workers from outside who come and go) and livestock trade
-  are T-25 part 2.
+- Visitors and livestock trade are T-25 part 2 (Section 41, `t25_visitors.md`: friends and
+  relatives for the day, sheep and hay). Day trippers to attractions, shoppers and workers from
+  outside come with heritage and the leisure places.
 - Emergency services are not held at the county boundary (see the design calls).
 - One county road; the boundary has no queue, so the capacity is counted, not felt.
 - The van and the lorries are counted, not driven on the village's roads.

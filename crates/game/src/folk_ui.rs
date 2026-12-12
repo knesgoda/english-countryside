@@ -304,6 +304,9 @@ pub fn household_lines(w: &SimWorld, b: BuildingId) -> Vec<String> {
             for l in w.car_lines(hh.id) {
                 v.push(format!("   {l}"));
             }
+            if let Some(l) = w.household_visitor_line(hh.id) {
+                v.push(format!("   {l}"));
+            }
             for d in w.dogs.iter().filter(|d| d.household == hh.id && !d.gone) {
                 v.push(format!("   {}", w.dog_line(d.id)));
             }

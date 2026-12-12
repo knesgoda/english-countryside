@@ -1,5 +1,25 @@
 # Status
 
+## Section 41: visitors and livestock over the county road (T-25 part 2; SYS-09, SYS-10): in review
+
+Design, sources, results and limits: `docs/sections/t25_visitors.md`.
+
+1. `SetVisitors { on }` (tag `visitors`; needs the county road's books; on in a new game, off in
+   older worlds). Friends and relatives come from the towns for the day at the Great Britain
+   Tourism Survey's rate (293.80 million visits by 67.35 million people in 2024: 4.36 a person a
+   year), in parties of two by car, twice as often at weekends. Each party crosses in once and out
+   once and is counted at the boundary; people in less people out is always the number here.
+2. The farm's sheep and hay cross the county road: purchases and the September top-up come on the
+   livestock haulier's lorry, culls, barren ewes and lambs go to market on it, and hay comes on the
+   hay merchant's lorry, each with a receipt and a line on the village panel.
+3. While the county road is shut: visits due are called off, visitors here stay until it opens
+   (one turned back at the boundary goes back to its hosts), buying sheep is refused, fat lambs,
+   the market days and scanning wait for it to open, and the flock eats its hay store and then goes
+   short.
+4. `ec_headless visitors` 11 of 11; `crates/sim/tests/visitors.rs` 12, each rule's test checked to
+   fail when the rule is taken out. Every earlier report is unchanged (visitors are off and the
+   county road's books are off in their worlds).
+
 ## Section 40: the way in from outside (T-25 part 1; SYS-09, SYS-10): merged
 
 Merged as PR #43 (75884f6) after 2 Codex findings fixed (a villager waiting to move away who is
