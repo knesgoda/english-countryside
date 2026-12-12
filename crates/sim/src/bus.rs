@@ -988,7 +988,17 @@ impl World {
         }
         let now = self.tick;
         let day = now / TICKS_PER_DAY + 1;
-        let note = format!("did not get to work in the towns: {why}");
+        // Going to a funeral in the towns today (heritage), not to work.
+        let funeral = self.funerals.open.iter().any(|f| {
+            f.slot / TICKS_PER_DAY + 1 == day
+                && self.is_region(f.place)
+                && f.mourners.contains(&rid)
+        });
+        let note = if funeral {
+            format!("did not get to the funeral in the towns: {why}")
+        } else {
+            format!("did not get to work in the towns: {why}")
+        };
         self.log(format!("{rid} {note}"));
         if let Some(region) = self.transport.region {
             self.step_note(rid, region, &note);

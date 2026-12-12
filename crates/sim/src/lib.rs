@@ -24,6 +24,7 @@ pub mod farm;
 pub mod fixture;
 pub mod folk;
 pub mod funerals;
+pub mod funerals_report;
 pub mod geo;
 pub mod gp;
 pub mod health;

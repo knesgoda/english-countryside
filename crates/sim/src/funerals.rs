@@ -654,6 +654,23 @@ impl World {
             "Churchyard: {graves} grave(s) of room for about {} ({laid} laid to rest)",
             churchyard_graves()
         ));
+        // A funeral under way: the service, and the committal at a burial.
+        for f in self.funerals.done.iter().filter(|f| f.place == church) {
+            let FuneralState::Held { tick, came, .. } = &f.state else {
+                continue;
+            };
+            let yard = matches!(f.rest, Some(Rest::Churchyard { .. }));
+            if self.tick < tick + f.length(yard) {
+                out.push(format!(
+                    "Funeral of {} ({}) under way: {} of {} family here; then {}",
+                    f.name,
+                    f.age,
+                    came.len(),
+                    f.mourners.len(),
+                    f.rest.map(|r| self.rest_text(r)).unwrap_or_default()
+                ));
+            }
+        }
         for f in self.funerals.open.iter().filter(|f| f.place == church) {
             out.push(format!(
                 "Funeral of {} ({}), {}; {} family expected",

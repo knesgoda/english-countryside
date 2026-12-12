@@ -276,6 +276,9 @@ pub fn run(out_dir: PathBuf, start: Start) {
         // on their own while the region wants homes, bringing their own
         // savings and cars, and find work in the towns at the usual rate.
         let _ = w.submit(Command::SetRegionalEconomy { on: true });
+        // Heritage (G1 decision 6): those who die have a funeral, at the
+        // parish church once one is built, and a grave if they are buried.
+        let _ = w.submit(Command::SetFunerals { on: true });
     }
     if !loaded && recording.is_none() {
         w.run_until(w.tick.max(at(1, 7, 0)));
@@ -2812,6 +2815,7 @@ fn village_text(w: &SimWorld) -> String {
         .chain(w.farm_lines())
         .chain(w.transport_lines())
         .chain(w.regional_lines())
+        .chain(w.funeral_lines())
         .chain(w.bus_lines())
         .chain(w.contact_lines())
         .chain(w.emergency_lines())
@@ -2871,7 +2875,14 @@ fn building_text(w: &SimWorld, b: u32) -> String {
                             )
                         })
                         .collect();
-                    jobs.join(", ")
+                    let mut out = jobs.join(", ");
+                    // A church: its funerals and churchyard (heritage).
+                    if p.kind == PlaceKind::Church {
+                        for l in w.church_lines(p.id) {
+                            out.push_str(&format!("\n  {l}"));
+                        }
+                    }
+                    out
                 }
             }
         ));
@@ -3130,6 +3141,6 @@ fn ui(
         t.0 = s;
     }
     if let Ok(mut t) = help.single_mut() {
-        t.0 = "BUILD A VILLAGE\nR road tool (again: street,\n  footpath, service lane)\nC curved road on/off\nV bridge on/off\nB building tool (again: next type)\nX turn building   Esc/right-click stop\nBackspace bulldozer (remove a road)\nH field: click its corners near a\n  farmyard, Enter to finish\nField: G grass/arable, K buy ewes,\n  M move the flock there\nN newcomers welcome / closed\nClick (no tool) inspect a building,\n  person, handcart or junction\nP people in a building / family\nF follow the person or handcart\nI the delivery for a shop or yard\nJunction: Tab arm, G sign,\n  Z crossing, T automatic,\n  L lights, K plan, M turn,\n  Y ban/allow turn\nO sky preview (look only)\nShift+O hold the weather / let go\nSpace pause   1-4 speed\nWASD pan  Q/E rotate  wheel zoom\nF5 save   F9 load\n\nHow it works: the white ball in the\neast is the road to the region. New\nhouseholds arrive there on their\nown, on foot or in their own cars,\nfor an empty home they can reach.\nFront doors need a street within\n25 m. A shop's goods-in (orange)\nneeds a cart way behind it.".into();
+        t.0 = "BUILD A VILLAGE\nR road tool (again: street,\n  footpath, service lane)\nC curved road on/off\nV bridge on/off\nB building tool (again: next type)\nX turn building   Esc/right-click stop\nBackspace bulldozer (remove a road)\nH field: click its corners near a\n  farmyard, Enter to finish\nField: G grass/arable, K buy ewes,\n  M move the flock there\nN newcomers welcome / closed\nClick (no tool) inspect a building,\n  person, handcart or junction\nP people in a building / family\nF follow the person or handcart\nI the delivery for a shop or yard\nJunction: Tab arm, G sign,\n  Z crossing, T automatic,\n  L lights, K plan, M turn,\n  Y ban/allow turn\nO sky preview (look only)\nShift+O hold the weather / let go\nSpace pause   1-4 speed\nWASD pan  Q/E rotate  wheel zoom\nF5 save   F9 load\n\nHow it works: the white ball in the\neast is the road to the region. New\nhouseholds arrive there on their\nown, on foot or in their own cars,\nfor an empty home they can reach.\nFront doors need a street within\n25 m. A shop's goods-in (orange)\nneeds a cart way behind it. A\nparish church holds the funerals;\nclick it to see its churchyard.".into();
     }
 }

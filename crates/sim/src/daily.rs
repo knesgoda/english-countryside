@@ -1303,6 +1303,10 @@ impl World {
                 let funeral_today = appts
                     .iter()
                     .any(|a| a.0 == m && self.funeral_for(m, a.1, a.2).is_some());
+                // A funeral in the towns, by bus for those without a car.
+                if appts.iter().any(|a| a.0 == m && self.is_region(a.1)) && self.rides_bus(m) {
+                    tl.rider = true;
+                }
                 if school_day && !funeral_today {
                     if let Some(s) = r.school.filter(|s| !self.shut_for_repairs(*s)) {
                         if tl.t < tod(SCHOOL_START) {
