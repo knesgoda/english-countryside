@@ -954,6 +954,28 @@ fn input(
             None => v.msg("Point at open ground, then F7 founds a new village there"),
         }
     }
+    if keys.just_pressed(KeyCode::F8) {
+        // The school being looked at, shared with another village (T-08).
+        let school = match v.inspect {
+            Inspect::Building(b) => {
+                v.w.places
+                    .iter()
+                    .find(|p| p.building.0 == b && p.kind == PlaceKind::School)
+                    .map(|p| p.id)
+            }
+            _ => None,
+        };
+        let m = match school {
+            None => "Click a school, then F8 shares it with another village".to_string(),
+            Some(s) => {
+                let shift = keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight);
+                let ctrl =
+                    keys.pressed(KeyCode::ControlLeft) || keys.pressed(KeyCode::ControlRight);
+                school_share_key(&mut v.w, s, shift, ctrl)
+            }
+        };
+        v.msg(m);
+    }
     if keys.just_pressed(KeyCode::F5) {
         let path = v.out_dir.join("village.ecsave");
         let m = match v.w.save_to_path(&path) {
@@ -3075,6 +3097,74 @@ fn village_text(w: &SimWorld) -> String {
     s
 }
 
+/// F8 on a school: share it with the next village with its own council
+/// (10 places), or propose 30 more places (10 for the partner); while one
+/// waits, Shift+F8 is the partner's yes and Ctrl+F8 its no.
+fn school_share_key(
+    w: &mut SimWorld,
+    s: ec_sim_core::ids::PlaceId,
+    shift: bool,
+    ctrl: bool,
+) -> String {
+    if let Some(i) = w
+        .shared
+        .expansions
+        .iter()
+        .position(|x| x.school == s && x.outcome == ec_sim::shared::Outcome::Waiting)
+    {
+        if !shift && !ctrl {
+            return "An expansion waits for the other council: Shift+F8 agrees, Ctrl+F8 declines"
+                .into();
+        }
+        return w
+            .submit(Command::DecideSchoolExpansion {
+                expansion: i as u32,
+                approve: shift,
+            })
+            .unwrap_or_else(|e| format!("Cannot answer: {e}"));
+    }
+    let host = w.council_of_place(s);
+    let shared_with = w
+        .shared
+        .agreements
+        .iter()
+        .find(|a| a.school == s)
+        .map(|a| a.partner);
+    if let Some(p) = shared_with {
+        let partner = w
+            .region
+            .villages
+            .iter()
+            .find(|v| w.council_of(v.id) == p)
+            .map(|v| v.id);
+        return w
+            .submit(Command::ProposeSchoolExpansion {
+                school: s,
+                seats: 30,
+                partner,
+                partner_seats: 10,
+            })
+            .unwrap_or_else(|e| format!("Cannot propose it: {e}"));
+    }
+    let Some(partner) = w
+        .region
+        .villages
+        .iter()
+        .find(|v| w.council_of(v.id) != host)
+        .map(|v| v.id)
+    else {
+        return "No other council to share it with: found a village with its own council (F7)"
+            .into();
+    };
+    w.submit(Command::ShareSchool {
+        school: s,
+        partner,
+        seats: 10,
+        charge_p: None,
+    })
+    .unwrap_or_else(|e| format!("Cannot share it: {e}"))
+}
+
 fn building_text(w: &SimWorld, b: u32) -> String {
     let Some(b) = w.buildings.get(b as usize) else {
         return village_text(w);
@@ -3126,6 +3216,12 @@ fn building_text(w: &SimWorld, b: u32) -> String {
                     // A church: its funerals and churchyard (heritage).
                     if p.kind == PlaceKind::Church {
                         for l in w.church_lines(p.id) {
+                            out.push_str(&format!("\n  {l}"));
+                        }
+                    }
+                    // A school shared with another village (T-08).
+                    if p.kind == PlaceKind::School {
+                        for l in w.school_share_lines(p.id) {
                             out.push_str(&format!("\n  {l}"));
                         }
                     }
@@ -3411,6 +3507,6 @@ fn ui(
         t.0 = s;
     }
     if let Ok(mut t) = help.single_mut() {
-        t.0 = "BUILD A VILLAGE\nR road tool (again: street,\n  footpath, service lane)\nC curved road on/off\nV bridge on/off\nB building tool (again: next type)\nX turn building   Esc/right-click stop\nBackspace bulldozer (remove a road)\nH field: click its corners near a\n  farmyard, Enter to finish\nField: G grass/arable, K buy ewes,\n  M move the flock there\nJ flood wall (again: bank): click\n  its line, Enter; [ ] lower/raise\nU flood guards on the building\nN newcomers welcome / closed\nClick (no tool) inspect a building,\n  person, handcart or junction\nP people in a building / family\nF follow the person or handcart\nI the delivery for a shop or yard\nJunction: Tab arm, G sign,\n  Z crossing, T automatic,\n  L lights, K plan, M turn,\n  Y ban/allow turn\nO sky preview (look only)\nShift+O hold the weather / let go\nF6 grit the road you point at\n  (again: take it off the route)\nF7 found a new village here, with\n  its own council (Shift: looked\n  after by the first village's)\nSpace pause   1-4 speed\nWASD pan  Q/E rotate  wheel zoom\nF5 save   F9 load\n\nHow it works: the white ball in the\neast is the road to the region. New\nhouseholds arrive there on their\nown, on foot or in their own cars,\nfor an empty home they can reach.\nFront doors need a street within\n25 m. A shop's goods-in (orange)\nneeds a cart way behind it. A\nparish church holds the funerals;\nclick it to see its churchyard.".into();
+        t.0 = "BUILD A VILLAGE\nR road tool (again: street,\n  footpath, service lane)\nC curved road on/off\nV bridge on/off\nB building tool (again: next type)\nX turn building   Esc/right-click stop\nBackspace bulldozer (remove a road)\nH field: click its corners near a\n  farmyard, Enter to finish\nField: G grass/arable, K buy ewes,\n  M move the flock there\nJ flood wall (again: bank): click\n  its line, Enter; [ ] lower/raise\nU flood guards on the building\nN newcomers welcome / closed\nClick (no tool) inspect a building,\n  person, handcart or junction\nP people in a building / family\nF follow the person or handcart\nI the delivery for a shop or yard\nJunction: Tab arm, G sign,\n  Z crossing, T automatic,\n  L lights, K plan, M turn,\n  Y ban/allow turn\nO sky preview (look only)\nShift+O hold the weather / let go\nF6 grit the road you point at\n  (again: take it off the route)\nF7 found a new village here, with\n  its own council (Shift: looked\n  after by the first village's)\nF8 on a school: share 10 places\n  with the other village; again:\n  propose 30 more (Shift+F8 its\n  council agrees, Ctrl+F8 declines)\nSpace pause   1-4 speed\nWASD pan  Q/E rotate  wheel zoom\nF5 save   F9 load\n\nHow it works: the white ball in the\neast is the road to the region. New\nhouseholds arrive there on their\nown, on foot or in their own cars,\nfor an empty home they can reach.\nFront doors need a street within\n25 m. A shop's goods-in (orange)\nneeds a cart way behind it. A\nparish church holds the funerals;\nclick it to see its churchyard.".into();
     }
 }

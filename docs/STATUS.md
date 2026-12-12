@@ -1,8 +1,27 @@
 # Status
 
-## Section 31: a second village with its own council (SYS-01 two settlements; G2): in review
+## Section 32: a school shared between two villages (SYS-11 shared services; T-08 part 1): in review
 
-On branch `region/villages`. Design, results and limits: `docs/sections/sys01_villages.md`.
+On branch `services/shared`. Design, sources, results and limits: `docs/sections/sys11_shared_school.md`.
+
+1. A council can keep places at its school for another village's children (`ShareSchool`, F8 on a
+   school in the game); that village's council pays for them every week, £8.81 a place by default
+   (the DfE's cost of a new place over a 50-year building).
+2. At a shared school each side's places are its own: a child gets the next one only when their side
+   has one free and nobody on it has waited longer. The rest wait in line, at home, told why.
+3. An expansion (`ProposeSchoolExpansion`) is priced at £22,897.55 a place and shared by places. The
+   school's council proposes it; a partner with a share must agree (`DecideSchoolExpansion`, Shift+F8
+   / Ctrl+F8). Declined, nothing changes and the agreement goes on; agreed, both pay, the places open,
+   a teacher's post is added and the next in line get places.
+4. Report 9 of 9 (`ec_headless shared`): the same proposal declined and agreed, side by side, with
+   waiting list, charges and both ledgers. 6 new tests. With no agreement nothing changes.
+
+## Section 31: a second village with its own council (SYS-01 two settlements; G2): merged
+
+Merged as PR #34 (950b841) after 2 Codex findings fixed (a council founded while public works were
+not in Management gets its start-up grant on the return; unpaid rent carried into another village
+is still paid to the council it is owed to). Design, results and limits:
+`docs/sections/sys01_villages.md`.
 
 1. Found a new village anywhere on the map (`FoundVillage`, F7 in the game), with its own parish
    council or looked after by the first village's. The village already there keeps everything it

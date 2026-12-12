@@ -655,6 +655,28 @@ pub enum Command {
         village: VillageId,
         name: String,
     },
+    /// Keep places at a school for another village's children, paid for
+    /// by its council each week (T-08). `charge_p` per place a week; None
+    /// for the usual charge.
+    ShareSchool {
+        school: PlaceId,
+        partner: VillageId,
+        seats: u32,
+        charge_p: Option<i64>,
+    },
+    /// Propose more places at a school; `partner_seats` of them kept for
+    /// the partner village, whose council must agree and pays its share.
+    ProposeSchoolExpansion {
+        school: PlaceId,
+        seats: u32,
+        partner: Option<VillageId>,
+        partner_seats: u32,
+    },
+    /// The partner council's answer to a waiting expansion.
+    DecideSchoolExpansion {
+        expansion: u32,
+        approve: bool,
+    },
 }
 
 impl Persist for Command {
@@ -911,6 +933,35 @@ impl Persist for Command {
                 e.put(village);
                 e.put(name)
             }
+            Command::ShareSchool {
+                school,
+                partner,
+                seats,
+                charge_p,
+            } => {
+                e.tag("shareschool");
+                e.put(school);
+                e.put(partner);
+                e.put(seats);
+                e.put(charge_p)
+            }
+            Command::ProposeSchoolExpansion {
+                school,
+                seats,
+                partner,
+                partner_seats,
+            } => {
+                e.tag("expand");
+                e.put(school);
+                e.put(seats);
+                e.put(partner);
+                e.put(partner_seats)
+            }
+            Command::DecideSchoolExpansion { expansion, approve } => {
+                e.tag("decide");
+                e.put(expansion);
+                e.bool(*approve)
+            }
         }
     }
     fn load(d: &mut Dec) -> Result<Self, DecodeError> {
@@ -1048,6 +1099,22 @@ impl Persist for Command {
                 village: d.get()?,
                 name: d.get()?,
             },
+            "shareschool" => Command::ShareSchool {
+                school: d.get()?,
+                partner: d.get()?,
+                seats: d.get()?,
+                charge_p: d.get()?,
+            },
+            "expand" => Command::ProposeSchoolExpansion {
+                school: d.get()?,
+                seats: d.get()?,
+                partner: d.get()?,
+                partner_seats: d.get()?,
+            },
+            "decide" => Command::DecideSchoolExpansion {
+                expansion: d.get()?,
+                approve: d.bool()?,
+            },
             "calendar" => Command::SetCalendar {
                 start_year: d.get()?,
                 mode: d.get()?,
@@ -1180,6 +1247,9 @@ pub struct World {
     /// The villages and their councils (SYS-01). One village (no `region`
     /// chunk) until a second is founded.
     pub region: crate::region::Region,
+    /// Schools shared between councils (T-08). None (no `shared` chunk)
+    /// until an agreement or expansion.
+    pub shared: crate::shared::Shared,
     /// Transient human-readable trace. Not part of saved state or the hash.
     pub trace: Vec<String>,
     pub trace_enabled: bool,
@@ -1559,6 +1629,21 @@ impl World {
                 own_council,
             } => self.cmd_found_village(name, *centre, *own_council),
             Command::RenameVillage { village, name } => self.cmd_rename_village(*village, name),
+            Command::ShareSchool {
+                school,
+                partner,
+                seats,
+                charge_p,
+            } => self.cmd_share_school(*school, *partner, *seats, *charge_p),
+            Command::ProposeSchoolExpansion {
+                school,
+                seats,
+                partner,
+                partner_seats,
+            } => self.cmd_propose_expansion(*school, *seats, *partner, *partner_seats),
+            Command::DecideSchoolExpansion { expansion, approve } => {
+                self.cmd_decide_expansion(*expansion, *approve)
+            }
         }
     }
 
@@ -1664,6 +1749,7 @@ impl World {
             defences: Default::default(),
             winter: Default::default(),
             region: Default::default(),
+            shared: Default::default(),
             trace: Vec::new(),
             trace_enabled: false,
             rejected_motion: 0,
@@ -1863,5 +1949,21 @@ pub fn command_label(c: &Command) -> String {
         } => format!("found {name} with its own council"),
         Command::FoundVillage { name, .. } => format!("found {name}"),
         Command::RenameVillage { village, name } => format!("rename {village} {name}"),
+        Command::ShareSchool {
+            school,
+            partner,
+            seats,
+            ..
+        } => format!("share {school} with {partner}: {seats} places"),
+        Command::ProposeSchoolExpansion { school, seats, .. } => {
+            format!("propose {seats} more places at {school}")
+        }
+        Command::DecideSchoolExpansion {
+            expansion,
+            approve: true,
+        } => format!("agree expansion {expansion}"),
+        Command::DecideSchoolExpansion { expansion, .. } => {
+            format!("decline expansion {expansion}")
+        }
     }
 }

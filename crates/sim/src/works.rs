@@ -640,7 +640,7 @@ impl World {
         String::new()
     }
 
-    fn works_pay(&mut self, q: Quote) -> String {
+    pub(crate) fn works_pay(&mut self, q: Quote) -> String {
         let creative = self.works.mode == WorksMode::Creative;
         let payer = q.payer;
         if creative {

@@ -510,9 +510,15 @@ impl World {
         hh.shop_list = (3 * need - pantry).max(0);
         hh.replans = 0;
         // School places for children, nearest school in reach with room.
+        // At a school shared under an agreement, the child's side needs a
+        // place free and nobody on it waiting longer (shared.rs).
+        let shared = !self.shared.agreements.is_empty();
         for m in &members {
             let r = self.resident(*m);
             if !school_age(r.age) {
+                if shared {
+                    self.off_waiting_list(*m);
+                }
                 continue;
             }
             let old = r.school;
@@ -536,10 +542,24 @@ impl World {
                 .iter()
                 .map(|p| self.place(*p))
                 .filter(|p| {
-                    reach[p.node.index()] && roll.get(&p.id).copied().unwrap_or(0) < SCHOOL_ROLL
+                    reach[p.node.index()]
+                        && roll.get(&p.id).copied().unwrap_or(0) < self.school_capacity(p.id)
+                        && (!shared || self.seat_for(*m, p.id))
                 })
                 .min_by_key(|p| (self.graph.node(p.node).pos.dist_mm(hp), p.id))
                 .map(|p| p.id);
+            // With none free, the list of the nearest school in reach (if it
+            // is shared).
+            let near = if shared && school.is_none() {
+                idx[PlaceKind::School as usize]
+                    .iter()
+                    .map(|p| self.place(*p))
+                    .filter(|p| reach[p.node.index()])
+                    .min_by_key(|p| (self.graph.node(p.node).pos.dist_mm(hp), p.id))
+                    .map(|p| p.id)
+            } else {
+                None
+            };
             let roll = self.school_roll.as_mut().expect("roll");
             if let Some(o) = old {
                 if let Some(n) = roll.get_mut(&o) {
@@ -550,10 +570,31 @@ impl World {
                 *roll.entry(s).or_default() += 1;
             }
             let tick = self.tick;
+            let line = if shared {
+                match school {
+                    Some(_) => {
+                        self.off_waiting_list(*m);
+                        None
+                    }
+                    None => self
+                        .wait_for_place(*m, near)
+                        .zip(near)
+                        .map(|(n, s)| (n, self.place(s).name.clone())),
+                }
+            } else {
+                None
+            };
             let r = &mut self.residents[m.index()];
-            match school {
-                Some(s) => r.school = Some(s),
-                None => {
+            match (school, line) {
+                (Some(s), _) => r.school = Some(s),
+                (None, Some((_, name))) => {
+                    let note = format!("waiting for a school place at {name}");
+                    r.school = None;
+                    if !r.exceptions.iter().any(|e| e.1 == note) {
+                        r.exception(tick, note);
+                    }
+                }
+                (None, None) => {
                     if r.school.take().is_some()
                         || !r.exceptions.iter().any(|e| e.1.contains("school place"))
                     {
