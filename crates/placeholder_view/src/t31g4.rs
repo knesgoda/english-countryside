@@ -9,7 +9,9 @@
 //! there, lights and doors as the vehicle's stage says, nothing left once
 //! the scene is cleared, and drawing never changing the world.
 
-use crate::scene::{self, crew_of, Pose, Role, SceneVisual, TAPE_HALF_MM};
+use crate::scene::{
+    self, crew_of, Pose, Role, SceneVisual, APART_M, CLEAR_OF_VEHICLE_M, SPREAD_MAX_M, TAPE_HALF_MM,
+};
 use crate::{frame, p3, ResidentLook, VisualFrame};
 use ec_sim::acceptance::Check;
 use ec_sim::emergency::{CasState, Hurt, NeedState, Service, Stage, CORDON_MM, TREAT_SERIOUS};
@@ -170,7 +172,7 @@ impl Watch {
 
 /// The kinds of problem checked at every second.
 pub const KINDS: [&str; 8] = [
-    "everyone at the scene drawn once, where they stopped, and no one else",
+    "everyone at the scene drawn once, near where they stopped, clear of the vehicle and of each other, and no one else",
     "each drawn as their state says",
     "nobody hurt also drawn standing or walking",
     "crews out only while at work, beside who they see to",
@@ -312,7 +314,8 @@ fn moments(
         .iter()
         .find(|x| x.actor == sc.hit)
         .map(|x| x.pose);
-    let crew = !sv.crew.is_empty();
+    // A crew beside the one hit (not the police first stopping).
+    let crew = sv.crew.iter().any(|c| c.kneeling && c.with == Some(sc.hit));
     let tape = !sv.tapes.is_empty();
     let looks: [(&'static str, bool); 4] = [
         ("down", pose.is_some() && !crew),
@@ -362,7 +365,7 @@ fn check_frame(w: &World, s: &[SceneVisual], f: &VisualFrame, out: &mut Watch) {
             }
             let y = v[0];
             drawn.push(x.actor);
-            if y.pos != p3(x.pos) {
+            if y.stopped != p3(x.pos) || scene::apart(y.pos, y.stopped) > SPREAD_MAX_M {
                 out.problem(KINDS[0], t, format!("{:?} drawn away from where they stopped", x.actor));
             }
             let dog = matches!(x.actor, Actor::Dog(_));
@@ -398,6 +401,17 @@ fn check_frame(w: &World, s: &[SceneVisual], f: &VisualFrame, out: &mut Watch) {
                     t,
                     format!("{:?} {:?} {:?} drawn {:?}", x.actor, x.hurt, x.state, y.pose),
                 );
+            }
+        }
+        let car = w.vehicle_body_at(c.vehicle, t).map(|(f, r, _)| (p3(f), p3(r)));
+        for (i, a) in sv.casualties.iter().enumerate() {
+            if car.is_some_and(|(f, r)| scene::from_segment(a.pos, f, r) < CLEAR_OF_VEHICLE_M) {
+                out.problem(KINDS[0], t, format!("{:?} drawn under the vehicle", a.actor));
+            }
+            for b in &sv.casualties[i + 1..] {
+                if scene::apart(a.pos, b.pos) < APART_M {
+                    out.problem(KINDS[0], t, format!("{:?} drawn on top of {:?}", a.actor, b.actor));
+                }
             }
         }
         // 4: crews out only while at work.

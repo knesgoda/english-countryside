@@ -52,8 +52,12 @@ impl Pose {
 pub struct CasualtyVisual {
     pub case: CaseId,
     pub actor: Actor,
-    /// Where they stopped.
+    /// Where they are drawn: where they stopped, unless someone drawn before
+    /// them at this scene stopped there too; then a little along the road
+    /// (see [`spread`]), so each can be seen.
     pub pos: P3,
+    /// Where they stopped.
+    pub stopped: P3,
     /// Which way they lie (unit vector on the map, x east, y north): the
     /// way the vehicle was going.
     pub along: (f32, f32),
@@ -127,6 +131,13 @@ pub fn role_of(s: Service) -> Option<Role> {
 
 /// Half the width the tape spans: the road to its kerbs and the footway.
 pub const TAPE_HALF_MM: i64 = ec_sim::bodies::KERB_EDGE_MM + 1_500;
+/// People at one scene are drawn at least this far apart (centres).
+pub const APART_M: f32 = 1.8;
+/// ...and this far at least from the middle line of the vehicle that hit
+/// them (half a car's width and a person's), wherever it stopped.
+pub const CLEAR_OF_VEHICLE_M: f32 = 1.5;
+/// ...and never further than this from where they stopped.
+pub const SPREAD_MAX_M: f32 = 4.0 * (APART_M + 0.1);
 /// Paramedics kneel this far either side of the person they see to.
 pub const BESIDE_MM: i64 = 900;
 
@@ -177,6 +188,51 @@ fn at(p: P3, dir: (f32, f32), along_mm: f32, side_mm: f32) -> P3 {
         x: p.x + (dir.0 * along_mm - dir.1 * side_mm) / 1000.0,
         y: p.y + (dir.1 * along_mm + dir.0 * side_mm) / 1000.0,
         z: p.z,
+    }
+}
+
+/// Metres between two points on the map.
+pub fn apart(a: P3, b: P3) -> f32 {
+    ((a.x - b.x).powi(2) + (a.y - b.y).powi(2)).sqrt()
+}
+
+/// Metres from `p` to the segment `a`-`b` on the map.
+pub fn from_segment(p: P3, a: P3, b: P3) -> f32 {
+    let (dx, dy) = (b.x - a.x, b.y - a.y);
+    let l2 = dx * dx + dy * dy;
+    let t = if l2 > 1e-6 {
+        (((p.x - a.x) * dx + (p.y - a.y) * dy) / l2).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    apart(
+        p,
+        P3 {
+            x: a.x + dx * t,
+            y: a.y + dy * t,
+            z: p.z,
+        },
+    )
+}
+
+/// People hit together stop at almost the same spot, and the vehicle may
+/// stop over where someone fell. Each in turn keeps where they stopped if
+/// that is clear of the vehicle (`car`: its front and rear) and of everyone
+/// placed before them; otherwise they move along the road (one step back,
+/// one on, two back...) to the first clear spot, at most [`SPREAD_MAX_M`]
+/// away.
+fn spread(cs: &mut [CasualtyVisual], car: Option<(P3, P3)>) {
+    let step = (APART_M + 0.1) * 1000.0;
+    for i in 0..cs.len() {
+        let (base, along) = (cs[i].stopped, cs[i].along);
+        for k in [0.0, -1.0, 1.0, -2.0, 2.0, -3.0, 3.0, -4.0, 4.0] {
+            let p = at(base, along, k * step, 0.0);
+            let clear = car.is_none_or(|(f, r)| from_segment(p, f, r) >= CLEAR_OF_VEHICLE_M);
+            if clear && cs[..i].iter().all(|o| apart(o.pos, p) >= APART_M) {
+                cs[i].pos = p;
+                break;
+            }
+        }
     }
 }
 
@@ -250,11 +306,16 @@ pub fn scenes(w: &World) -> Vec<SceneVisual> {
                 case: c.id,
                 actor: x.actor,
                 pos: p3(x.pos),
+                stopped: p3(x.pos),
                 along,
                 pose,
                 at: c.at,
             });
         }
+        let car = w
+            .vehicle_body_at(c.vehicle, now)
+            .map(|(f, r, _)| (p3(f), p3(r)));
+        spread(&mut casualties, car);
         // The crews out of their vehicles.
         let mut crew = Vec::new();
         let mut doors_open = Vec::new();

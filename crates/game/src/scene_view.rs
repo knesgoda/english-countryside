@@ -14,6 +14,7 @@
 
 use bevy::prelude::*;
 use ec_placeholder_view::scene::{CasualtyVisual, Pose, Role, SceneVisual};
+use ec_placeholder_view::P3;
 use ec_sim::model::Actor;
 use ec_sim_core::Tick;
 use std::collections::BTreeMap;
@@ -66,12 +67,13 @@ const WALKER: (f32, f32) = (0.8, 3.0);
 #[derive(Resource, Default, Debug)]
 pub struct SceneAnim {
     pub world_no: u32,
-    /// Everyone seen at a scene, as they were last drawn.
-    pub seen: BTreeMap<Actor, Pose>,
+    /// Everyone seen at a scene, as and where they were last drawn.
+    pub seen: BTreeMap<Actor, (Pose, P3)>,
     /// Real time a fall began.
     pub falls: BTreeMap<Actor, f32>,
-    /// Real time someone began getting up (from sitting or kneeling).
-    pub getups: BTreeMap<Actor, (f32, Pose)>,
+    /// Real time someone began getting up (from sitting or kneeling), and
+    /// where they were drawn.
+    pub getups: BTreeMap<Actor, (f32, Pose, P3)>,
     /// Real time a stumble began.
     pub stumbles: BTreeMap<Actor, f32>,
     /// Harmless bumps already seen (by incident index).
@@ -101,13 +103,13 @@ impl SceneAnim {
                 ..Default::default()
             };
             for x in scenes.iter().flat_map(|s| s.casualties.iter()) {
-                self.seen.insert(x.actor, x.pose);
+                self.seen.insert(x.actor, (x.pose, x.pos));
             }
             return;
         }
-        let mut here: BTreeMap<Actor, Pose> = BTreeMap::new();
+        let mut here: BTreeMap<Actor, (Pose, P3)> = BTreeMap::new();
         for x in scenes.iter().flat_map(|s| s.casualties.iter()) {
-            here.insert(x.actor, x.pose);
+            here.insert(x.actor, (x.pose, x.pos));
             if !self.seen.contains_key(&x.actor)
                 && !gentle
                 && x.pose != Pose::Kneeling
@@ -118,9 +120,9 @@ impl SceneAnim {
         }
         // Gone from the scene: up and on their way from sitting or
         // kneeling (lying, they were taken away).
-        for (a, p) in &self.seen {
+        for (a, (p, at)) in &self.seen {
             if !here.contains_key(a) && matches!(p, Pose::Sitting | Pose::Kneeling) && !gentle {
-                self.getups.insert(*a, (now, *p));
+                self.getups.insert(*a, (now, *p, *at));
             }
         }
         self.seen = here;
@@ -131,7 +133,7 @@ impl SceneAnim {
         }
         self.bumps_seen = bumps.len();
         self.falls.retain(|_, t| now - *t < FALL_S);
-        self.getups.retain(|_, (t, _)| now - *t < GETUP_S);
+        self.getups.retain(|_, (t, _, _)| now - *t < GETUP_S);
         self.stumbles.retain(|_, t| now - *t < STUMBLE_S);
     }
 
@@ -162,9 +164,10 @@ pub fn tip(along: (f32, f32), frac: f32) -> Quat {
 /// walker's size to life-size as they go down. The bool: drawn under a
 /// cover or blanket (the caller picks the material).
 pub fn figure(x: &CasualtyVisual, fall: Option<f32>, present: Presentation) -> (Transform, bool) {
-    let feet = Vec3::new(x.pos.x, x.pos.z, -x.pos.y);
-    // Falling under its own weight: slow, then quick.
+    // Falling under its own weight: slow, then quick; from where they
+    // stopped to where they are drawn (apart from anyone hit with them).
     let p = fall.map(|f| f * f).unwrap_or(1.0);
+    let feet = bevy_at(x.stopped).lerp(bevy_at(x.pos), p);
     let r = WALKER.0 + (RADIUS - WALKER.0) * p;
     let size = |h: f32| Vec3::new(r / WALKER.0, h / WALKER.1, r / WALKER.0);
     let lying = |lift: f32, flat: f32| {
@@ -197,9 +200,16 @@ pub fn figure(x: &CasualtyVisual, fall: Option<f32>, present: Presentation) -> (
     }
 }
 
-/// Getting up from `from` (0 to 1 of the way), standing at `feet`: from
-/// life-size sitting or kneeling back to the walker's size.
-pub fn getting_up(feet: Vec3, from: Pose, p: f32) -> Transform {
+/// The map's point in the view (x east, y north, z up to Bevy's y up).
+fn bevy_at(p: P3) -> Vec3 {
+    Vec3::new(p.x, p.z, -p.y)
+}
+
+/// Getting up from `from` (0 to 1 of the way), from where they were drawn
+/// (`was`) to standing at `feet`: from life-size sitting or kneeling back to
+/// the walker's size.
+pub fn getting_up(was: P3, feet: Vec3, from: Pose, p: f32) -> Transform {
+    let feet = bevy_at(was).lerp(feet, p);
     let h0 = match from {
         Pose::Sitting => SIT_HEIGHT,
         _ => KNEEL_HEIGHT,
@@ -372,6 +382,11 @@ mod tests {
                     y: 20.0,
                     z: 0.0,
                 },
+                stopped: P3 {
+                    x: 8.0,
+                    y: 20.0,
+                    z: 0.0,
+                },
                 along: (1.0, 0.0),
                 pose,
                 at,
@@ -400,7 +415,7 @@ mod tests {
         let mut opened = SceneAnim::default();
         opened.update(&s, &[], 1001, 1, 1.0, Presentation::Standard);
         assert_eq!(opened.fall(who(1), 1.1), None);
-        assert_eq!(opened.seen.get(&who(1)), Some(&Pose::Lying));
+        assert_eq!(opened.seen.get(&who(1)).map(|s| s.0), Some(Pose::Lying));
         // Gentle: no fall at all.
         let mut gentle = SceneAnim::default();
         gentle.update(&s, &[], 1001, 0, 1.0, Presentation::Gentle);
@@ -417,15 +432,20 @@ mod tests {
         an.update(&s, &[], 100, 0, 1.0, Presentation::Standard);
         // Both leave the scene: one walks on, one is aboard the ambulance.
         an.update(&[], &[], 200, 0, 2.0, Presentation::Standard);
-        assert_eq!(an.getups.get(&who(1)), Some(&(2.0, Pose::Sitting)));
+        let drawn = s[0].casualties[0].pos;
+        assert_eq!(an.getups.get(&who(1)), Some(&(2.0, Pose::Sitting, drawn)));
         assert!(!an.getups.contains_key(&who(2)));
         // Over after a second, back to the walker's size.
         an.update(&[], &[], 201, 0, 2.0 + GETUP_S, Presentation::Standard);
         assert!(an.getups.is_empty());
-        let up = getting_up(Vec3::ZERO, Pose::Sitting, 1.0);
+        let up = getting_up(drawn, Vec3::ZERO, Pose::Sitting, 1.0);
         assert!(up.scale.abs_diff_eq(Vec3::ONE, 1e-4));
         assert!((up.translation.y - WALKER.1 / 2.0).abs() < 1e-4);
-        assert!(getting_up(Vec3::ZERO, Pose::Sitting, 0.0).translation.y < 0.5);
+        assert!(up.translation.x.abs() < 1e-4, "ends where they walk on");
+        let start = getting_up(drawn, Vec3::ZERO, Pose::Sitting, 0.0);
+        assert!(start.translation.y < 0.5);
+        // Starts where they were drawn (not a jump to where they walk on).
+        assert!((start.translation.x - drawn.x).abs() < 0.2, "{start:?}");
     }
 
     #[test]
@@ -452,11 +472,16 @@ mod tests {
         assert!((t0.rotation * Vec3::Y).abs_diff_eq(Vec3::Y, 1e-4));
         assert!((t0.translation.y - WALKER.1 / 2.0).abs() < 1e-4);
         assert!(t0.scale.abs_diff_eq(Vec3::ONE, 1e-4));
+        // ...where they stopped (x 8), ending where they are drawn (x 10,
+        // apart from anyone hit with them): no jump at the impact.
+        assert!((t0.translation.x - 8.0).abs() < 1e-4, "{:?}", t0.translation);
         // Lying at the end: their length along the way the car was going
         // (east, +x), resting on the ground.
         let (t1, blanket) = figure(x, Some(1.0), Presentation::Standard);
         assert!((t1.rotation * Vec3::Y).abs_diff_eq(Vec3::X, 1e-4), "{:?}", t1.rotation * Vec3::Y);
         assert!((t1.translation.y - RADIUS).abs() < 1e-4);
+        let feet = t1.translation - t1.rotation * Vec3::Y * (HEIGHT / 2.0);
+        assert!((feet.x - 10.0).abs() < 1e-3, "{feet:?}");
         // Life-size: 1.7 m long.
         assert!((t1.scale.y * WALKER.1 - HEIGHT).abs() < 1e-4);
         assert!(!blanket);

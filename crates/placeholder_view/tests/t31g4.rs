@@ -63,3 +63,64 @@ fn the_scene_is_drawn_as_the_case_goes_at_every_second() {
     assert!(rep.snaps.iter().any(|(n, _, _)| n == "killed_covered"));
     assert!(rep.snaps.iter().any(|(n, _, _)| n == "serious_stretcher"));
 }
+
+/// People hit together stop at almost the same spot; each is drawn apart
+/// from the others (near where they stopped) so all of them can be seen.
+#[test]
+fn people_hurt_together_are_drawn_apart() {
+    use ec_sim::World;
+    let rep = t31g4::report(t31g4::SEED);
+    let (_, _, save) = rep
+        .snaps
+        .iter()
+        .find(|(n, _, _)| n == "three_down")
+        .expect("a save of the three down");
+    let w = World::load_string(save).expect("load");
+    let s = scene::scenes(&w);
+    let c = &s[0].casualties;
+    assert!(c.len() >= 3, "{} drawn", c.len());
+    for (i, a) in c.iter().enumerate() {
+        for b in &c[i + 1..] {
+            let d = ((a.pos.x - b.pos.x).powi(2) + (a.pos.y - b.pos.y).powi(2)).sqrt();
+            assert!(d >= scene::APART_M, "{:?} and {:?} {d:.2} m apart", a.actor, b.actor);
+        }
+    }
+}
+
+/// The picture of the crew is taken once a crew is beside the one hit, not
+/// when the police first stop.
+#[test]
+fn the_crew_picture_has_a_crew_beside_the_one_hit() {
+    use ec_sim::World;
+    let rep = t31g4::report(t31g4::SEED);
+    for (name, _, save) in rep.snaps.iter().filter(|(n, _, _)| n.ends_with("_crew")) {
+        let w = World::load_string(save).expect("load");
+        let s = scene::scenes(&w);
+        assert!(
+            s.iter().flat_map(|s| s.crew.iter()).any(|c| c.kneeling && c.with.is_some()),
+            "{name}: no crew beside anyone"
+        );
+    }
+}
+
+/// Nobody is drawn under the vehicle that hit them (it stops where it
+/// stops; the one hit is drawn clear of it).
+#[test]
+fn nobody_is_drawn_under_the_vehicle() {
+    use ec_placeholder_view::p3;
+    use ec_sim::World;
+    let rep = t31g4::report(t31g4::SEED);
+    for (name, _, save) in &rep.snaps {
+        let w = World::load_string(save).expect("load");
+        for s in scene::scenes(&w) {
+            let c = w.emergency.cases.iter().find(|c| c.id == s.case).unwrap();
+            let Some((f, r, _)) = w.vehicle_body_at(c.vehicle, w.tick) else {
+                continue;
+            };
+            for x in &s.casualties {
+                let d = scene::from_segment(x.pos, p3(f), p3(r));
+                assert!(d >= scene::CLEAR_OF_VEHICLE_M, "{name}: {:?} {d:.2} m from the vehicle", x.actor);
+            }
+        }
+    }
+}

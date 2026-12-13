@@ -1258,7 +1258,8 @@ fn input(
     let (Ok(window), Ok(cam)) = (windows.single(), cams.single()) else {
         return;
     };
-    let ground = cursor_ground(window, cam);
+    // QA: a screenshot without panels has no tool cursor either.
+    let ground = cursor_ground(window, cam).filter(|_| !qa_no_panels());
     let step = if v.grid { 1.0 } else { 0.1 };
     v.cursor = ground.map(|g| to_mm(g, step));
     // A building just placed stays in hand until the cursor moves away.
@@ -4638,9 +4639,9 @@ fn sync(
         t.rotation = Quat::IDENTITY;
         t.scale = Vec3::ONE;
         // Helped up and on their way: getting up first.
-        if let Some((t0, from)) = anim.getups.get(&actor) {
+        if let Some((t0, from, was)) = anim.getups.get(&actor) {
             let p = ((now - t0) / sv::GETUP_S).clamp(0.0, 1.0);
-            *t = sv::getting_up(to_bevy(r.pos), *from, p);
+            *t = sv::getting_up(*was, to_bevy(r.pos), *from, p);
         }
         // A harmless bump: a stumble.
         if let Some(t0) = anim.stumbles.get(&actor) {
@@ -5579,6 +5580,13 @@ fn follow_target(v: &Village) -> Option<PosMm> {
 /// pressed, clicked or scrolled reaches the game (a key could start the
 /// clock or move the camera mid-shot), and the panels and the clock stay
 /// out of the pictures.
+/// QA: EC_NO_PANELS=1 keeps the panels (not the clock) and the tool's
+/// cursor out of a screenshot.
+fn qa_no_panels() -> bool {
+    static NO_PANELS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *NO_PANELS.get_or_init(|| std::env::var("EC_NO_PANELS").is_ok())
+}
+
 fn review_quiet(
     run: Option<Res<crate::review_run::ReviewRun>>,
     mut keys: ResMut<ButtonInput<KeyCode>>,
@@ -5590,10 +5598,7 @@ fn review_quiet(
     >,
 ) {
     if run.is_none() {
-        // QA: EC_NO_PANELS=1 keeps the panels (not the clock) out of a
-        // screenshot.
-        static NO_PANELS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-        if *NO_PANELS.get_or_init(|| std::env::var("EC_NO_PANELS").is_ok()) {
+        if qa_no_panels() {
             for (mut vis, clock) in &mut ui {
                 if !clock {
                     *vis = Visibility::Hidden;
