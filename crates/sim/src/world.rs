@@ -287,6 +287,16 @@ pub enum Event {
     CastleDay {
         day: u64,
     },
+    /// The day's visitors to open castles are drawn (if still due at
+    /// `at`; Section 59).
+    LandmarkDraw {
+        at: u64,
+    },
+    /// A castle visitors' party's next step (if `step` is still its latest).
+    LandmarkStep {
+        visit: u32,
+        step: u64,
+    },
 }
 
 impl Event {
@@ -350,6 +360,8 @@ impl Event {
             Event::ZoneDay { .. } => "ZoneDay",
             Event::ProjectDay { .. } => "ProjectDay",
             Event::CastleDay { .. } => "CastleDay",
+            Event::LandmarkDraw { .. } => "LandmarkDraw",
+            Event::LandmarkStep { .. } => "LandmarkStep",
         }
     }
 }
@@ -531,6 +543,15 @@ impl Persist for Event {
                 e.tag("castle_day");
                 e.u64(*day)
             }
+            Event::LandmarkDraw { at } => {
+                e.tag("landmark_draw");
+                e.u64(*at)
+            }
+            Event::LandmarkStep { visit, step } => {
+                e.tag("landmark_step");
+                e.u32(*visit);
+                e.u64(*step)
+            }
             Event::FireStart { place } => {
                 e.tag("fire_start");
                 e.put(place)
@@ -710,6 +731,11 @@ impl Persist for Event {
             "zone_day" => Event::ZoneDay { day: d.u64()? },
             "project_day" => Event::ProjectDay { day: d.u64()? },
             "castle_day" => Event::CastleDay { day: d.u64()? },
+            "landmark_draw" => Event::LandmarkDraw { at: d.u64()? },
+            "landmark_step" => Event::LandmarkStep {
+                visit: d.u32()?,
+                step: d.u64()?,
+            },
             "fire_start" => Event::FireStart { place: d.get()? },
             "fire_step" => Event::FireStep {
                 fire: d.u32()?,
@@ -936,6 +962,14 @@ pub enum Command {
     /// Begin restoring a castle to a plan (previewed first).
     RestoreCastle {
         plan: crate::castle::Plan,
+    },
+    /// Open a castle to visitors as an open ruin, museum, heritage
+    /// attraction or community venue, at an admission (pence); open
+    /// already as that, change its admission (Section 59).
+    ReopenCastle {
+        castle: u32,
+        opening: crate::landmark::Use,
+        admission_p: i64,
     },
     /// A chosen household arrives from the region and walks to `home`
     /// (create your own household, GP-064).
@@ -1482,6 +1516,16 @@ impl Persist for Command {
                 e.tag("restore");
                 e.put(plan)
             }
+            Command::ReopenCastle {
+                castle,
+                opening,
+                admission_p,
+            } => {
+                e.tag("reopen");
+                e.u32(*castle);
+                e.put(opening);
+                e.i64(*admission_p)
+            }
             Command::SetSettlement {
                 enabled,
                 max_households,
@@ -1955,6 +1999,11 @@ impl Persist for Command {
             },
             "ruin" => Command::FoundRuin { at: d.get()? },
             "restore" => Command::RestoreCastle { plan: d.get()? },
+            "reopen" => Command::ReopenCastle {
+                castle: d.u32()?,
+                opening: d.get()?,
+                admission_p: d.i64()?,
+            },
             "settlement" => Command::SetSettlement {
                 enabled: d.bool()?,
                 max_households: d.u32()?,
@@ -2317,6 +2366,8 @@ pub struct World {
     pub redevelop: crate::redevelop::Redevelop,
     /// Castles: built from pieces, or the map's ruin (Section 58).
     pub castles: crate::castle::Castles,
+    /// Castles reopened to visitors, and their visitors (Section 59).
+    pub landmarks: crate::landmark::Landmarks,
     /// Transient human-readable trace. Not part of saved state or the hash.
     pub trace: Vec<String>,
     pub trace_enabled: bool,
@@ -2595,6 +2646,8 @@ impl World {
             Event::ZoneDay { day } => self.on_zone_day(day),
             Event::ProjectDay { day } => self.on_project_day(day),
             Event::CastleDay { day } => self.on_castle_day(day),
+            Event::LandmarkDraw { at } => self.on_landmark_draw(at),
+            Event::LandmarkStep { visit, step } => self.on_landmark_step(visit, step),
             Event::FireStart { place } => self.on_fire_start(place),
             Event::FireStep { fire, step } => self.on_fire_step(fire, step),
             Event::FireDraw { day } => self.on_fire_draw(day),
@@ -2750,6 +2803,11 @@ impl World {
             Command::AddCastlePiece { castle, piece } => self.cmd_add_castle_piece(*castle, piece),
             Command::FoundRuin { at } => self.cmd_found_ruin(*at),
             Command::RestoreCastle { plan } => self.cmd_restore_castle(plan),
+            Command::ReopenCastle {
+                castle,
+                opening,
+                admission_p,
+            } => self.cmd_reopen_castle(*castle, *opening, *admission_p),
             Command::SetJunctionLights { junction, on } => {
                 let r = self.cmd_set_lights(*junction, *on);
                 if r.is_ok() {
@@ -3056,6 +3114,7 @@ impl World {
             jedits: Default::default(),
             redevelop: Default::default(),
             castles: Default::default(),
+            landmarks: Default::default(),
             trace: Vec::new(),
             trace_enabled: false,
             rejected_motion: 0,
@@ -3245,6 +3304,15 @@ pub fn command_label(c: &Command) -> String {
             "put the ruined castle at ({:.1}, {:.1})",
             at.x as f64 / 1000.0,
             at.y as f64 / 1000.0
+        ),
+        Command::ReopenCastle {
+            castle,
+            opening,
+            admission_p,
+        } => format!(
+            "reopen castle {castle} as {} at {}p",
+            opening.label(),
+            admission_p
         ),
         Command::RestoreCastle { plan } => format!(
             "restore castle {} ({} pieces worked{})",

@@ -377,7 +377,10 @@ impl World {
         match self.business_at(place) {
             Some(b) => self.business_account(b),
             None if self.is_regional_job(job) => Account::External,
-            None => self.council_of_place(place),
+            // A castle's staff: the council that pays for the castle.
+            None => self
+                .landmark_payer(place)
+                .unwrap_or_else(|| self.council_of_place(place)),
         }
     }
 
@@ -1138,6 +1141,9 @@ impl World {
                     }
                 }
                 None if self.is_regional_job(a.job) => {}
+                // A reopened castle's staff are the council's own cost,
+                // met from its admissions (Section 59): no grant.
+                None if self.is_landmark(place) => {}
                 None => {
                     let rate = content::wage_rate_p(&self.jobs[a.job.index()].title);
                     let due = a.ticks as i64 * rate / HOUR as i64;
@@ -1218,6 +1224,10 @@ impl World {
                     w.wages_short_p += due - paid;
                 }
                 None if self.is_regional_job(a.job) => {}
+                None if self.is_landmark(self.jobs[a.job.index()].place) => {
+                    let place = self.jobs[a.job.index()].place;
+                    self.landmark_wages(place, paid);
+                }
                 None => self.book_mut(from).school_wages_p += paid,
             }
             if paid < due {
@@ -1231,6 +1241,9 @@ impl World {
                 self.lay_off(a.resident, a.job);
             }
         }
+
+        // Open castles' upkeep (Section 59).
+        self.landmark_payday();
 
         // Wages that reached a household whose people have all gone pass on
         // with the rest of the estate.

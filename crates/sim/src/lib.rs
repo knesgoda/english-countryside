@@ -52,6 +52,8 @@ pub mod inspect;
 pub mod inspection_report;
 pub mod jedit;
 pub mod jedit_report;
+pub mod landmark;
+pub mod landmark_report;
 pub mod life;
 pub mod lights;
 pub mod lines;

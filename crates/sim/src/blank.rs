@@ -91,6 +91,7 @@ impl World {
             jedits: Default::default(),
             redevelop: Default::default(),
             castles: Default::default(),
+            landmarks: Default::default(),
             trace: vec![],
             trace_enabled: false,
             rejected_motion: 0,

@@ -15,6 +15,7 @@
 
 use bevy::prelude::*;
 use ec_sim::castle::{Castle, Job, Kind, Plan, Spec, Work};
+use ec_sim::landmark::Use;
 use ec_sim::world::World as SimWorld;
 use ec_sim_core::PosMm;
 
@@ -171,9 +172,38 @@ fn short_phase(l: &str) -> String {
     }
 }
 
+/// What a castle would reopen as (Alt+5 on its panel), worked out once when
+/// asked: the castle, which use, and the preview's lines or why it cannot.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ReopenPreview {
+    pub castle: u32,
+    pub n: usize,
+    pub lines: Result<Vec<String>, String>,
+}
+
+impl ReopenPreview {
+    pub fn new(w: &SimWorld, castle: u32, n: usize) -> ReopenPreview {
+        let u = Use::ALL[n % Use::ALL.len()];
+        ReopenPreview {
+            castle,
+            n,
+            lines: w.reopen_preview(castle, u, u.usual_admission_p()),
+        }
+    }
+
+    pub fn opening(&self) -> Use {
+        Use::ALL[self.n % Use::ALL.len()]
+    }
+}
+
 /// The castle panel: the survey, the latest of its record, the plan's
 /// preview, and the keys.
-pub fn castle_text(w: &SimWorld, id: u32, plan: Option<(&Plan, usize)>) -> String {
+pub fn castle_text(
+    w: &SimWorld,
+    id: u32,
+    plan: Option<(&Plan, usize)>,
+    reopen: Option<&ReopenPreview>,
+) -> String {
     let mut s = String::new();
     let survey = w.castle_survey(id);
     if let Some(head) = survey.first() {
@@ -207,19 +237,46 @@ pub fn castle_text(w: &SimWorld, id: u32, plan: Option<(&Plan, usize)>) -> Strin
         s.push_str(l);
         s.push('\n');
     }
+    // Open to visitors (Section 59): who is there, what it has earned.
+    let open = w.opening_of(id).is_some();
+    for l in w.landmark_lines(id) {
+        s.push_str(&format!("{l}\n"));
+    }
+    if open {
+        s.push_str("[ ] admission £1 lower or higher\n");
+    }
+    let choosing = reopen.filter(|r| r.castle == id && !open);
+    if let Some(r) = choosing {
+        s.push_str(&format!(
+            "REOPEN: as {} (Alt+5 the next use, Alt+Shift+5 reopens it):\n",
+            r.opening().label()
+        ));
+        match &r.lines {
+            Ok(lines) => {
+                for l in lines {
+                    s.push_str(&format!(" {l}\n"));
+                }
+            }
+            Err(e) => s.push_str(&format!(" Cannot reopen so: {e}\n")),
+        }
+    }
     let hist = w.castle_history(id);
     let planning = plan.is_some_and(|(p, _)| p.castle == id);
-    // While a plan is shown its preview takes the room; the record returns
-    // when the plan is put away (Esc).
-    let hist = if planning { Vec::new() } else { hist };
-    if !planning {
+    // While a plan or a reopening is shown its preview takes the room; the
+    // record returns when it is put away (Esc). Once open, the latest two.
+    let hist = if planning || choosing.is_some() {
+        Vec::new()
+    } else {
+        hist
+    };
+    if !hist.is_empty() {
         s.push_str("Record:\n");
     }
-    // The first two lines (when it was built) and the latest three.
+    let (first, last) = if open { (0, 2) } else { (2, 3) };
     for (i, l) in hist.iter().enumerate() {
-        if i < 2 || i + 3 >= hist.len() {
+        if i < first || i + last >= hist.len() {
             s.push_str(&format!(" {l}\n"));
-        } else if i == 2 {
+        } else if i == first {
             s.push_str(" ...\n");
         }
     }
@@ -244,8 +301,9 @@ pub fn castle_text(w: &SimWorld, id: u32, plan: Option<(&Plan, usize)>) -> Strin
                 s.push_str(&format!(" Cannot go ahead: {r}\n"));
             }
         }
+        None if open => s.push_str("5 a restoration plan to preview\n"),
         None => s.push_str(
-            "5 a restoration plan to preview; the castle tool (5 away from a castle) adds pieces\n",
+            "5 a restoration plan to preview; Alt+5 reopen it to visitors; the castle tool (5 away from a castle) adds pieces\n",
         ),
     }
     s
