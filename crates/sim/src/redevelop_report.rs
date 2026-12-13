@@ -251,8 +251,14 @@ pub fn run() -> RedevelopReport {
     let log = &mut r.log;
     log.push(format!(
         "{} homes on {STREET_NAME}; {} lived in; council {}",
-        w.places.iter().filter(|p| p.kind == PlaceKind::Home).count(),
-        w.households.iter().filter(|h| !h.members.is_empty()).count(),
+        w.places
+            .iter()
+            .filter(|p| p.kind == PlaceKind::Home)
+            .count(),
+        w.households
+            .iter()
+            .filter(|h| !h.members.is_empty())
+            .count(),
         w.pounds_of_day(w.balance(Account::Parish))
     ));
     let start_parish = w.balance(Account::Parish);
@@ -268,7 +274,9 @@ pub fn run() -> RedevelopReport {
     log.push(format!("Divide {d0_name}'s plot at 6 m: {refused:?}"));
     r.checks.push(check(
         "a plot is not divided through its house",
-        refused.as_ref().is_err_and(|e| e.contains("would run through")),
+        refused
+            .as_ref()
+            .is_err_and(|e| e.contains("would run through")),
         format!("{refused:?}"),
     ));
     let front0 = {
@@ -324,7 +332,8 @@ pub fn run() -> RedevelopReport {
             && w.buildings.last().is_some_and(|b| b.name == lettered),
         format!(
             "{lettered}; parcel history: {}",
-            w.parcel_history(DETACHED as usize, new_plot as usize).join(" | ")
+            w.parcel_history(DETACHED as usize, new_plot as usize)
+                .join(" | ")
         ),
     ));
 
@@ -373,7 +382,10 @@ pub fn run() -> RedevelopReport {
         "the preview shows what stays open, what closes, the access and the cost",
         pv.refusal.is_none()
             && pv.lines.iter().any(|l| l.contains("stays in service"))
-            && pv.lines.iter().any(|l| l.contains("closes: the ground floor"))
+            && pv
+                .lines
+                .iter()
+                .any(|l| l.contains("closes: the ground floor"))
             && pv.lines.iter().any(|l| l.contains("own door and stair"))
             && pv.cost_p > 0,
         format!("{} lines, {}", pv.lines.len(), w.pounds_of_day(pv.cost_p)),
@@ -381,7 +393,10 @@ pub fn run() -> RedevelopReport {
     let conv = w.submit(Command::StartProject {
         ask: ask(t1, WorkKind::ShopBelow),
     });
-    log.push(format!("Convert {}: {conv:?}", w.buildings[t1.index()].name));
+    log.push(format!(
+        "Convert {}: {conv:?}",
+        w.buildings[t1.index()].name
+    ));
     to_day(&mut w, 3);
     let waiting = w.redevelop.projects[1].wait.clone();
     log.push(format!("Day 3: {}", w.projects_lines().join(" / ")));
@@ -431,11 +446,19 @@ pub fn run() -> RedevelopReport {
     let p1 = w.redevelop.projects[1].clone();
     let landing = p1.door.map(|x| w.accesses[x.1.index()].node);
     let up = landing == Some(w.place(t1_home).node) && hh_of(&w, t1_home).is_some();
-    log.push(format!("Day {}: {}", d + 1, w.project_lines(t1).join(" / ")));
+    log.push(format!(
+        "Day {}: {}",
+        d + 1,
+        w.project_lines(t1).join(" / ")
+    ));
     r.checks.push(check(
         "during the fit-out the household lives upstairs by their own door",
         up && p1.begun && w.place(t1_home).node != p1.old_node,
-        format!("{}: {}", surname(&w, t1_home), w.project_lines(t1).join(" / ")),
+        format!(
+            "{}: {}",
+            surname(&w, t1_home),
+            w.project_lines(t1).join(" / ")
+        ),
     ));
     let paused = w.submit(Command::PauseProject {
         project: 1,
@@ -453,7 +476,10 @@ pub fn run() -> RedevelopReport {
             && still.spent_p == spent_at_pause
             && still.begun
             && w.place(t1_home).node == landing.unwrap_or(NodeId(0)),
-        format!("spent {} over 3 days paused", w.pounds_of_day(still.spent_p - spent_at_pause)),
+        format!(
+            "spent {} over 3 days paused",
+            w.pounds_of_day(still.spent_p - spent_at_pause)
+        ),
     ));
 
     // ---- a delegate without the power is refused and changes nothing.
@@ -509,9 +535,9 @@ pub fn run() -> RedevelopReport {
             e.ledger == Ledger::Stock && e.to == Account::Shelf(s.id) && e.reason == "opening stock"
         })
     });
-    let staff = shop.as_ref().map_or(0, |s| {
-        a.jobs.iter().filter(|j| j.place == s.place).count()
-    });
+    let staff = shop
+        .as_ref()
+        .map_or(0, |s| a.jobs.iter().filter(|j| j.place == s.place).count());
     log.push(format!("Resumed copy: {}", a.project_lines(t1).join(" / ")));
     r.checks.push(check(
         "resumed: the shop opens with its staff, stock through the ledger and books; the home is upstairs",
@@ -564,7 +590,9 @@ pub fn run() -> RedevelopReport {
     log.push(format!("Convert without their own door: {refused:?}"));
     r.checks.push(check(
         "closing the only way upstairs needs a rehousing plan",
-        refused.as_ref().is_err_and(|e| e.contains("only way upstairs")),
+        refused
+            .as_ref()
+            .is_err_and(|e| e.contains("only way upstairs")),
         format!("{refused:?}"),
     ));
     no_door.rehouse = true;
@@ -591,7 +619,10 @@ pub fn run() -> RedevelopReport {
         }
     }
     let p3 = w.redevelop.projects[pi].clone();
-    log.push(format!("Rehoused conversion: {}", w.project_lines(t3).join(" / ")));
+    log.push(format!(
+        "Rehoused conversion: {}",
+        w.project_lines(t3).join(" / ")
+    ));
     r.checks.push(check(
         "rehoused: the household moves to the held home, then back to the rooms above",
         started.is_ok()
@@ -615,7 +646,10 @@ pub fn run() -> RedevelopReport {
     r.checks.push(check(
         "with the power the delegate begins works, counted against its year",
         by_delegate.is_ok() && spent > 0,
-        format!("{by_delegate:?}; spent this year {}", w.pounds_of_day(spent)),
+        format!(
+            "{by_delegate:?}; spent this year {}",
+            w.pounds_of_day(spent)
+        ),
     ));
     let end = dd + 12;
     to_day(&mut w, end);
@@ -629,7 +663,11 @@ pub fn run() -> RedevelopReport {
         .projects
         .iter()
         .map(|p| {
-            p.phases[..p.phase as usize].iter().map(|x| x.days).sum::<u32>() + p.days_done
+            p.phases[..p.phase as usize]
+                .iter()
+                .map(|x| x.days)
+                .sum::<u32>()
+                + p.days_done
         })
         .sum();
     let shut = w

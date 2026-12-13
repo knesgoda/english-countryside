@@ -7,8 +7,8 @@ use ec_sim::redevelop::{Ask, ProjState, Step, WorkKind, PART_MIN_MM};
 use ec_sim::redevelop_report::{
     ask, delegate, home_of, house, street_world, to_day, DETACHED, MARKET, SEED, TERRACE,
 };
-use ec_sim::world::{Command, World};
 use ec_sim::works::WorksMode;
+use ec_sim::world::{Command, World};
 use ec_sim_core::ids::*;
 
 fn start(w: &mut World, a: Ask) -> Result<String, String> {
@@ -136,7 +136,11 @@ fn an_extension_must_be_a_sensible_depth_and_stay_in_its_own_plot() {
         assert!(r.is_err_and(|e| e.contains("deep")), "{mm}");
     }
     // A shop is not a house of one home.
-    let shop = w.buildings.iter().find(|x| x.name == "The wider region").map(|x| x.id);
+    let shop = w
+        .buildings
+        .iter()
+        .find(|x| x.name == "The wider region")
+        .map(|x| x.id);
     let r = start(&mut w, ask(shop.expect("gateway"), WorkKind::Extend));
     assert!(r.is_err_and(|e| e.contains("one home with one door")));
     assert!(w.redevelop.projects.is_empty());
@@ -157,7 +161,12 @@ fn an_extended_house_keeps_its_party_walls_on_the_plot_lines() {
         let d = after[i].dist_mm(after[j]) - before[i].dist_mm(before[j]);
         assert!((d - 3_000).abs() <= 2, "{d}");
     }
-    let f = w.graph.footprints.iter().find(|f| f.building == b).expect("fp");
+    let f = w
+        .graph
+        .footprints
+        .iter()
+        .find(|f| f.building == b)
+        .expect("fp");
     assert_eq!(
         Footprint::from_corners(b, after).area_mm2(),
         f.area_mm2(),
@@ -223,7 +232,10 @@ fn cancelling_a_rehoused_conversion_brings_the_household_home_and_frees_the_held
     a.rehouse = true;
     start(&mut w, a).expect("begun");
     let held = w.redevelop.projects[0].temp.expect("a home held");
-    assert!(!w.vacant_homes().contains(&held), "the held home is not offered");
+    assert!(
+        !w.vacant_homes().contains(&held),
+        "the held home is not offered"
+    );
     let mut d = 1;
     while !w.redevelop.projects[0].away && d < 10 {
         to_day(&mut w, d);
@@ -313,7 +325,9 @@ fn a_council_that_cannot_afford_it_is_refused_and_works_wait_for_money() {
     start(&mut w, ask(other, WorkKind::Extend)).expect("one");
     let pv = w.project_preview(&ask(b, WorkKind::Extend));
     assert!(
-        pv.refusal.as_ref().is_some_and(|e| e.contains("cannot afford")),
+        pv.refusal
+            .as_ref()
+            .is_some_and(|e| e.contains("cannot afford")),
         "{:?}",
         pv.refusal
     );
@@ -378,7 +392,11 @@ fn a_paused_project_releases_the_crew_to_the_next() {
     })
     .expect("paused");
     to_day(&mut w, 4);
-    assert!(w.redevelop.projects[1].on_site, "{:?}", w.redevelop.projects[1].wait);
+    assert!(
+        w.redevelop.projects[1].on_site,
+        "{:?}",
+        w.redevelop.projects[1].wait
+    );
     w.submit(Command::PauseProject {
         project: 0,
         on: false,
@@ -386,7 +404,9 @@ fn a_paused_project_releases_the_crew_to_the_next() {
     })
     .expect("resumed");
     to_day(&mut w, 5);
-    assert!(w.redevelop.projects[0].wait.contains("waiting for the builders"));
+    assert!(w.redevelop.projects[0]
+        .wait
+        .contains("waiting for the builders"));
     ok(&w);
 }
 
@@ -421,7 +441,11 @@ fn the_fit_out_closes_only_the_ground_floor_and_the_shop_opens_after() {
         .iter()
         .find(|s| w.place(s.place).building == b)
         .expect("a shop");
-    assert_eq!(w.place(shop.place).node, front, "the old front door is the shop's");
+    assert_eq!(
+        w.place(shop.place).node,
+        front,
+        "the old front door is the shop's"
+    );
     assert_eq!(w.buildings[b.index()].units.len(), 2);
     assert!(w.buildings[b.index()].accesses.len() >= 4);
     ok(&w);

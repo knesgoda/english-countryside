@@ -1888,7 +1888,12 @@ impl World {
 
     /// The whole of household `h` moves to the empty `home` (as a new
     /// household there); the old one is wound up into it.
-    pub(crate) fn move_household(&mut self, h: HouseholdId, home: PlaceId, why: &str) -> HouseholdId {
+    pub(crate) fn move_household(
+        &mut self,
+        h: HouseholdId,
+        home: PlaceId,
+        why: &str,
+    ) -> HouseholdId {
         let surname = self.surname_of(h);
         let mut members = self.households[h.index()].members.clone();
         // An adult leads.

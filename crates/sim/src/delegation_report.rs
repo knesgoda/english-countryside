@@ -174,7 +174,7 @@ pub fn run() -> DelegationReport {
         let saved = base.save_string();
         let mut w = base.clone();
         let bad_village = delegate(&mut w, VillageId(7), None);
-        let bad_power = delegate(&mut w, NETHERBY, Some(assignment(8, 1, 1)));
+        let bad_power = delegate(&mut w, NETHERBY, Some(assignment(16, 1, 1)));
         let bad_limit = delegate(&mut w, NETHERBY, Some(assignment(SCHOOL, -1, 1)));
         let no_request = w.submit(Command::DecideDelegateRequest {
             request: 0,

@@ -78,14 +78,18 @@ pub fn works_text(w: &SimWorld, b: BuildingId, draft: Option<&Ask>) -> String {
     if w.project_on(b).is_some() {
         s.push_str("9 pause or resume the works, Shift+9 cancel them (Ctrl: as the delegate)\n");
     } else if house {
-        s.push_str("6 draft a rear extension (again: deeper), 7 a shop below (again: moving them out)\n");
+        s.push_str(
+            "6 draft a rear extension (again: deeper), 7 a shop below (again: moving them out)\n",
+        );
     }
     if let Some((zi, pi)) = w.plot_of_building(b) {
         let hist = w.parcel_history(zi, pi);
         for h in hist.iter().rev().take(3) {
             s.push_str(&format!("Plot: {h}\n"));
         }
-        s.push_str("0 divide a plot off this one's free side, Shift+0 join a free plot beside it\n");
+        s.push_str(
+            "0 divide a plot off this one's free side, Shift+0 join a free plot beside it\n",
+        );
     }
     s
 }
@@ -93,7 +97,12 @@ pub fn works_text(w: &SimWorld, b: BuildingId, draft: Option<&Ask>) -> String {
 /// Where to divide a house's plot: as far from the house's side as leaves
 /// the wider free part, if either side has room.
 pub fn split_beside_house(w: &SimWorld, zone: u32, plot: u32) -> Option<i64> {
-    let p = w.zoning.zones.get(zone as usize)?.plots.get(plot as usize)?;
+    let p = w
+        .zoning
+        .zones
+        .get(zone as usize)?
+        .plots
+        .get(plot as usize)?;
     let front = p.corners[0].dist_mm(p.corners[1]);
     let step = 500;
     let mut best: Option<(i64, i64)> = None;
@@ -116,22 +125,20 @@ pub fn join_partner(w: &SimWorld, zone: u32, plot: u32) -> Option<u32> {
     let z = w.zoning.zones.get(zone as usize)?;
     let me = z.plots.get(plot as usize)?;
     let a = me.quad();
-    (0..z.plots.len() as u32)
-        .filter(|o| *o != plot)
-        .find(|o| {
-            let q = &z.plots[*o as usize];
-            let b = q.quad();
-            !q.removed
-                && !(q.building.is_some() && me.building.is_some())
-                && ((a[1] == b[0] && a[2] == b[3]) || (b[1] == a[0] && b[2] == a[3]))
-        })
+    (0..z.plots.len() as u32).filter(|o| *o != plot).find(|o| {
+        let q = &z.plots[*o as usize];
+        let b = q.quad();
+        !q.removed
+            && !(q.building.is_some() && me.building.is_some())
+            && ((a[1] == b[0] && a[2] == b[3]) || (b[1] == a[0] && b[2] == a[3]))
+    })
 }
 
 /// The commands the plot keys make: divide (or, with Shift, join).
 pub fn plot_command(w: &SimWorld, zone: u32, plot: u32, join: bool) -> Result<Command, String> {
     if join {
-        let other = join_partner(w, zone, plot)
-            .ok_or("no plot beside it that could be joined to it")?;
+        let other =
+            join_partner(w, zone, plot).ok_or("no plot beside it that could be joined to it")?;
         return Ok(Command::JoinPlots { zone, plot, other });
     }
     let p = &w.zoning.zones[zone as usize].plots[plot as usize];

@@ -58,7 +58,9 @@
 //! specification), about 8 weeks (4 days); a door and stair of their own
 //! £12,000 and 3 weeks (2 days), a design call.
 
-use crate::construction::{join_at, nearest_on_edges, DOOR_REACH_MM, STAIR_MM_PER_STOREY, STOREY_MM};
+use crate::construction::{
+    join_at, nearest_on_edges, DOOR_REACH_MM, STAIR_MM_PER_STOREY, STOREY_MM,
+};
 use crate::geo::{EdgeKind, Footprint};
 use crate::model::*;
 use crate::works::WorksMode;
@@ -592,21 +594,13 @@ impl World {
                     .collect();
                 let on_left = side_of(fp_, bq, c[0], 0);
                 let name = &self.buildings[b.index()].name;
-                if sides.iter().any(|s| *s == on_left) && sides.iter().any(|s| *s == -on_left) {
+                if sides.contains(&on_left) && sides.contains(&-on_left) {
                     return Err(format!("{at}: the line would run through {name}"));
                 }
-                if sides.iter().any(|s| *s == on_left) {
-                    (
-                        [left, right],
-                        [house, part_house(&sp, &right)],
-                        true,
-                    )
+                if sides.contains(&on_left) {
+                    ([left, right], [house, part_house(&sp, &right)], true)
                 } else {
-                    (
-                        [right, left],
-                        [house, part_house(&sp, &left)],
-                        false,
-                    )
+                    ([right, left], [house, part_house(&sp, &left)], false)
                 }
             }
             None => (
@@ -629,7 +623,12 @@ impl World {
         Ok((parts, houses, kept_left))
     }
 
-    pub(crate) fn cmd_split_plot(&mut self, zone: u32, plot: u32, at_mm: i64) -> Result<String, String> {
+    pub(crate) fn cmd_split_plot(
+        &mut self,
+        zone: u32,
+        plot: u32,
+        at_mm: i64,
+    ) -> Result<String, String> {
         let (zi, pi) = self.plot_of(zone, plot)?;
         if !self.zone_street_open(zi) {
             return Err(format!("{}: its street is gone", self.address(zi, pi)));
@@ -662,7 +661,10 @@ impl World {
         self.parcel_note(zi, pi, format!("divided: {new} taken off its side"));
         self.parcel_note(zi, ni, format!("made from part of {old}"));
         if let Some(b) = building {
-            self.condition_note(b, format!("its plot was divided: {new} was taken off its side"));
+            self.condition_note(
+                b,
+                format!("its plot was divided: {new} was taken off its side"),
+            );
         }
         Ok(format!(
             "Divided {old}: {new} is a new plot with {} of front",
@@ -686,7 +688,12 @@ impl World {
         }
     }
 
-    pub(crate) fn cmd_join_plots(&mut self, zone: u32, plot: u32, other: u32) -> Result<String, String> {
+    pub(crate) fn cmd_join_plots(
+        &mut self,
+        zone: u32,
+        plot: u32,
+        other: u32,
+    ) -> Result<String, String> {
         let (zi, pi) = self.plot_of(zone, plot)?;
         let (_, oi) = self.plot_of(zone, other)?;
         if pi == oi {
@@ -740,7 +747,11 @@ impl World {
     /// The zone and plot a building stands on.
     pub fn plot_of_building(&self, b: BuildingId) -> Option<(usize, usize)> {
         for (zi, z) in self.zoning.zones.iter().enumerate() {
-            if let Some(pi) = z.plots.iter().position(|p| p.building == Some(b) && !p.removed) {
+            if let Some(pi) = z
+                .plots
+                .iter()
+                .position(|p| p.building == Some(b) && !p.removed)
+            {
                 return Some((zi, pi));
             }
         }
@@ -790,9 +801,10 @@ impl World {
     /// A home or house held by works: closed for them, or held for a
     /// household moved out by them. Nobody new moves in.
     pub fn redevelop_holds(&self, home: PlaceId) -> bool {
-        self.redevelop.projects.iter().any(|p| {
-            p.active() && (p.temp == Some(home) || (p.home == home && p.away))
-        })
+        self.redevelop
+            .projects
+            .iter()
+            .any(|p| p.active() && (p.temp == Some(home) || (p.home == home && p.away)))
     }
 
     /// The active project on building `b`.
@@ -844,12 +856,16 @@ impl World {
                 EXTEND_STEP_MM / 10
             ));
         }
-        let q = self.house_quad(b).ok_or(format!("{name} has no footprint"))?;
+        let q = self
+            .house_quad(b)
+            .ok_or(format!("{name} has no footprint"))?;
         let s1 = unit((q[2].x - q[1].x) as i128, (q[2].y - q[1].y) as i128);
         let s0 = unit((q[3].x - q[0].x) as i128, (q[3].y - q[0].y) as i128);
         let n = [q[0], q[1], step(q[2], s1, size_mm), step(q[3], s0, size_mm)];
         if !convex(&n) {
-            return Err(format!("{name}: the extended house would not be a proper shape"));
+            return Err(format!(
+                "{name}: the extended house would not be a proper shape"
+            ));
         }
         let fp = Footprint::from_corners(b, n);
         if let Some(o) = self
@@ -915,15 +931,21 @@ impl World {
         let q = self.house_quad(b).ok_or("no footprint")?;
         let p = lerp(q[0], q[1], 15, 100);
         let fps = self.graph.footprints.clone();
-        nearest_on_edges(&self.graph, p, DOOR_REACH_MM, |k| k == EdgeKind::Street, &fps)
-            .map(|_| p)
-            .ok_or_else(|| {
-                format!(
-                    "{}: no street within {} m for a door of their own",
-                    self.buildings[b.index()].name,
-                    DOOR_REACH_MM / 1000
-                )
-            })
+        nearest_on_edges(
+            &self.graph,
+            p,
+            DOOR_REACH_MM,
+            |k| k == EdgeKind::Street,
+            &fps,
+        )
+        .map(|_| p)
+        .ok_or_else(|| {
+            format!(
+                "{}: no street within {} m for a door of their own",
+                self.buildings[b.index()].name,
+                DOOR_REACH_MM / 1000
+            )
+        })
     }
 
     /// The phases `ask` takes, priced (nothing when public works are off).
@@ -1112,10 +1134,8 @@ impl World {
             )
         });
         let people = family.clone().unwrap_or("nobody lives there".to_string());
-        pv.lines.push(format!(
-            "{name}: {} ({people})",
-            ask.work.label()
-        ));
+        pv.lines
+            .push(format!("{name}: {} ({people})", ask.work.label()));
         let utilities = if self.utilities.on {
             "water and power"
         } else {
@@ -1317,10 +1337,7 @@ impl World {
         }
         if delegate {
             let Some(a) = self.delegate_of(p.council) else {
-                return Err(format!(
-                    "{} has no delegate",
-                    self.council_label(p.council)
-                ));
+                return Err(format!("{} has no delegate", self.council_label(p.council)));
             };
             if a.powers & REDEVELOP == 0 {
                 return Err(format!(
@@ -1334,7 +1351,12 @@ impl World {
         Ok(project as usize)
     }
 
-    pub(crate) fn cmd_pause_project(&mut self, project: u32, on: bool, delegate: bool) -> Result<String, String> {
+    pub(crate) fn cmd_pause_project(
+        &mut self,
+        project: u32,
+        on: bool,
+        delegate: bool,
+    ) -> Result<String, String> {
         let pi = self.project_index(project, delegate)?;
         let name = self.buildings[self.redevelop.projects[pi].ask.building.index()]
             .name
@@ -1370,7 +1392,11 @@ impl World {
         }
     }
 
-    pub(crate) fn cmd_cancel_project(&mut self, project: u32, delegate: bool) -> Result<String, String> {
+    pub(crate) fn cmd_cancel_project(
+        &mut self,
+        project: u32,
+        delegate: bool,
+    ) -> Result<String, String> {
         let pi = self.project_index(project, delegate)?;
         let (b, step, begun) = {
             let p = &self.redevelop.projects[pi];
@@ -1384,11 +1410,9 @@ impl World {
                     self.home_downstairs(pi);
                     undone = "; the ground floor is made good and back in use".into();
                 }
-                Some(Step::Whole) => {
-                    if self.redevelop.projects[pi].away {
-                        self.household_back(pi, "came home: the works were cancelled");
-                        undone = "; the household have moved back in".into();
-                    }
+                Some(Step::Whole) if self.redevelop.projects[pi].away => {
+                    self.household_back(pi, "came home: the works were cancelled");
+                    undone = "; the household have moved back in".into();
                 }
                 _ => {}
             }
@@ -1470,7 +1494,10 @@ impl World {
             self.redevelop.ticking = false;
             return;
         }
-        self.schedule(at(day + 1, WORK_HOUR, 0), Event::ProjectDay { day: day + 1 });
+        self.schedule(
+            at(day + 1, WORK_HOUR, 0),
+            Event::ProjectDay { day: day + 1 },
+        );
         for pi in 0..self.redevelop.projects.len() {
             if self.redevelop.projects[pi].state != ProjState::Running {
                 continue;
@@ -1594,7 +1621,13 @@ impl World {
                 None,
             );
         }
-        let paid = self.move_money(payer, Account::External, p, &format!("building works: {what}"), None);
+        let paid = self.move_money(
+            payer,
+            Account::External,
+            p,
+            &format!("building works: {what}"),
+            None,
+        );
         let sub = if creative { paid } else { 0 };
         for bk in [&mut self.works.week, &mut self.works.total] {
             bk.spent_p += paid;
@@ -1617,11 +1650,18 @@ impl World {
         let name = self.buildings[self.redevelop.projects[pi].ask.building.index()]
             .name
             .clone();
-        let mut note = format!("{} begun", self.redevelop.projects[pi].current().map_or("", |x| x.name()));
+        let mut note = format!(
+            "{} begun",
+            self.redevelop.projects[pi]
+                .current()
+                .map_or("", |x| x.name())
+        );
         match step {
             Some(Step::FitOut) => {
                 self.home_upstairs(pi)?;
-                note.push_str("; the ground floor closed, the household upstairs by their own door");
+                note.push_str(
+                    "; the ground floor closed, the household upstairs by their own door",
+                );
             }
             Some(Step::Whole) => {
                 let p = &self.redevelop.projects[pi];
@@ -1756,7 +1796,9 @@ impl World {
             None => return Ok(()),
         };
         let when = self.when(self.tick);
-        self.redevelop.projects[pi].log.push(format!("{when}: {note}"));
+        self.redevelop.projects[pi]
+            .log
+            .push(format!("{when}: {note}"));
         Ok(())
     }
 
@@ -1775,10 +1817,7 @@ impl World {
         } else if fp.turn.is_some() {
             let front = lerp(n[0], n[1], 1, 2);
             let face = crate::zoning::outward(&n);
-            let i = self
-                .placement
-                .placed
-                .partition_point(|p| p.building < b);
+            let i = self.placement.placed.partition_point(|p| p.building < b);
             self.placement.placed.insert(
                 i,
                 crate::placement::Placed {
@@ -1823,7 +1862,13 @@ impl World {
         let n = g.add_node(at, "own door");
         g.add_edge(n, s, EdgeKind::Footpath, &format!("{name} side path"));
         let up = g.add_node(PosMm::new(at.x, at.y, STOREY_MM), "floor 1 landing");
-        g.add_timed_edge(n, up, EdgeKind::Stair, &format!("{name} stair"), STAIR_MM_PER_STOREY);
+        g.add_timed_edge(
+            n,
+            up,
+            EdgeKind::Stair,
+            &format!("{name} stair"),
+            STAIR_MM_PER_STOREY,
+        );
         self.graph = g;
         let unit = self.place(home).unit;
         let mut ids = Vec::new();
@@ -1841,7 +1886,10 @@ impl World {
             ids.push(id);
         }
         self.redevelop.projects[pi].door = Some((ids[0], ids[1]));
-        self.condition_note(b, "a door and stair of its own put in for the rooms above".into());
+        self.condition_note(
+            b,
+            "a door and stair of its own put in for the rooms above".into(),
+        );
         self.network_changed();
         Ok(())
     }
@@ -2017,7 +2065,10 @@ impl World {
         if self.finance.enabled {
             self.open_business(pid, BusinessKind::Shop, Some(sid), first);
         }
-        self.condition_note(b, "its ground floor opened as a shop, the home above it".into());
+        self.condition_note(
+            b,
+            "its ground floor opened as a shop, the home above it".into(),
+        );
         self.network_changed();
     }
 
@@ -2026,18 +2077,19 @@ impl World {
     /// The building panel's lines about works.
     pub fn project_lines(&self, b: BuildingId) -> Vec<String> {
         let mut v = Vec::new();
-        for p in self.redevelop.projects.iter().filter(|p| p.ask.building == b) {
+        for p in self
+            .redevelop
+            .projects
+            .iter()
+            .filter(|p| p.ask.building == b)
+        {
             let state = match p.state {
                 ProjState::Running => "under way",
                 ProjState::Paused => "paused",
                 ProjState::Done => "finished",
                 ProjState::Cancelled => "cancelled",
             };
-            v.push(format!(
-                "Works {}: {} ({state})",
-                p.id,
-                p.ask.work.label()
-            ));
+            v.push(format!("Works {}: {} ({state})", p.id, p.ask.work.label()));
             if p.active() {
                 if let Some(ph) = p.current() {
                     v.push(format!(
@@ -2060,7 +2112,9 @@ impl World {
                         ),
                         Some(Step::Whole) if p.away => v.push(format!(
                             " House closed; the household living at {}",
-                            p.temp.map(|t| self.place(t).name.clone()).unwrap_or_default()
+                            p.temp
+                                .map(|t| self.place(t).name.clone())
+                                .unwrap_or_default()
                         )),
                         _ => {}
                     }
@@ -2123,7 +2177,9 @@ impl World {
                 v.push(format!("project {i} is listed as {}", p.id));
             }
             if p.spent_p != p.materials_p + p.labour_p {
-                v.push(format!("works at {name}: spent is not materials and labour"));
+                v.push(format!(
+                    "works at {name}: spent is not materials and labour"
+                ));
             }
             if p.used_p > p.materials_p {
                 v.push(format!("works at {name}: more materials used than bought"));
@@ -2147,7 +2203,9 @@ impl World {
                     on_site.push(p.council);
                 }
             } else if p.released_p + p.spent_p != p.reserved_p {
-                v.push(format!("works at {name}: the reservation does not reconcile"));
+                v.push(format!(
+                    "works at {name}: the reservation does not reconcile"
+                ));
             }
             if p.away {
                 let ok = p.temp.is_some()
@@ -2156,13 +2214,17 @@ impl World {
                             || Some(self.households[h.index()].home) == p.temp
                     });
                 if !ok {
-                    v.push(format!("the household moved out of {name} is not where it was moved"));
+                    v.push(format!(
+                        "the household moved out of {name} is not where it was moved"
+                    ));
                 }
             }
             if p.active() && p.begun && p.current().map(|x| x.step) == Some(Step::FitOut) {
                 let up = p.door.map(|d| self.accesses[d.1.index()].node);
                 if up != Some(self.place(p.home).node) {
-                    v.push(format!("{name}'s home is not upstairs while its ground floor is closed"));
+                    v.push(format!(
+                        "{name}'s home is not upstairs while its ground floor is closed"
+                    ));
                 }
             }
         }
