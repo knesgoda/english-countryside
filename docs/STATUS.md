@@ -7,7 +7,7 @@ is `docs/decisions/G2_review.md`, also sent to Kevin as a Claude Doc. Kevin's an
 December): follow the recommendations and go through G3. T-11 (fresh players) and T-32 (held
 back) keep the gate open.
 
-## Section 63: collisions shown without injury (T-31 at G4): PR #67
+## Section 63: collisions shown without injury (T-31 at G4): merged (PR #67, 12083c0)
 
 A collision scene is now drawn from the case record, with nothing graphic: someone hurt a little
 sits up, someone badly hurt lies until the paramedics have them on the stretcher, someone killed

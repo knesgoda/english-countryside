@@ -7,7 +7,7 @@ default"), COL-02 (outcome classes with no clinical detail or gore), COL-03 (the
 state and may not create extra deaths or cases) and COL-06 ("Show gentle/non-graphic notification
 and allow skipping close-up impact visuals").
 
-Status: PR #67 (branch `g4/incidents`). Checks: `ec_headless t31g4` (19 of 19, about 27,000
+Status: merged (PR #67, 12083c0). Checks: `ec_headless t31g4` (19 of 19, about 27,000
 seconds of seven scenes checked every second). Evidence: `evidence/t31_g4/` (`report.md`, seven
 pictures and `contact_sheet.png`). Tests: `crates/placeholder_view/tests/t31g4.rs` (7) and the
 game's `scene_view` tests (12).
