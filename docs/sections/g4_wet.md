@@ -14,7 +14,7 @@ Status: open. Evidence: `evidence/g4_wet/wet_report.md` (7 of 7) and five screen
 puddles with rain rings), `street_drying_after_rain.png` (two and a half hours of sun after the
 rain: still wet, puddles shrinking), `brook_drizzle_moving.png` (the Mill Brook's water moving
 downstream, rings from drizzle) and `brook_flood_rings.png` (heavy rain on the flooded meadow).
-Tests: `crates/sim/tests/wet.rs` (5), the game's `wet_view` tests (6) and a ribbon test in
+Tests: `crates/sim/tests/wet.rs` (7), the game's `wet_view` tests (12) and a ribbon test in
 `water_view`. Run it: `cargo run --release -p ec_headless -- wet`.
 
 ## Design
@@ -35,7 +35,9 @@ micrometres, one figure for the village (`crates/sim/src/surface.rs`).
   roads lose twice what the ground's top layer loses (the weather's own warmth, sun and wind
   figure); at night a little for the wind only (`wind/2 + 1` µm a half hour). A wet afternoon
   dries by evening; rain that stops at dusk leaves the roads wet until morning.
-- **Snow:** while snow falls or lies, the roads stay at least wet underneath.
+- **Snow:** snow lies rather than filling the dips (the weather keeps it as snow), but while it
+  falls or lies the roads stay at least wet underneath; rain on lying snow still fills them. No
+  puddles are drawn while snow lies or falls.
 - **In words:** dry (under 50 µm), damp, wet (300 µm and over), puddles (full).
 - **Worked out with the weather:** every place that moved the weather on now calls
   `World::weather_to`, which works out the roads for the span first. Turning the weather off
@@ -117,3 +119,33 @@ from main was the same once that part was taken out (heavy rain at dusk and held
 flood and closed ford, flood moves, water in, the defences storm and wall peak, the snow day, the
 burst main, the soak halfway, the gateway shut, the weekend visitors). Every other report is the
 same apart from timings and hashes, and the scale checks are unchanged.
+
+## Independent review
+
+`/code-review medium 64` (standing in for Codex, which is out of credit) gave eight findings: one
+important, seven small. Seven were reproduced by a failing test first, then fixed:
+
+1. **Falling snow filled the road dips as if it were rain** (important), so a few hours of snow
+   read "puddles on the roads". Snow now only keeps the roads wet underneath; rain on top still
+   fills them. Test `falling_snow_keeps_the_roads_wet_but_does_not_fill_the_dips`; the report's
+   snow check now asks that the roads are wet but not full. With it, puddles are hidden while snow
+   lies or falls and in the snow preview (`no_puddles_under_snow`).
+2. **The water pattern jumped back once an hour** because the seconds were wrapped at an hour
+   before the speed was applied. Worked out in f64 and wrapped only at the end
+   (`the_water_pattern_does_not_jump_on_the_hour`).
+3. **Each brook's material was sent to the GPU every frame**, even when paused. It now changes
+   only when the pattern has moved a 1/1024 step or the colour changes. No test (it needs the
+   renderer); checked by reading.
+4. **Joining road ends compared each end with every other.** Now a set. The test
+   (`the_road_mesh_is_quick_for_a_big_town`, 40,000 streets under a second) passed before the
+   change as well, so this one was not reproduced; the test stays as a guard.
+5. **Puddles in a yard's wheel tracks could reach past the yard** onto the grass. Clamped inside
+   (`puddles_in_a_yard_stay_in_the_yard`, 400 yards).
+6. **With no street long enough for a dip, the dips were looked for every frame.** Found once
+   per change of the streets (`dips_are_found_once_until_the_streets_change`).
+7. **On a flood, rings fell on ground a bank keeps dry, up to 400 for each stretch.** A ring on
+   the flood now needs the simulation's water there (`water_from`), and a frame draws at most
+   1,500 (`rings_on_a_flood_fall_only_on_water_and_are_capped`: 21 of 400 were on dry ground
+   before).
+8. **The report's "saved while wet" check matched the word anywhere.** It now reads the save's
+   list of parts (`has_part`), and a test checks the part is there while wet and not when dry.

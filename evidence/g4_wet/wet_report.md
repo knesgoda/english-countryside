@@ -1,10 +1,10 @@
 # Section 60: wet roads, puddles and flowing water (G4)
 
-Build ec_headless 0.1.0 (439c6db, release, linux x86_64), 8.69ms. 7/7 checks pass.
+Build ec_headless 0.1.0 (70b5253, release, linux x86_64), 7.64ms. 7/7 checks pass.
 
 - [x] Rain fills the dips in the roads: heavy rain brings puddles within the hour, drizzle takes hours: dry before: true; heavy rain to puddles 1 h 00 min; drizzle to puddles 5 h 30 min
 - [x] After rain the roads dry in a few hours of daylight, but stay wet through the night: dry 4 h 00 min after the rain stopped at Day 2 14:00; stopped at 19:00 with 1000 µm, 540 µm at 04:00 (wet)
-- [x] Snow falling or lying keeps the roads wet underneath: after 2 h of snow 1000 µm; an hour later 1000 µm with 5 mm of snow lying
+- [x] Snow falling or lying keeps the roads wet underneath: after 2 h of snow 300 µm (wet, not puddles: snow lies, it does not fill the dips); an hour later 300 µm with 5 mm of snow lying
 - [x] Saved wet and reopened, the day that follows is the same; nothing is saved for dry roads or with the weather off: after a day ecbc5a25d9cea58c / ecbc5a25d9cea58c; dry roads saved nothing: true; weather off: true
 - [x] A save that says the roads hold more than they can is refused: Some(DecodeError("the roads hold 5000 µm of water: at most 1000"))
 - [x] The brook runs faster the higher it is, and a day and a half of heavy rain speeds it up: at 5, 15, 30 and 60 cm deep: [168, 360, 572, 908] mm/s; 280 mm/s before the rain, 1187 mm/s after (0.89 m deep)
