@@ -211,6 +211,16 @@ fn save_dir(preset: Preset) -> std::path::PathBuf {
     ))
 }
 
+/// A save made in the session: game time, the world's hash then, what
+/// saving said, the world opened from it, and the file's text.
+type Saved = (
+    Tick,
+    u64,
+    Result<String, String>,
+    Option<savefile::Opened>,
+    String,
+);
+
 /// Save `w` as a checked file and open it again, as F5 then F9 do.
 fn save_and_open(
     w: &World,
@@ -333,13 +343,7 @@ pub fn rehearse(preset: Preset) -> G3Run {
     let mut crate_on_cart = false;
     let mut fixed = false;
     let mut fix_at: Option<Tick> = None;
-    let mut mid: Option<(
-        Tick,
-        u64,
-        Result<String, String>,
-        Option<savefile::Opened>,
-        String,
-    )> = None;
+    let mut mid: Option<Saved> = None;
     let mut after_delivery: Option<Tick> = None;
     let (mut shelf_before, mut shelf_after, mut prev_shelf) = (0, 0, 0);
     let mut followed = None;
@@ -396,7 +400,13 @@ pub fn rehearse(preset: Preset) -> G3Run {
                 session.saw_panel(&w, wall, &closed_panel.join("\n"));
             }
             // Saved and opened again (F5, F9) before doing anything.
+            wall += THINK_PER_ADJUST;
             let (said, opened, text) = save_and_open(&w, preset);
+            session.note(
+                &w,
+                wall,
+                format!("saved (F5) and opened again (F9): {}", res(&said)),
+            );
             mid = Some((w.tick, w.state_hash(), said, opened, text));
             fix_at = Some(w.tick + (THINK_DIAGNOSE * WATCH_SPEED) as Tick);
         }
@@ -431,6 +441,11 @@ pub fn rehearse(preset: Preset) -> G3Run {
     if preset == Preset::Creative {
         wall += THINK_PER_ADJUST;
         let (said, opened, text) = save_and_open(&w, preset);
+        session.note(
+            &w,
+            wall,
+            format!("saved (F5) and opened again (F9): {}", res(&said)),
+        );
         mid = Some((w.tick, w.state_hash(), said, opened, text));
     }
     let (save_msg, open_msg, open_clean, reopened_same, saved_text, reopened) = match mid {
@@ -482,6 +497,14 @@ pub fn rehearse(preset: Preset) -> G3Run {
     if preset == Preset::Creative {
         if let Some((_, r)) = reopened {
             switch = switch_to_management(r, &mut wall);
+            session.note(
+                &w,
+                wall,
+                format!(
+                    "switched who pays for public works to Management after its preview (F1, F1): {}",
+                    switch.result.as_ref().map_or(String::new(), res)
+                ),
+            );
         }
     }
     G3Run {

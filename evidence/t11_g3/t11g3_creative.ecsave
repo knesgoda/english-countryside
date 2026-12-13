@@ -1,0 +1,591 @@
+ECFILE 1
+build t11g3 rehearsal
+created 1765584000
+save 2
+seed 0xec0000110001
+tick 199863
+when Spring day 3, year 1, 07:31
+villages none
+people 13
+packs none (the save carries any it uses)
+parts 16
+bytes 27261
+state e8d35857eb0aa259
+end
+ECSAVE 2 16
+meta 31 5c530df2545b6596
+geography 3412 6f39174065b342a3
+built 2014 872e2291b76754a0
+economy 4777 622060768dc00a0d
+folk 5711 846b0b149c387727
+logistics 3901 2d2afeaae2cd8f64
+journal 3104 bf4b25eb43e783de
+events 590 4e45fc56d965b652
+construction 179 caf02e518b2efef5
+network 1082 587742ba4c4fdd73
+finance 1468 c1117811df84a0fd
+life 53 30dfe038623e4590
+transport 23 f7c22e4eae4d667a
+dogs 24 81c18a2ed1cc8804
+works 310 e4f53d224b6c74ea
+placement 106 a742694164e518b4
+259484745269249 199863 0 0 571
+graph2 40 0 400000 0 0 "county%20boundary 1 300000 0 0 "end%20of%20the%20regional%20road 2 280000 0 0 "junction 3 120000 0 0 "junction 4 250000 6000 0 "workshop%20door 5 250000 0 0 "doorstep 6 225000 6000 0 "front%20door 7 225000 0 0 "doorstep 8 212000 6000 0 "front%20door 9 212000 0 0 "doorstep 10 199000 6000 0 "front%20door 11 199000 0 0 "doorstep 12 186000 6000 0 "front%20door 13 186000 0 0 "doorstep 14 262000 -6000 0 "yard%20gate 15 262000 0 0 "doorstep 16 237000 -6000 0 "pub%20door 17 237000 0 0 "doorstep 18 232000 -18000 0 "cellar%20drop 19 205000 -6000 0 "school%20gate 20 205000 0 0 "doorstep 21 176000 -6000 0 "front%20door 22 176000 0 0 "doorstep 23 150000 0 0 "junction 24 150000 60000 0 "junction 25 147551 8571 0 "bend 26 145918 17142 0 "bend 27 145102 25714 0 "bend 28 145102 34285 0 "bend 29 145918 42857 0 "bend 30 147551 51428 0 "bend 31 151000 31500 0 "shop%20front 32 145102 31500 0 "doorstep 33 151000 25000 0 "flat%20door 34 145223 24450 0 "doorstep 35 151000 25000 3000 "floor%201%20landing 36 163000 29500 0 "goods-in 37 169000 0 0 "junction 38 169000 40000 0 "junction 39 169000 29500 0 "doorstep
+52 0 0 1 0 100000 "Regional%20road - 0 - 1 1 2 0 20000 "Road%201 - 0 + 0 2 2 3 0 160000 "Road%202 - 1 + 1 3 2 5 0 30000 "Road%202 - 1 + 1 4 5 3 0 130000 "Road%202 - 1 + 1 5 4 5 1 6000 "Joiner's%20workshop%20path - 0 - 6 5 7 0 25000 "Road%202 - 1 + 1 7 7 3 0 105000 "Road%202 - 1 + 1 8 6 7 1 6000 "Cottage%20path - 0 - 9 7 9 0 13000 "Road%202 - 0 + 1 10 9 3 0 92000 "Road%202 - 1 + 1 11 8 9 1 6000 "Cottage%20path - 0 - 12 9 11 0 13000 "Road%202 - 1 + 1 13 11 3 0 79000 "Road%202 - 1 + 1 14 10 11 1 6000 "Cottage%20path - 0 - 15 11 13 0 13000 "Road%202 - 0 + 1 16 13 3 0 66000 "Road%202 - 1 + 1 17 12 13 1 6000 "Cottage%20path - 0 - 18 2 15 0 18000 "Road%202 - 0 + 1 19 15 5 0 12000 "Road%202 - 0 + 1 20 14 15 3 6000 "Carrier's%20yard%20yard - 0 - 21 5 17 0 13000 "Road%202 - 0 + 1 22 17 7 0 12000 "Road%202 - 0 + 1 23 16 17 1 6000 "Pub%20path - 0 - 24 9 20 0 7000 "Road%202 - 0 + 1 25 20 11 0 6000 "Road%202 - 0 + 1 26 19 20 1 6000 "Village%20school%20path - 0 - 27 13 22 0 10000 "Road%202 - 0 + 1 28 22 3 0 56000 "Road%202 - 1 + 1 29 21 22 1 6000 "Cottage%20path - 0 - 30 22 23 0 26000 "Road%202 - 1 + 1 31 23 3 0 30000 "Road%202 - 0 + 1 32 23 25 0 8914 "High%20Street - 0 + 2 33 25 26 0 8725 "High%20Street - 0 + 2 34 26 27 0 8610 "High%20Street - 1 + 2 35 27 28 0 8571 "High%20Street - 1 + 2 36 28 29 0 8610 "High%20Street - 0 + 2 37 29 30 0 8725 "High%20Street - 0 + 2 38 30 24 0 8914 "High%20Street - 0 + 2 39 27 32 0 5786 "High%20Street - 0 + 2 40 32 28 0 2785 "High%20Street - 0 + 2 41 31 32 1 5898 "Village%20shop%20path - 0 - 42 26 34 0 7340 "High%20Street - 0 + 2 43 34 27 0 1269 "High%20Street - 0 + 2 44 33 34 1 5803 "Village%20shop%20path - 0 - 45 33 35 5 13000 "Village%20shop%20stair - 0 - 46 22 37 0 7000 "Road%202 - 0 + 1 47 37 23 0 19000 "Road%202 - 0 + 1 48 37 38 2 40000 "Service%20lane%201 - 1 + 3 49 37 39 2 29500 "Service%20lane%201 - 0 + 3 50 39 38 2 10500 "Service%20lane%201 - 0 + 3 51 36 39 3 6000 "Village%20shop%201%20yard - 0 -
+10 1 243000 6000 0 257000 16000 0 2 221000 6000 0 229000 15000 0 3 208000 6000 0 216000 15000 0 4 195000 6000 0 203000 15000 0 5 182000 6000 0 190000 15000 0 6 256000 -20000 0 268000 -6000 0 7 229000 -18000 0 245000 -6000 0 8 193000 -22000 0 217000 -6000 0 9 172000 -15000 0 180000 -6000 0 10 151000 23500 0 163000 35500 0 105
+11 Building 0 "The%20wider%20region 1 0 1 0
+Building 1 "Joiner's%20workshop%201 1 1 1 1
+Building 2 "Cottage%201 1 2 1 2
+Building 3 "Cottage%202 1 3 1 3
+Building 4 "Cottage%203 1 4 1 4
+Building 5 "Cottage%204 1 5 1 5
+Building 6 "Carrier's%20yard%201 1 6 1 6
+Building 7 "Pub%201 1 7 2 7 8
+Building 8 "Village%20school%201 1 8 1 9
+Building 9 "Cottage%205 1 9 1 10
+Building 10 "Village%20shop%201 2 10 11 4 11 12 13 14
+
+12 Unit 0 0 0 2 "Road%20to%20the%20region
+Unit 1 1 0 2 "Workshop
+Unit 2 2 0 0 "Cottage
+Unit 3 3 0 0 "Cottage
+Unit 4 4 0 0 "Cottage
+Unit 5 5 0 0 "Cottage
+Unit 6 6 0 2 "Carrier's%20yard
+Unit 7 7 0 2 "Pub
+Unit 8 8 0 2 "School
+Unit 9 9 0 0 "Cottage
+Unit 10 10 0 1 "Shop
+Unit 11 10 1 0 "Flat%20above%20the%20shop
+
+15 AccessPoint 0 0 0 0 0 "regional%20road
+AccessPoint 1 1 1 0 4 "Joiner's%20workshop%201%20workshop%20door
+AccessPoint 2 2 2 1 6 "Cottage%201%20front%20door
+AccessPoint 3 3 3 1 8 "Cottage%202%20front%20door
+AccessPoint 4 4 4 1 10 "Cottage%203%20front%20door
+AccessPoint 5 5 5 1 12 "Cottage%204%20front%20door
+AccessPoint 6 6 6 2 14 "Carrier's%20yard%201%20yard%20gate
+AccessPoint 7 7 7 0 16 "Pub%201%20pub%20door
+AccessPoint 8 7 7 2 18 "Pub%201%20cellar%20drop
+AccessPoint 9 8 8 0 19 "Village%20school%201%20school%20gate
+AccessPoint 10 9 9 1 21 "Cottage%205%20front%20door
+AccessPoint 11 10 10 0 31 "Village%20shop%201%20shop%20front
+AccessPoint 12 10 11 1 33 "Village%20shop%201%20flat%20door
+AccessPoint 13 10 11 1 35 "Village%20shop%201%20flat%20landing
+AccessPoint 14 10 10 2 36 "Village%20shop%201%20goods-in
+
+12 Place 0 "The%20wider%20region 8 0 0 0 0
+Place 1 "Joiner's%20workshop%201 9 1 1 1 4
+Place 2 "Cottage%201 0 2 2 2 6
+Place 3 "Cottage%202 0 3 3 3 8
+Place 4 "Cottage%203 0 4 4 4 10
+Place 5 "Cottage%204 0 5 5 5 12
+Place 6 "Carrier's%20yard%201 2 6 6 6 14
+Place 7 "Pub%201 3 7 7 7 16
+Place 8 "Village%20school%201 5 8 8 9 19
+Place 9 "Cottage%205 0 9 9 10 21
+Place 10 "Village%20shop%201 1 10 10 11 31
+Place 11 "Village%20shop%201,%20flat%20above%20the%20shop 0 10 11 13 35
+
+0
+1 Shop 0 "Village%20shop%201 10 10 14 61 880 520 25200 68400 41 0 -
+
+79 LedgerEntry 0 0 ext hh 0 50000 "household%20arrived%20with%20savings -
+LedgerEntry 0 1 ext pantry 0 2 "household%20brought%20provisions -
+LedgerEntry 0 0 ext hh 1 50000 "household%20arrived%20with%20savings -
+LedgerEntry 0 1 ext pantry 1 2 "household%20brought%20provisions -
+LedgerEntry 0 0 ext hh 2 50000 "household%20arrived%20with%20savings -
+LedgerEntry 0 1 ext pantry 2 2 "household%20brought%20provisions -
+LedgerEntry 0 0 ext hh 3 50000 "household%20arrived%20with%20savings -
+LedgerEntry 0 1 ext pantry 3 2 "household%20brought%20provisions -
+LedgerEntry 0 0 ext hh 4 50000 "household%20arrived%20with%20savings -
+LedgerEntry 0 1 ext pantry 4 3 "household%20brought%20provisions -
+LedgerEntry 140 1 pantry 0 ext 2 "eaten -
+LedgerEntry 150 1 pantry 1 ext 2 "eaten -
+LedgerEntry 150 1 pantry 2 ext 2 "eaten -
+LedgerEntry 170 1 pantry 3 ext 2 "eaten -
+LedgerEntry 177 1 pantry 4 ext 3 "eaten -
+LedgerEntry 61200 0 ext parish 4940479 "Creative%20subsidy%20for%20public%20works:%20Road%203,%2061%20m%20of%20street -
+LedgerEntry 61200 0 parish ext 4940479 "public%20works:%20Road%203,%2061%20m%20of%20street -
+LedgerEntry 61200 1 ext shelf 0 40 "opening%20stock -
+LedgerEntry 61200 0 ext parish 2478672 "infrastructure%20levy:%20Village%20shop%201%20(Village%20shop) -
+LedgerEntry 61200 0 ext parish 1456000 "Creative%20subsidy%20for%20public%20works:%20Service%20lane%201,%2040%20m%20of%20service%20lane -
+LedgerEntry 61200 0 parish ext 1456000 "public%20works:%20Service%20lane%201,%2040%20m%20of%20service%20lane -
+LedgerEntry 61200 0 ext hh 5 50000 "household%20arrived%20with%20savings -
+LedgerEntry 61200 1 ext pantry 5 2 "household%20brought%20provisions -
+LedgerEntry 61220 0 hh 1 biz 2 450 "pub%20round -
+LedgerEntry 61426 1 pantry 5 ext 2 "eaten -
+LedgerEntry 61451 1 shelf 0 pantry 5 6 "retail%20sale -
+LedgerEntry 61451 0 hh 5 till 0 3120 "retail%20sale -
+LedgerEntry 61751 1 shelf 0 pantry 5 1 "retail%20sale -
+LedgerEntry 61751 0 hh 5 till 0 520 "retail%20sale -
+LedgerEntry 68501 0 hh 5 biz 2 450 "pub%20round -
+LedgerEntry 70719 0 hh 2 biz 2 450 "pub%20round -
+LedgerEntry 70797 0 hh 4 biz 2 450 "pub%20round -
+LedgerEntry 71539 0 hh 0 biz 2 450 "pub%20round -
+LedgerEntry 72000 0 hh 5 till 0 7560 "owner's%20investment -
+LedgerEntry 104395 1 pantry 5 ext 2 "eaten -
+LedgerEntry 111259 1 shelf 0 pantry 5 1 "retail%20sale -
+LedgerEntry 111259 0 hh 5 till 0 520 "retail%20sale -
+LedgerEntry 120662 1 shelf 0 pantry 3 6 "retail%20sale -
+LedgerEntry 120662 0 hh 3 till 0 3120 "retail%20sale -
+LedgerEntry 121645 1 shelf 0 pantry 5 1 "retail%20sale -
+LedgerEntry 121645 0 hh 5 till 0 520 "retail%20sale -
+LedgerEntry 123372 1 shelf 0 pantry 2 6 "retail%20sale -
+LedgerEntry 123372 0 hh 2 till 0 3120 "retail%20sale -
+LedgerEntry 142320 1 shelf 0 pantry 0 6 "retail%20sale -
+LedgerEntry 142320 0 hh 0 till 0 3120 "retail%20sale -
+LedgerEntry 144077 1 shelf 0 pantry 4 9 "retail%20sale -
+LedgerEntry 144077 0 hh 4 till 0 4680 "retail%20sale -
+LedgerEntry 147620 0 hh 1 biz 2 450 "pub%20round -
+LedgerEntry 150788 1 shelf 0 pantry 1 4 "retail%20sale -
+LedgerEntry 150788 0 hh 1 till 0 2080 "retail%20sale -
+LedgerEntry 154901 0 hh 5 biz 2 450 "pub%20round -
+LedgerEntry 157339 0 hh 0 biz 2 450 "pub%20round -
+LedgerEntry 157377 0 hh 4 biz 2 450 "pub%20round -
+LedgerEntry 157779 0 hh 2 biz 2 450 "pub%20round -
+LedgerEntry 158097 0 hh 4 biz 2 450 "pub%20round -
+LedgerEntry 187200 1 pantry 0 ext 2 "eaten -
+LedgerEntry 187919 1 pantry 1 ext 2 "eaten -
+LedgerEntry 187919 1 pantry 2 ext 2 "eaten -
+LedgerEntry 189357 1 pantry 3 ext 2 "eaten -
+LedgerEntry 190076 1 pantry 4 ext 3 "eaten -
+LedgerEntry 190795 1 pantry 5 ext 2 "eaten -
+LedgerEntry 194400 0 till 0 ext 8000 "wholesale%20purchase + 0
+LedgerEntry 194400 0 till 0 biz 1 800 "carriage + 0
+LedgerEntry 194400 1 ext pay 0 20 "regional%20wholesale%20delivery + 0
+LedgerEntry 194400 0 till 0 ext 8000 "wholesale%20purchase + 1
+LedgerEntry 194400 0 till 0 biz 1 800 "carriage + 1
+LedgerEntry 194400 1 ext pay 1 20 "regional%20wholesale%20delivery + 1
+LedgerEntry 194400 0 till 0 ext 8000 "wholesale%20purchase + 2
+LedgerEntry 194400 0 till 0 biz 1 800 "carriage + 2
+LedgerEntry 194400 1 ext pay 2 20 "regional%20wholesale%20delivery + 2
+LedgerEntry 194400 0 till 0 ext 800 "wholesale%20purchase + 3
+LedgerEntry 194400 0 till 0 biz 1 800 "carriage + 3
+LedgerEntry 194400 1 ext pay 3 2 "regional%20wholesale%20delivery + 3
+LedgerEntry 196262 1 pay 0 shelf 0 20 "delivery + 0
+LedgerEntry 196812 1 pay 1 shelf 0 20 "delivery + 1
+LedgerEntry 197362 1 pay 2 shelf 0 20 "delivery + 2
+LedgerEntry 197659 1 shelf 0 pantry 5 1 "retail%20sale -
+LedgerEntry 197659 0 hh 5 till 0 520 "retail%20sale -
+LedgerEntry 197912 1 pay 3 shelf 0 2 "delivery + 3
+
+6 Household2 0 "The%20Webb%20household 2 2 0 1 45980 4 3 2 0
+Household2 1 "The%20Hartwell%20household 3 2 2 3 47020 2 3 4 0
+Household2 2 "The%20Pryor%20household 4 2 4 5 45980 4 3 2 0
+Household2 3 "The%20Dawes%20household 5 2 6 7 46880 4 3 2 0
+Household2 4 "The%20Shah%20household 9 3 8 9 10 43970 6 3 3 0
+Household2 5 "The%20Froome%20household 11 2 11 12 36340 6 3 0 0
+
+13 Resident2 0 "Sam%20Webb 45 0 2 + 2 at 6 5 Activity2 195803 6 1 0
+Activity2 228600 10 2 0
+Activity2 229672 2 0 0
+Activity2 244020 7 4 0
+Activity2 250380 2 0 0
+3 1 11 "back%20at%20the%20depot 3 Traits 4 8 9
+1 Kin 1 1
+0 - 191783 5 Step 195803 6 1 - + 195841 "
+Step 228600 10 2 - - "
+Step 229672 2 0 - - "
+Step 244020 7 4 - - "
+Step 250380 2 0 - - "
+0 619 5 Factor 1 -200
+Factor 0 100
+Factor 2 60
+Factor 6 42
+Factor 5 30
+DayLog 0 0 0 38 0 0
+0
+Resident2 1 "Ruth%20Webb 19 0 2 + 1 at 2 4 Activity2 201216 1 1 0
+Activity2 232200 2 0 0
+Activity2 244200 7 4 0
+Activity2 250500 2 0 0
+3 0 5 "going%20home%20to%20Cottage%201 3 Traits 6 8 2
+1 Kin 0 2
+0 - 198456 4 Step 201216 1 1 - - "
+Step 232200 2 0 - - "
+Step 244200 7 4 - - "
+Step 250500 2 0 - - "
+0 627 5 Factor 1 -200
+Factor 0 100
+Factor 2 60
+Factor 6 58
+Factor 5 30
+DayLog 0 0 0 0 0 0
+2
+Resident2 2 "Tom%20Hartwell 34 1 3 + 0 at 3 6 Activity2 200627 8 5 1 3
+Activity2 200700 1 1 0
+Activity2 234000 7 4 0
+Activity2 236777 4 6 0
+Activity2 236875 10 2 1 3
+Activity2 237887 3 0 1 3
+3 0 12 "walking%20to%20Cottage%202%20with%20Lily%20Hartwell 3 Traits 9 3 2
+3 Kin 3 1
+Kin 4 2
+Kin 5 2
+0 - 197867 6 Step 200627 8 5 - - "
+Step 200700 1 1 - - "
+Step 234000 7 4 - - "
+Step 236777 4 6 - - "
+Step 236875 10 2 - - "
+Step 237887 3 0 - - "
+0 639 5 Factor 1 -200
+Factor 0 100
+Factor 6 82
+Factor 2 60
+Factor 5 30
+DayLog 0 0 0 0 0 0
+0
+Resident2 3 "Lily%20Hartwell 7 1 3 - at 3 0 3 0 8 "walking%20to%20Cottage%202%20with%20Tom%20Hartwell 3 Traits 3 6 3
+3 Kin 2 2
+Kin 4 4
+Kin 5 4
+0 + 8 197867 4 Step 200627 8 3 + 2 - "
+Step 228000 4 7 + 4 - "
+Step 236875 10 2 + 2 - "
+Step 237887 3 0 + 2 - "
+0 605 5 Factor 1 -200
+Factor 0 100
+Factor 2 40
+Factor 6 34
+Factor 5 30
+DayLog 0 0 0 0 0 0
+2
+Resident2 4 "Joan%20Pryor 68 2 4 - at 4 4 Activity2 211620 10 2 0
+Activity2 212632 4 0 0
+Activity2 227628 8 6 0
+Activity2 228000 4 0 1 3
+3 0 11 "going%20home%20to%20Cottage%203 3 Traits 4 5 2
+3 Kin 5 0
+Kin 2 1
+Kin 3 3
+0 - 198960 4 Step 211620 10 2 - - "
+Step 212632 4 0 - - "
+Step 227628 8 6 - - "
+Step 228000 4 0 - - "
+0 609 5 Factor 1 -200
+Factor 0 100
+Factor 6 42
+Factor 2 40
+Factor 5 30
+DayLog 0 0 0 0 0 0
+0
+Resident2 5 "Arthur%20Pryor 71 2 4 - at 4 0 3 0 5 "going%20home%20to%20Cottage%203 3 Traits 3 9 5
+3 Kin 4 0
+Kin 2 1
+Kin 3 3
+0 - 200400 0 0 605 5 Factor 1 -200
+Factor 0 100
+Factor 2 40
+Factor 6 34
+Factor 5 30
+DayLog 0 0 0 0 0 0
+0
+Resident2 6 "Frank%20Dawes 58 3 5 + 3 at 5 4 Activity2 207420 10 2 0
+Activity2 208421 5 0 0
+Activity2 211990 7 1 0
+Activity2 255600 5 0 0
+3 0 7 "going%20home%20to%20Cottage%204 3 Traits 7 9 0
+1 Kin 7 1
+0 - 198000 4 Step 207420 10 2 - - "
+Step 208421 5 0 - - "
+Step 211990 7 1 - - "
+Step 255600 5 0 - - "
+0 631 5 Factor 1 -200
+Factor 0 100
+Factor 6 66
+Factor 2 60
+Factor 5 30
+DayLog 0 0 0 0 0 0
+2
+Resident2 7 "Molly%20Dawes 26 3 5 + 4 at 5 2 Activity2 233590 7 1 0
+Activity2 255600 5 0 0
+3 0 5 "going%20home%20to%20Cottage%204 3 Traits 5 7 4
+1 Kin 6 2
+0 - 199920 2 Step 233590 7 1 - - "
+Step 255600 5 0 - - "
+0 623 5 Factor 1 -200
+Factor 0 100
+Factor 2 60
+Factor 6 50
+Factor 5 30
+DayLog 0 0 0 0 0 0
+2
+Resident2 8 "Dev%20Shah 46 4 9 + 5 at 9 5 Activity2 201213 8 1 0
+Activity2 230400 10 2 0
+Activity2 231423 9 0 0
+Activity2 244320 7 4 0
+Activity2 252360 9 0 0
+3 0 8 "going%20home%20to%20Cottage%205 3 Traits 3 5 6
+2 Kin 9 0
+Kin 10 1
+0 - 197733 5 Step 201213 8 1 - - "
+Step 230400 10 2 - - "
+Step 231423 9 0 - - "
+Step 244320 7 4 - - "
+Step 252360 9 0 - - "
+0 615 5 Factor 1 -200
+Factor 0 100
+Factor 2 60
+Factor 6 34
+Factor 5 30
+DayLog 0 0 0 0 0 0
+0
+Resident2 9 "Priya%20Shah 44 4 9 + 6 at 9 4 Activity2 201213 8 1 0
+Activity2 230400 9 0 0
+Activity2 244560 7 4 0
+Activity2 250560 9 0 0
+3 0 9 "going%20home%20to%20Cottage%205 3 Traits 5 8 0
+2 Kin 8 0
+Kin 10 1
+0 - 198000 4 Step 201213 8 1 - - "
+Step 230400 9 0 - - "
+Step 244560 7 4 - - "
+Step 250560 9 0 - - "
+0 623 5 Factor 1 -200
+Factor 0 100
+Factor 2 60
+Factor 6 50
+Factor 5 30
+DayLog 0 0 0 0 0 0
+0
+Resident2 10 "Asha%20Shah 14 4 9 - at 9 2 Activity2 203913 8 3 0
+Activity2 227700 9 0 0
+3 0 5 "going%20home%20to%20Cottage%205 3 Traits 2 7 5
+2 Kin 8 2
+Kin 9 2
+0 + 8 200400 2 Step 203913 8 3 - - "
+Step 227700 9 0 - - "
+0 601 5 Factor 1 -200
+Factor 0 100
+Factor 2 40
+Factor 5 30
+Factor 6 26
+DayLog 0 0 0 0 0 0
+2
+Resident2 11 "Frank%20Froome 26 5 11 + 7 at 10 3 Activity2 197634 10 1 0
+Activity2 241200 7 4 0
+Activity2 244050 11 0 0
+3 1 8 "bought%201%20at%20Village%20shop%201 3 Traits 8 8 6
+1 Kin 12 0
+0 - 194154 3 Step 197634 10 1 - + 197659 "
+Step 241200 7 4 - - "
+Step 244050 11 0 - - "
+1 61451 "late%20for%20work%20(arrived%2017:04) 709 5 Factor 0 100
+Factor 6 74
+Factor 1 60
+Factor 2 60
+Factor 5 30
+DayLog 0 0 0 25 0 0
+0
+Resident2 12 "Alice%20Froome 27 5 11 - at 11 2 Activity2 211980 10 2 0
+Activity2 212946 11 0 0
+3 0 5 "going%20home%20to%20Village%20shop%201,%20flat%20above%20the%20shop 3 Traits 8 3 6
+1 Kin 11 0
+1 - 200880 2 Step 211980 10 2 - - "
+Step 212946 11 0 - - "
+0 621 5 Factor 2 -120
+Factor 0 100
+Factor 6 74
+Factor 1 60
+Factor 5 30
+DayLog 0 0 0 0 0 0
+2
+
+9 Job2 0 1 "Joiner + 2 30600 61200 31
+Job2 1 1 "Apprentice%20joiner + 1 28800 59400 31
+Job2 2 6 "Carter + 0 23400 55800 63
+Job2 3 7 "Landlord + 6 39600 82800 127
+Job2 4 7 "Bar%20staff + 7 61200 82800 127
+Job2 5 8 "Teacher + 8 28800 57600 31
+Job2 6 8 "Teacher + 9 28800 57600 31
+Job2 7 10 "Shopkeeper + 11 25200 68400 63
+Job2 8 10 "Shop%20assistant - 32400 63000 63
+
+1 Cart 0 "Carrier's%20yard%201%20handcart 6 14 - - - 120
+
+4 Payload 0 "Wholesale%20crate%20for%20Village%20shop%201 20 platform 0 1
+Payload 1 "Wholesale%20crate%20for%20Village%20shop%201 20 platform 0 1
+Payload 2 "Wholesale%20crate%20for%20Village%20shop%201 20 platform 0 1
+Payload 3 "Wholesale%20crate%20for%20Village%20shop%201 2 platform 0 1
+
+4 Shipment 0 0 0 0 0 + 0 194400 13 1 0 + 196262 - 14 194400 "20%20units%20for%20Village%20shop%201%20left%20at%20The%20wider%20region%20by%20the%20regional%20wholesaler%20(ORD-0000) 195841 "Dispatched%20(attempt%201)%20with%20RES-0000%20and%20CART-0000 195974 "Cart%20reached%20The%20wider%20region 195994 "approach%20complete%20(stand-in) 195997 "grip%20complete%20(stand-in) 196000 "source%20leaves%20support%20complete%20(stand-in) 196004 "receives%20onto%20cart%20complete%20(stand-in) 196252 "Arrived%20at%20the%20service%20approach 196255 "stop%20complete%20(stand-in) 196259 "crate%20rises%20from%20cart%20complete%20(stand-in) 196262 "Delivery%20committed:%2020%20units%20onto%20the%20shelf%20of%20Village%20shop%201 196262 "crate%20supported%20at%20destination%20complete%20(stand-in) 196264 "hands%20release%20complete%20(stand-in) 196391 "Cart%20back%20at%20Carrier's%20yard%201
+Shipment 1 0 0 1 0 + 0 194400 13 1 0 + 196812 - 14 194400 "20%20units%20for%20Village%20shop%201%20left%20at%20The%20wider%20region%20by%20the%20regional%20wholesaler%20(ORD-0001) 196391 "Dispatched%20(attempt%201)%20with%20RES-0000%20and%20CART-0000 196524 "Cart%20reached%20The%20wider%20region 196544 "approach%20complete%20(stand-in) 196547 "grip%20complete%20(stand-in) 196550 "source%20leaves%20support%20complete%20(stand-in) 196554 "receives%20onto%20cart%20complete%20(stand-in) 196802 "Arrived%20at%20the%20service%20approach 196805 "stop%20complete%20(stand-in) 196809 "crate%20rises%20from%20cart%20complete%20(stand-in) 196812 "Delivery%20committed:%2020%20units%20onto%20the%20shelf%20of%20Village%20shop%201 196812 "crate%20supported%20at%20destination%20complete%20(stand-in) 196814 "hands%20release%20complete%20(stand-in) 196941 "Cart%20back%20at%20Carrier's%20yard%201
+Shipment 2 0 0 2 0 + 0 194400 13 1 0 + 197362 - 14 194400 "20%20units%20for%20Village%20shop%201%20left%20at%20The%20wider%20region%20by%20the%20regional%20wholesaler%20(ORD-0002) 196941 "Dispatched%20(attempt%201)%20with%20RES-0000%20and%20CART-0000 197074 "Cart%20reached%20The%20wider%20region 197094 "approach%20complete%20(stand-in) 197097 "grip%20complete%20(stand-in) 197100 "source%20leaves%20support%20complete%20(stand-in) 197104 "receives%20onto%20cart%20complete%20(stand-in) 197352 "Arrived%20at%20the%20service%20approach 197355 "stop%20complete%20(stand-in) 197359 "crate%20rises%20from%20cart%20complete%20(stand-in) 197362 "Delivery%20committed:%2020%20units%20onto%20the%20shelf%20of%20Village%20shop%201 197362 "crate%20supported%20at%20destination%20complete%20(stand-in) 197364 "hands%20release%20complete%20(stand-in) 197491 "Cart%20back%20at%20Carrier's%20yard%201
+Shipment 3 0 0 3 0 + 0 194400 13 1 0 + 197912 - 14 194400 "2%20units%20for%20Village%20shop%201%20left%20at%20The%20wider%20region%20by%20the%20regional%20wholesaler%20(ORD-0003) 197491 "Dispatched%20(attempt%201)%20with%20RES-0000%20and%20CART-0000 197624 "Cart%20reached%20The%20wider%20region 197644 "approach%20complete%20(stand-in) 197647 "grip%20complete%20(stand-in) 197650 "source%20leaves%20support%20complete%20(stand-in) 197654 "receives%20onto%20cart%20complete%20(stand-in) 197902 "Arrived%20at%20the%20service%20approach 197905 "stop%20complete%20(stand-in) 197909 "crate%20rises%20from%20cart%20complete%20(stand-in) 197912 "Delivery%20committed:%202%20units%20onto%20the%20shelf%20of%20Village%20shop%201 197912 "crate%20supported%20at%20destination%20complete%20(stand-in) 197914 "hands%20release%20complete%20(stand-in) 198041 "Cart%20back%20at%20Carrier's%20yard%201
+
+22 JournalEntry 0 0 road2 300000 0 0 280000 0 0 0 - 0 1 "built%20Road%201:%2020%20m
+JournalEntry 1 0 road2 280000 0 0 120000 0 0 0 - 0 1 "built%20Road%202:%20160%20m
+JournalEntry 2 0 building "ec.workshop 250000 6000 0 0 1 "built%20Joiner's%20workshop%201
+JournalEntry 3 0 building "ec.cottage 225000 6000 0 0 1 "built%20Cottage%201
+JournalEntry 4 0 building "ec.cottage 212000 6000 0 0 1 "built%20Cottage%202
+JournalEntry 5 0 building "ec.cottage 199000 6000 0 0 1 "built%20Cottage%203
+JournalEntry 6 0 building "ec.cottage 186000 6000 0 0 1 "built%20Cottage%204
+JournalEntry 7 0 building "ec.yard 262000 -6000 0 2 1 "built%20Carrier's%20yard%201
+JournalEntry 8 0 building "ec.pub 237000 -6000 0 2 1 "built%20Pub%201;%20warning:%20cellar%20drop%20has%20no%20cart%20way%20within%2025%20m:%20deliveries%20cannot%20reach%20it%20yet
+JournalEntry 9 0 building "ec.school 205000 -6000 0 2 1 "built%20Village%20school%201
+JournalEntry 10 0 building "ec.cottage 176000 -6000 0 2 1 "built%20Cottage%205
+JournalEntry 11 0 invite 2 "Webb 2 MemberSpec "Sam 45 + "Carter + 4
+MemberSpec "Ruth 19 + "Apprentice%20joiner + 6
+- 1 "the%20Webb%20household%20(2)%20is%20on%20its%20way%20from%20the%20region%20to%20Cottage%201
+JournalEntry 12 0 invite 3 "Hartwell 2 MemberSpec "Tom 34 + "Joiner + 9
+MemberSpec "Lily 7 - -
+- 1 "the%20Hartwell%20household%20(2)%20is%20on%20its%20way%20from%20the%20region%20to%20Cottage%202
+JournalEntry 13 0 invite 4 "Pryor 2 MemberSpec "Joan 68 - + 4
+MemberSpec "Arthur 71 - + 3
++ KinSpec 0 2 1
+1 "the%20Pryor%20household%20(2)%20is%20on%20its%20way%20from%20the%20region%20to%20Cottage%203
+JournalEntry 14 0 invite 5 "Dawes 2 MemberSpec "Frank 58 + "Landlord + 7
+MemberSpec "Molly 26 + "Bar%20staff + 5
+- 1 "the%20Dawes%20household%20(2)%20is%20on%20its%20way%20from%20the%20region%20to%20Cottage%204
+JournalEntry 15 0 invite 9 "Shah 3 MemberSpec "Dev 46 + "Teacher + 3
+MemberSpec "Priya 44 + "Teacher + 5
+MemberSpec "Asha 14 - -
+- 1 "the%20Shah%20household%20(3)%20is%20on%20its%20way%20from%20the%20region%20to%20Cottage%205
+JournalEntry 16 0 settlement 1 500 1 "newcomers%20welcome,%20up%20to%20500%20households
+JournalEntry 17 61200 publicworks 1 0 1 "public%20works:%20Creative;%20priced%20and%20paid%20by%20the%20Creative%20subsidy;%20parish%20account%20£0
+JournalEntry 18 61200 road2 150000 0 0 150000 60000 0 0 + 140000 30000 0 0 1 "built%20Road%203:%2061%20m,%20curved;%20public%20works%20£49,404.79%20(Creative:%20paid%20by%20the%20subsidy)
+JournalEntry 19 61200 namestreet 2 "High%20Street 1 "Road%203%20is%20now%20High%20Street
+JournalEntry 20 61200 buildingat "ec.shop_with_flat 151000 29500 0 -1 0 1 "built%20Village%20shop%201;%20warning:%20goods-in%20has%20no%20cart%20way%20within%2025%20m:%20deliveries%20cannot%20reach%20it%20yet;%20levy%20£24,786.72%20paid%20to%20the%20parish%20by%20the%20builder%20(parish%20now%20£24,786.72)
+JournalEntry 21 61200 road2 169000 0 0 169000 40000 0 2 - 0 1 "built%20Service%20lane%201:%2040%20m;%20Village%20shop%201%20goods-in%20can%20now%20take%20deliveries;%20public%20works%20£14,560%20(Creative:%20paid%20by%20the%20subsidy)
+
+26
+200400 571 settle
+200627 381 depart 2 3 0
+201213 393 depart 8 3 0
+201213 394 depart 9 3 0
+201216 377 depart 1 3 0
+203913 395 depart 10 3 0
+207420 388 depart 6 3 0
+211620 382 depart 4 3 0
+211980 399 depart 12 3 0
+228600 414 depart 0 3 1
+233590 389 depart 7 3 0
+241200 540 depart 11 3 1
+244800 338 econday 3
+266400 367 lifeday 4
+273600 375 planhh 0 4
+273600 378 planhh 0 4
+274319 380 planhh 1 4
+274319 383 planhh 1 4
+275038 385 planhh 2 4
+275038 386 planhh 2 4
+275757 387 planhh 3 4
+275757 390 planhh 3 4
+276476 392 planhh 4 4
+276476 396 planhh 4 4
+277195 397 planhh 5 4
+410400 4 payday 5
+11 "ec.gateway "ec.workshop "ec.cottage "ec.cottage "ec.cottage "ec.cottage "ec.yard "ec.pub "ec.school "ec.cottage "ec.shop_with_flat
+Settlement 1 500 1 1 + "no%20empty%20homes
+
+4 Road 0 0 "Road%201 300000 0 0 280000 0 0 - 0 0
+Road 1 0 "Road%202 280000 0 0 120000 0 0 - 0 0
+Road 2 0 "High%20Street 150000 0 0 150000 60000 0 + 140000 30000 0 0 0
+Road 3 2 "Service%20lane%201 169000 0 0 169000 40000 0 - 0 0
+
+Junctions 2 Junction 0 23 3 0 1 2 0 0
+Junction 1 37 3 3 4 5 0 0
+6 Approach 0 0 47 + 1 1000 0 1 0 0
+Approach 1 0 32 + 2 -274 961 0 1 0
+Approach 2 0 31 + 1 -1000 0 1 0 0
+Approach 3 1 46 + 1 1000 0 1 0 0
+Approach 4 1 49 + 3 0 1000 0 1 0
+Approach 5 1 47 + 1 -1000 0 1 0 0
+12 Movement 0 0 0 1 2 1 0
+Movement 1 0 0 2 1 1 0
+Movement 2 0 1 0 0 1 0
+Movement 3 0 1 2 2 1 0
+Movement 4 0 2 0 1 1 0
+Movement 5 0 2 1 0 1 0
+Movement 6 1 3 4 2 1 0
+Movement 7 1 3 5 1 1 0
+Movement 8 1 4 3 0 1 0
+Movement 9 1 4 5 2 1 0
+Movement 10 1 5 3 1 1 0
+Movement 11 1 5 4 0 1 0
+6 Crossing 0 0 0 0 0
+Crossing 1 0 1 0 0
+Crossing 2 0 2 0 0
+Crossing 3 1 3 0 0
+Crossing 4 1 4 0 0
+Crossing 5 1 5 0 0
+12 Conflict 0 3 0
+Conflict 0 4 0
+Conflict 0 5 1
+Conflict 1 3 1
+Conflict 2 4 1
+Conflict 3 4 0
+Conflict 6 9 0
+Conflict 6 10 0
+Conflict 6 11 1
+Conflict 7 9 1
+Conflict 8 10 1
+Conflict 9 10 0
+
+Finance 1 4 Business 0 "Joiner's%20workshop%201 2 1 - - + 0 0 - WeekBook 0 0 0 0 0 0 0 0 0 0
+WeekBook 0 0 0 0 0 0 0 0 0 0
+
+Business 1 "Carrier's%20yard%201 3 6 - + 0 + 2 3200 - WeekBook 3200 0 0 0 0 0 0 0 0 0
+WeekBook 0 0 0 0 0 0 0 0 0 0
+
+Business 2 "Pub%201 1 7 - - + 3 4950 - WeekBook 4950 0 0 0 0 0 0 0 0 0
+WeekBook 0 0 0 0 0 0 0 0 0 0
+
+Business 3 "Village%20shop%201 0 10 + 0 - + 7 0 + Retail 400 2 7 33 1 "ordered%2062%20of%20the%2070%20units%20it%20wanted%20(all%20the%20till%20could%20pay),%20due%20at%20the%20county%20road%20Wednesday%2006:00 0
+WeekBook 21320 24800 3200 0 0 0 0 7560 41 0
+WeekBook 0 0 0 0 0 0 0 0 0 0
+
+4 Order 0 0 20 158400 194400 + 0 20 0 + 0
+Order 1 0 20 158400 194400 + 1 20 0 + 0
+Order 2 0 20 158400 194400 + 2 20 0 + 0
+Order 3 0 2 158400 194400 + 3 2 0 + 0
+Parish 2478672 ParishBook 0 0 0 0 0 0 0 0
+ParishBook 0 0 0 0 0 0 0 0
+
+6 Budget HouseBook 0 0 0 0 0 3120 900 0 0
+HouseBook 0 0 0 0 0 0 0 0 0
+0 0
+Budget HouseBook 0 0 0 0 0 2080 900 0 0
+HouseBook 0 0 0 0 0 0 0 0 0
+0 0
+Budget HouseBook 0 0 0 0 0 3120 900 0 0
+HouseBook 0 0 0 0 0 0 0 0 0
+0 0
+Budget HouseBook 0 0 0 0 0 3120 0 0 0
+HouseBook 0 0 0 0 0 0 0 0 0
+0 0
+Budget HouseBook 0 0 0 0 0 4680 1350 0 0
+HouseBook 0 0 0 0 0 0 0 0 0
+0 0
+Budget HouseBook 0 0 0 0 0 5200 900 7560 0
+HouseBook 0 0 0 0 0 0 0 0 0
+0 0
+2 0 2 195841 11 7 197659 8 Accrual 0 2 61200
+Accrual 1 1 61200
+Accrual 2 0 64800
+Accrual 3 6 86400
+Accrual 4 7 43200
+Accrual 5 8 57600
+Accrual 6 9 57600
+Accrual 7 11 50149
+0
+
+Lifecycle 1 0 0 0 0 0 0 1 YearBook 1 0 0 0 0 0 0 0
+
+
+Transport 1 - 0 0 0 0
+
+1 Dog 0 "Biscuit 0 - 0
+
+Works 1 0 WorksBook 6396479 6396479 2478672 0
+WorksBook 0 0 0 0
+WorksBook 6396479 6396479 2478672 0
+3 Project 61200 "Road%203,%2061%20m%20of%20street 4940479 0 1
+Project 61200 "Village%20shop%201%20(Village%20shop) 2478672 1 0
+Project 61200 "Service%20lane%201,%2040%20m%20of%20service%20lane 1456000 0 1
+0 0
+
+Placement 1 Placed 10 151000 29500 0 -1 0 4 151000 35500 0 151000 23500 0 163000 23500 0 163000 35500 0
+
+

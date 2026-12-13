@@ -88,8 +88,9 @@ cargo run --release -p ec_game -- --blank          # build a village from a blan
 cargo run --release -p ec_game -- --blank --creative  # the same, building free (an explicit subsidy pays)
 cargo run --release -p ec_game -- --families       # start in a small village where four families live
 cargo run --release -p ec_game -- --region 52      # start in the region a seed makes: two settlements, a brook, a bridge and a railway (Shift+F10: the next seed's, until you change anything)
-cargo run --release -p ec_game -- --playtest management   # T-11 first-session playtest (or: creative); see docs/playtest/T-11_G1_kit.md
+cargo run --release -p ec_game -- --playtest management   # T-11 high-street session at G3 (or: creative); see docs/playtest/T-11_G3_kit.md
 cargo run --release -p ec_headless -- t11          # T-11 scripted rehearsal of both presets (out/t11_report.md, records, saves)
+cargo run --release -p ec_headless -- t11g3        # Section 57 T-11 at G3: both presets with the integrated tools, save and reopen, switching who pays through a preview (out/t11g3_report.md, records, saves)
 cargo run --release -p ec_headless -- t28          # T-28 people crossing between districts in the paired worlds (out/t28_report.md)
 cargo run --release -p ec_headless -- gp           # SYS-11 a doctors' surgery, four weeks in four worlds (out/gp_report.md, waiting-room save)
 EC_LOAD=out/life_town.ecsave cargo run --release -p ec_game   # open the ten-year town from the life report
@@ -98,13 +99,16 @@ cargo run --release -p ec_game -- --bench-frames   # fixed camera route, 1920x10
 
 The first `ec_game` build compiles Bevy and takes several minutes.
 
-## First-session playtest (T-11 G1)
+## First-session playtest (T-11, G1 and G3)
 
-`--playtest management` or `--playtest creative` starts the G1 first-session playtest in a small hamlet
+`--playtest management` or `--playtest creative` starts the high-street session in a small hamlet
 with no shop. The player lays out a high street and places the village shop with its flat; in
-Management the first delivery is held by road works and the player finds the cause and builds a way
-round. The game writes a session record to `out/playtest_<preset>_<time>.md` (`F10` writes it now).
-Running a session with a fresh player: `docs/playtest/T-11_G1_kit.md`.
+Management the parish pays for its streets from a county start-up grant, and the first delivery is
+held by road works: the player finds the cause and builds a way round. At G3 the player uses the
+integrated tools, saves and opens the save again, and (Creative) switches who pays with `F1`, which
+shows a preview first. The game writes a session record to `out/playtest_<preset>_<time>.md` (`F10`
+writes it now). Running a session with fresh players: `docs/playtest/T-11_G3_kit.md` (the G1 kit,
+`docs/playtest/T-11_G1_kit.md`, is kept for the record).
 
 ## Playing the original 15-20 minute delivery test (G0 slice)
 
@@ -183,6 +187,7 @@ placement, recovery time and rejected attempts.
 - Delegates who run a council within limits you set (Section 49, SYS-16): `evidence/sys16_delegation/delegation_report.md` (14 checks), `crates/sim/tests/delegation.rs`, `docs/sections/sys16_delegation.md`, `evidence/sys16_delegation/village_panel.png`.
 - Building history and condition (Section 28, SYS-14 part 1): `evidence/sys14_condition/condition_report.md` (17 checks), `crates/sim/tests/condition.rs`, `docs/sections/sys14_condition.md`, `evidence/sys14_condition_damp_cottage_panel.png`.
 - Flood water into buildings (Section 22, SYS-13 part 3): `evidence/sys13_flood_harm/t09e_report.md` (T-09 part 5, 14 checks) and its saves, `crates/sim/tests/damage.rs`, `docs/sections/sys13_flood_harm.md`, `evidence/sys13_flood_harm_water_in.png`, `sys13_flood_harm_caravans.png`, `sys13_flood_harm_shop_shut.png`.
+- High-street session at G3 and switching who pays (Section 57, T-11): `evidence/t11_g3/t11g3_report.md` (27 checks), the session records and saves, `switch_preview.png`, `docs/sections/t11_g3_session.md`, `docs/playtest/T-11_G3_kit.md`; G3 review pack `docs/decisions/G3_review.md`.
 - First-session playtest (T-11 G1): `evidence/t11/` (rehearsal report, 23 checks; the session records both presets would write; `playtest_start.png`, `playtest_delivery_held.png`, `playtest_follow_cart.png`), `crates/sim/tests/playtest.rs`.
 
 See `docs/STATUS.md` for what is done, what is not and the open questions.

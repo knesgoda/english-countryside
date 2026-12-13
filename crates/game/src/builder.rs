@@ -650,6 +650,20 @@ pub fn run(out_dir: PathBuf, start: Start) {
     if std::env::var("EC_INSPECT_JOURNAL").is_ok() {
         inspect = Inspect::Journal;
     }
+    // QA: EC_SWITCH_PREVIEW opens the preview of switching who pays for
+    // public works, as F1 does.
+    let qa_switch = std::env::var("EC_SWITCH_PREVIEW").ok().and_then(|_| {
+        use ec_sim::works::{WorksMode, START_GRANT_P};
+        let (mode, grant) = if w.works.mode == WorksMode::Management {
+            (WorksMode::Creative, 0)
+        } else {
+            (WorksMode::Management, START_GRANT_P)
+        };
+        w.preview_public_works(mode, grant).ok()
+    });
+    if qa_switch.is_some() {
+        inspect = Inspect::Switch;
+    }
     if std::env::var("EC_AUTOPLAY").is_ok() && !families {
         if let Some(j) = qa_village(&mut w) {
             inspect = Inspect::Junction(j.0);
@@ -739,6 +753,7 @@ pub fn run(out_dir: PathBuf, start: Start) {
             follow: qa_follow,
             recording,
             inspect,
+            mode_preview: qa_switch,
             // QA: pick a junction arm and one of its turns for a screenshot.
             arm: qa_index("EC_ARM"),
             turn: qa_index("EC_TURN"),
