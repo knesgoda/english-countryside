@@ -123,7 +123,10 @@ fn the_roads_part_is_saved_only_while_wet() {
     .expect("hold");
     hours(&mut w, 2);
     assert!(has_part(&w.save_string(), "surface"));
-    assert!(has_part(&w.save_string(), "weather"), "the helper reads parts");
+    assert!(
+        has_part(&w.save_string(), "weather"),
+        "the helper reads parts"
+    );
     let mut d = wet_world(1, 9);
     d.submit(Command::HoldWeather {
         sky: Some(Sky::Clear),

@@ -409,6 +409,8 @@ struct BrookVis {
     /// step).
     reach_mm: i64,
     shade: i64,
+    /// The moving-water pattern's step shown (see `wet_view::flow_step`).
+    flow: i64,
 }
 /// A road surface in the view (Section 60): one mesh of all the ways
 /// with `paving`, or the puddles when None; what it shows now.
@@ -417,14 +419,6 @@ struct RoadVis {
     paving: Option<wet_view::Paving>,
     sig: u64,
     step: i64,
-}
-/// The dips where puddles collect and how full they look (for the rain
-/// rings as well as the puddles).
-#[derive(Resource, Default)]
-struct RoadSurfaces {
-    sig: u64,
-    dips: Vec<wet_view::Dip>,
-    fill: f32,
 }
 /// A field's crop in the view (or the squares worked so far), and the
 /// colour step (or count of squares) it shows.
@@ -860,7 +854,7 @@ pub fn run(out_dir: PathBuf, start: Start) {
             ..default()
         }))
         .insert_resource(ClearColor(Color::srgb(0.62, 0.72, 0.80)))
-        .init_resource::<RoadSurfaces>()
+        .init_resource::<wet_view::Puddles>()
         .insert_resource(Village {
             // QA: EC_PREVIEW_SKY=n shows sky n (0 clear .. 7 snow) for its look.
             preview_sky: std::env::var("EC_PREVIEW_SKY")
@@ -5523,9 +5517,9 @@ fn brook_view(
     let brooks = &v.w.water.brooks;
     // A still frame keeps its water where it is (as for the rain).
     let secs = if v.paused {
-        (v.w.tick % 600) as f32
+        v.w.tick as f64
     } else {
-        time.elapsed_secs()
+        time.elapsed_secs_f64()
     };
     if shown.iter().count() != brooks.len() * 2 {
         // A new brook or a loaded world: start again.
@@ -5576,6 +5570,7 @@ fn brook_view(
                         meadow,
                         reach_mm: reach,
                         shade: water_view::shade(b),
+                        flow: -1,
                     },
                     SceneryVis,
                 ));
@@ -5609,13 +5604,16 @@ fn brook_view(
         } else {
             let shade = water_view::shade(b);
             let offset = wet_view::flow_offset(b.channel_speed_mm_s(), secs);
-            if let Some(mut m) = mats.get_mut(&mat.0) {
-                if shade != bv.shade {
+            let flow = wet_view::flow_step(offset);
+            // Only when it shows (a change sends the material to the GPU).
+            if shade != bv.shade || flow != bv.flow {
+                if let Some(mut m) = mats.get_mut(&mat.0) {
                     m.base_color = water_view::water_colour(b);
-                    bv.shade = shade;
+                    // The water moves downstream at the brook's own speed.
+                    m.uv_transform = wet_view::flow_transform(offset);
                 }
-                // The water moves downstream at the brook's own speed.
-                m.uv_transform = wet_view::flow_transform(offset);
+                bv.shade = shade;
+                bv.flow = flow;
             }
         }
     }
@@ -5630,7 +5628,7 @@ fn wet_vis(
     mut meshes: ResMut<Assets<Mesh>>,
     mut mats: ResMut<Assets<StandardMaterial>>,
     v: Res<Village>,
-    mut roads: ResMut<RoadSurfaces>,
+    mut roads: ResMut<wet_view::Puddles>,
     mut shown: Query<(
         &mut RoadVis,
         &Mesh3d,
@@ -5641,14 +5639,10 @@ fn wet_vis(
     let (edges, _, _) = scenery(&v.w);
     let wet = wet_view::shown_wet_pm(&v.w, v.preview_sky);
     let step = wet_view::wet_step(wet);
-    let sig = wet_view::network_sig(&edges, wet_view::Paving::Tarmac);
-    if sig != roads.sig || roads.dips.is_empty() && !edges.is_empty() {
-        roads.dips = wet_view::dips(&edges);
-        roads.sig = sig;
-    }
-    roads.fill = wet_view::puddle_fill(wet);
+    roads.refresh(&edges, wet_view::shown_puddle_pm(&v.w, v.preview_sky));
     // The puddles' mesh: by the streets and how full (in twentieths).
-    let puddle_sig = roads.sig ^ ((roads.fill * 20.0).round() as u64).wrapping_mul(0x9E37_79B9);
+    let puddle_sig =
+        roads.sig.unwrap_or(0) ^ ((roads.fill * 20.0).round() as u64).wrapping_mul(0x9E37_79B9);
     if shown.is_empty() {
         for p in wet_view::Paving::ALL {
             let (colour, rough) = wet_view::surface_look(p, wet);
@@ -5819,7 +5813,7 @@ fn field_vis(
 fn weather_view(
     time: Res<Time>,
     v: Res<Village>,
-    roads: Res<RoadSurfaces>,
+    roads: Res<wet_view::Puddles>,
     mut clear: ResMut<ClearColor>,
     mut ambient: ResMut<GlobalAmbientLight>,
     mut suns: Query<&mut DirectionalLight, With<Sun>>,

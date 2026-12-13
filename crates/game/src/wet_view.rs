@@ -86,7 +86,7 @@ pub fn network_sig(edges: &[EdgeVisual], paving: Paving) -> u64 {
 pub fn road_mesh(edges: &[EdgeVisual], paving: Paving) -> Mesh {
     let mut pos: Vec<[f32; 3]> = Vec::new();
     let mut idx: Vec<u32> = Vec::new();
-    let mut ends: Vec<(i64, i64, i64, i64)> = Vec::new();
+    let mut ends: std::collections::HashSet<(i64, i64, i64, i64)> = Default::default();
     for e in edges {
         let Some((p, half)) = paving_of(e.look) else {
             continue;
@@ -106,10 +106,9 @@ pub fn road_mesh(edges: &[EdgeVisual], paving: Paving) -> Mesh {
                 (c.z * 100.0).round() as i64,
                 (half * 100.0).round() as i64,
             );
-            if ends.contains(&key) {
+            if !ends.insert(key) {
                 continue;
             }
-            ends.push(key);
             disc(&mut pos, &mut idx, c, half, half, Vec3::X);
         }
     }
@@ -159,6 +158,20 @@ pub fn shown_wet_pm(w: &SimWorld, preview: Option<Sky>) -> i64 {
         Some(Sky::Snow) => 600,
         Some(_) => 0,
         None => w.paving_wet_pm(),
+    }
+}
+
+/// How full the puddles look, 0 to 1000: as wet as the roads, but none
+/// while snow lies or falls (or in the snow preview).
+pub fn shown_puddle_pm(w: &SimWorld, preview: Option<Sky>) -> i64 {
+    let snow = match preview {
+        Some(p) => p == Sky::Snow,
+        None => w.weather.snow_um > 0 || w.weather_now().is_some_and(|n| n.sky == Sky::Snow),
+    };
+    if snow {
+        0
+    } else {
+        shown_wet_pm(w, preview)
     }
 }
 
@@ -236,7 +249,8 @@ pub fn dips(edges: &[EdgeVisual]) -> Vec<Dip> {
             let off = if h(id, 5) < 0.6 {
                 (half - rz - 0.2).max(0.0) * if h(id, 2) < 0.5 { -1.0 } else { 1.0 }
             } else {
-                (h(id, 2) - 0.5) * half
+                let room = (half - rz - 0.2).max(0.0);
+                ((h(id, 2) - 0.5) * half).clamp(-room, room)
             };
             out.push(Dip {
                 centre: a.lerp(b, t) + across * off,
@@ -260,9 +274,10 @@ pub fn puddle_fill(wet_pm: i64) -> f32 {
 }
 
 /// The dips found along the streets and how full they look now.
-#[derive(Default, Clone, Debug)]
+#[derive(Resource, Default, Clone, Debug)]
 pub struct Puddles {
-    pub sig: u64,
+    /// The streets the dips were found for (None: not yet).
+    pub sig: Option<u64>,
     pub dips: Vec<Dip>,
     pub fill: f32,
 }
@@ -272,10 +287,10 @@ impl Puddles {
     /// sets how full they look for `wet_pm`.
     pub fn refresh(&mut self, edges: &[EdgeVisual], wet_pm: i64) -> bool {
         let sig = network_sig(edges, Paving::Tarmac);
-        let again = sig != self.sig || self.dips.is_empty() && !edges.is_empty();
+        let again = self.sig != Some(sig);
         if again {
             self.dips = dips(edges);
-            self.sig = sig;
+            self.sig = Some(sig);
         }
         self.fill = puddle_fill(wet_pm);
         again
@@ -305,9 +320,16 @@ pub fn puddle_mesh(dips: &[Dip], fill: f32) -> Mesh {
 /// How far the moving-water pattern has moved at `secs` for water running
 /// at `speed_mm_s`, as a fraction of a repeat. It decreases with time, so
 /// the pattern moves towards the brook's later points (downstream).
-pub fn flow_offset(speed_mm_s: i64, secs: f32) -> f32 {
-    let m = speed_mm_s as f32 / 1000.0 * secs.rem_euclid(3600.0);
-    (-(m / FLOW_TILE_M)).rem_euclid(1.0)
+pub fn flow_offset(speed_mm_s: i64, secs: f64) -> f32 {
+    // In f64 and wrapped only at the end, so the pattern never jumps.
+    let m = speed_mm_s as f64 / 1000.0 * secs;
+    (-(m / FLOW_TILE_M as f64)).rem_euclid(1.0) as f32
+}
+
+/// A step of the pattern's place (1/1024 of a repeat), so a brook's
+/// material changes only when the water has moved.
+pub fn flow_step(offset: f32) -> i64 {
+    (offset * 1024.0) as i64
 }
 
 /// The transform for the brook's pattern at `offset`.
@@ -444,13 +466,25 @@ pub fn ring_spots(
             let n = (len * half * 2.0 * rate * LIFE).ceil().min(400.0) as u32;
             let seg = (bi as u32).wrapping_mul(10_007) ^ ((a.x * 10.0) as i32 as u32);
             for i in 0..n {
+                if out.len() >= MAX_RINGS {
+                    return out;
+                }
                 let key = seg.wrapping_mul(131).wrapping_add(i);
                 let (p, r, alpha) = ring_at(key, secs, LIFE, |k| {
                     a + along * (h(k, 22) * len)
                         + across * ((h(k, 23) - 0.5) * 1.7 * half)
                         + Vec3::Y * (y + 0.01)
                 });
-                out.push(Ring { at: p, r, alpha });
+                // Out of its banks the water's edge follows the ground and
+                // the defences: no ring where it is dry.
+                let on_water = !over
+                    || w.water_from(
+                        bi,
+                        ec_sim_core::PosMm::new((p.x * 1000.0) as i64, (-p.z * 1000.0) as i64, 0),
+                    ) > 0;
+                if on_water {
+                    out.push(Ring { at: p, r, alpha });
+                }
             }
         }
     }
@@ -465,6 +499,9 @@ pub fn ring_spots(
         let n = (area * rate * LIFE).ceil() as u32;
         let across = d.along.cross(Vec3::Y);
         for i in 0..n {
+            if out.len() >= MAX_RINGS {
+                return out;
+            }
             let key = (di as u32).wrapping_mul(613).wrapping_add(i) ^ 0x5bd1;
             let (p, r, alpha) = ring_at(key, secs, LIFE, |k| {
                 let ang = h(k, 24) * std::f32::consts::TAU;
@@ -661,7 +698,10 @@ mod tests {
                 let b = flow_offset(speed, edge);
                 let step = (a - b).rem_euclid(1.0);
                 let want = speed as f32 / 1000.0 * 0.1 / FLOW_TILE_M;
-                assert!((step - want).abs() < 1e-3, "{speed} at {edge}: {step} vs {want}");
+                assert!(
+                    (step - want).abs() < 1e-3,
+                    "{speed} at {edge}: {step} vs {want}"
+                );
             }
         }
     }
@@ -691,7 +731,14 @@ mod tests {
         // Review finding: a puddle in the wheel tracks could reach past a
         // yard's edge (only the kerb ones were kept inside).
         let edges: Vec<EdgeVisual> = (0..400)
-            .map(|i| edge(i, (0.0, i as f32 * 5.0), (30.0, i as f32 * 5.0), EdgeLook::Yard))
+            .map(|i| {
+                edge(
+                    i,
+                    (0.0, i as f32 * 5.0),
+                    (30.0, i as f32 * 5.0),
+                    EdgeLook::Yard,
+                )
+            })
             .collect();
         let d = dips(&edges);
         assert!(d.len() > 1000);
@@ -732,15 +779,45 @@ mod tests {
         let dry: Vec<&Ring> = rings
             .iter()
             .filter(|r| {
-                let p = ec_sim_core::PosMm::new(
-                    (r.at.x * 1000.0) as i64,
-                    (-r.at.z * 1000.0) as i64,
-                    0,
-                );
+                let p =
+                    ec_sim_core::PosMm::new((r.at.x * 1000.0) as i64, (-r.at.z * 1000.0) as i64, 0);
                 w.water_at(p) == 0
             })
             .collect();
-        assert!(dry.is_empty(), "{} of {} rings on dry ground", dry.len(), rings.len());
+        assert!(
+            dry.is_empty(),
+            "{} of {} rings on dry ground",
+            dry.len(),
+            rings.len()
+        );
+    }
+
+    #[test]
+    fn no_puddles_under_snow() {
+        // Review finding (with the simulation's): snow showed puddles, in
+        // the village and in the snow preview.
+        let mut w = ec_sim::wet_report::wet_world(1, 2);
+        let hold = |w: &mut SimWorld, sky| {
+            w.submit(ec_sim::Command::HoldWeather { sky: Some(sky) })
+                .expect("hold")
+        };
+        hold(&mut w, Sky::Snow);
+        let t = w.tick + 3 * 3600;
+        w.run_until(t);
+        assert!(w.weather.snow_um > 0);
+        assert!(shown_wet_pm(&w, None) > 0, "the road under the snow is wet");
+        assert_eq!(puddle_fill(shown_puddle_pm(&w, None)), 0.0);
+        assert_eq!(puddle_fill(shown_puddle_pm(&w, Some(Sky::Snow))), 0.0);
+        assert!(puddle_fill(shown_puddle_pm(&w, Some(Sky::Rain))) > 0.0);
+        // Rain on top of the snow: the snow lies, the puddles stay hidden.
+        hold(&mut w, Sky::HeavyRain);
+        let t = w.tick + 3600;
+        w.run_until(t);
+        if w.weather.snow_um == 0 {
+            assert!(puddle_fill(shown_puddle_pm(&w, None)) > 0.0);
+        } else {
+            assert_eq!(puddle_fill(shown_puddle_pm(&w, None)), 0.0);
+        }
     }
 
     #[test]
