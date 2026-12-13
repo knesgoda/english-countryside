@@ -15,7 +15,7 @@ Raised floors (elevation), irregular frontage zoning and the crescent are Sectio
 
 Status: in review. Evidence: `evidence/sec50_placement/placement_report.md` (10 of 10) and
 `turned_cottages.png`. Tests: `crates/sim/tests/placement.rs` (18) and the game's
-`placing_tests` (5). Run it: `cargo run --release -p ec_headless -- placement`.
+`placing_tests` (6). Run it: `cargo run --release -p ec_headless -- placement`.
 
 ## Design
 
@@ -84,7 +84,8 @@ the world's hash after its last step; if the world has changed in any other way 
 on by a second, a setting changed, a non-build command), the history ends and undo says why. A
 build refused through the history changes only the journal, which undo takes back with the build
 before it. So moving a house never rewinds anyone's day. In the game this means undo works while
-the clock is paused; building while it runs leaves no history.
+the clock is paused; a build made while it runs goes straight in, with no history and no copy of
+the world kept, and Ctrl+Z says to pause first.
 
 **Nudging and turning a building just placed** (`EditHistory::amend`): the history takes the last
 build back and places it again moved or turned, as one step, all in a copy; if the changed build
@@ -101,8 +102,8 @@ with the same id, and the journal holds one placing of it.
   or further from the street's middle (3 to 20 m, 6 m to start). Turning by hand leaves the
   street's line.
 - Backslash turns the 1 m grid off: the cursor moves in 10 cm steps.
-- Just after a click places a building, until the cursor moves 3 m away, `Alt`+arrows and `,` `.`
-  move and turn that building (an amend).
+- Just after a click places a building while paused, until the cursor moves 3 m away,
+  `Alt`+arrows and `,` `.` move and turn that building (an amend).
 - `Ctrl+Z` (or `Cmd+Z`) undoes, `Ctrl+Shift+Z` or `Ctrl+Y` redoes; roads, the railway, fields and
   defences drawn in the game go through the history too. After an undo the scenery is drawn
   afresh, as after loading.

@@ -1805,18 +1805,28 @@ fn place_ghost(v: &mut Village, i: usize, c: PosMm) {
     match build(v, cmd) {
         Ok(m) => {
             v.msg(m);
-            // Still in hand: Alt+arrows and , . nudge and turn it.
-            v.just_placed = Some(c);
+            // Still in hand while paused: Alt+arrows and , . nudge and
+            // turn it.
+            v.just_placed = v.paused.then_some(c);
             v.pin = None;
         }
         Err(e) => v.msg(format!("Not built: {e}")),
     }
 }
 
-/// Submits a build through the undo history.
+/// Submits a build: through the undo history while paused. While the
+/// clock runs the next tick would end the history anyway, so the build goes
+/// straight in and no copy of the world is kept.
 fn build(v: &mut Village, c: Command) -> Result<String, String> {
-    let Village { w, hist, .. } = v;
-    hist.submit(w, c)
+    let Village {
+        w, hist, paused, ..
+    } = v;
+    if *paused {
+        hist.submit(w, c)
+    } else {
+        hist.clear();
+        w.submit(c)
+    }
 }
 
 /// After undo, redo or a nudge the world is the one the history put back:
@@ -1865,6 +1875,9 @@ fn undo_redo(v: &mut Village, redo: bool) {
             world_swapped(v);
             v.just_placed = None;
             v.msg(m);
+        }
+        Err(_) if !v.paused => {
+            v.msg("Undo works while the clock is paused: pause (Space), then build")
         }
         Err(e) => v.msg(e),
     }
@@ -5396,6 +5409,7 @@ mod placing_tests {
     #[test]
     fn slash_faces_the_street_and_a_click_builds_it_turned() {
         let mut v = village();
+        v.paused = true;
         let pose = first_pose(&v.w);
         // Where the report's cottage asks to be: 12 m off the side street.
         v.cursor = Some(PosMm::new(
@@ -5419,6 +5433,7 @@ mod placing_tests {
     #[test]
     fn the_building_just_placed_is_nudged_turned_undone_and_redone() {
         let mut v = village();
+        v.paused = true;
         v.cursor = Some(PosMm::new(200_000, 12_000, 0));
         v.heading = 300;
         refresh_ghost(&mut v);
@@ -5457,6 +5472,22 @@ mod placing_tests {
             "{:?}",
             v.messages
         );
+    }
+
+    #[test]
+    fn building_while_the_clock_runs_keeps_no_history() {
+        let mut v = village();
+        v.paused = false;
+        v.cursor = Some(PosMm::new(200_000, 12_000, 0));
+        refresh_ghost(&mut v);
+        let n = v.w.buildings.len();
+        click(&mut v);
+        assert_eq!(v.w.buildings.len(), n + 1, "{:?}", v.messages);
+        assert_eq!(v.hist.undo_len(), 0);
+        assert!(v.just_placed.is_none());
+        press(&mut v, &[KeyCode::ControlLeft], KeyCode::KeyZ);
+        assert_eq!(v.w.buildings.len(), n + 1);
+        assert!(v.messages[0].contains("pause (Space)"), "{:?}", v.messages);
     }
 
     #[test]

@@ -24,7 +24,7 @@ recommendations (13 December): G3 goes on.
 3. The game: `,` `.` turn by a degree, Alt+arrows nudge by 10 cm, `/` faces the nearest street
    with a setback, Backslash turns the grid off; turned buildings are drawn turned.
 4. `ec_headless placement` 10 of 10. `crates/sim/tests/placement.rs` 18, every key branch checked
-   against a deliberate fault; the game's `placing_tests` 5.
+   against a deliberate fault; the game's `placing_tests` 6.
 
 ## Section 49: delegates who run a council within limits you set (SYS-16): merged (PR #52, 48d61a2)
 
