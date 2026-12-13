@@ -1,6 +1,6 @@
 # Status
 
-## Section 46: metro and tram with changes between them (T-22 G2 part 2; SYS-02/04/10/21): open
+## Section 46: metro and tram with changes between them (T-22 G2 part 2; SYS-02/04/10/21): merged (PR #49, 9533019)
 
 Design, sources, results, fixes and limits: `docs/sections/t22_transit.md`.
 
