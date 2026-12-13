@@ -197,7 +197,7 @@ impl World {
         rest.is_empty() || rest.iter().any(|m| is_adult(self.resident(*m).age))
     }
 
-    fn surname_of(&self, h: HouseholdId) -> String {
+    pub(crate) fn surname_of(&self, h: HouseholdId) -> String {
         family_surname(&self.households[h.index()].name)
     }
 
@@ -208,6 +208,9 @@ impl World {
             day_start(day + 1) + LIFE_TOD,
             Event::LifeDay { day: day + 1 },
         );
+        // Court dates, the bailiffs and temporary accommodation (Section
+        // 48), before anyone looks for a home tonight.
+        self.housing_night(day);
         if !self.life.enabled {
             return;
         }
@@ -1143,7 +1146,7 @@ impl World {
 
     /// A new household in an empty home. It plans its first day at its
     /// usual dawn slot (or now, if that has passed).
-    fn new_household(&mut self, home: PlaceId, surname: &str) -> HouseholdId {
+    pub(crate) fn new_household(&mut self, home: PlaceId, surname: &str) -> HouseholdId {
         let hid = HouseholdId(self.households.len() as u32);
         self.households.push(Household {
             id: hid,
@@ -1172,6 +1175,11 @@ impl World {
     /// They walk there together; their savings come with them (all of them
     /// if nobody is left behind, otherwise a fair share).
     fn move_unit(&mut self, unit: &[ResidentId], to: HouseholdId) {
+        self.move_unit_as(unit, to, "moved in together");
+    }
+
+    /// As `move_unit`; `why` says why, if the whole household goes.
+    pub(crate) fn move_unit_as(&mut self, unit: &[ResidentId], to: HouseholdId, why: &str) {
         let from = self.resident(unit[0]).household;
         let left_behind = self.households[from.index()].members.len() > unit.len();
         if left_behind {
@@ -1208,7 +1216,7 @@ impl World {
             }
         }
         if !left_behind {
-            self.wind_up_into(from, to, "moved in together");
+            self.wind_up_into(from, to, why);
         }
         let lead = unit[0];
         let carry = unit[1..].to_vec();
@@ -1464,6 +1472,61 @@ impl World {
         r.last_note = format!("leaving the village: {reason}");
         r.exception(tick, format!("leaving the village: {reason}"));
         self.log(format!("{rid} leaving the village: {reason}"));
+        true
+    }
+
+    /// The whole of household `h` leaves the village together, an adult
+    /// leading and the rest with them (Section 48: a household with
+    /// nowhere to live). Everyone must be at home and the way out open.
+    pub(crate) fn household_moves_away(&mut self, h: HouseholdId, reason: &str) -> bool {
+        let Some(gw) = self.gateway_place() else {
+            return false;
+        };
+        let home = self.households[h.index()].home;
+        let mut members = self.households[h.index()].members.clone();
+        if members.is_empty()
+            || self.road_shut()
+            || members
+                .iter()
+                .any(|m| self.resident(*m).state != ResState::At(home) || self.life.is_leaving(*m))
+            || self
+                .walk_route(self.place(home).node, self.place(gw).node)
+                .is_err()
+        {
+            return false;
+        }
+        members.sort_by_key(|m| (!is_adult(self.resident(*m).age), *m));
+        if !is_adult(self.resident(members[0]).age) {
+            return false;
+        }
+        let tick = self.tick;
+        for m in &members {
+            self.give_up_job(*m);
+            let r = &mut self.residents[m.index()];
+            r.seeking_work = false;
+            let had_school = r.school.take().is_some();
+            r.last_note = format!("leaving the village: {reason}");
+            r.exception(tick, format!("leaving the village: {reason}"));
+            if had_school {
+                self.school_roll = None;
+            }
+            self.life.leaving.push(*m);
+            self.life
+                .waiting
+                .retain(|w| w.who != *m && w.with != Some(*m));
+        }
+        let lead = members[0];
+        self.set_plan(
+            lead,
+            vec![Activity {
+                depart_at: tick,
+                dest: gw,
+                purpose: Purpose::Leaving,
+                carry: members[1..].to_vec(),
+            }],
+        );
+        let name = self.households[h.index()].name.clone();
+        self.log(format!("{name} leaving the village: {reason}"));
         true
     }
 

@@ -343,6 +343,9 @@ pub fn run(out_dir: PathBuf, start: Start) {
         // for them, to be named and followed in the journal (T-34,
         // Section 47).
         let _ = w.submit(Command::SetWildlife { on: true });
+        // Help with housing costs, possession for arrears and the councils'
+        // homelessness duty (GP-044 part 2, Section 48).
+        let _ = w.submit(Command::SetHousingSupport { on: true });
         // Heritage part 2 (G1 decision 1): a calendar. The village starts
         // in 2026 (or `--year 1995`; before 2016 needs `--relaxed`, a
         // creative choice), and prices read in the money of the year.
@@ -1562,7 +1565,15 @@ fn defence_keys(keys: &ButtonInput<KeyCode>, v: &mut Village) {
     }
     if keys.just_pressed(KeyCode::KeyU) {
         let shift = keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight);
+        let ctrl = keys.pressed(KeyCode::ControlLeft) || keys.pressed(KeyCode::ControlRight);
         match v.inspect {
+            // Ctrl+U: the building's council lets new tenancies at
+            // Affordable Rent or social rent; Ctrl+Shift+U: its
+            // homelessness prevention service on or off (Section 48).
+            Inspect::Building(b) if ctrl => {
+                let m = housing_key(&mut v.w, b, shift);
+                v.msg(m);
+            }
             // Shift+U: the council buys the building's empty homes to let
             // at social rent (Section 39).
             Inspect::Building(b) if shift => {
@@ -1579,12 +1590,35 @@ fn defence_keys(keys: &ButtonInput<KeyCode>, v: &mut Village) {
                 let m = r.unwrap_or_else(|e| format!("No flood guards: {e}"));
                 v.msg(m);
             }
+            _ if ctrl => v.msg(
+                "Click a building first, then Ctrl+U for its council's rent rule (Ctrl+Shift+U: prevention service)",
+            ),
             _ if shift => v.msg(
                 "Click a building first, then Shift+U to buy its empty homes as council homes",
             ),
             _ => v.msg("Click a building first, then U to fit it with flood guards"),
         }
     }
+}
+
+/// Ctrl+U on building `b`: its council's rent rule for new lets flips
+/// between social and Affordable Rent; with Shift, its homelessness
+/// prevention service is started or stopped (Section 48).
+fn housing_key(w: &mut SimWorld, b: u32, prevention: bool) -> String {
+    let village = w.village_of_building(BuildingId(b));
+    let p = w.housing_policy(w.council_of(village));
+    let r = if prevention {
+        w.submit(Command::SetPrevention {
+            village,
+            on: !p.prevention,
+        })
+    } else {
+        w.submit(Command::SetRentRule {
+            village,
+            affordable: !p.affordable,
+        })
+    };
+    r.unwrap_or_else(|e| format!("No change: {e}"))
 }
 
 /// Builds the defence drawn so far.
@@ -4381,7 +4415,7 @@ fn ui(
         t.0 = s;
     }
     if let Ok(mut t) = help.single_mut() {
-        t.0 = "BUILD A VILLAGE\nR road tool (again: street,\n  footpath, service lane)\nC curved road on/off\nV bridge on/off\nShift+R railway: click where the\n  line goes next (C curve, V bridge)\nB building tool (again: next type)\nShift+B use the content packs in\n  the packs folder (their buildings\n  join the B list)\nX turn building   Esc/right-click stop\nBackspace bulldozer (remove a road)\nH field: click its corners near a\n  farmyard, Enter to finish\nField: G grass/arable, K buy ewes,\n  M move the flock there\nJ flood wall (again: bank): click\n  its line, Enter; [ ] lower/raise\nU flood guards on the building\nShift+U the council buys its\n  empty homes for social rent\nN newcomers welcome / closed\nShift+N shut the county road for\n  a day (again: open it)\nClick (no tool) inspect a building,\n  person, animal, handcart or\n  junction\nP people in a building / family\nF follow the person, animal or\n  handcart\n  (a person is watched: panning\n  away keeps them on the watch list)\nShift+F watch the person only\n  (again: stop watching)\nI the delivery for a shop or yard\nJunction: Tab arm, G sign,\n  Z crossing, T automatic,\n  L lights, K plan, M turn,\n  Y ban/allow turn\nO sky preview (look only)\nShift+O hold the weather / let go\nF6 grit the road you point at\n  (again: take it off the route)\nF7 found a new village here, with\n  its own council (Shift: looked\n  after by the first village's)\nF8 on a school: share 10 places\n  with the other village; again:\n  propose 30 more (Shift+F8 its\n  council agrees, Ctrl+F8 declines)\nF8 on a fire station: cover the\n  other village (it pays 40%);\n  again: stop\nF11 first responders for the\n  village you point at (again:\n  wind up); Shift+F11 they cover\n  the other village (it pays 40%)\nF12 on a metro station or tram\n  stop: add it to a new line;\n  Ctrl+F12 opens the line;\n  Shift+F12 stops it 30 min\n  (again: restarts it)\nAnimal (out at night): Enter name\n  it, T follow in the journal,\n  Shift+T forget it\nF4 wildlife journal   Shift+F4\n  journal notes on/off\nSpace pause   1-4 speed\nWASD pan  Q/E rotate  wheel zoom\nF5 save   F9 load\n\nHow it works: the white ball in the\neast is the road to the region. New\nhouseholds arrive there on their\nown, on foot or in their own cars,\nfor an empty home they can reach.\nFront doors need a street within\n25 m. A shop's goods-in (orange)\nneeds a cart way behind it. A\nparish church holds the funerals;\nclick it to see its churchyard.".into();
+        t.0 = "BUILD A VILLAGE\nR road tool (again: street,\n  footpath, service lane)\nC curved road on/off\nV bridge on/off\nShift+R railway: click where the\n  line goes next (C curve, V bridge)\nB building tool (again: next type)\nShift+B use the content packs in\n  the packs folder (their buildings\n  join the B list)\nX turn building   Esc/right-click stop\nBackspace bulldozer (remove a road)\nH field: click its corners near a\n  farmyard, Enter to finish\nField: G grass/arable, K buy ewes,\n  M move the flock there\nJ flood wall (again: bank): click\n  its line, Enter; [ ] lower/raise\nU flood guards on the building\nShift+U the council buys its\n  empty homes for social rent\nCtrl+U its council: Affordable\n  Rent or social rent on new lets\n  (Ctrl+Shift+U: homelessness\n  prevention service on/off)\nN newcomers welcome / closed\nShift+N shut the county road for\n  a day (again: open it)\nClick (no tool) inspect a building,\n  person, animal, handcart or\n  junction\nP people in a building / family\nF follow the person, animal or\n  handcart\n  (a person is watched: panning\n  away keeps them on the watch list)\nShift+F watch the person only\n  (again: stop watching)\nI the delivery for a shop or yard\nJunction: Tab arm, G sign,\n  Z crossing, T automatic,\n  L lights, K plan, M turn,\n  Y ban/allow turn\nO sky preview (look only)\nShift+O hold the weather / let go\nF6 grit the road you point at\n  (again: take it off the route)\nF7 found a new village here, with\n  its own council (Shift: looked\n  after by the first village's)\nF8 on a school: share 10 places\n  with the other village; again:\n  propose 30 more (Shift+F8 its\n  council agrees, Ctrl+F8 declines)\nF8 on a fire station: cover the\n  other village (it pays 40%);\n  again: stop\nF11 first responders for the\n  village you point at (again:\n  wind up); Shift+F11 they cover\n  the other village (it pays 40%)\nF12 on a metro station or tram\n  stop: add it to a new line;\n  Ctrl+F12 opens the line;\n  Shift+F12 stops it 30 min\n  (again: restarts it)\nAnimal (out at night): Enter name\n  it, T follow in the journal,\n  Shift+T forget it\nF4 wildlife journal   Shift+F4\n  journal notes on/off\nSpace pause   1-4 speed\nWASD pan  Q/E rotate  wheel zoom\nF5 save   F9 load\n\nHow it works: the white ball in the\neast is the road to the region. New\nhouseholds arrive there on their\nown, on foot or in their own cars,\nfor an empty home they can reach.\nFront doors need a street within\n25 m. A shop's goods-in (orange)\nneeds a cart way behind it. A\nparish church holds the funerals;\nclick it to see its churchyard.".into();
     }
 }
 
@@ -4667,5 +4701,50 @@ mod wildlife_tests {
             let e = name_box(&w, id.0).unwrap_err();
             assert!(e.starts_with("Only an animal out in the open"), "{e}");
         }
+    }
+}
+
+#[cfg(test)]
+mod housing_tests {
+    use super::*;
+    use ec_sim::housing_report::{fall_behind, pick, village, Pick, Story};
+    use ec_sim_core::ids::VillageId;
+
+    /// Section 48: Ctrl+U and Ctrl+Shift+U set the council's housing
+    /// policy; the village and household panels show benefits and a case.
+    #[test]
+    fn the_keys_set_policy_and_the_panels_show_benefits_and_cases() {
+        let mut w = village();
+        let h = pick(&w, Pick::Family);
+        let home = w.households[h.index()].home;
+        let b = w.place(home).building.0;
+        let m = housing_key(&mut w, b, false);
+        assert!(m.contains("Affordable Rent"), "{m}");
+        assert!(w.housing_policy(w.council_of(VillageId(0))).affordable);
+        let m = housing_key(&mut w, b, true);
+        assert!(m.contains("prevention service"), "{m}");
+        assert!(w.housing_policy(w.council_of(VillageId(0))).prevention);
+        let m = housing_key(&mut w, b, false);
+        assert!(m.contains("social rent"), "{m}");
+        fall_behind(&mut w, h);
+        let mut s = Story::new("panel", &w, h);
+        s.days(&mut w, 8, 13, |_, _, _| {});
+        let text = village_text(&w);
+        assert!(
+            text.contains("Benefits last week: Universal Credit"),
+            "{text}"
+        );
+        assert!(text.contains("Possession: 1 open"), "{text}");
+        assert!(text.contains("prevention service"), "{text}");
+        let lines = folk_ui::household_lines(&w, w.place(home).building).join("\n");
+        assert!(
+            lines.contains("Benefits a week: Universal Credit"),
+            "{lines}"
+        );
+        assert!(lines.contains("notice served (Ground 8)"), "{lines}");
+        // Without housing support the keys say why nothing changed.
+        let mut plain = ec_sim::tenure_report::blank(true);
+        let m = housing_key(&mut plain, b, false);
+        assert!(m.starts_with("No change: "), "{m}");
     }
 }

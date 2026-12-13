@@ -649,9 +649,11 @@ impl World {
     /// price less what is still owed on it (nothing if it owns none).
     pub fn sale_value_p(&self, h: HouseholdId) -> i64 {
         match self.holding_of(h) {
-            Some(x) if x.kind == Hold::Owned => {
-                (self.home_type(x.home).price_p() - self.mortgage_left_p(x) - x.owed_p).max(0)
-            }
+            Some(x) if x.kind == Hold::Owned => (self.home_type(x.home).price_p()
+                - self.mortgage_left_p(x)
+                - x.owed_p
+                - self.smi_owed(x.home))
+            .max(0),
             _ => 0,
         }
     }
@@ -731,10 +733,12 @@ impl World {
         let (line, holding) = match offer {
             Offer::Council => {
                 self.tenure.book.council_lets += 1;
+                // Let on the council's rent rule (Section 48).
+                self.housing_council_let(home);
                 (
                     format!(
                         "{family} took a council home, {name}, at {} a week",
-                        self.money_of_day(crate::content::rent_p(self.dwelling_capacity(home)))
+                        self.money_of_day(self.council_rent_p(home))
                     ),
                     None,
                 )
@@ -843,8 +847,11 @@ impl World {
         match x.kind {
             Hold::Owned => {
                 let price = self.home_type(home).price_p();
+                // With any Support for Mortgage Interest loan (Section 48).
+                let smi = self.smi_owed(home);
                 let owed = self.mortgage_left_p(&x) + x.owed_p;
-                let net = (price - owed).max(0);
+                let net = (price - owed - smi).max(0);
+                self.smi_repaid(home, price - owed);
                 let got = self.move_money(
                     Account::External,
                     Account::Household(h),
@@ -889,12 +896,22 @@ impl World {
                     Hold::Owned if self.years_held(x) >= MORTGAGE_YEARS || x.loan_p == 0 => {
                         (0, Account::External, "mortgage")
                     }
-                    Hold::Owned => (x.pay_p, Account::External, "mortgage"),
+                    // Less any Support for Mortgage Interest paid to the
+                    // lender this week (Section 48).
+                    Hold::Owned => (
+                        (x.pay_p - self.smi_week(h)).max(0),
+                        Account::External,
+                        "mortgage",
+                    ),
                 };
+            }
+            // Temporary accommodation (Section 48): the council's charge.
+            if let Some((charge, council)) = self.ta_charge(h) {
+                return (charge, council, "temporary accommodation charge");
             }
         }
         (
-            crate::content::rent_p(self.dwelling_capacity(home)),
+            self.council_rent_p(home),
             self.council_of_place(home),
             "rent",
         )
@@ -1047,8 +1064,9 @@ impl World {
         if !self.tenure.on {
             return None;
         }
-        let home = self.households.get(h.index())?.home;
-        if !self.is_dwelling(home) {
+        let hh = self.households.get(h.index())?;
+        let home = hh.home;
+        if hh.members.is_empty() || !self.is_dwelling(home) {
             return None;
         }
         let name = self.place(home).name.clone();
@@ -1071,11 +1089,18 @@ impl World {
                 self.pounds_of_day(x.loan_p),
                 owed_note(self, x.owed_p)
             ),
-            None => format!(
-                "Council tenant at {name}: {} a week to {}",
-                self.money_of_day(crate::content::rent_p(self.dwelling_capacity(home))),
-                self.council_label(self.council_of_place(home))
-            ),
+            None => match self.placement_of(h) {
+                Some(p) => format!(
+                    "In temporary accommodation at {name}: {} a week to {}",
+                    self.money_of_day(p.charge_p),
+                    self.council_label(p.council)
+                ),
+                None => format!(
+                    "Council tenant at {name}: {} a week to {}",
+                    self.money_of_day(self.council_rent_p(home)),
+                    self.council_label(self.council_of_place(home))
+                ),
+            },
         })
     }
 
@@ -1181,7 +1206,10 @@ impl World {
             if h.members.is_empty() || !self.is_dwelling(h.home) {
                 continue;
             }
-            if !self.is_council_home(h.home) && self.holding_of(h.id).is_none() {
+            if !self.is_council_home(h.home)
+                && self.holding_of(h.id).is_none()
+                && self.placement_of(h.id).is_none()
+            {
                 v.push(format!(
                     "tenure: {} lives in market home {} with no owner or tenancy",
                     h.id, h.home
