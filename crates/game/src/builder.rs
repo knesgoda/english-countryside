@@ -227,6 +227,11 @@ struct Village {
     /// Building works drafted on the inspected house (6, 7), shown in its
     /// panel until begun (8) (Section 54).
     works_draft: Option<ec_sim::redevelop::Ask>,
+    /// The last game day autosaved (Section 55): the next autosave is the
+    /// next day's at 03:00.
+    autosaved: Option<u64>,
+    /// This game's id, kept in its saves and autosaves (Section 55).
+    game: String,
     /// P key: the building whose people are being stepped through.
     people_of: Option<BuildingId>,
     messages: VecDeque<String>,
@@ -248,6 +253,7 @@ impl Village {
     /// A village view of `w` with nothing chosen yet.
     fn fresh(w: SimWorld, out_dir: PathBuf) -> Village {
         let defs = w.all_defs();
+        let w_tick = w.tick;
         Village {
             w,
             preview_sky: None,
@@ -290,6 +296,8 @@ impl Village {
             jredo: Vec::new(),
             jauto: false,
             works_draft: None,
+            autosaved: Some(ec_sim_core::time::day_of(w_tick)),
+            game: crate::saves::new_game_id(),
             people_of: None,
             messages: VecDeque::new(),
             out_dir,
@@ -422,18 +430,25 @@ pub fn run(out_dir: PathBuf, start: Start) {
         },
     };
     let loaded = std::env::var("EC_LOAD").is_ok();
+    let mut loaded_game = None;
     if let Ok(path) = std::env::var("EC_LOAD") {
         // QA: start from a saved world (for example the ten-year town the
         // headless life report saves).
-        match SimWorld::load_from_path(std::path::Path::new(&path)) {
-            Ok(saved) => {
+        // Opened as F9 opens a save, so a damaged one is recovered.
+        match crate::saves::open(std::path::Path::new(&path)) {
+            (Some((saved, id)), m) => {
                 w = saved;
+                loaded_game = Some(id);
                 inspect = Inspect::Village;
                 // A save is not the region made from the seed.
                 region = None;
                 region_msgs.clear();
+                if !m.starts_with("Loaded ") {
+                    // Recovered: say from what.
+                    region_msgs.push(m);
+                }
             }
-            Err(e) => eprintln!("EC_LOAD {path}: {e}"),
+            (None, m) => eprintln!("EC_LOAD {path}: {m}"),
         }
     }
     w.trace_enabled = false;
@@ -655,7 +670,8 @@ pub fn run(out_dir: PathBuf, start: Start) {
     // the start, as Shift+B does.
     let mut start_msgs = region_msgs;
     if std::env::var("EC_USE_PACKS").is_ok() {
-        start_msgs = use_packs(&mut w, &packs_dir());
+        // After any message about the start (a recovered save's included).
+        start_msgs.extend(use_packs(&mut w, &packs_dir()));
     }
     let defs = w.all_defs();
     let start_msgs: VecDeque<String> = start_msgs
@@ -710,6 +726,7 @@ pub fn run(out_dir: PathBuf, start: Start) {
             jdraft: qa_draft.as_ref().map(|x| x.0.clone()),
             jpreview: qa_draft.map(|x| x.1),
             works_draft,
+            game: loaded_game.unwrap_or_else(crate::saves::new_game_id),
             ..Village::fresh(w, out_dir)
         })
         .add_systems(Startup, (crate::use_ui_font, setup))
@@ -956,6 +973,8 @@ fn setup(
         v.msg("Monday evening in the hamlet. The county road comes in from the east onto the village street (Road 1, then Road 2), with the carrier's yard, the pub, the school, the workshop and five households along it. There is no shop.");
     } else if v.w.residents.is_empty() {
         v.msg("A blank map. The regional road comes in from the east. Build a street off it, then homes.");
+    } else if v.messages.iter().any(|m| m.contains("could not be opened")) {
+        // EC_LOAD recovered a damaged save: its message says from what.
     } else if let Ok(path) = std::env::var("EC_LOAD") {
         let name = std::path::Path::new(&path)
             .file_name()
@@ -1420,10 +1439,7 @@ fn input(
     }
     if keys.just_pressed(KeyCode::F5) {
         let path = v.out_dir.join("village.ecsave");
-        let m = match v.w.save_to_path(&path) {
-            Ok(_) => format!("Saved {} (hash {:016x})", path.display(), v.w.state_hash()),
-            Err(e) => format!("Save failed: {e}"),
-        };
+        let m = crate::saves::save(&v.w, &path, &v.game);
         let v2 = &mut *v;
         if let Some(rec) = v2.recording.as_mut() {
             let wall = rec.wall();
@@ -1436,7 +1452,12 @@ fn input(
         v.msg(m);
     }
     if keys.just_pressed(KeyCode::F9) {
-        let path = v.out_dir.join("village.ecsave");
+        // Shift+F9: the newest autosave instead (Section 55).
+        let path = if shift_held {
+            ec_sim::savefile::autosave_path(&v.out_dir, 1)
+        } else {
+            v.out_dir.join("village.ecsave")
+        };
         let m = load_save(&mut v, &path);
         v.msg(m);
     }
@@ -2242,12 +2263,14 @@ fn region_key(shift: bool, v: &Village) -> bool {
     shift && v.region.is_some()
 }
 
-/// F9: the saved world in place of this one.
+/// F9: the saved world in place of this one; a damaged save is recovered
+/// (Section 55) and the message says from what.
 fn load_save(v: &mut Village, path: &std::path::Path) -> String {
-    match SimWorld::load_from_path(path) {
-        Ok(w) => {
-            let h = w.state_hash();
+    match crate::saves::open(path) {
+        (Some((w, game)), said) => {
             v.w = w;
+            v.game = game;
+            v.autosaved = Some(ec_sim_core::time::day_of(v.w.tick));
             // The saved world's content packs bring their buildings.
             v.defs = v.w.all_defs();
             if let Tool::Building(i) = v.tool {
@@ -2269,7 +2292,7 @@ fn load_save(v: &mut Village, path: &std::path::Path) -> String {
             // longer makes the next one in its place.
             v.region = None;
             v.forget_junction_edits();
-            let m = format!("Loaded {} (hash {h:016x})", path.display());
+            let m = said;
             if let Some(rec) = v.recording.as_mut() {
                 let wall = rec.wall();
                 rec.session.saves.push(playtest::Moment {
@@ -2280,7 +2303,7 @@ fn load_save(v: &mut Village, path: &std::path::Path) -> String {
             }
             m
         }
-        Err(e) => format!("Load failed: {e}"),
+        (None, said) => said,
     }
 }
 
@@ -2328,6 +2351,8 @@ fn next_region(v: &mut Village) -> String {
     // The day starts where a new game's does.
     w.run_until(w.tick.max(at(1, 7, 0)));
     v.w = w;
+    // Another region is another game: its autosaves are not this one's.
+    v.game = crate::saves::new_game_id();
     v.hist.clear();
     v.inspect = Inspect::Village;
     // Nothing half drawn or chosen in the old region carries over.
@@ -3613,6 +3638,12 @@ fn advance(time: Res<Time>, mut v: ResMut<Village>) {
     );
     let target = v.w.tick + n;
     v.w.run_until(target);
+    if let Some(day) = crate::saves::autosave_due(v.w.tick, v.autosaved) {
+        // Section 55: one autosave a game day, after 03:00.
+        v.autosaved = Some(day);
+        let m = crate::saves::autosave(&v.w, &v.out_dir.clone(), &v.game.clone());
+        v.msg(m);
+    }
     for i in h0..v.w.households.len() {
         let hh = v.w.households[i].clone();
         let home = v.w.place(hh.home).name.clone();
@@ -5806,7 +5837,7 @@ fn ui(
         t.0 = s;
     }
     if let Ok(mut t) = help.single_mut() {
-        t.0 = "BUILD A VILLAGE\nR road tool (again: street,\n  footpath, service lane)\nC curved road on/off\nV bridge on/off\nShift+R railway: click where the\n  line goes next (C curve, V bridge)\nB building tool (again: next type)\nShift+B use the content packs in\n  the packs folder (their buildings\n  join the B list)\nX turn building a quarter; , . a\n  degree (Shift: 15); / face the\n  street, ; ' its setback\nAlt+arrows nudge 10 cm (Shift: 1 m);\n  just placed: nudges and turns\n  move it; Backslash 1 m grid\nCtrl+Z undo, Ctrl+Shift+Z redo\n  (while paused: time moving on\n  ends the undo history)\nEsc/right-click stop\nBackspace bulldozer (remove a road)\nH field: click its corners near a\n  farmyard, Enter to finish\nField: G grass/arable, K buy ewes,\n  M move the flock there\nJ flood wall (again: bank): click\n  its line, Enter; [ ] lower/raise\nU flood guards on the building\nShift+U the council buys its\n  empty homes for social rent\nCtrl+U its council: Affordable\n  Rent or social rent on new lets\n  (Ctrl+Shift+U: homelessness\n  prevention service on/off)\nN newcomers welcome / closed\nShift+N shut the county road for\n  a day (again: open it)\nClick (no tool) inspect a building,\n  person, animal, handcart or\n  junction\nP people in a building / family\nF follow the person, animal or\n  handcart\n  (a person is watched: panning\n  away keeps them on the watch list)\nShift+F watch the person only\n  (again: stop watching)\nI the delivery for a shop or yard\nJunction: Tab arm, G sign,\n  Z crossing, T automatic,\n  L lights, K plan, M turn,\n  Y ban/allow turn: a draft;\n  Enter applies it, Shift+Enter\n  estimates it, Esc drops it;\n  Ctrl+Z undoes a junction edit\nO sky preview (look only)\nShift+O hold the weather / let go\nF6 grit the road you point at\n  (again: take it off the route)\nF7 found a new village here, with\n  its own council (Shift: looked\n  after by the first village's)\nF8 on a school: share 10 places\n  with the other village; again:\n  propose 30 more (Shift+F8 its\n  council agrees, Ctrl+F8 declines)\nF8 on a fire station: cover the\n  other village (it pays 40%);\n  again: stop\nF11 first responders for the\n  village you point at (again:\n  wind up); Shift+F11 they cover\n  the other village (it pays 40%)\nF12 on a metro station or tram\n  stop: add it to a new line;\n  Ctrl+F12 opens the line;\n  Shift+F12 stops it 30 min\n  (again: restarts it)\nF3 on a building: what a delegate\n  would do for its council (again:\n  hand it over, or take it back);\n  Shift+F3 approve the oldest\n  request, Ctrl+F3 decline it\nAnimal (out at night): Enter name\n  it, T follow in the journal,\n  Shift+T forget it\nF4 wildlife journal   Shift+F4\n  journal notes on/off\nShift+Z zone a street's frontage\n  (again: terraced, Georgian, semi-\n  detached, detached): click beside\n  the street, then where it ends\nPlot: Enter build its house,\n  Shift+Enter every free plot, Tab\n  build as homes are wanted, F2\n  name the street, Shift+Backspace\n  unzone\nHouse on a plot: 6 draft a rear\n  extension (again: deeper), 7 a\n  shop below (again: move them out\n  instead), 8 begin the works\n  (Ctrl+8: the delegate decides;\n  Alt+8 gives it that power),\n  9 pause/resume, Shift+9 cancel\n0 divide a plot in half, Shift+0\n  join it with one beside it\nPageUp/PageDown raise or lower a\n  building's ground floor 15 cm\nShift+F10 (a region started with\n  --region SEED): the next seed's\n  region, until you change this one\nSpace pause   1-4 speed\nWASD pan  Q/E rotate  wheel zoom\nF5 save   F9 load\n\nHow it works: the white ball in the\neast is the road to the region. New\nhouseholds arrive there on their\nown, on foot or in their own cars,\nfor an empty home they can reach.\nFront doors need a street within\n25 m. A shop's goods-in (orange)\nneeds a cart way behind it. A\nparish church holds the funerals;\nclick it to see its churchyard.".into();
+        t.0 = "BUILD A VILLAGE\nR road tool (again: street,\n  footpath, service lane)\nC curved road on/off\nV bridge on/off\nShift+R railway: click where the\n  line goes next (C curve, V bridge)\nB building tool (again: next type)\nShift+B use the content packs in\n  the packs folder (their buildings\n  join the B list)\nX turn building a quarter; , . a\n  degree (Shift: 15); / face the\n  street, ; ' its setback\nAlt+arrows nudge 10 cm (Shift: 1 m);\n  just placed: nudges and turns\n  move it; Backslash 1 m grid\nCtrl+Z undo, Ctrl+Shift+Z redo\n  (while paused: time moving on\n  ends the undo history)\nEsc/right-click stop\nBackspace bulldozer (remove a road)\nH field: click its corners near a\n  farmyard, Enter to finish\nField: G grass/arable, K buy ewes,\n  M move the flock there\nJ flood wall (again: bank): click\n  its line, Enter; [ ] lower/raise\nU flood guards on the building\nShift+U the council buys its\n  empty homes for social rent\nCtrl+U its council: Affordable\n  Rent or social rent on new lets\n  (Ctrl+Shift+U: homelessness\n  prevention service on/off)\nN newcomers welcome / closed\nShift+N shut the county road for\n  a day (again: open it)\nClick (no tool) inspect a building,\n  person, animal, handcart or\n  junction\nP people in a building / family\nF follow the person, animal or\n  handcart\n  (a person is watched: panning\n  away keeps them on the watch list)\nShift+F watch the person only\n  (again: stop watching)\nI the delivery for a shop or yard\nJunction: Tab arm, G sign,\n  Z crossing, T automatic,\n  L lights, K plan, M turn,\n  Y ban/allow turn: a draft;\n  Enter applies it, Shift+Enter\n  estimates it, Esc drops it;\n  Ctrl+Z undoes a junction edit\nO sky preview (look only)\nShift+O hold the weather / let go\nF6 grit the road you point at\n  (again: take it off the route)\nF7 found a new village here, with\n  its own council (Shift: looked\n  after by the first village's)\nF8 on a school: share 10 places\n  with the other village; again:\n  propose 30 more (Shift+F8 its\n  council agrees, Ctrl+F8 declines)\nF8 on a fire station: cover the\n  other village (it pays 40%);\n  again: stop\nF11 first responders for the\n  village you point at (again:\n  wind up); Shift+F11 they cover\n  the other village (it pays 40%)\nF12 on a metro station or tram\n  stop: add it to a new line;\n  Ctrl+F12 opens the line;\n  Shift+F12 stops it 30 min\n  (again: restarts it)\nF3 on a building: what a delegate\n  would do for its council (again:\n  hand it over, or take it back);\n  Shift+F3 approve the oldest\n  request, Ctrl+F3 decline it\nAnimal (out at night): Enter name\n  it, T follow in the journal,\n  Shift+T forget it\nF4 wildlife journal   Shift+F4\n  journal notes on/off\nShift+Z zone a street's frontage\n  (again: terraced, Georgian, semi-\n  detached, detached): click beside\n  the street, then where it ends\nPlot: Enter build its house,\n  Shift+Enter every free plot, Tab\n  build as homes are wanted, F2\n  name the street, Shift+Backspace\n  unzone\nHouse on a plot: 6 draft a rear\n  extension (again: deeper), 7 a\n  shop below (again: move them out\n  instead), 8 begin the works\n  (Ctrl+8: the delegate decides;\n  Alt+8 gives it that power),\n  9 pause/resume, Shift+9 cancel\n0 divide a plot in half, Shift+0\n  join it with one beside it\nPageUp/PageDown raise or lower a\n  building's ground floor 15 cm\nShift+F10 (a region started with\n  --region SEED): the next seed's\n  region, until you change this one\nSpace pause   1-4 speed\nWASD pan  Q/E rotate  wheel zoom\nF5 save   F9 load (a damaged save\n  is recovered)   Shift+F9 the\n  newest autosave (one a day, 03:00)\n\nHow it works: the white ball in the\neast is the road to the region. New\nhouseholds arrive there on their\nown, on foot or in their own cars,\nfor an empty home they can reach.\nFront doors need a street within\n25 m. A shop's goods-in (orange)\nneeds a cart way behind it. A\nparish church holds the funerals;\nclick it to see its churchyard.".into();
     }
 }
 
@@ -7494,5 +7525,130 @@ mod works_tests {
         v.inspect = Inspect::Plot(DETACHED, 2);
         works_keys(&keys(&[], KeyCode::Digit0), &mut v);
         assert!(v.messages[0].contains("Not changed"), "{}", v.messages[0]);
+    }
+}
+
+#[cfg(test)]
+mod saves_tests {
+    //! Section 55: F5, F9 and the autosave.
+    use super::*;
+    use ec_sim::savefile;
+
+    fn dir(tag: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("ec_game_saves_{tag}_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    /// One byte changed in the middle of part `name`.
+    fn damage(text: &str, name: &str) -> String {
+        ec_sim::recovery_report::damage_part(text, name)
+    }
+
+    #[test]
+    fn f9_opens_a_region_game_whose_save_was_damaged_rebuilt_from_its_journal() {
+        let d = dir("region");
+        let (w, r, _) = region_start(
+            52,
+            RegionOptions {
+                creative: false,
+                year: 2026,
+                relaxed: false,
+            },
+        )
+        .expect("a region");
+        let mut v = Village::fresh(w, d.clone());
+        v.region = Some(r);
+        v.w.run_until(v.w.tick + 3_600);
+        let path = d.join("village.ecsave");
+        let said = crate::saves::save(&v.w, &path, &v.game);
+        assert!(said.starts_with("Saved village.ecsave"), "{said}");
+        let h = v.w.state_hash();
+        let text = std::fs::read_to_string(&path).unwrap();
+        std::fs::write(&path, damage(&text, "folk")).unwrap();
+        let m = load_save(&mut v, &path);
+        assert!(
+            m.contains("could not be opened") && m.contains("journal"),
+            "{m}"
+        );
+        assert_eq!(v.w.state_hash(), h);
+        let diag = std::fs::read_to_string(d.join("village.ecsave.diagnostics.md")).unwrap();
+        assert!(diag.contains("part folk") && !diag.contains(&d.display().to_string()));
+        assert!(
+            !m.contains(&d.display().to_string()),
+            "messages name files only: {m}"
+        );
+        std::fs::remove_dir_all(&d).ok();
+    }
+
+    #[test]
+    fn the_autosave_comes_once_a_day_after_three_and_shift_f9_opens_the_newest() {
+        use ec_sim_core::time::at;
+        assert_eq!(crate::saves::autosave_due(at(2, 2, 59), Some(1)), None);
+        assert_eq!(crate::saves::autosave_due(at(2, 3, 0), Some(1)), Some(2));
+        assert_eq!(crate::saves::autosave_due(at(2, 9, 0), Some(2)), None);
+        let d = dir("auto");
+        let mut v = Village::fresh(ec_sim::redevelop_report::street_world(), d.clone());
+        for day in 2..6 {
+            v.w.run_until(at(day, 3, 0));
+            if let Some(n) = crate::saves::autosave_due(v.w.tick, v.autosaved) {
+                v.autosaved = Some(n);
+                let m = crate::saves::autosave(&v.w, &d, &v.game);
+                assert!(m.starts_with("Autosaved autosave-1.ecsave"), "{m}");
+            }
+        }
+        assert!(savefile::autosave_path(&d, 3).exists());
+        assert!(!savefile::autosave_path(&d, 4).exists());
+        let newest = v.w.state_hash();
+        v.w.run_until(at(5, 12, 0));
+        let m = load_save(&mut v, &savefile::autosave_path(&d, 1));
+        assert!(m.starts_with("Loaded autosave-1.ecsave"), "{m}");
+        assert_eq!(v.w.state_hash(), newest);
+        std::fs::remove_dir_all(&d).ok();
+    }
+
+    #[test]
+    fn a_save_that_cannot_be_written_whole_leaves_the_last_one() {
+        let d = dir("whole");
+        let v = Village::fresh(ec_sim::redevelop_report::street_world(), d.clone());
+        let path = d.join("village.ecsave");
+        crate::saves::save(&v.w, &path, &v.game);
+        let before = std::fs::read(&path).unwrap();
+        // The disk is full: the save is refused, the last one kept.
+        let r = savefile::write_save_with(&v.w, &path, "test", 1, savefile::Fault::CutAt(300));
+        assert!(r.is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+        std::fs::remove_dir_all(&d).ok();
+    }
+
+    /// Review of PR 59: every blank game starts from the same seed, so F9
+    /// on a badly damaged save must not open another game's autosave.
+    #[test]
+    fn f9_keeps_to_its_own_game_and_never_opens_another_games_autosave() {
+        use ec_sim_core::time::at;
+        let d = dir("games");
+        let mut a = Village::fresh(ec_sim::redevelop_report::street_world(), d.clone());
+        let mut b = Village::fresh(ec_sim::redevelop_report::street_world(), d.clone());
+        assert_ne!(a.game, b.game, "each game has its own id");
+        a.w.run_until(at(2, 3, 0));
+        let a_day2 = a.w.state_hash();
+        crate::saves::autosave(&a.w, &d, &a.game);
+        b.w.run_until(at(3, 3, 0));
+        crate::saves::autosave(&b.w, &d, &b.game);
+        a.w.run_until(at(4, 3, 0));
+        let path = d.join("village.ecsave");
+        crate::saves::save(&a.w, &path, &a.game);
+        let text = std::fs::read_to_string(&path).unwrap();
+        std::fs::write(&path, damage(&damage(&text, "folk"), "journal")).unwrap();
+        let mut c = Village::fresh(SimWorld::blank(1), d.clone());
+        let m = load_save(&mut c, &path);
+        assert!(m.contains("autosave-2.ecsave"), "{m}");
+        assert_eq!(c.w.state_hash(), a_day2);
+        assert_eq!(c.game, a.game, "the loaded game keeps its id");
+        // No save at all: nothing else opens in its place.
+        let m = load_save(&mut c, &d.join("none.ecsave"));
+        assert!(m.starts_with("Not loaded") && m.contains("missing"), "{m}");
+        std::fs::remove_dir_all(&d).ok();
     }
 }

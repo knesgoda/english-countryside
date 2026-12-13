@@ -20,6 +20,7 @@ mod field_view;
 mod folk_ui;
 mod placing;
 mod region_view;
+mod saves;
 mod sheep_view;
 mod sky;
 mod water_view;
@@ -97,6 +98,8 @@ struct Game {
     messages: VecDeque<String>,
     playtest: Playtest,
     out_dir: PathBuf,
+    /// This game's id, kept in its saves (Section 55).
+    game_id: String,
     bench: Option<Bench>,
     /// QA-only: drives the same commands a player would, for screenshots.
     autoplay: bool,
@@ -227,6 +230,7 @@ fn main() {
             messages: VecDeque::new(),
             playtest: Playtest::default(),
             out_dir,
+            game_id: saves::new_game_id(),
             bench: if bench {
                 Some(Bench {
                     frame: 0,
@@ -516,30 +520,19 @@ fn input(
     }
     if keys.just_pressed(KeyCode::F5) {
         let path = game.out_dir.join("quicksave.ecsave");
-        let r = game.w.save_to_path(&path);
-        let m = match r {
-            Ok(_) => format!(
-                "Saved {} (hash {:016x})",
-                path.display(),
-                game.w.state_hash()
-            ),
-            Err(e) => format!("Save failed: {e}"),
-        };
+        let m = saves::save(&game.w, &path, &game.game_id);
         game.msg(m);
     }
     if keys.just_pressed(KeyCode::F9) {
         let path = game.out_dir.join("quicksave.ecsave");
-        match std::fs::read_to_string(&path)
-            .map_err(|e| e.to_string())
-            .and_then(|s| SimWorld::load_string(&s).map_err(|e| e.to_string()))
-        {
-            Ok(mut w) => {
+        match saves::open(&path) {
+            (Some((mut w, id)), said) => {
                 w.trace_enabled = true;
-                let h = w.state_hash();
                 game.w = w;
-                game.msg(format!("Loaded {} (hash {h:016x})", path.display()));
+                game.game_id = id;
+                game.msg(said);
             }
-            Err(e) => game.msg(format!("Load failed: {e}")),
+            (None, said) => game.msg(said),
         }
     }
     // Tool hover and preview.
