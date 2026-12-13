@@ -111,6 +111,8 @@ pub enum Start {
 struct RegionSeed {
     seed: u64,
     journal: usize,
+    /// How it was set up, for the next one.
+    opts: RegionOptions,
 }
 
 /// The T-11 session being recorded, and where its record goes.
@@ -375,18 +377,17 @@ pub fn run(out_dir: PathBuf, start: Start) {
             st.w
         }
         Start::Blank => SimWorld::blank(SEED),
-        Start::Region(seed) => match ec_sim::regiongen::generate(seed) {
-            Some(g) => {
-                region = Some(RegionSeed {
-                    seed,
-                    journal: g.built_journal,
-                });
-                region_msgs = region_words(&g);
-                g.w
+        Start::Region(seed) => match region_start(seed, RegionOptions::from_args()) {
+            Ok((w, r, words)) => {
+                region = Some(r);
+                region_msgs = words;
+                w
             }
-            None => {
-                eprintln!("--region {seed}: no plan for this seed passed its checks");
-                SimWorld::blank(SEED)
+            Err(e) => {
+                // Not a blank map in its place: that would be a game with
+                // none of a new game's systems on.
+                eprintln!("{e}; try another seed");
+                std::process::exit(2);
             }
         },
     };
@@ -398,6 +399,9 @@ pub fn run(out_dir: PathBuf, start: Start) {
             Ok(saved) => {
                 w = saved;
                 inspect = Inspect::Village;
+                // A save is not the region made from the seed.
+                region = None;
+                region_msgs.clear();
             }
             Err(e) => eprintln!("EC_LOAD {path}: {e}"),
         }
@@ -1178,7 +1182,10 @@ fn input(
         }
     }
     if keys.just_pressed(KeyCode::F10)
-        && (keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight))
+        && region_key(
+            keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight),
+            &v,
+        )
     {
         let m = next_region(&mut v);
         v.msg(m);
@@ -1362,41 +1369,8 @@ fn input(
     }
     if keys.just_pressed(KeyCode::F9) {
         let path = v.out_dir.join("village.ecsave");
-        match SimWorld::load_from_path(&path) {
-            Ok(w) => {
-                let h = w.state_hash();
-                v.w = w;
-                // The saved world's content packs bring their buildings.
-                v.defs = v.w.all_defs();
-                if let Tool::Building(i) = v.tool {
-                    if i >= v.defs.len() {
-                        v.tool = Tool::Building(0);
-                    }
-                }
-                // Everything drawn from the old world goes; spawn_new rebuilds it.
-                v.reload = true;
-                v.inspect = Inspect::Village;
-                v.road_start = None;
-                v.road_bend = None;
-                v.hover_road = None;
-                v.preview_key = None;
-                v.follow = None;
-                v.line_stops.clear();
-                v.delegate_pending = None;
-                let m = format!("Loaded {} (hash {h:016x})", path.display());
-                let v2 = &mut *v;
-                if let Some(rec) = v2.recording.as_mut() {
-                    let wall = rec.wall();
-                    rec.session.saves.push(playtest::Moment {
-                        tick: v2.w.tick,
-                        wall,
-                        what: m.clone(),
-                    });
-                }
-                v.msg(m);
-            }
-            Err(e) => v.msg(format!("Load failed: {e}")),
-        }
+        let m = load_save(&mut v, &path);
+        v.msg(m);
     }
     v.hover_road = match (v.tool, v.cursor) {
         (Tool::Bulldoze, Some(c)) => nearest_road(&v.w, c),
@@ -2037,6 +2011,117 @@ fn build(v: &mut Village, c: Command) -> Result<String, String> {
     }
 }
 
+/// How a region game is set up beyond its seed: the works mode and the
+/// calendar, from `--creative`, `--year` and `--relaxed` as for `--blank`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct RegionOptions {
+    creative: bool,
+    year: u32,
+    relaxed: bool,
+}
+
+impl RegionOptions {
+    fn from_args() -> RegionOptions {
+        RegionOptions {
+            creative: std::env::args().any(|a| a == "--creative"),
+            year: std::env::args()
+                .skip_while(|a| a != "--year")
+                .nth(1)
+                .and_then(|y| y.parse().ok())
+                .unwrap_or(ec_sim::eras::BASE_YEAR),
+            relaxed: std::env::args().any(|a| a == "--relaxed"),
+        }
+    }
+}
+
+/// The region a seed makes, ready to play: the world, what to remember
+/// about it, and what to say.
+fn region_start(
+    seed: u64,
+    opts: RegionOptions,
+) -> Result<(SimWorld, RegionSeed, Vec<String>), String> {
+    let mode = if opts.relaxed {
+        ec_sim::eras::EraMode::Relaxed
+    } else {
+        ec_sim::eras::EraMode::Historical
+    };
+    let g = ec_sim::regiongen::generate_in(seed, opts.year, mode)
+        .ok_or_else(|| format!("--region {seed}: no plan for this seed passed its checks"))?;
+    let mut words = region_words(&g);
+    if !g.refused.is_empty() {
+        words.push(format!(
+            "{} thing(s) could not be built in {}: {}",
+            g.refused.len(),
+            opts.year,
+            g.refused.join("; ")
+        ));
+    }
+    let mut w = g.w;
+    // It is laid out in Creative (paid by the subsidy); from here the
+    // parish pays for public works, as in a new game, unless --creative.
+    if !opts.creative {
+        if let Err(e) = w.submit(Command::SetPublicWorks {
+            mode: ec_sim::works::WorksMode::Management,
+            grant_p: ec_sim::works::START_GRANT_P,
+        }) {
+            words.push(format!("Public works stay in Creative: {e}"));
+        }
+    }
+    let r = RegionSeed {
+        seed,
+        journal: w.journal.len(),
+        opts,
+    };
+    Ok((w, r, words))
+}
+
+/// Does F10 (with `shift` held or not) mean the region key? Only in a
+/// game started from a seed: in a playtest Shift+F10 is still F10.
+fn region_key(shift: bool, v: &Village) -> bool {
+    shift && v.region.is_some()
+}
+
+/// F9: the saved world in place of this one.
+fn load_save(v: &mut Village, path: &std::path::Path) -> String {
+    match SimWorld::load_from_path(path) {
+        Ok(w) => {
+            let h = w.state_hash();
+            v.w = w;
+            // The saved world's content packs bring their buildings.
+            v.defs = v.w.all_defs();
+            if let Tool::Building(i) = v.tool {
+                if i >= v.defs.len() {
+                    v.tool = Tool::Building(0);
+                }
+            }
+            // Everything drawn from the old world goes; spawn_new rebuilds it.
+            v.reload = true;
+            v.inspect = Inspect::Village;
+            v.road_start = None;
+            v.road_bend = None;
+            v.hover_road = None;
+            v.preview_key = None;
+            v.follow = None;
+            v.line_stops.clear();
+            v.delegate_pending = None;
+            // A save is not the region made from the seed: Shift+F10 no
+            // longer makes the next one in its place.
+            v.region = None;
+            let m = format!("Loaded {} (hash {h:016x})", path.display());
+            if let Some(rec) = v.recording.as_mut() {
+                let wall = rec.wall();
+                rec.session.saves.push(playtest::Moment {
+                    tick: v.w.tick,
+                    wall,
+                    what: m.clone(),
+                });
+            }
+            m
+        }
+        Err(e) => format!("Load failed: {e}"),
+    }
+}
+
 /// What the game says about a region it has just made: the preview, and
 /// how to make another.
 fn region_words(g: &ec_sim::regiongen::Generated) -> Vec<String> {
@@ -2056,33 +2141,47 @@ fn next_region(v: &mut Village) -> String {
         return "Shift+F10 makes the region from the next seed: start a region with --region"
             .into();
     };
-    let changes = v.w.journal.len().saturating_sub(r.journal);
-    if v.w.journal.len() != r.journal {
+    // A change is a command the world took: one refused changed nothing.
+    let Some(since) = v.w.journal.get(r.journal..) else {
+        return format!(
+            "This is not the region made from seed {}, so it stays: start the game again with --region {} for the next one",
+            r.seed,
+            r.seed.wrapping_add(1)
+        );
+    };
+    let changes = since.iter().filter(|j| j.accepted).count();
+    if changes > 0 {
         return format!(
             "This region has {changes} change(s) of yours, so it stays: start the game again with --region {} for the next one (F5 saves this one first)",
             r.seed.wrapping_add(1)
         );
     }
     let seed = r.seed.wrapping_add(1);
-    let Some(g) = ec_sim::regiongen::generate(seed) else {
-        return format!("Seed {seed}: no plan passed its checks; this region stays");
+    let (mut w, next, words) = match region_start(seed, r.opts) {
+        Ok(x) => x,
+        Err(e) => return format!("{e}; this region stays"),
     };
-    let words = region_words(&g);
-    v.region = Some(RegionSeed {
-        seed,
-        journal: g.built_journal,
-    });
-    let mut w = g.w;
+    v.region = Some(next);
     w.trace_enabled = false;
     // The day starts where a new game's does.
     w.run_until(w.tick.max(at(1, 7, 0)));
     v.w = w;
     v.hist.clear();
     v.inspect = Inspect::Village;
+    // Nothing half drawn or chosen in the old region carries over.
     v.road_start = None;
     v.road_bend = None;
     v.follow = None;
     v.line_stops.clear();
+    v.field_corners.clear();
+    v.defence_points.clear();
+    v.zone_layout = None;
+    v.just_placed = None;
+    v.pin = None;
+    v.ghost = None;
+    v.naming = None;
+    v.street_naming = None;
+    v.people_of = None;
     world_swapped(v);
     let (last, rest) = words.split_last().expect("preview lines");
     for m in rest {
@@ -5984,13 +6083,16 @@ mod region_tests {
     use super::*;
     use ec_sim::regiongen;
 
+    /// As `--region SEED` starts: the parish paying, in 2026.
+    const OPTS: RegionOptions = RegionOptions {
+        creative: false,
+        year: ec_sim::eras::BASE_YEAR,
+        relaxed: false,
+    };
+
     fn started(seed: u64) -> Village {
-        let g = regiongen::generate(seed).expect("a region");
-        let r = RegionSeed {
-            seed,
-            journal: g.built_journal,
-        };
-        let mut v = Village::fresh(g.w, PathBuf::from("/tmp"));
+        let (w, r, _) = region_start(seed, OPTS).expect("a region");
+        let mut v = Village::fresh(w, PathBuf::from("/tmp"));
         v.region = Some(r);
         v
     }
@@ -5999,15 +6101,9 @@ mod region_tests {
     fn shift_f10_makes_the_next_seeds_region_while_this_one_is_unchanged() {
         let mut v = started(52);
         let m = next_region(&mut v);
-        let g = regiongen::generate(53).unwrap();
-        assert_eq!(
-            v.region,
-            Some(RegionSeed {
-                seed: 53,
-                journal: g.built_journal
-            })
-        );
-        let mut w = g.w;
+        let (mut w, r, _) = region_start(53, OPTS).unwrap();
+        assert_eq!(v.region, Some(r));
+        assert_eq!(r.seed, 53);
         w.run_until(at(1, 7, 0));
         assert_eq!(v.w.state_hash(), w.state_hash());
         assert!(v.reload, "everything drawn from the old region goes");
@@ -6051,6 +6147,109 @@ mod region_tests {
         let m = next_region(&mut v);
         assert!(m.contains("--region"), "{m}");
         assert_eq!(v.w.state_hash(), h);
+    }
+
+    // Review of PR 56, each reproduced here before it was fixed.
+
+    #[test]
+    fn a_refused_click_is_not_a_change() {
+        let mut v = started(52);
+        // A road of no length: refused, and journaled as refused.
+        let at = PosMm::new(100_000, 300_000, 0);
+        assert!(v
+            .w
+            .submit(Command::BuildRoad {
+                a: at,
+                b: at,
+                kind: EdgeKind::Street,
+                bend: None,
+                raised: false,
+            })
+            .is_err());
+        let m = next_region(&mut v);
+        assert_eq!(v.region.map(|r| r.seed), Some(53), "{m}");
+    }
+
+    #[test]
+    fn a_save_loaded_over_a_region_is_not_that_region() {
+        let mut v = started(52);
+        let path = std::env::temp_dir().join("ec_region_review_load.ecsave");
+        v.w.save_to_path(&path).unwrap();
+        let m = load_save(&mut v, &path);
+        assert!(m.starts_with("Loaded"), "{m}");
+        assert_eq!(v.region, None);
+        let h = v.w.state_hash();
+        let m = next_region(&mut v);
+        assert!(m.contains("--region"), "{m}");
+        assert_eq!(v.w.state_hash(), h, "the loaded world stays");
+    }
+
+    #[test]
+    fn a_region_game_keeps_the_works_mode_and_year_asked_for() {
+        use ec_sim::works::WorksMode;
+        let opts = |creative, year, relaxed| RegionOptions {
+            creative,
+            year,
+            relaxed,
+        };
+        let (w, r, _) = region_start(52, opts(false, 2026, false)).unwrap();
+        assert_eq!(w.works.mode, WorksMode::Management);
+        assert_eq!(
+            w.journal.len(),
+            r.journal,
+            "the switch is part of the made region"
+        );
+        let (w, _, _) = region_start(52, opts(true, 2026, false)).unwrap();
+        assert_eq!(w.works.mode, WorksMode::Creative);
+        let (w, _, words) = region_start(52, opts(false, 2016, false)).unwrap();
+        assert_eq!(w.calendar.start_year, 2016, "{words:?}");
+        // Shift+F10 makes the next one the same way.
+        let (w, r, _) = region_start(52, opts(false, 2016, false)).unwrap();
+        let mut v = Village::fresh(w, PathBuf::from("/tmp"));
+        v.region = Some(r);
+        next_region(&mut v);
+        assert_eq!(v.w.works.mode, WorksMode::Management);
+        assert_eq!(v.w.calendar.start_year, 2016);
+    }
+
+    #[test]
+    fn a_world_shorter_than_the_region_made_is_not_that_region() {
+        let mut v = started(52);
+        let mut r = v.region.unwrap();
+        r.journal += 5;
+        v.region = Some(r);
+        let h = v.w.state_hash();
+        let m = next_region(&mut v);
+        assert!(
+            m.starts_with("This is not the region made from seed 52"),
+            "{m}"
+        );
+        assert_eq!(v.w.state_hash(), h);
+    }
+
+    #[test]
+    fn nothing_half_drawn_carries_into_the_next_region() {
+        let mut v = started(52);
+        v.field_corners = vec![PosMm::new(1, 2, 0)];
+        v.defence_points = vec![PosMm::new(3, 4, 0)];
+        v.just_placed = Some(PosMm::new(5, 6, 0));
+        v.people_of = Some(BuildingId(0));
+        v.street_naming = Some((0, "Old".into()));
+        next_region(&mut v);
+        assert!(v.field_corners.is_empty() && v.defence_points.is_empty());
+        assert_eq!((v.just_placed, v.people_of), (None, None));
+        assert_eq!(v.street_naming, None);
+        assert!(v.zone_layout.is_none() && v.pin.is_none() && v.naming.is_none());
+    }
+
+    #[test]
+    fn shift_f10_is_the_region_key_only_in_a_region_game() {
+        let v = started(52);
+        assert!(region_key(true, &v));
+        assert!(!region_key(false, &v));
+        // In a playtest (or any other game) Shift+F10 is still F10.
+        let blank = Village::fresh(SimWorld::blank(1), PathBuf::from("/tmp"));
+        assert!(!region_key(true, &blank));
     }
 
     #[test]

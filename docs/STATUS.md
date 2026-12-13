@@ -7,7 +7,7 @@ is `docs/decisions/G2_review.md`, also sent to Kevin as a Claude Doc. Kevin's an
 December): follow the recommendations and go through G3. T-11 (fresh players) and T-32 (held
 back) keep the gate open.
 
-## Section 52: a seeded region of two settlements, linked by road and rail (G3, T-01): in review
+## Section 52: a seeded region of two settlements, linked by road and rail (G3, T-01): in review (PR #56)
 
 Design, sources, results and limits: `docs/sections/t01_region.md`.
 
@@ -21,16 +21,18 @@ Design, sources, results and limits: `docs/sections/t01_region.md`.
 2. `regiongen::build` builds it through the ordinary commands, so the region rebuilds from its
    journal, saves and loads, and takes edits that keep every id and undo exactly. Every street is
    zoned on both sides (Section 51) and built: 250 to 370 homes a region.
-3. The game: `--region SEED` starts in one, with its preview in the messages; `Shift+F10` makes
-   the next seed's region instead until the player changes anything; the camera zooms out to 1.5
-   km.
+3. The game: `--region SEED` starts in one, with its preview in the messages (Management unless
+   `--creative`; `--year` and `--relaxed` honoured); `Shift+F10` makes the next seed's region
+   instead until the player changes anything; the camera zooms out to 1.5 km.
 4. `ec_headless region` 13 of 13: the same seed makes the same region, its journal rebuilds it,
    twelve other seeds make twelve whole regions, every home reached by car and on foot from the
    county road and the other settlement, the brook crossed only raised, both stations on the
    timetable, 307 homes taken in a day, people from each settlement at the other's shop, pub and
-   school on a weekday. `crates/sim/tests/regiongen.rs` 16 (every rule broken on purpose: 23 of 24
+   school on a weekday. `crates/sim/tests/regiongen.rs` 17 (every rule broken on purpose: 23 of 24
    faults caught, the last changes nothing for any seed tried; the first round found a straight
-   lane crossing a curved main street went unnoticed, now fixed), the game's `region_tests` 4.
+   lane crossing a curved main street went unnoticed, now fixed), the game's `region_tests` 10.
+   Suite 650, game 47. Independent review: 8 findings in the game's start and Shift+F10, each
+   reproduced by a failing test, then fixed.
 5. Limits: flat ground (no heights yet), one brook, one farm, no deliveries to the shops, one
    kind of layout.
 

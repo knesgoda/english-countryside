@@ -11,8 +11,8 @@ the same map, and "Core proves contiguous growth and preserved IDs with two sett
 Before this section a region came from the player's own building, or from fixtures written by
 hand. This section makes one from a number.
 
-Status: in review. Evidence: `evidence/sec52_region/region_report.md` (13 of 13) and `region.png`.
-Tests: `crates/sim/tests/regiongen.rs` (16) and the game's `region_tests` (4). Run it:
+Status: in review (PR #56). Evidence: `evidence/sec52_region/region_report.md` (13 of 13) and `region.png`.
+Tests: `crates/sim/tests/regiongen.rs` (17), the game's `region_tests` (10) and its `--region` argument test. Run it:
 `cargo run --release -p ec_headless -- region`; play one: `cargo run --release -p ec_game --
 --region 52`.
 
@@ -84,8 +84,9 @@ world: its journal rebuilds it on a blank map, it saves and loads, and every edi
 made works and undoes as anywhere else. Commands refused while building are kept and reported;
 none are refused for any seed tested (a zone may leave plots out, which is not a failure).
 
-The public works are laid out in Creative (paid by the subsidy), as the scale regions are; the
-player may switch the parish to Management afterwards.
+The public works are laid out in Creative (paid by the subsidy), as the scale regions are.
+`generate_in` and `build_in` take the village's first year and era rules (`--year`, `--relaxed`);
+seed 52 builds the same 307 homes in 2016 and, relaxed, in 1995.
 
 `regiongen::preview(plan)` gives four lines about a plan before it is built: the settlements and
 how far apart, each one's streets and houses, and the brook and how it is crossed.
@@ -94,11 +95,16 @@ how far apart, each one's streets and houses, and the brook and how it is crosse
 
 ### In the game
 
-- `--region [SEED]` starts from the region a seed makes (52 if no seed is given). The messages
-  show its preview.
-- **Shift+F10** makes the region from the next seed in place of this one, while nothing in this
-  one has been changed (the journal is as it was made). After a change it stays, and says how to
-  start the next one.
+- `--region [SEED]` starts from the region a seed makes (52 if no seed is given; a seed that is
+  not a whole number is refused, as is one with no plan, rather than opening something else). The
+  messages show its preview. As with `--blank`, the parish then pays for public works
+  (Management) unless `--creative`, and `--year` and `--relaxed` choose its calendar.
+- **Shift+F10** makes the region from the next seed in place of this one, the same way, while
+  nothing in this one has been changed (no command taken since it was made; a refused click
+  changes nothing). After a change it stays, and says how to start the next one. Loading a save
+  (F9) ends it: a save is not the region made from the seed. Nothing half drawn (a field's
+  corners, a flood wall's line, a building held to place, a name being typed) carries over. In a
+  playtest Shift+F10 is still F10.
 - The camera now zooms out to 1.5 km, far enough to see both settlements.
 
 ## Results
@@ -150,6 +156,26 @@ frontage zoned). Tests were added for each, and each of those faults is now caug
 One is not caught: dropping one group of the spots tried for the shop, pub and church (the other
 section of the main street, same side). No seed tried needs that group, so the region built is
 the same.
+
+## Independent review
+
+`/code-review medium 56` found 8 issues, all in the game's start and Shift+F10, each reproduced by
+a failing test before it was fixed:
+
+1. A refused click counted as a change (the journal keeps refused commands too), so Shift+F10
+   would not make the next region. Now only commands taken count.
+2. After F9 loaded a save (or the game started from `EC_LOAD`), Shift+F10 still measured it
+   against the region and could replace it. Loading now ends the region.
+3. A seed with no plan opened a blank map with none of a new game's systems on. It now stops
+   with a message.
+4. A region game ignored `--creative`, `--year` and `--relaxed` and always ran in Creative in
+   2026. Now it honours them, and the next seed's region is made the same way.
+5. Half-drawn fields, flood walls, a held building and name boxes carried into the next region.
+   Now cleared.
+6. Shift+F10 took F10 from the playtest record. Now only in a region game.
+7. `--region 5x` quietly opened seed 52. Now refused with the usage.
+8. A world shorter than the region made said it had "0 changes". Now it says it is not that
+   region.
 
 ## Limits
 

@@ -48,6 +48,7 @@
 //! delivered to them yet.
 
 use crate::construction::{road_points, street_pose};
+use crate::eras::EraMode;
 use crate::geo::EdgeKind;
 use crate::world::{Command, World};
 use crate::zoning::ZoneKind;
@@ -962,8 +963,21 @@ pub fn generate(seed: u64) -> Option<Generated> {
     Some(build(plan))
 }
 
+/// The same, with the village's first year and era rules chosen (as
+/// `--year` and `--relaxed` choose them for a new game).
+pub fn generate_in(seed: u64, start_year: u32, mode: EraMode) -> Option<Generated> {
+    let plan = plan(seed)?;
+    Some(build_in(plan, start_year, mode))
+}
+
 /// Build a plan on a blank map.
 pub fn build(plan: Plan) -> Generated {
+    build_in(plan, crate::eras::BASE_YEAR, EraMode::Historical)
+}
+
+/// Build a plan on a blank map, the calendar starting in `start_year`
+/// under `mode`.
+pub fn build_in(plan: Plan, start_year: u32, mode: EraMode) -> Generated {
     let mut b = Builder {
         w: World::blank(plan.seed),
         refused: Vec::new(),
@@ -971,6 +985,10 @@ pub fn build(plan: Plan) -> Generated {
         n: 0,
     };
     for c in crate::scale::new_game_systems() {
+        let c = match c {
+            Command::SetCalendar { .. } => Command::SetCalendar { start_year, mode },
+            c => c,
+        };
         b.go(c);
     }
     b.go(Command::SetSettlement {

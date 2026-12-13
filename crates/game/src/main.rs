@@ -167,10 +167,10 @@ fn main() {
     }
     if let Some(i) = args.iter().position(|a| a == "--region") {
         // T-01: a whole region from a seed (Section 52): --region [SEED]
-        let seed = args
-            .get(i + 1)
-            .and_then(|s| s.parse().ok())
-            .unwrap_or(ec_sim::regiongen_report::SEED);
+        let seed = region_seed(&args, i).unwrap_or_else(|e| {
+            eprintln!("{e}");
+            std::process::exit(2);
+        });
         builder::run(out_dir, builder::Start::Region(seed));
         return;
     }
@@ -1117,4 +1117,43 @@ frames: {}\nframe_ms: p50={:.3} p95={:.3} p99={:.3} max={:.3}\nfinal_state_hash:
     }
     let _ = std::fs::write(&path, &s);
     println!("{s}Wrote {}", path.display());
+}
+
+/// The seed after `--region` (at `args[i]`): seed 52 when none follows
+/// (or another flag does); anything else that is not a whole number is
+/// refused rather than read as 52.
+fn region_seed(args: &[String], i: usize) -> Result<u64, String> {
+    match args.get(i + 1) {
+        None => Ok(ec_sim::regiongen_report::SEED),
+        Some(a) if a.starts_with("--") => Ok(ec_sim::regiongen_report::SEED),
+        Some(a) => a.parse().map_err(|_| {
+            format!(
+                "--region {a}: a seed is a whole number from 0 to {} (usage: --region [SEED])",
+                u64::MAX
+            )
+        }),
+    }
+}
+
+#[cfg(test)]
+mod region_seed_tests {
+    use super::region_seed;
+
+    fn args(xs: &[&str]) -> Vec<String> {
+        xs.iter().map(|x| x.to_string()).collect()
+    }
+
+    #[test]
+    fn the_seed_after_region_is_read_and_a_bad_one_refused() {
+        assert_eq!(region_seed(&args(&["ec_game", "--region", "7"]), 1), Ok(7));
+        assert_eq!(region_seed(&args(&["ec_game", "--region"]), 1), Ok(52));
+        assert_eq!(
+            region_seed(&args(&["ec_game", "--region", "--creative"]), 1),
+            Ok(52)
+        );
+        for bad in ["5x", "-3", "seven"] {
+            let e = region_seed(&args(&["ec_game", "--region", bad]), 1).unwrap_err();
+            assert!(e.contains(bad) && e.contains("--region"), "{e}");
+        }
+    }
 }

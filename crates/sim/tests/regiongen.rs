@@ -469,3 +469,14 @@ fn the_preview_says_what_will_be_built() {
         assert!(g.w.roads.iter().any(|r| r.name == s.name), "{}", s.name);
     }
 }
+
+#[test]
+fn a_region_can_start_in_an_earlier_year() {
+    use ec_sim::eras::EraMode;
+    for (year, mode) in [(2016, EraMode::Historical), (1995, EraMode::Relaxed)] {
+        let g = regiongen::generate_in(52, year, mode).unwrap();
+        assert_eq!(g.w.calendar.start_year, year);
+        assert!(g.refused.is_empty(), "{year}: {:?}", g.refused);
+        assert_eq!(homes(&g.w), 307, "{year}");
+    }
+}
