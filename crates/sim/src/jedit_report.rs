@@ -476,7 +476,7 @@ pub fn run() -> JunctionsReport {
             .is_ok_and(|m| m.contains("back on automatic controls"))
             && wr2.junction_plan(j) == Some(dp)
             && !wr2.junctions.junctions[j.index()].manual,
-        format!("{}", r7.unwrap_or_else(|e| e)),
+        r7.unwrap_or_else(|e| e),
     ));
 
     // 8. Road edits.
