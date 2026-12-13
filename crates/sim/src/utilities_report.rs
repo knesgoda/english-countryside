@@ -167,7 +167,10 @@ pub struct Followed {
 }
 
 /// Break `u` on the street of the shop with a flat over it at `t`, and
-/// follow it until mended (and an hour after).
+/// follow it until mended and for a day after, to see the shop selling
+/// again (its keepers are sent home while it is shut; since Section 65
+/// they go home once the dug-up street opens, rather than staying where
+/// it stranded them, so the shop sells again later than it used to).
 pub fn follow(mut p: Paired, u: Utility, t: Tick, shut_road_hours: u32) -> (Followed, World) {
     let w = &mut p.w;
     w.run_until(t);
@@ -232,7 +235,7 @@ pub fn follow(mut p: Paired, u: Utility, t: Tick, shut_road_hours: u32) -> (Foll
             f.open_after = !w.shut_now(shop);
             f.reopened = w.graph.edge(e).closed_by.is_none();
         }
-        if fixed_seen.is_some_and(|x| w.tick >= x + 2 * HOUR) {
+        if fixed_seen.is_some_and(|x| w.tick >= x + 24 * HOUR) {
             break;
         }
     }
@@ -817,7 +820,7 @@ pub fn checks(r: &UtilReport) -> Vec<Check> {
             && f.open_after
             && f.sales_after > 0,
         format!(
-            "broke {}, told {}, at the boundary {}, on site {} ({}), mended {} after {} min; street reopened {}; shop open {}, {} sold after",
+            "broke {}, told {}, at the boundary {}, on site {} ({}), mended {} after {} min; street reopened {}; shop open {}, {} sold in the day after",
             fmt_tick(f.broke),
             fmt_tick(f.told),
             fmt_tick(f.at_boundary),

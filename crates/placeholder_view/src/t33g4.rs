@@ -239,7 +239,7 @@ fn set_up(w: &mut World, rep: &mut G4Integrated) {
             rehouse: false,
             delegate: false,
         };
-        if t.submit(Command::StartProject { ask: ask.clone() }).is_ok() {
+        if t.submit(Command::StartProject { ask }).is_ok() {
             rep.step(
                 w,
                 "Begin a 3 m rear extension on a house",
