@@ -24,6 +24,7 @@ mod region_view;
 mod saves;
 mod sheep_view;
 mod sky;
+mod street_view;
 mod water_view;
 mod wet_view;
 mod winter_view;

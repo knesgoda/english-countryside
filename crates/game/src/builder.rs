@@ -18,6 +18,7 @@ use crate::placing;
 use crate::region_view;
 use crate::sheep_view;
 use crate::sky;
+use crate::street_view::{self, Mode as ViewMode, Viewer};
 use crate::water_view;
 use crate::wet_view;
 use crate::winter_view;
@@ -1026,9 +1027,34 @@ fn setup(
         (v.len() == 3).then(|| MainCamera {
             focus: Vec3::new(v[0], 0.0, -v[1]),
             dist: v[2],
-            yaw: 0.0,
+            // QA: EC_YAW turns it, degrees (0 looks north).
+            yaw: std::env::var("EC_YAW")
+                .ok()
+                .and_then(|y| y.parse::<f32>().ok())
+                .unwrap_or(0.0)
+                .to_radians(),
         })
     });
+    // QA (Section 61): EC_VIEW=street starts at street level where EC_CAM
+    // looks; =ride rides the nearest train or bus once one is on the map.
+    let mut viewer = Viewer::default();
+    if let Some(c) = &qa_cam {
+        viewer.walker = street_view::walker_from_aerial(c.focus, c.yaw);
+        viewer.aerial_dist = c.dist;
+    }
+    match std::env::var("EC_VIEW").ok().as_deref() {
+        Some("street") => viewer.mode = ViewMode::Street,
+        Some("ride") => viewer.want_ride = true,
+        _ => {}
+    }
+    // QA: EC_LOOK, degrees right of ahead from a seat.
+    if let Some(l) = std::env::var("EC_LOOK")
+        .ok()
+        .and_then(|l| l.parse::<f32>().ok())
+    {
+        viewer.look = l.to_radians();
+    }
+    commands.insert_resource(viewer);
     commands.spawn((
         Camera3d::default(),
         Transform::default(),
@@ -5379,64 +5405,192 @@ fn follow_target(v: &Village) -> Option<PosMm> {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn camera(
     time: Res<Time>,
     keys: Res<ButtonInput<KeyCode>>,
     scroll: Res<AccumulatedMouseScroll>,
-    v: Res<Village>,
+    mut v: ResMut<Village>,
+    mut view: ResMut<Viewer>,
     mut cams: Query<(&mut MainCamera, &mut Transform)>,
 ) {
     let Ok((mut cam, mut t)) = cams.single_mut() else {
         return;
     };
-    if let Some(p) = follow_target(&v) {
-        let goal = Vec3::new(p.x as f32 / 1000.0, 0.0, -(p.y as f32) / 1000.0);
-        let k = (time.delta_secs() * 4.0).min(1.0);
-        cam.focus = cam.focus.lerp(goal, k);
-    }
     let dt = time.delta_secs();
-    let pan = cam.dist * 0.8 * dt;
-    let (s, c) = cam.yaw.sin_cos();
-    let fwd = Vec3::new(-s, 0.0, -c);
-    let right = Vec3::new(c, 0.0, -s);
-    let mut mv = Vec3::ZERO;
     // While an animal is being named the letters are the name's.
     let typing = v.typing();
     let held = |k: KeyCode| !typing && keys.pressed(k);
+    let pressed = |k: KeyCode| !typing && keys.just_pressed(k);
+    let shift = held(KeyCode::ShiftLeft) || held(KeyCode::ShiftRight);
     // Alt+arrows nudge a building (Section 50), not the camera.
     let alt = keys.pressed(KeyCode::AltLeft) || keys.pressed(KeyCode::AltRight);
     let arrow = |k: KeyCode| !alt && held(k);
-    if held(KeyCode::KeyW) || arrow(KeyCode::ArrowUp) {
-        mv += fwd;
-    }
-    if held(KeyCode::KeyS) || arrow(KeyCode::ArrowDown) {
-        mv -= fwd;
-    }
-    if held(KeyCode::KeyD) || arrow(KeyCode::ArrowRight) {
-        mv += right;
-    }
-    if held(KeyCode::KeyA) || arrow(KeyCode::ArrowLeft) {
-        mv -= right;
-    }
-    cam.focus += mv * pan;
-    if held(KeyCode::KeyQ) {
-        cam.yaw += dt * 1.2;
-    }
-    if held(KeyCode::KeyE) {
-        cam.yaw -= dt * 1.2;
-    }
+    let axis = |a: bool, b: bool| (a as i32 - b as i32) as f32;
+    let fwd = axis(
+        held(KeyCode::KeyW) || arrow(KeyCode::ArrowUp),
+        held(KeyCode::KeyS) || arrow(KeyCode::ArrowDown),
+    );
+    let side = axis(
+        held(KeyCode::KeyD) || arrow(KeyCode::ArrowRight),
+        held(KeyCode::KeyA) || arrow(KeyCode::ArrowLeft),
+    );
+    let turn = axis(held(KeyCode::KeyQ), held(KeyCode::KeyE));
     let zoom = scroll.delta.y;
-    if held(KeyCode::Equal) || zoom > 0.0 {
-        cam.dist *= 0.97;
+    let tilt = axis(
+        held(KeyCode::Equal) || zoom > 0.0,
+        held(KeyCode::Minus) || zoom < 0.0,
+    );
+    let alpha = v.acc as f32;
+    let was = *t;
+    let begin = |view: &mut Viewer| view.blend = Some((was, 0.0));
+
+    // Changing view (Section 61): ` street level (and back up; off a
+    // train or bus, steps off beside it); Shift+` rides the nearest train
+    // or bus (and from a seat, back up).
+    let mut ride = false;
+    if pressed(KeyCode::Backquote) {
+        match (view.mode, shift) {
+            (ViewMode::Ride(_), true) => {
+                if let Some((eye, _)) = view.last_seat {
+                    cam.focus = eye.with_y(0.0);
+                }
+                cam.dist = view.aerial_dist;
+                view.mode = ViewMode::Aerial;
+                begin(&mut view);
+            }
+            (_, true) => ride = true,
+            (ViewMode::Aerial, false) => {
+                view.aerial_dist = cam.dist;
+                view.walker = street_view::walker_from_aerial(cam.focus, cam.yaw);
+                view.mode = ViewMode::Street;
+                begin(&mut view);
+            }
+            (ViewMode::Street, false) => {
+                cam.focus = view.walker.at;
+                cam.yaw = view.walker.yaw;
+                cam.dist = view.aerial_dist;
+                view.mode = ViewMode::Aerial;
+                begin(&mut view);
+            }
+            (ViewMode::Ride(_), false) => {
+                if let Some((eye, f)) = view.last_seat {
+                    // Beside the train or bus, facing the way one looked.
+                    let out = f.cross(Vec3::Y);
+                    view.walker = street_view::Walker {
+                        at: eye.with_y(0.0) + out * 2.5,
+                        yaw: street_view::yaw_of(Quat::from_rotation_y(-view.look) * f),
+                        pitch: -0.05,
+                    };
+                }
+                view.mode = ViewMode::Street;
+                begin(&mut view);
+            }
+        }
     }
-    if held(KeyCode::Minus) || zoom < 0.0 {
-        cam.dist *= 1.03;
+    if ride || view.want_ride {
+        let near = match view.mode {
+            ViewMode::Street => view.walker.at,
+            _ => cam.focus,
+        };
+        match street_view::nearest_vehicle(&v.w, alpha, near) {
+            Some(x) => {
+                if view.mode == ViewMode::Aerial {
+                    view.aerial_dist = cam.dist;
+                }
+                view.mode = ViewMode::Ride(x);
+                // (The QA start keeps its EC_LOOK.)
+                if ride {
+                    view.look = street_view::SEAT_LOOK;
+                }
+                view.want_ride = false;
+                begin(&mut view);
+            }
+            // (The QA start waits for one.)
+            None if ride => {
+                let m = street_view::nothing_to_ride(&v.w);
+                v.msg(m);
+            }
+            None => {}
+        }
     }
-    // Out far enough to see a whole region of two settlements (Section 52).
-    cam.dist = cam.dist.clamp(12.0, 1_500.0);
-    let (s, c) = cam.yaw.sin_cos();
-    let eye = cam.focus + Vec3::new(s, 0.0, c) * cam.dist * 0.75 + Vec3::Y * cam.dist * 0.75;
-    *t = Transform::from_translation(eye).looking_at(cam.focus, Vec3::Y);
+
+    let target = match view.mode {
+        ViewMode::Aerial => {
+            if let Some(p) = follow_target(&v) {
+                let goal = Vec3::new(p.x as f32 / 1000.0, 0.0, -(p.y as f32) / 1000.0);
+                let k = (dt * 4.0).min(1.0);
+                cam.focus = cam.focus.lerp(goal, k);
+            }
+            let pan = cam.dist * 0.8 * dt;
+            let (s, c) = cam.yaw.sin_cos();
+            let ahead = Vec3::new(-s, 0.0, -c);
+            let right = Vec3::new(c, 0.0, -s);
+            cam.focus += (ahead * fwd + right * side) * pan;
+            cam.yaw += turn * dt * 1.2;
+            if tilt > 0.0 {
+                cam.dist *= 0.97;
+            }
+            if tilt < 0.0 {
+                cam.dist *= 1.03;
+            }
+            // Out far enough to see a whole region of two settlements
+            // (Section 52).
+            cam.dist = cam.dist.clamp(12.0, 1_500.0);
+            street_view::aerial_transform(cam.focus, cam.dist, cam.yaw)
+        }
+        ViewMode::Street => {
+            let w = &v.w;
+            view.walker = street_view::walk(view.walker, fwd, side, turn, tilt, shift, dt, |p| {
+                street_view::walk_blocked(w, p)
+            });
+            // The rain, rings and mist are drawn round the walker.
+            cam.focus = view.walker.at;
+            cam.dist = street_view::NEAR_DIST;
+            street_view::walker_transform(&view.walker)
+        }
+        ViewMode::Ride(x) => {
+            view.look =
+                (view.look - turn * street_view::TURN_RAD_S * dt).rem_euclid(std::f32::consts::TAU);
+            view.look_pitch = (view.look_pitch + tilt * street_view::TILT_RAD_S * dt)
+                .clamp(-street_view::TILT_MAX, street_view::TILT_MAX);
+            match street_view::seat(&v.w, x, alpha) {
+                Some((eye, f)) => {
+                    view.last_seat = Some((eye, f));
+                    cam.focus = eye.with_y(0.0);
+                    cam.dist = street_view::NEAR_DIST;
+                    street_view::seat_transform(eye, f, view.look, view.look_pitch)
+                }
+                None => {
+                    // Gone beyond the map (or back in the towns): back up
+                    // over where it left.
+                    v.msg(match x {
+                        street_view::Vehicle::Train(_) => {
+                            "The train has gone on beyond the map; back above the line."
+                        }
+                        street_view::Vehicle::Bus(_) => {
+                            "The bus has gone on beyond the map; back above the road."
+                        }
+                    });
+                    if let Some((eye, _)) = view.last_seat {
+                        cam.focus = eye.with_y(0.0);
+                    }
+                    cam.dist = view.aerial_dist;
+                    view.mode = ViewMode::Aerial;
+                    begin(&mut view);
+                    street_view::aerial_transform(cam.focus, cam.dist, cam.yaw)
+                }
+            }
+        }
+    };
+    *t = match view.blend {
+        Some((from, k)) => {
+            let k = k + dt / street_view::BLEND_S;
+            view.blend = (k < 1.0).then_some((from, k));
+            street_view::blend(&from, &target, k)
+        }
+        None => target,
+    };
 }
 
 /// The sun by the time of day and the sky by the weather (look only).
@@ -6494,8 +6648,10 @@ fn draft_lines(p: &ec_sim::jedit::JunctionPreview, at: ec_sim_core::Tick) -> Str
     s
 }
 
+#[allow(clippy::too_many_arguments)]
 fn ui(
     mut v: ResMut<Village>,
+    view: Res<Viewer>,
     mut clock: Query<&mut Text, (With<ClockText>, Without<PanelText>, Without<HelpText>)>,
     mut panel: Query<&mut Text, (With<PanelText>, Without<ClockText>, Without<HelpText>)>,
     mut help: Query<&mut Text, (With<HelpText>, Without<ClockText>, Without<PanelText>)>,
@@ -6624,6 +6780,16 @@ fn ui(
             })
             .unwrap_or_default();
         let wx = sky::clock_line(w, v.preview_sky) + &wet_view::roads_words(w, v.preview_sky);
+        // Walking or riding (Section 61): what one is doing and the keys.
+        let tool = match view.mode {
+            ViewMode::Aerial => tool,
+            ViewMode::Street => street_view::mode_help(view.mode).to_string(),
+            ViewMode::Ride(x) => format!(
+                "{}\n{}",
+                street_view::ride_line(w, x),
+                street_view::mode_help(view.mode)
+            ),
+        };
         t.0 = format!(
             "{}{season}{wx}   speed {speed}{playtest}\n{PLACEHOLDER_BANNER}\n{tool}{pv}",
             fmt_tick(w.tick)
@@ -6703,7 +6869,7 @@ fn ui(
         t.0 = s;
     }
     if let Ok(mut t) = help.single_mut() {
-        t.0 = "BUILD A VILLAGE\nR road tool (again: street,\n  footpath, service lane)\nC curved road on/off\nV bridge on/off\nShift+R railway: click where the\n  line goes next (C curve, V bridge)\nB building tool (again: next type)\nShift+B use the content packs in\n  the packs folder (their buildings\n  join the B list)\nX turn building a quarter; , . a\n  degree (Shift: 15); / face the\n  street, ; ' its setback\nAlt+arrows nudge 10 cm (Shift: 1 m);\n  just placed: nudges and turns\n  move it; Backslash 1 m grid\nCtrl+Z undo, Ctrl+Shift+Z redo\n  (while paused: time moving on\n  ends the undo history)\nEsc/right-click stop\nBackspace bulldozer (remove a road)\nH field: click its corners near a\n  farmyard, Enter to finish\nField: G grass/arable, K buy ewes,\n  M move the flock there\nJ flood wall (again: bank): click\n  its line, Enter; [ ] lower/raise\nU flood guards on the building\nShift+U the council buys its\n  empty homes for social rent\nCtrl+U its council: Affordable\n  Rent or social rent on new lets\n  (Ctrl+Shift+U: homelessness\n  prevention service on/off)\nN newcomers welcome / closed\nShift+N shut the county road for\n  a day (again: open it)\nClick (no tool) inspect a building,\n  person, animal, handcart,\n  junction or street\nP people in a building / family\nF follow the person, animal or\n  handcart\n  (a person is watched: panning\n  away keeps them on the watch list)\nShift+F watch the person only\n  (again: stop watching)\nI the delivery for a shop or yard\nJunction: Tab arm, G sign,\n  Z crossing, T automatic,\n  L lights, K plan, M turn,\n  Y ban/allow turn: a draft;\n  Enter applies it, Shift+Enter\n  estimates it, Esc drops it;\n  Ctrl+Z undoes a junction edit\nO sky preview (look only)\nShift+O hold the weather / let go\nF6 grit the road you point at\n  (again: take it off the route)\nF7 found a new village here, with\n  its own council (Shift: looked\n  after by the first village's)\nF8 on a school: share 10 places\n  with the other village; again:\n  propose 30 more (Shift+F8 its\n  council agrees, Ctrl+F8 declines)\nF8 on a fire station: cover the\n  other village (it pays 40%);\n  again: stop\nF11 first responders for the\n  village you point at (again:\n  wind up); Shift+F11 they cover\n  the other village (it pays 40%)\nF12 on a metro station or tram\n  stop: add it to a new line;\n  Ctrl+F12 opens the line;\n  Shift+F12 stops it 30 min\n  (again: restarts it)\nF3 on a building: what a delegate\n  would do for its council (again:\n  hand it over, or take it back);\n  Shift+F3 approve the oldest\n  request, Ctrl+F3 decline it\nAnimal (out at night): Enter name\n  it, T follow in the journal,\n  Shift+T forget it\nF4 wildlife journal (PageUp/\n  PageDown choose, Enter open)\n  Shift+F4 journal notes on/off\nF1 who pays for public works:\n  Creative or Management (a preview\n  first; F1 again to switch)\n5 castle tool (again: keep, tower,\n  wall, gatehouse, hall,\n  battlements); [ ] height, Shift+\n  [ ] width; Enter builds (joined\n  to a castle: adds to it)\nCastle: 5 draft a restoration plan\n  (again: the next), Shift+5 begin\n  it (Ctrl: at once, Creative)\nShift+Z zone a street's frontage\n  (again: terraced, Georgian, semi-\n  detached, detached): click beside\n  the street, then where it ends\nPlot: Enter build its house,\n  Shift+Enter every free plot, Tab\n  build as homes are wanted, F2\n  name the street, Shift+Backspace\n  unzone\nHouse on a plot: 6 draft a rear\n  extension (again: deeper), 7 a\n  shop below (again: move them out\n  instead), 8 begin the works\n  (Ctrl+8: the delegate decides;\n  Alt+8 gives it that power),\n  9 pause/resume, Shift+9 cancel\n0 divide a plot in half, Shift+0\n  join it with one beside it\nPageUp/PageDown raise or lower a\n  building's ground floor 15 cm\nShift+F10 (a region started with\n  --region SEED): the next seed's\n  region, until you change this one\nSpace pause   1-4 speed\nWASD pan  Q/E rotate  wheel zoom\nF5 save   F9 load (a damaged save\n  is recovered)   Shift+F9 the\n  newest autosave (one a day, 03:00)\n\nHow it works: the white ball in the\neast is the road to the region. New\nhouseholds arrive there on their\nown, on foot or in their own cars,\nfor an empty home they can reach.\nFront doors need a street within\n25 m. A shop's goods-in (orange)\nneeds a cart way behind it. A\nparish church holds the funerals;\nclick it to see its churchyard.".into();
+        t.0 = "BUILD A VILLAGE\nR road tool (again: street,\n  footpath, service lane)\nC curved road on/off\nV bridge on/off\nShift+R railway: click where the\n  line goes next (C curve, V bridge)\nB building tool (again: next type)\nShift+B use the content packs in\n  the packs folder (their buildings\n  join the B list)\nX turn building a quarter; , . a\n  degree (Shift: 15); / face the\n  street, ; ' its setback\nAlt+arrows nudge 10 cm (Shift: 1 m);\n  just placed: nudges and turns\n  move it; Backslash 1 m grid\nCtrl+Z undo, Ctrl+Shift+Z redo\n  (while paused: time moving on\n  ends the undo history)\nEsc/right-click stop\nBackspace bulldozer (remove a road)\nH field: click its corners near a\n  farmyard, Enter to finish\nField: G grass/arable, K buy ewes,\n  M move the flock there\nJ flood wall (again: bank): click\n  its line, Enter; [ ] lower/raise\nU flood guards on the building\nShift+U the council buys its\n  empty homes for social rent\nCtrl+U its council: Affordable\n  Rent or social rent on new lets\n  (Ctrl+Shift+U: homelessness\n  prevention service on/off)\nN newcomers welcome / closed\nShift+N shut the county road for\n  a day (again: open it)\nClick (no tool) inspect a building,\n  person, animal, handcart,\n  junction or street\nP people in a building / family\nF follow the person, animal or\n  handcart\n  (a person is watched: panning\n  away keeps them on the watch list)\nShift+F watch the person only\n  (again: stop watching)\nI the delivery for a shop or yard\nJunction: Tab arm, G sign,\n  Z crossing, T automatic,\n  L lights, K plan, M turn,\n  Y ban/allow turn: a draft;\n  Enter applies it, Shift+Enter\n  estimates it, Esc drops it;\n  Ctrl+Z undoes a junction edit\nO sky preview (look only)\nShift+O hold the weather / let go\nF6 grit the road you point at\n  (again: take it off the route)\nF7 found a new village here, with\n  its own council (Shift: looked\n  after by the first village's)\nF8 on a school: share 10 places\n  with the other village; again:\n  propose 30 more (Shift+F8 its\n  council agrees, Ctrl+F8 declines)\nF8 on a fire station: cover the\n  other village (it pays 40%);\n  again: stop\nF11 first responders for the\n  village you point at (again:\n  wind up); Shift+F11 they cover\n  the other village (it pays 40%)\nF12 on a metro station or tram\n  stop: add it to a new line;\n  Ctrl+F12 opens the line;\n  Shift+F12 stops it 30 min\n  (again: restarts it)\nF3 on a building: what a delegate\n  would do for its council (again:\n  hand it over, or take it back);\n  Shift+F3 approve the oldest\n  request, Ctrl+F3 decline it\nAnimal (out at night): Enter name\n  it, T follow in the journal,\n  Shift+T forget it\nF4 wildlife journal (PageUp/\n  PageDown choose, Enter open)\n  Shift+F4 journal notes on/off\nF1 who pays for public works:\n  Creative or Management (a preview\n  first; F1 again to switch)\n5 castle tool (again: keep, tower,\n  wall, gatehouse, hall,\n  battlements); [ ] height, Shift+\n  [ ] width; Enter builds (joined\n  to a castle: adds to it)\nCastle: 5 draft a restoration plan\n  (again: the next), Shift+5 begin\n  it (Ctrl: at once, Creative)\nShift+Z zone a street's frontage\n  (again: terraced, Georgian, semi-\n  detached, detached): click beside\n  the street, then where it ends\nPlot: Enter build its house,\n  Shift+Enter every free plot, Tab\n  build as homes are wanted, F2\n  name the street, Shift+Backspace\n  unzone\nHouse on a plot: 6 draft a rear\n  extension (again: deeper), 7 a\n  shop below (again: move them out\n  instead), 8 begin the works\n  (Ctrl+8: the delegate decides;\n  Alt+8 gives it that power),\n  9 pause/resume, Shift+9 cancel\n0 divide a plot in half, Shift+0\n  join it with one beside it\nPageUp/PageDown raise or lower a\n  building's ground floor 15 cm\nShift+F10 (a region started with\n  --region SEED): the next seed's\n  region, until you change this one\nSpace pause   1-4 speed\nWASD pan  Q/E rotate  wheel zoom\n` street level: walk at eye height\n  (again: back up)\nShift+` ride the nearest train or\n  bus from a window seat\nF5 save   F9 load (a damaged save\n  is recovered)   Shift+F9 the\n  newest autosave (one a day, 03:00)\n\nHow it works: the white ball in the\neast is the road to the region. New\nhouseholds arrive there on their\nown, on foot or in their own cars,\nfor an empty home they can reach.\nFront doors need a street within\n25 m. A shop's goods-in (orange)\nneeds a cart way behind it. A\nparish church holds the funerals;\nclick it to see its churchyard.".into();
     }
 }
 

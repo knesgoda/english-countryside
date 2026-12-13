@@ -314,7 +314,9 @@ pub fn scenery(w: &World) -> (Vec<EdgeVisual>, Vec<BuildingVisual>, Vec<AccessVi
 /// kerb either side of the stop (across the line from the kerb to the
 /// shelter), earliest arrivals nearest, half a metre back. Display only.
 /// The railway's line and its trains between two ticks.
-fn rail_visuals(w: &World, t0: u64, t1: u64, alpha: f32) -> (Vec<P3>, Vec<TrainVisual>) {
+/// The railway line and its trains on the map, `alpha` of the way from
+/// tick `t0` to `t1` (the frame's; also the ride view's, Section 61).
+pub fn rail_visuals(w: &World, t0: u64, t1: u64, alpha: f32) -> (Vec<P3>, Vec<TrainVisual>) {
     if w.rail.sections.is_empty() {
         return (vec![], vec![]);
     }
@@ -462,6 +464,72 @@ fn bus_heading(w: &World, run: &Run, t: u64) -> (f32, f32) {
 
 /// Dynamic state at the current tick. `alpha` in [0,1) interpolates toward the
 /// next tick for display only.
+/// A vehicle in the traffic model, `alpha` of the way through this tick:
+/// its middle, which way it faces and whether it is braking.
+fn vehicle_body(w: &World, id: MoverId, alpha: f32) -> Option<(P3, (f32, f32), bool)> {
+    let (t0, t1) = (w.tick, w.tick + 1);
+    let lerp = |a: P3, b: P3| P3 {
+        x: a.x + (b.x - a.x) * alpha,
+        y: a.y + (b.y - a.y) * alpha,
+        z: a.z + (b.z - a.z) * alpha,
+    };
+    let (Some((fa, ra, on_a)), Some((fb, rb, on_b))) =
+        (w.vehicle_body_at(id, t0), w.vehicle_body_at(id, t1))
+    else {
+        return None;
+    };
+    let (front, rear) = (lerp(p3(fa), p3(fb)), lerp(p3(ra), p3(rb)));
+    let (dx, dy) = (front.x - rear.x, front.y - rear.y);
+    let l = (dx * dx + dy * dy).sqrt();
+    let heading = if l > 0.05 {
+        (dx / l, dy / l)
+    } else {
+        (1.0, 0.0)
+    };
+    let mid = P3 {
+        x: (front.x + rear.x) / 2.0,
+        y: (front.y + rear.y) / 2.0,
+        z: (front.z + rear.z) / 2.0,
+    };
+    Some((mid, heading, on_a || on_b))
+}
+
+/// The buses on the map, `alpha` of the way through this tick (the
+/// frame's; also the ride view's, Section 61).
+pub fn bus_visuals(w: &World, alpha: f32) -> Vec<BusVisual> {
+    let (t0, t1) = (w.tick, w.tick + 1);
+    let lerp = |a: P3, b: P3| P3 {
+        x: a.x + (b.x - a.x) * alpha,
+        y: a.y + (b.y - a.y) * alpha,
+        z: a.z + (b.z - a.z) * alpha,
+    };
+    let body = |id: MoverId| vehicle_body(w, id, alpha);
+    let mut buses = Vec::new();
+    for run in &w.bus.runs {
+        if let Some((pos, heading, _)) = body(MoverId::Bus(run.bus)) {
+            buses.push(BusVisual {
+                id: run.bus,
+                pos,
+                heading,
+                riders: run.riders.len(),
+                at_stop: run.phase == RunPhase::AtStop,
+            });
+            continue;
+        }
+        let (Some(a), Some(b)) = (w.bus_pos_at(run.bus, t0), w.bus_pos_at(run.bus, t1)) else {
+            continue;
+        };
+        buses.push(BusVisual {
+            id: run.bus,
+            pos: lerp(p3(a), p3(b)),
+            heading: bus_heading(w, run, t0),
+            riders: run.riders.len(),
+            at_stop: run.phase == RunPhase::AtStop,
+        });
+    }
+    buses
+}
+
 pub fn frame(w: &World, alpha: f32) -> VisualFrame {
     let (edges, buildings, accesses) = scenery(w);
     let lerp = |a: P3, b: P3| P3 {
@@ -564,27 +632,7 @@ pub fn frame(w: &World, alpha: f32) -> VisualFrame {
         })
         .collect();
     // A vehicle's box on its lane: its middle and heading.
-    let body = |id: MoverId| -> Option<(P3, (f32, f32), bool)> {
-        let (Some((fa, ra, on_a)), Some((fb, rb, on_b))) =
-            (w.vehicle_body_at(id, t0), w.vehicle_body_at(id, t1))
-        else {
-            return None;
-        };
-        let (front, rear) = (lerp(p3(fa), p3(fb)), lerp(p3(ra), p3(rb)));
-        let (dx, dy) = (front.x - rear.x, front.y - rear.y);
-        let l = (dx * dx + dy * dy).sqrt();
-        let heading = if l > 0.05 {
-            (dx / l, dy / l)
-        } else {
-            (1.0, 0.0)
-        };
-        let mid = P3 {
-            x: (front.x + rear.x) / 2.0,
-            y: (front.y + rear.y) / 2.0,
-            z: (front.z + rear.z) / 2.0,
-        };
-        Some((mid, heading, on_a || on_b))
-    };
+    let body = |id: MoverId| vehicle_body(w, id, alpha);
     let mut cars = Vec::new();
     for v in &w.transport.vehicles {
         match v.state {
@@ -661,29 +709,7 @@ pub fn frame(w: &World, alpha: f32) -> VisualFrame {
             harmless: i.harmless,
         })
         .collect();
-    let mut buses = Vec::new();
-    for run in &w.bus.runs {
-        if let Some((pos, heading, _)) = body(MoverId::Bus(run.bus)) {
-            buses.push(BusVisual {
-                id: run.bus,
-                pos,
-                heading,
-                riders: run.riders.len(),
-                at_stop: run.phase == RunPhase::AtStop,
-            });
-            continue;
-        }
-        let (Some(a), Some(b)) = (w.bus_pos_at(run.bus, t0), w.bus_pos_at(run.bus, t1)) else {
-            continue;
-        };
-        buses.push(BusVisual {
-            id: run.bus,
-            pos: lerp(p3(a), p3(b)),
-            heading: bus_heading(w, run, t0),
-            riders: run.riders.len(),
-            at_stop: run.phase == RunPhase::AtStop,
-        });
-    }
+    let buses = bus_visuals(w, alpha);
     let (rail, trains) = rail_visuals(w, t0, t1, alpha);
     let mut services = Vec::new();
     for r in &w.emergency.responders {
