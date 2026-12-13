@@ -1064,7 +1064,7 @@ impl World {
             return;
         }
         if self.weather.on {
-            self.weather.advance(self.seed, t);
+            self.weather_to(t);
         }
         if !self.water.brooks.is_empty() {
             // The water up to now has risen or fallen (whichever came first).

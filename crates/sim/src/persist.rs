@@ -273,6 +273,9 @@ pub(crate) fn chunks(w: &World) -> Vec<(&'static str, String)> {
     if crate::landmark::wanted(w) {
         out.push(("landmarks", crate::landmark::save_chunk(w)));
     }
+    if crate::surface::wanted(w) {
+        out.push(("surface", crate::surface::save_chunk(w)));
+    }
     if crate::region::wanted(w) {
         out.push(("region", crate::region::save_chunk(w)));
     }
@@ -285,7 +288,7 @@ pub(crate) fn chunks(w: &World) -> Vec<(&'static str, String)> {
 
 /// Every chunk this build reads. A save with any other came from a newer
 /// build: it is refused rather than opened without that part.
-pub const KNOWN_CHUNKS: [&str; 60] = [
+pub const KNOWN_CHUNKS: [&str; 61] = [
     "meta",
     "geography",
     "built",
@@ -344,6 +347,7 @@ pub const KNOWN_CHUNKS: [&str; 60] = [
     "redevelop",
     "castles",
     "landmarks",
+    "surface",
     "region",
     "districts",
 ];
@@ -697,6 +701,10 @@ impl World {
             Some(body) => crate::landmark::load_chunk(body)?,
             None => Default::default(),
         };
+        let surface = match bodies.get("surface") {
+            Some(body) => crate::surface::load_chunk(body)?,
+            None => Default::default(),
+        };
         let (partitions, district_checks) = match bodies.get("districts") {
             Some(body) => crate::partition::load_chunk(body)?,
             None => (Default::default(), vec![]),
@@ -778,6 +786,7 @@ impl World {
             redevelop,
             castles,
             landmarks,
+            surface,
             trace: Vec::new(),
             trace_enabled: false,
             rejected_motion: 0,

@@ -92,6 +92,7 @@ impl World {
             redevelop: Default::default(),
             castles: Default::default(),
             landmarks: Default::default(),
+            surface: Default::default(),
             trace: vec![],
             trace_enabled: false,
             rejected_motion: 0,

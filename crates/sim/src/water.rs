@@ -308,6 +308,18 @@ impl Brook {
         lo
     }
 
+    /// How fast the water in its channel runs now, mm a second: the
+    /// channel's share of the flow over the channel's wet section (the
+    /// meadow's water, once it is over its banks, runs slower).
+    pub fn channel_speed_mm_s(&self) -> i64 {
+        if self.depth_mm <= 0 || self.width_mm <= 0 {
+            return 0;
+        }
+        let q = manning_lps(self.width_mm, self.depth_mm, self.fall_mm_per_km, N_CHANNEL);
+        // litres a second over mm²: 1 l/s over 1 m² is 1 mm/s.
+        (q as i128 * 1_000_000 / (self.width_mm as i128 * self.depth_mm as i128)) as i64
+    }
+
     /// Full to the top of its banks, litres a second.
     pub fn bankfull_lps(&self) -> i64 {
         self.flow_at(self.bank_mm)
@@ -607,7 +619,7 @@ impl World {
         }
         if self.weather.on {
             // The rain up to now has fallen (whichever came first).
-            self.weather.advance(self.seed, t);
+            self.weather_to(t);
         }
         self.water_advance(t);
         self.schedule_water_step(t + STEP);
@@ -986,6 +998,19 @@ impl World {
             self.graph.edge(*e).label,
             fmt_mm(self.water_over(*e))
         ))
+    }
+
+    /// How fast each brook runs, for the view's panel: "Mill Brook runs at
+    /// 0.4 m/s".
+    pub fn water_speed_lines(&self) -> Vec<String> {
+        self.water
+            .brooks
+            .iter()
+            .map(|b| {
+                let v = b.channel_speed_mm_s();
+                format!("{} runs at {}.{} m/s", b.name, v / 1000, (v % 1000) / 100)
+            })
+            .collect()
     }
 
     /// For the village panel.

@@ -754,8 +754,10 @@ impl World {
         }
         if !on {
             // What fell since the last step fell before the weather stopped.
-            self.weather.advance(self.seed, self.tick);
+            self.weather_to(self.tick);
             self.weather.on = false;
+            // The roads are no longer worked out (nor saved).
+            self.surface = Default::default();
             if self.winter.on {
                 self.winter_update(self.tick, false);
             }
@@ -778,7 +780,7 @@ impl World {
         }
         let t = self.tick;
         // What has fallen up to now fell under the old sky.
-        self.weather.advance(self.seed, t);
+        self.weather_to(t);
         self.weather.hold = sky;
         self.weather.now = self.weather.work_out(t);
         self.weather.note_day(t);
@@ -798,7 +800,7 @@ impl World {
             return;
         }
         // (Already worked out at this tick if a command came first.)
-        self.weather.advance(self.seed, t);
+        self.weather_to(t);
         self.schedule_weather_step(t + STEP);
         self.winter_step(t);
     }
