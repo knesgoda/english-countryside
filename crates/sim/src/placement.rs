@@ -108,7 +108,12 @@ impl World {
                 v.push(format!("{} has a placement but no footprint", p.building));
                 continue;
             };
-            if p.corners.len() != 4 || f.corners().to_vec() != p.corners {
+            let same = p.corners.len() == 4 && {
+                let c = [p.corners[0], p.corners[1], p.corners[2], p.corners[3]];
+                let shaped = ec_sim_geography::graph::Footprint::from_corners(p.building, c);
+                (shaped.min, shaped.max, shaped.turn) == (f.min, f.max, f.turn)
+            };
+            if !same {
                 v.push(format!(
                     "{}'s footprint is not where it was placed",
                     p.building
@@ -155,6 +160,8 @@ pub const UNDO_STEPS: usize = 30;
 struct Edit {
     before: String,
     command: Command,
+    /// What it did, as the player was told ("built Cottage 2").
+    what: String,
 }
 
 /// A player's undo and redo of builds (SYS-03). Not part of the world: a
@@ -214,9 +221,14 @@ impl EditHistory {
             self.clear();
         }
         let r = w.submit(c.clone());
-        if r.is_ok() {
+        if let Ok(m) = &r {
             if undoable(&c) {
-                self.undo.push(Edit { before, command: c });
+                let what = m.split(';').next().unwrap_or(m).trim().to_string();
+                self.undo.push(Edit {
+                    before,
+                    command: c,
+                    what,
+                });
                 if self.undo.len() > UNDO_STEPS {
                     self.undo.remove(0);
                 }
@@ -241,10 +253,9 @@ impl EditHistory {
         let back = World::load_string(&e.before)
             .map_err(|x| format!("Could not undo: the saved step would not load ({x})"))?;
         *w = back;
-        let what = crate::world::command_label(&e.command);
         self.redo.push(e.command);
         self.expect = Some(w.state_hash());
-        Ok(format!("Undone: {what}"))
+        Ok(format!("Undone: {}", e.what))
     }
 
     /// Does the last undone build again.
@@ -288,6 +299,7 @@ impl EditHistory {
         self.undo.push(Edit {
             before,
             command: next,
+            what: m.split(';').next().unwrap_or(&m).trim().to_string(),
         });
         self.redo.clear();
         self.expect = Some(w.state_hash());
