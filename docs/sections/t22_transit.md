@@ -12,6 +12,9 @@ Status: open. Evidence: `evidence/t22_transit/transit_report.md` (22 of 22). Tes
 (18 deliberate faults, all caught). A game test checks the panels and the line keys
 (`builder.rs`, `lines_tests`). Run it: `cargo run --release -p ec_headless -- transit`.
 
+Regression: all 41 earlier reports and the scale curves give the same results; only timings differ,
+and the eras and packs reports list the two new buildings.
+
 ## Design
 
 Two new buildings and two new journaled commands:
