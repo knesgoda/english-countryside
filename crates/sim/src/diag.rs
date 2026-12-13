@@ -386,6 +386,11 @@ impl World {
                 .into_iter()
                 .map(|x| format!("redevelop: {x}")),
         );
+        v.extend(
+            self.castle_violations()
+                .into_iter()
+                .map(|x| format!("castles: {x}")),
+        );
         // Every resident in the village belongs to exactly one household,
         // which lists them and whose home is theirs. People who died or
         // moved away are listed by none, hold nothing, and are archived once.

@@ -10,6 +10,7 @@
 //!   (or management). The session record goes to out/playtest_<preset>_<time>.md
 //!   whenever a task is reached, and on F10.
 
+use crate::castle_view;
 use crate::damage_view;
 use crate::field_view;
 use crate::folk_ui;
@@ -63,6 +64,9 @@ enum Tool {
     /// `ZoneKind::ALL`. The first click is beside the street where the
     /// plots go, the second where they end.
     Zone(usize),
+    /// Laying out a castle's pieces (Section 58): the kind, by its place
+    /// in `Kind::ALL`.
+    Castle(usize),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -85,6 +89,8 @@ enum Inspect {
     Way(u32),
     /// Who pays for public works: the switch previewed (F1, Section 57).
     Switch,
+    /// A castle (Section 58).
+    Castle(u32),
 }
 
 /// What the camera follows (F).
@@ -209,6 +215,16 @@ struct Village {
     /// Who pays for public works: the switch previewed, waiting for F1
     /// again (Section 57).
     mode_preview: Option<ec_sim::modeswitch::ModePreview>,
+    /// The castle tool's pieces laid out, the first click of a two-click
+    /// piece, and the next piece's size by kind (Section 58).
+    castle_draft: Vec<ec_sim::castle::Spec>,
+    castle_first: Option<PosMm>,
+    castle_sizes: [(i64, i64); 6],
+    /// A restoration plan drafted on a castle's panel, and which of the
+    /// plans it is.
+    castle_plan: Option<(ec_sim::castle::Plan, usize)>,
+    /// What the castles drawn show (redrawn when it changes).
+    castle_sig: u64,
     /// Naming a zoned street (F2 on a plot): its zone and the name so far.
     street_naming: Option<(u32, String)>,
     /// Zoning tool: the plots the frontage would get.
@@ -291,6 +307,11 @@ impl Village {
             naming: None,
             journal_at: 0,
             mode_preview: None,
+            castle_draft: Vec::new(),
+            castle_first: None,
+            castle_sizes: castle_view::SIZES,
+            castle_plan: None,
+            castle_sig: 0,
             street_naming: None,
             zone_layout: None,
             keys_eaten: false,
@@ -560,6 +581,43 @@ pub fn run(out_dir: PathBuf, start: Start) {
     if !loaded && recording.is_none() {
         w.run_until(w.tick.max(at(1, 7, 0)));
     }
+    // The map's ruined castle (Section 58): `--castle` puts it in place.
+    // QA: EC_CASTLE=ruin does the same and opens its panel; =plan drafts
+    // the second restoration plan there; =restored does that plan at once
+    // (with --creative). Each also lays a footpath in by the gate.
+    let castle_qa = std::env::var("EC_CASTLE").ok();
+    let mut qa_castle_plan = None;
+    if !loaded && (std::env::args().any(|a| a == "--castle") || castle_qa.is_some()) {
+        match found_ruin(&mut w) {
+            Ok(m) => region_msgs.push(m),
+            Err(e) => eprintln!("--castle: {e}"),
+        }
+        if let (Some(q), Some(c)) = (castle_qa.as_deref(), w.castles.list.first().cloned()) {
+            let gate = c.pieces[c.entrance().unwrap_or(0)].spec.a;
+            if let Err(e) = w.submit(Command::BuildRoad {
+                a: PosMm::new(gate.x, gate.y - 24_000, 0),
+                b: PosMm::new(gate.x, gate.y + 16_000, 0),
+                kind: EdgeKind::Footpath,
+                bend: None,
+                raised: false,
+            }) {
+                eprintln!("EC_CASTLE path: {e}");
+            }
+            inspect = Inspect::Castle(c.id);
+            let p = castle_view::plan_for(&c, 1);
+            match q {
+                "plan" => qa_castle_plan = Some((p, 1)),
+                "restored" => {
+                    let mut p = p;
+                    p.instant = true;
+                    if let Err(e) = w.submit(Command::RestoreCastle { plan: p }) {
+                        eprintln!("EC_CASTLE=restored: {e}");
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
     if recording.is_some() && std::env::var("EC_PLAYTEST_SCRIPT").is_ok() {
         // QA: the rehearsal's high street, shop and lane, built at once.
         for c in ec_sim::t11::build_commands() {
@@ -755,6 +813,7 @@ pub fn run(out_dir: PathBuf, start: Start) {
             recording,
             inspect,
             mode_preview: qa_switch,
+            castle_plan: qa_castle_plan,
             // QA: pick a junction arm and one of its turns for a screenshot.
             arm: qa_index("EC_ARM"),
             turn: qa_index("EC_TURN"),
@@ -781,6 +840,7 @@ pub fn run(out_dir: PathBuf, start: Start) {
                 sheep_vis,
                 wild_vis,
                 damage_vis,
+                castle_vis,
                 sync,
                 draw,
                 camera,
@@ -1209,6 +1269,7 @@ fn input(
     field_keys(&keys, &mut v);
     animal_keys(&keys, &mut v);
     switch_keys(&keys, &mut v);
+    castle_keys(&keys, &mut v);
     if keys.just_pressed(KeyCode::KeyP) {
         next_person(&mut v);
     }
@@ -1644,6 +1705,7 @@ fn input(
             }
         }
         Tool::Zone(k) => zone_click(&mut v, k, c),
+        Tool::Castle(k) => castle_click(&mut v, k, c),
         Tool::Rail => {
             if v.curve && v.road_bend.is_none() {
                 v.road_bend = Some(c);
@@ -2430,10 +2492,19 @@ fn world_swapped(v: &mut Village) {
                 .get(z as usize)
                 .is_none_or(|zn| p as usize >= zn.plots.len())
         }
+        Inspect::Castle(k) => k as usize >= v.w.castles.list.len(),
         _ => false,
     };
     if gone {
         v.inspect = Inspect::Village;
+    }
+    // A plan for a castle that is not there, or that has changed since.
+    let n = v.w.castles.list.len();
+    if v.castle_plan
+        .as_ref()
+        .is_some_and(|(p, _)| p.castle as usize >= n)
+    {
+        v.castle_plan = None;
     }
 }
 
@@ -2731,6 +2802,10 @@ fn pick(v: &mut Village, c: PosMm) {
         v.turn = 0;
         return;
     }
+    if let Some((k, _)) = castle_view::piece_at(w, c) {
+        v.inspect = Inspect::Castle(k);
+        return;
+    }
     let hit = w
         .graph
         .footprints
@@ -2792,8 +2867,281 @@ fn escape_keys(esc: bool, right_click: bool, v: &mut Village) {
         } else if matches!(v.tool, Tool::Defence(_)) && !v.defence_points.is_empty() {
             v.defence_points.pop();
             v.field_gen += 1;
+        } else if v.castle_first.is_some() {
+            v.castle_first = None;
+        } else if matches!(v.tool, Tool::Castle(_)) && !v.castle_draft.is_empty() {
+            // Back one piece (and any battlements on it).
+            v.castle_draft.pop();
+            let n = v.castle_draft.len() as u32;
+            v.castle_draft.retain(|s| s.on.is_none_or(|o| o < n));
+        } else if esc && v.castle_plan.is_some() {
+            v.castle_plan = None;
         } else {
             v.tool = Tool::None;
+        }
+    }
+}
+
+/// The castle keys (Section 58): 5 takes up the castle tool (again: the
+/// next kind of piece) or, on a castle's panel, drafts a restoration plan
+/// (again: the next plan); Shift+5 begins the plan, Ctrl+Shift+5 does it at
+/// once (Creative). With the tool out: [ ] lower or raise the next piece,
+/// Shift+[ ] narrower or wider; Enter builds the pieces laid out (if they
+/// join a castle, adds them to it, all or none).
+fn castle_keys(keys: &ButtonInput<KeyCode>, v: &mut Village) {
+    let shift = keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight);
+    let ctrl = keys.pressed(KeyCode::ControlLeft) || keys.pressed(KeyCode::ControlRight);
+    let on_castle = match v.inspect {
+        Inspect::Castle(k) => Some(k),
+        _ => None,
+    };
+    if keys.just_pressed(KeyCode::Digit5) {
+        match (on_castle, shift) {
+            (Some(k), false) if !matches!(v.tool, Tool::Castle(_)) => {
+                let n = match &v.castle_plan {
+                    Some((p, n)) if p.castle == k => n + 1,
+                    _ => 0,
+                };
+                let Some(c) = v.w.castles.list.get(k as usize) else {
+                    v.inspect = Inspect::Village;
+                    return;
+                };
+                v.castle_plan = Some((castle_view::plan_for(c, n), n));
+            }
+            (Some(k), true) => {
+                let Some((mut p, _)) = v.castle_plan.clone().filter(|(p, _)| p.castle == k) else {
+                    v.msg("Press 5 first to draft a restoration plan");
+                    return;
+                };
+                p.instant = ctrl;
+                let r = build(v, Command::RestoreCastle { plan: p });
+                match r {
+                    Ok(m) => {
+                        v.castle_plan = None;
+                        v.msg(m);
+                    }
+                    Err(e) => v.msg(format!("Not begun: {e}")),
+                }
+            }
+            (_, false) => {
+                let k = match v.tool {
+                    Tool::Castle(k) => (k + 1) % ec_sim::castle::Kind::ALL.len(),
+                    _ => 0,
+                };
+                v.tool = Tool::Castle(k);
+                v.castle_first = None;
+                let m = castle_view::tool_words(k, v.castle_sizes[k], false);
+                v.msg(m);
+            }
+            _ => {}
+        }
+    }
+    let Tool::Castle(k) = v.tool else {
+        return;
+    };
+    for (key, up) in [(KeyCode::BracketLeft, false), (KeyCode::BracketRight, true)] {
+        if !keys.just_pressed(key) {
+            continue;
+        }
+        let kind = ec_sim::castle::Kind::ALL[k];
+        let [(_, _), (w0, w1), (h0, h1)] = kind.limits();
+        let step = if up { 500 } else { -500 };
+        let size = &mut v.castle_sizes[k];
+        if shift && kind != ec_sim::castle::Kind::Battlements {
+            size.0 = (size.0 + step).clamp(w0, w1);
+        } else {
+            size.1 = (size.1 + step).clamp(h0, h1);
+        }
+        let first = v.castle_first.is_some();
+        let m = castle_view::tool_words(k, v.castle_sizes[k], first);
+        v.msg(m);
+    }
+    if (keys.just_pressed(KeyCode::Enter) || keys.just_pressed(KeyCode::NumpadEnter))
+        && !v.castle_draft.is_empty()
+    {
+        let pieces = std::mem::take(&mut v.castle_draft);
+        let r = match castle_view::draft_target(&v.w, &pieces) {
+            // Added to the castle it joins, one by one; battlements on a
+            // piece of the draft follow it to its place in the castle.
+            // Tried whole on a copy first: added whole or not at all.
+            Some(c) => {
+                let base = v.w.castles.list[c as usize].pieces.len() as u32;
+                let adds: Vec<Command> = pieces
+                    .iter()
+                    .cloned()
+                    .map(|mut s| {
+                        s.on = s.on.map(|o| o + base);
+                        Command::AddCastlePiece {
+                            castle: c,
+                            piece: s,
+                        }
+                    })
+                    .collect();
+                let mut trial = v.w.clone();
+                match adds
+                    .iter()
+                    .try_for_each(|a| trial.submit(a.clone()).map(drop))
+                {
+                    Err(e) => Err(e),
+                    Ok(()) => {
+                        let mut out = Ok(String::new());
+                        for a in adds {
+                            out = build(v, a);
+                            if out.is_err() {
+                                break;
+                            }
+                        }
+                        out
+                    }
+                }
+            }
+            None => {
+                let n = v.w.castles.list.len() + 1;
+                build(
+                    v,
+                    Command::BuildCastle {
+                        design: ec_sim::castle::Design {
+                            name: format!("New Castle {n}"),
+                            pieces: pieces.clone(),
+                        },
+                    },
+                )
+            }
+        };
+        match r {
+            Ok(m) => v.msg(m),
+            Err(e) => {
+                // Kept, to be put right.
+                v.castle_draft = pieces;
+                v.msg(format!("Not built: {e}"));
+            }
+        }
+    }
+}
+
+/// A click with the castle tool: lays out the next piece.
+fn castle_click(v: &mut Village, k: usize, c: PosMm) {
+    use ec_sim::castle::{Kind, Spec};
+    let kind = Kind::ALL[k];
+    let (w, h) = v.castle_sizes[k];
+    match kind {
+        Kind::Tower => v.castle_draft.push(Spec::new(kind, c, c, w, h)),
+        Kind::Battlements => {
+            if let Some(i) = castle_view::draft_at(&v.castle_draft, c) {
+                v.castle_draft.push(Spec::battlements(i as u32, h));
+            } else if let Some((castle, i)) = castle_view::piece_at(&v.w, c) {
+                // On a castle already built: added now.
+                let r = build(
+                    v,
+                    Command::AddCastlePiece {
+                        castle,
+                        piece: Spec::battlements(i as u32, h),
+                    },
+                );
+                let m = r.unwrap_or_else(|e| format!("Not built: {e}"));
+                v.msg(m);
+                return;
+            } else {
+                v.msg("Battlements go on a wall, tower, keep or gatehouse: click one");
+                return;
+            }
+        }
+        _ => match v.castle_first.take() {
+            None => {
+                v.castle_first = Some(c);
+                let m = castle_view::tool_words(k, (w, h), true);
+                v.msg(m);
+                return;
+            }
+            Some(a) => v.castle_draft.push(Spec::new(kind, a, c, w, h)),
+        },
+    }
+    let n = v.castle_draft.len();
+    v.msg(format!(
+        "{n} piece{} laid out: Enter builds, Esc takes the last back",
+        if n == 1 { "" } else { "s" }
+    ));
+}
+
+/// Puts the map's ruined castle where it fits: north of the hamlet's road
+/// first, else the first free site on a 60 m grid out from the middle.
+fn found_ruin(w: &mut SimWorld) -> Result<String, String> {
+    let mut sites = vec![ec_sim::castle_report::RUIN_AT];
+    for r in 1..6i64 {
+        for (dx, dy) in [
+            (0, 1),
+            (1, 0),
+            (0, -1),
+            (-1, 0),
+            (1, 1),
+            (-1, 1),
+            (1, -1),
+            (-1, -1),
+        ] {
+            sites.push(PosMm::new(dx * r * 60_000, 50_000 + dy * r * 60_000, 0));
+        }
+    }
+    let mut last = String::new();
+    for at in sites {
+        // Tried on a copy, so a site that does not fit leaves no trace.
+        let mut t = w.clone();
+        match t.submit(Command::FoundRuin { at }) {
+            Ok(m) => {
+                *w = t;
+                return Ok(m);
+            }
+            Err(e) => last = e,
+        }
+    }
+    Err(last)
+}
+
+/// A castle drawn in the view (redrawn whole when what it shows changes).
+#[derive(Component)]
+struct CastleVis;
+
+/// Draws the castles as their pieces stand.
+fn castle_vis(
+    mut commands: Commands,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut mats: ResMut<Assets<StandardMaterial>>,
+    mut v: ResMut<Village>,
+    old: Query<Entity, With<CastleVis>>,
+) {
+    let sig = castle_view::signature(&v.w);
+    if sig == v.castle_sig {
+        return;
+    }
+    v.castle_sig = sig;
+    for e in &old {
+        commands.entity(e).despawn();
+    }
+    let mut cache: Vec<(Color, Handle<StandardMaterial>)> = Vec::new();
+    for c in &v.w.castles.list {
+        for b in castle_view::blocks(c) {
+            let m = match cache.iter().find(|(c, _)| *c == b.colour) {
+                Some((_, m)) => m.clone(),
+                None => {
+                    let m = mats.add(StandardMaterial {
+                        base_color: b.colour,
+                        perceptual_roughness: 0.95,
+                        ..default()
+                    });
+                    cache.push((b.colour, m.clone()));
+                    m
+                }
+            };
+            let mesh = if b.round {
+                meshes.add(Cylinder::new(b.size.x / 2.0, b.size.y))
+            } else {
+                meshes.add(Cuboid::from_size(b.size))
+            };
+            commands.spawn((
+                Mesh3d(mesh),
+                MeshMaterial3d(m),
+                Transform::from_translation(b.centre).with_rotation(Quat::from_rotation_y(b.yaw)),
+                CastleVis,
+            ));
         }
     }
 }
@@ -4206,6 +4554,12 @@ fn draw(v: Res<Village>, mut gizmos: Gizmos) {
     }
     draw_junctions(&v, &mut gizmos);
     draw_animals(&v, &mut gizmos);
+    castle_view::draw_unsafe(&mut gizmos, &v.w);
+    castle_view::draw_draft(
+        &mut gizmos,
+        &v.castle_draft,
+        v.castle_first.filter(|_| matches!(v.tool, Tool::Castle(_))),
+    );
     water_view::draw(&v.w, &mut gizmos);
     winter_view::draw(&v.w, &mut gizmos);
     region_view::draw(&v.w, &mut gizmos);
@@ -4423,6 +4777,16 @@ fn draw(v: Res<Village>, mut gizmos: Gizmos) {
                 pts.push(c);
             }
             water_view::defence_lines(&mut gizmos, &pts, kind, h, colour);
+        }
+        Tool::Castle(_) => {
+            gizmos.sphere(
+                Isometry3d::from_translation(mm3(c, 0.4)),
+                0.8,
+                Color::srgb(1.0, 1.0, 0.3),
+            );
+            if let Some(a) = v.castle_first {
+                gizmos.line(mm3(a, 0.4), mm3(c, 0.4), castle_view::DRAFT);
+            }
         }
         Tool::Field => {
             let k = &v.field_corners;
@@ -5857,6 +6221,11 @@ fn ui(
                 }
             ),
             Tool::Bulldoze => "TOOL: bulldozer (click a road you built to remove it)".to_string(),
+            Tool::Castle(k) => format!(
+                "TOOL: castle, a {} next ({} laid out; 5 next kind, Enter builds)",
+                ec_sim::castle::Kind::ALL[k].label(),
+                v.castle_draft.len()
+            ),
             Tool::Zone(k) => format!(
                 "TOOL: zone {} ({}; Shift+Z next kind)",
                 ec_sim::zoning::spec(zoning_view::kind(k)).name,
@@ -6002,6 +6371,9 @@ fn ui(
             Inspect::Journal => journal_text(w, v.journal_at),
             Inspect::Way(e) => way_text(w, e),
             Inspect::Switch => switch_text(v.mode_preview.as_ref()),
+            Inspect::Castle(k) => {
+                castle_view::castle_text(w, k, v.castle_plan.as_ref().map(|(p, n)| (p, *n)))
+            }
             Inspect::Plot(z, p) => {
                 let naming = v
                     .street_naming
@@ -6027,7 +6399,7 @@ fn ui(
         t.0 = s;
     }
     if let Ok(mut t) = help.single_mut() {
-        t.0 = "BUILD A VILLAGE\nR road tool (again: street,\n  footpath, service lane)\nC curved road on/off\nV bridge on/off\nShift+R railway: click where the\n  line goes next (C curve, V bridge)\nB building tool (again: next type)\nShift+B use the content packs in\n  the packs folder (their buildings\n  join the B list)\nX turn building a quarter; , . a\n  degree (Shift: 15); / face the\n  street, ; ' its setback\nAlt+arrows nudge 10 cm (Shift: 1 m);\n  just placed: nudges and turns\n  move it; Backslash 1 m grid\nCtrl+Z undo, Ctrl+Shift+Z redo\n  (while paused: time moving on\n  ends the undo history)\nEsc/right-click stop\nBackspace bulldozer (remove a road)\nH field: click its corners near a\n  farmyard, Enter to finish\nField: G grass/arable, K buy ewes,\n  M move the flock there\nJ flood wall (again: bank): click\n  its line, Enter; [ ] lower/raise\nU flood guards on the building\nShift+U the council buys its\n  empty homes for social rent\nCtrl+U its council: Affordable\n  Rent or social rent on new lets\n  (Ctrl+Shift+U: homelessness\n  prevention service on/off)\nN newcomers welcome / closed\nShift+N shut the county road for\n  a day (again: open it)\nClick (no tool) inspect a building,\n  person, animal, handcart,\n  junction or street\nP people in a building / family\nF follow the person, animal or\n  handcart\n  (a person is watched: panning\n  away keeps them on the watch list)\nShift+F watch the person only\n  (again: stop watching)\nI the delivery for a shop or yard\nJunction: Tab arm, G sign,\n  Z crossing, T automatic,\n  L lights, K plan, M turn,\n  Y ban/allow turn: a draft;\n  Enter applies it, Shift+Enter\n  estimates it, Esc drops it;\n  Ctrl+Z undoes a junction edit\nO sky preview (look only)\nShift+O hold the weather / let go\nF6 grit the road you point at\n  (again: take it off the route)\nF7 found a new village here, with\n  its own council (Shift: looked\n  after by the first village's)\nF8 on a school: share 10 places\n  with the other village; again:\n  propose 30 more (Shift+F8 its\n  council agrees, Ctrl+F8 declines)\nF8 on a fire station: cover the\n  other village (it pays 40%);\n  again: stop\nF11 first responders for the\n  village you point at (again:\n  wind up); Shift+F11 they cover\n  the other village (it pays 40%)\nF12 on a metro station or tram\n  stop: add it to a new line;\n  Ctrl+F12 opens the line;\n  Shift+F12 stops it 30 min\n  (again: restarts it)\nF3 on a building: what a delegate\n  would do for its council (again:\n  hand it over, or take it back);\n  Shift+F3 approve the oldest\n  request, Ctrl+F3 decline it\nAnimal (out at night): Enter name\n  it, T follow in the journal,\n  Shift+T forget it\nF4 wildlife journal (PageUp/\n  PageDown choose, Enter open)\n  Shift+F4 journal notes on/off\nF1 who pays for public works:\n  Creative or Management (a preview\n  first; F1 again to switch)\nShift+Z zone a street's frontage\n  (again: terraced, Georgian, semi-\n  detached, detached): click beside\n  the street, then where it ends\nPlot: Enter build its house,\n  Shift+Enter every free plot, Tab\n  build as homes are wanted, F2\n  name the street, Shift+Backspace\n  unzone\nHouse on a plot: 6 draft a rear\n  extension (again: deeper), 7 a\n  shop below (again: move them out\n  instead), 8 begin the works\n  (Ctrl+8: the delegate decides;\n  Alt+8 gives it that power),\n  9 pause/resume, Shift+9 cancel\n0 divide a plot in half, Shift+0\n  join it with one beside it\nPageUp/PageDown raise or lower a\n  building's ground floor 15 cm\nShift+F10 (a region started with\n  --region SEED): the next seed's\n  region, until you change this one\nSpace pause   1-4 speed\nWASD pan  Q/E rotate  wheel zoom\nF5 save   F9 load (a damaged save\n  is recovered)   Shift+F9 the\n  newest autosave (one a day, 03:00)\n\nHow it works: the white ball in the\neast is the road to the region. New\nhouseholds arrive there on their\nown, on foot or in their own cars,\nfor an empty home they can reach.\nFront doors need a street within\n25 m. A shop's goods-in (orange)\nneeds a cart way behind it. A\nparish church holds the funerals;\nclick it to see its churchyard.".into();
+        t.0 = "BUILD A VILLAGE\nR road tool (again: street,\n  footpath, service lane)\nC curved road on/off\nV bridge on/off\nShift+R railway: click where the\n  line goes next (C curve, V bridge)\nB building tool (again: next type)\nShift+B use the content packs in\n  the packs folder (their buildings\n  join the B list)\nX turn building a quarter; , . a\n  degree (Shift: 15); / face the\n  street, ; ' its setback\nAlt+arrows nudge 10 cm (Shift: 1 m);\n  just placed: nudges and turns\n  move it; Backslash 1 m grid\nCtrl+Z undo, Ctrl+Shift+Z redo\n  (while paused: time moving on\n  ends the undo history)\nEsc/right-click stop\nBackspace bulldozer (remove a road)\nH field: click its corners near a\n  farmyard, Enter to finish\nField: G grass/arable, K buy ewes,\n  M move the flock there\nJ flood wall (again: bank): click\n  its line, Enter; [ ] lower/raise\nU flood guards on the building\nShift+U the council buys its\n  empty homes for social rent\nCtrl+U its council: Affordable\n  Rent or social rent on new lets\n  (Ctrl+Shift+U: homelessness\n  prevention service on/off)\nN newcomers welcome / closed\nShift+N shut the county road for\n  a day (again: open it)\nClick (no tool) inspect a building,\n  person, animal, handcart,\n  junction or street\nP people in a building / family\nF follow the person, animal or\n  handcart\n  (a person is watched: panning\n  away keeps them on the watch list)\nShift+F watch the person only\n  (again: stop watching)\nI the delivery for a shop or yard\nJunction: Tab arm, G sign,\n  Z crossing, T automatic,\n  L lights, K plan, M turn,\n  Y ban/allow turn: a draft;\n  Enter applies it, Shift+Enter\n  estimates it, Esc drops it;\n  Ctrl+Z undoes a junction edit\nO sky preview (look only)\nShift+O hold the weather / let go\nF6 grit the road you point at\n  (again: take it off the route)\nF7 found a new village here, with\n  its own council (Shift: looked\n  after by the first village's)\nF8 on a school: share 10 places\n  with the other village; again:\n  propose 30 more (Shift+F8 its\n  council agrees, Ctrl+F8 declines)\nF8 on a fire station: cover the\n  other village (it pays 40%);\n  again: stop\nF11 first responders for the\n  village you point at (again:\n  wind up); Shift+F11 they cover\n  the other village (it pays 40%)\nF12 on a metro station or tram\n  stop: add it to a new line;\n  Ctrl+F12 opens the line;\n  Shift+F12 stops it 30 min\n  (again: restarts it)\nF3 on a building: what a delegate\n  would do for its council (again:\n  hand it over, or take it back);\n  Shift+F3 approve the oldest\n  request, Ctrl+F3 decline it\nAnimal (out at night): Enter name\n  it, T follow in the journal,\n  Shift+T forget it\nF4 wildlife journal (PageUp/\n  PageDown choose, Enter open)\n  Shift+F4 journal notes on/off\nF1 who pays for public works:\n  Creative or Management (a preview\n  first; F1 again to switch)\n5 castle tool (again: keep, tower,\n  wall, gatehouse, hall,\n  battlements); [ ] height, Shift+\n  [ ] width; Enter builds (joined\n  to a castle: adds to it)\nCastle: 5 draft a restoration plan\n  (again: the next), Shift+5 begin\n  it (Ctrl: at once, Creative)\nShift+Z zone a street's frontage\n  (again: terraced, Georgian, semi-\n  detached, detached): click beside\n  the street, then where it ends\nPlot: Enter build its house,\n  Shift+Enter every free plot, Tab\n  build as homes are wanted, F2\n  name the street, Shift+Backspace\n  unzone\nHouse on a plot: 6 draft a rear\n  extension (again: deeper), 7 a\n  shop below (again: move them out\n  instead), 8 begin the works\n  (Ctrl+8: the delegate decides;\n  Alt+8 gives it that power),\n  9 pause/resume, Shift+9 cancel\n0 divide a plot in half, Shift+0\n  join it with one beside it\nPageUp/PageDown raise or lower a\n  building's ground floor 15 cm\nShift+F10 (a region started with\n  --region SEED): the next seed's\n  region, until you change this one\nSpace pause   1-4 speed\nWASD pan  Q/E rotate  wheel zoom\nF5 save   F9 load (a damaged save\n  is recovered)   Shift+F9 the\n  newest autosave (one a day, 03:00)\n\nHow it works: the white ball in the\neast is the road to the region. New\nhouseholds arrive there on their\nown, on foot or in their own cars,\nfor an empty home they can reach.\nFront doors need a street within\n25 m. A shop's goods-in (orange)\nneeds a cart way behind it. A\nparish church holds the funerals;\nclick it to see its churchyard.".into();
     }
 }
 
@@ -8122,5 +8494,89 @@ mod saves_tests {
         let m = load_save(&mut c, &d.join("none.ecsave"));
         assert!(m.starts_with("Not loaded") && m.contains("missing"), "{m}");
         std::fs::remove_dir_all(&d).ok();
+    }
+}
+
+#[cfg(test)]
+mod castle_tests {
+    use super::*;
+    use ec_sim::castle_report::ruin_world;
+    use ec_sim::playtest::Preset;
+
+    fn keys(held: &[KeyCode], key: KeyCode) -> ButtonInput<KeyCode> {
+        let mut k = ButtonInput::<KeyCode>::default();
+        for h in held {
+            k.press(*h);
+        }
+        k.press(key);
+        k
+    }
+
+    fn m(x: i64, y: i64) -> PosMm {
+        PosMm::new(x * 1000, y * 1000, 0)
+    }
+
+    fn at_the_ruin() -> Village {
+        let mut v = Village::fresh(ruin_world(Preset::Management), PathBuf::from("/tmp"));
+        v.paused = true;
+        v
+    }
+
+    /// A tower west of the ruin, and a wall from its south-west tower to it.
+    fn lay_tower_and_wall(v: &mut Village, wall_end: PosMm) {
+        v.tool = Tool::Castle(1);
+        castle_click(v, 1, m(195, 30));
+        v.tool = Tool::Castle(2);
+        castle_click(v, 2, m(215, 30));
+        castle_click(v, 2, wall_end);
+        assert_eq!(v.castle_draft.len(), 2);
+    }
+
+    /// Review: with a castle's panel open, a world without that castle
+    /// (undone, or another loaded) left the panel pointing at it, and 5
+    /// then failed.
+    #[test]
+    fn a_castle_panel_closes_when_its_castle_is_gone() {
+        let mut v = at_the_ruin();
+        v.inspect = Inspect::Castle(0);
+        v.castle_plan = Some((castle_view::plan_for(&v.w.castles.list[0], 0), 0));
+        v.w = ec_sim::castle_report::hamlet(Preset::Management);
+        world_swapped(&mut v);
+        assert_eq!(v.inspect, Inspect::Village);
+        assert!(v.castle_plan.is_none());
+        // And 5 is the castle tool again, not a plan for nothing.
+        castle_keys(&keys(&[], KeyCode::Digit5), &mut v);
+        assert!(v.tool == Tool::Castle(0));
+    }
+
+    /// Review: pieces laid out against a castle could never be added to it:
+    /// Enter always built a new castle. A draft that joins a castle is
+    /// added to it.
+    #[test]
+    fn pieces_laid_against_a_castle_are_added_to_it() {
+        let mut v = at_the_ruin();
+        lay_tower_and_wall(&mut v, m(195, 30));
+        castle_keys(&keys(&[], KeyCode::Enter), &mut v);
+        assert_eq!(v.w.castles.list.len(), 1, "{:?}", v.messages);
+        assert_eq!(v.w.castles.list[0].pieces.len(), 16, "{:?}", v.messages);
+        assert!(v.castle_draft.is_empty());
+    }
+
+    /// Review: when one piece of a draft was refused, those before it were
+    /// already added, yet the whole draft came back to be added again. Now
+    /// nothing is added unless every piece can be.
+    #[test]
+    fn a_draft_is_added_whole_or_not_at_all() {
+        let mut v = at_the_ruin();
+        // The wall ends in open ground: refused.
+        lay_tower_and_wall(&mut v, m(205, 45));
+        castle_keys(&keys(&[], KeyCode::Enter), &mut v);
+        assert_eq!(v.w.castles.list[0].pieces.len(), 14, "{:?}", v.messages);
+        assert_eq!(v.castle_draft.len(), 2, "kept, to be put right");
+        assert!(
+            v.messages.iter().any(|m| m.contains("stands free")),
+            "{:?}",
+            v.messages
+        );
     }
 }

@@ -718,6 +718,9 @@ impl World {
         if let Some(b) = self.brook_under(fp) {
             return Some(format!("{b} runs through it"));
         }
+        if let Some(c) = self.castle_under(fp) {
+            return Some(format!("it {c}"));
+        }
         if let Some(f) = self.field_under(fp) {
             return Some(format!("{f} is there"));
         }

@@ -882,6 +882,12 @@ impl World {
                 ));
             }
         }
+        // Nor over a castle's pieces (Section 58).
+        for (what, f) in self.castle_footprints() {
+            if polys_meet(&f.corners(), &c) {
+                return Err(format!("it covers {what}"));
+            }
+        }
         for e in &self.graph.edges {
             if e.removed || matches!(e.kind, EdgeKind::Footpath | EdgeKind::Stair) {
                 continue;

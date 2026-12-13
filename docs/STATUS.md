@@ -7,7 +7,15 @@ is `docs/decisions/G2_review.md`, also sent to Kevin as a Claude Doc. Kevin's an
 December): follow the recommendations and go through G3. T-11 (fresh players) and T-32 (held
 back) keep the gate open.
 
-## Section 57: the high-street session at G3, and switching who pays through a preview (T-11): in review
+## Section 58: a keep built from pieces, and a ruined castle restored (T-03): in review
+
+The first G4 section. Castles from pieces (keep, tower, curtain wall, gatehouse, hall,
+battlements), each refused with the rule it breaks; one ruined castle a map with its history; a
+survey, a restoration plan previewed and then worked in three paid phases, keeping old stone
+under new. Design, sources, results and limits: `docs/sections/t03_castle.md`. Evidence:
+`evidence/t03_castle/` (13 of 13 checks, ruin and restored screenshots).
+
+## Section 57: the high-street session at G3, and switching who pays through a preview (T-11): merged (PR #61, e81a3c5)
 
 Design, sources, results and limits: `docs/sections/t11_g3_session.md`. Kit for fresh players:
 `docs/playtest/T-11_G3_kit.md`. G3 review pack: `docs/decisions/G3_review.md` and the Claude Doc

@@ -911,6 +911,9 @@ impl World {
                 return Err(format!("{name}: {} runs there", e.label));
             }
         }
+        if let Some(why) = self.castle_under(&fp) {
+            return Err(format!("{name}: it {why}"));
+        }
         if let Some(why) = self
             .brook_under(&fp)
             .or_else(|| self.field_under(&fp))
