@@ -19,7 +19,7 @@ clicked on. The wildlife journal (Section 47) was a list to read: an animal coul
 clicking it while it was out, so a named animal asleep in its earth could not be reached to rename
 or follow. No register tracked the 75 launch items.
 
-Status: in review (findings fixed). Evidence: `evidence/sec56_inspection/inspection_report.md` (6 of 6),
+Status: merged (PR #60, a8966d3). Evidence: `evidence/sec56_inspection/inspection_report.md` (6 of 6),
 `register_report.md` and `street_panel.png`. Tests: the register checker's 7 unit tests
 (`crates/headless/src/register.rs`) and the game's `journal_ui_tests`. Run it:
 `cargo run --release -p ec_headless -- inspection` and `-- register` (from the repository's top

@@ -7,7 +7,7 @@ is `docs/decisions/G2_review.md`, also sent to Kevin as a Claude Doc. Kevin's an
 December): follow the recommendations and go through G3. T-11 (fresh players) and T-32 (held
 back) keep the gate open.
 
-## Section 56: streets inspected, the wildlife journal at G3, the launch register (T-34, T-33): in review
+## Section 56: streets inspected, the wildlife journal at G3, the launch register (T-34, T-33): merged (PR #60, a8966d3)
 
 Design, sources, results and limits: `docs/sections/g3_inspection.md`.
 
