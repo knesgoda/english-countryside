@@ -8,7 +8,7 @@ homelessness duty. The PRD also says to "avoid forcing ownership/legal paperwork
 and that "affordability, displacement/rehousing and vacancy must remain explainable and
 recoverable", so all of it acts only in Management.
 
-Status: in review. Evidence: `evidence/gp044_housing2/housing_report.md` (49 of 49). Tests:
+Status: merged (PR #51, 57c13e7, 13 December 2026) after an independent review in place of Codex (7 findings, each reproduced by a failing test and fixed). Evidence: `evidence/gp044_housing2/housing_report.md` (49 of 49). Tests:
 `crates/sim/tests/housing.rs` (21) and the game's `housing_tests`. Run it:
 `cargo run --release -p ec_headless -- housing`.
 

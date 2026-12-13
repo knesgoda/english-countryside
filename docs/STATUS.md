@@ -1,6 +1,6 @@
 # Status
 
-## Section 48: help with housing costs, possession and homelessness (GP-044 part 2; SYS-08/09/16): in review
+## Section 48: help with housing costs, possession and homelessness (GP-044 part 2; SYS-08/09/16): merged (PR #51, 57c13e7)
 
 Design, sources, results and limits: `docs/sections/gp044_housing2.md`.
 
