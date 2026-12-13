@@ -5475,13 +5475,7 @@ fn camera(
             }
             (ViewMode::Ride(_), false) => {
                 if let Some((eye, f)) = view.last_seat {
-                    // Beside the train or bus, facing the way one looked.
-                    let out = f.cross(Vec3::Y);
-                    view.walker = street_view::Walker {
-                        at: eye.with_y(0.0) + out * 2.5,
-                        yaw: street_view::yaw_of(Quat::from_rotation_y(-view.look) * f),
-                        pitch: -0.05,
-                    };
+                    view.walker = street_view::step_off(eye, f, view.look);
                 }
                 view.mode = ViewMode::Street;
                 begin(&mut view);

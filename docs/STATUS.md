@@ -7,6 +7,16 @@ is `docs/decisions/G2_review.md`, also sent to Kevin as a Claude Doc. Kevin's an
 December): follow the recommendations and go through G3. T-11 (fresh players) and T-32 (held
 back) keep the gate open.
 
+## Section 61: walk the village at street level and ride the train (G4): open
+
+The camera can now drop from the aerial view to eye height (the ` key) and walk the village at
+1.65 m, sliding along walls and walking onto platforms, with the rain closing in round the
+walker. Shift+` rides the nearest train or county bus from a window seat: the seat follows the
+train on its timetable (on bridges at their height), the clock line says which train it is and
+the next call, ` steps off beside it, and the view comes back up when it leaves the map. The
+view only reads the world: a test shows riding changes nothing. Design, design calls and limits:
+`docs/sections/g4_street.md`. Evidence: `evidence/g4_street/` (four screenshots).
+
 ## Section 60: flowing water and rain you can see (G4): merged (PR #64, fd6add9)
 
 Rain now wets the roads: the village's paving holds up to a millimetre of water in its dips, fills

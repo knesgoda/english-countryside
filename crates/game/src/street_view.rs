@@ -245,6 +245,16 @@ pub fn seat_transform(eye: Vec3, fwd: Vec3, look: f32, pitch: f32) -> Transform 
     ))
 }
 
+/// Stepping off: on the ground beside the seat's side of the train or bus
+/// (clear of it), facing the way one was looking.
+pub fn step_off(eye: Vec3, fwd: Vec3, look: f32) -> Walker {
+    Walker {
+        at: eye.with_y(0.0) + fwd.cross(Vec3::Y) * 2.5,
+        yaw: yaw_of(Quat::from_rotation_y(-look) * fwd),
+        pitch: -0.05,
+    }
+}
+
 /// The train or bus on the map nearest `near` (on the ground).
 pub fn nearest_vehicle(w: &SimWorld, alpha: f32, near: Vec3) -> Option<Vehicle> {
     let (_, trains) = rail_visuals(w, w.tick, w.tick + 1, alpha);
@@ -569,6 +579,22 @@ mod tests {
         assert!(lines > 0);
         assert_eq!(ridden.state_hash(), alone.state_hash());
         assert_eq!(ridden.rail.runs, alone.rail.runs);
+    }
+
+    #[test]
+    fn stepping_off_lands_clear_of_the_train_facing_where_one_looked() {
+        let (w, id) = region_with_a_train();
+        let (eye, fwd) = seat(&w, Vehicle::Train(id), 0.0).expect("on board");
+        let wk = step_off(eye, fwd, SEAT_LOOK);
+        assert_eq!(wk.at.y, 0.0, "on the ground");
+        let (_, trains) = rail_visuals(&w, w.tick, w.tick + 1, 0.0);
+        let car = v3(trains.iter().find(|t| t.run == id).unwrap().cars[0].0).with_y(0.0);
+        // Out of the car's 2.8 m width, on the window side.
+        let off = (wk.at - car).dot(fwd.cross(Vec3::Y));
+        assert!(off > 1.4 && off < 4.0, "{off}");
+        let looked = seat_transform(eye, fwd, SEAT_LOOK, 0.0).forward().as_vec3();
+        let now = walker_transform(&wk).forward().as_vec3();
+        assert!((looked.with_y(0.0).normalize() - now.with_y(0.0).normalize()).length() < 0.1);
     }
 
     #[test]
