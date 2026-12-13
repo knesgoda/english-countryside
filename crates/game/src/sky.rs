@@ -39,6 +39,12 @@ fn rgb(c: (f32, f32, f32)) -> Color {
 /// either side of sunrise and sunset; and how close to sunrise or sunset
 /// it is (1 at the moment itself), for the warm light.
 pub fn daylight(w: &SimWorld) -> (f32, f32) {
+    // QA: EC_DAYLIGHT=1 lights a screenshot as by day whatever the hour
+    // (the look only).
+    static DAY: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if *DAY.get_or_init(|| std::env::var("EC_DAYLIGHT").is_ok()) {
+        return (1.0, 0.0);
+    }
     let (rise, set) = weather::sun_times(day_of(w.tick));
     let m = time_of_day(w.tick) as f32 / 60.0;
     let (rise, set) = (rise as f32 / 60.0, set as f32 / 60.0);

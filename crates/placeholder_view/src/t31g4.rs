@@ -731,8 +731,14 @@ pub fn markdown(rep: &G4Report, build: &str, wall: &str) -> String {
         }
     }
     s.push_str("\n## Saves for pictures\n\n");
-    for (name, t, _) in &rep.snaps {
-        s.push_str(&format!("- `t31g4_{name}.ecsave` at {}\n", fmt_tick(*t)));
+    s.push_str("Open one with `EC_LOAD=<save> EC_PAUSED=1 EC_CAM=x,y,dist cargo run --release -p ec_game -- --blank` (the scene's place below; Ctrl+F6 for the gentle look).\n\n");
+    for (name, t, save) in &rep.snaps {
+        let at = World::load_string(save)
+            .ok()
+            .and_then(|w| w.emergency.cases.first().map(|c| c.scene.pos))
+            .map(|p| format!(", the scene at ({:.1}, {:.1}) m", p.x as f64 / 1000.0, p.y as f64 / 1000.0))
+            .unwrap_or_default();
+        s.push_str(&format!("- `t31g4_{name}.ecsave` at {}{at}\n", fmt_tick(*t)));
     }
     s
 }

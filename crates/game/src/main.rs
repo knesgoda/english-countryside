@@ -24,6 +24,7 @@ mod region_view;
 mod review_run;
 mod saves;
 mod sheep_view;
+mod scene_view;
 mod sky;
 mod street_view;
 mod water_view;
