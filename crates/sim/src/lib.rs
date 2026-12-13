@@ -46,6 +46,8 @@ pub mod grants_report;
 pub mod health;
 pub mod housing;
 pub mod housing_report;
+pub mod inspect;
+pub mod inspection_report;
 pub mod jedit;
 pub mod jedit_report;
 pub mod life;

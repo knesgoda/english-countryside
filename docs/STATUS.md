@@ -7,7 +7,21 @@ is `docs/decisions/G2_review.md`, also sent to Kevin as a Claude Doc. Kevin's an
 December): follow the recommendations and go through G3. T-11 (fresh players) and T-32 (held
 back) keep the gate open.
 
-## Section 55: damaged saves recovered, older saves migrated (G3, T-14): in review (PR #59)
+## Section 56: streets inspected, the wildlife journal at G3, the launch register (T-34, T-33): in review
+
+Design, sources, results and limits: `docs/sections/g3_inspection.md`.
+
+1. Streets, footpaths and lanes can be clicked: the panel says why a way is closed first (works,
+   water, snow), then its name, kind, length, ends, who may use it, the speed limit, its addresses
+   and its surface.
+2. The wildlife journal works by keyboard: `PageUp`/`PageDown` choose, `Enter` opens an animal
+   (out or not) and the camera goes to where it was last seen; rename, follow and forget from its
+   panel.
+3. The launch register (`docs/register/launch_register.tsv`) tracks all 75 launch items: 2 built,
+   12 partial, 61 not started. `ec_headless register` checks it: no deferrals, no missing files.
+4. `ec_headless inspection` 6 of 6; register checker 7 tests; game `journal_ui_tests`.
+
+## Section 55: damaged saves recovered, older saves migrated (G3, T-14): merged (PR #59, 12e3484)
 
 Design, sources, results and limits: `docs/sections/t14_recovery.md`.
 
