@@ -127,6 +127,14 @@ fn a_way_may_run_along_a_turned_wall_but_not_through_it() {
     assert!(a.blocks_segment(m(-6, 0), m(6, 0)));
     // Past its corner, inside its box.
     assert!(!a.blocks_segment(m(4, 4), m(10, 4)));
+    // A path a few millimetres inside a turned wall (corners are rounded to
+    // the millimetre) still counts as running along it; well inside, not.
+    let shy = |into: i64| {
+        let k = into * 707 / 1_000;
+        a.blocks_segment(PosMm::new(5_000 - k, -k, 0), PosMm::new(-k, 5_000 - k, 0))
+    };
+    assert!(!shy(3), "3 mm in is along the wall");
+    assert!(shy(TOUCH_MM + 10), "15 mm in is through it");
     assert!(a.contains(m(0, 0)) && a.contains(m(5, 0)) && !a.contains(m(4, 4)));
     assert!(a.inside(m(0, 0)) && !a.inside(m(5, 0)));
 }
@@ -407,6 +415,38 @@ fn undo_stops_when_time_moves_or_anything_else_changes() {
     .expect("settlement");
     assert_eq!(h.undo_len(), 0);
     assert!(h.undo(&mut w).is_err());
+}
+
+#[test]
+fn undo_never_reaches_back_across_a_moment_of_time() {
+    let mut w = streets();
+    let mut h = EditHistory::new();
+    h.submit(&mut w, at(first_pose(&streets())))
+        .expect("cottage");
+    w.run_until(w.tick + 1);
+    let after_tick = w.state_hash();
+    h.submit(
+        &mut w,
+        Command::PlaceBuilding {
+            def: COTTAGE.into(),
+            front: m(200, 8),
+            rot: 0,
+        },
+    )
+    .expect("second cottage");
+    h.undo(&mut w)
+        .expect("the second cottage was built just now");
+    assert_eq!(w.state_hash(), after_tick);
+    assert!(
+        h.undo(&mut w).is_err(),
+        "the first was built before the clock moved"
+    );
+    assert_eq!(w.state_hash(), after_tick);
+    assert_eq!(
+        w.buildings.len(),
+        2,
+        "the county road's and the first cottage"
+    );
 }
 
 #[test]
