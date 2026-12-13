@@ -1199,6 +1199,9 @@ impl World {
         for e in &edges {
             g.edges[e.index()].removed = true;
         }
+        if let Some(why) = self.line_broken_by(&g) {
+            return Err(format!("{} cannot go: {why}", road.name));
+        }
         let mut rep = RemovalReport::default();
         if let Some(gw) = self.gateway_place() {
             let from = self.place(gw).node;

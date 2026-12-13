@@ -481,3 +481,34 @@ fn a_world_without_lines_saves_as_before() {
     let w = World::load_string(old).expect("an older save loads");
     assert!(w.lines.lines.is_empty());
 }
+
+#[test]
+fn a_road_the_trams_cannot_do_without_cannot_be_removed() {
+    let t = lr::transit_city();
+    let mut w = t.p.w.clone();
+    w.run_until(at(t.day, 8, 10) + 30);
+    assert!(w
+        .lines
+        .runs
+        .iter()
+        .any(|r| r.line == t.tram && !r.riders.is_empty()));
+    // Every road the Northfield trams run along with no other way round.
+    let mut refused = 0;
+    for r in 0..w.roads.len() as u32 {
+        let mut c = w.clone();
+        let before = c.lines_cache().geoms[t.tram as usize].sec_mm.clone();
+        match c.submit(Command::RemoveRoad { road: RoadId(r) }) {
+            Err(e) if e.contains("Northfield line") => refused += 1,
+            Err(_) => {}
+            Ok(_) => {
+                // Removed: the trams still have their way (perhaps a
+                // longer one), and the day goes on.
+                let g = c.lines_cache().geoms[t.tram as usize].clone();
+                assert_eq!(g.sec_mm.len(), before.len(), "road {r} broke the line");
+                c.run_until(at(t.day, 8, 40));
+                assert!(c.check_invariants().is_empty());
+            }
+        }
+    }
+    assert!(refused > 0, "some roads carry the trams with no way round");
+}

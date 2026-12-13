@@ -7,8 +7,8 @@ Until now the only public transport was the county bus and the branch-line train
 out to the towns. This section adds lines within the map: an underground metro and a street
 tram, with people changing between them on foot.
 
-Status: open. Evidence: `evidence/t22_transit/transit_report.md` (22 of 22). Tests:
-`crates/sim/tests/lines.rs` (14); each was checked to fail when the rule it covers is taken out
+Status: open (PR #49; 2 Codex findings fixed, below). Evidence: `evidence/t22_transit/transit_report.md` (22 of 22). Tests:
+`crates/sim/tests/lines.rs` (15); each was checked to fail when the rule it covers is taken out
 (18 deliberate faults, all caught). A game test checks the panels and the line keys
 (`builder.rs`, `lines_tests`). Run it: `cargo run --release -p ec_headless -- transit`.
 
@@ -122,6 +122,19 @@ s). It fills (3,917 people, 658 of them in Northfield's 312 homes) and is watche
   than six.
 - By 02:00 nobody is on a platform, aboard, or part way through a journey on either day.
 - Saved at 08:10:30 with 34 aboard and 1 on a platform, loaded, and run to midnight: the same world.
+
+## Review
+
+Codex found two things, each reproduced by a failing test first:
+
+1. Removing a road the trams ran along with no other way round left the line with no way, and
+   trams out on it then had nowhere to be (a crash when anything asked where they were). Such a
+   removal is now refused, naming the line (`a_road_the_trams_cannot_do_without_cannot_be_removed`
+   tries every road in the test city with a tram full of people out). A road the trams can go round
+   may go; they take the way round.
+2. In the game, stops chosen for a new line before loading a save were still chosen after it, and
+   opening the line then crashed. A load now clears them, and the line keys drop any stop that is
+   not a station or stop in the world loaded.
 
 ## Fixed on the way
 

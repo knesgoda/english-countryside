@@ -18,7 +18,9 @@ Design, sources, results, fixes and limits: `docs/sections/t22_transit.md`.
 4. `ec_headless transit` 22 of 22 in a test city built on the dense district: all 748 journeys of a
    clean weekday arrive exactly as planned; a 40-minute stoppage in the rush (33 riders get off a held
    train and walk); trams of six places; save and reload with riders aboard.
-   `crates/sim/tests/lines.rs` 14, all 18 deliberate faults caught.
+   `crates/sim/tests/lines.rs` 15, all 18 deliberate faults caught. Review: removing a road the trams
+   cannot do without is refused, and a load clears a half-made line in the game (Codex findings;
+   tests added).
 
 ## Section 45: water, sewers, power, gas and broadband (T-22 G2 part 1; SYS-07): merged (PR #48, 4c214f1)
 

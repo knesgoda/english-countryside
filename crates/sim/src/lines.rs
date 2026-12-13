@@ -735,24 +735,43 @@ impl World {
     /// Lay out a line: its stops' points, its sections and its timetable's
     /// shape. Err: why it cannot run.
     pub(crate) fn line_geom(&self, l: &Line) -> Result<LineGeom, String> {
+        self.line_geom_on(&self.graph, l)
+    }
+
+    /// A line that a changed network (`net`) would leave with no way
+    /// between two of its stops: refused before the change is made, so
+    /// runs and riders out on it are never left without a way.
+    pub(crate) fn line_broken_by(&self, net: &Graph) -> Option<String> {
+        self.lines.lines.iter().find_map(|l| {
+            self.line_geom_on(net, l).err().map(|e| {
+                format!(
+                    "the {} line's {}s would have no way: {e}",
+                    l.name,
+                    l.mode.vehicle()
+                )
+            })
+        })
+    }
+
+    fn line_geom_on(&self, net: &Graph, l: &Line) -> Result<LineGeom, String> {
         let mut g = LineGeom::default();
         let mut tram_nodes = Vec::new();
         for s in &l.stops {
             let n = self.place(*s).node;
             match l.mode {
-                LineMode::Metro => g.pts.push(self.graph.node(n).pos),
+                LineMode::Metro => g.pts.push(net.node(n).pos),
                 LineMode::Tram => {
-                    let t = tram_point(&self.graph, n)
+                    let t = tram_point(net, n)
                         .ok_or_else(|| format!("{} is not beside a street", self.place(*s).name))?;
                     tram_nodes.push(t);
-                    g.pts.push(self.graph.node(t).pos);
+                    g.pts.push(net.node(t).pos);
                 }
             }
         }
         for k in 0..l.stops.len().saturating_sub(1) {
             let pts = match l.mode {
                 LineMode::Metro => vec![g.pts[k], g.pts[k + 1]],
-                LineMode::Tram => tram_way(&self.graph, tram_nodes[k], tram_nodes[k + 1])
+                LineMode::Tram => tram_way(net, tram_nodes[k], tram_nodes[k + 1])
                     .ok_or_else(|| {
                         format!(
                             "no street joins {} and {}",
@@ -761,7 +780,7 @@ impl World {
                         )
                     })?
                     .iter()
-                    .map(|n| self.graph.node(*n).pos)
+                    .map(|n| net.node(*n).pos)
                     .collect(),
             };
             let mm: i64 = pts.windows(2).map(|w| w[0].dist_mm(w[1])).sum();
@@ -2236,6 +2255,9 @@ impl World {
         let g = cache.geoms.get(r.line as usize)?;
         let order = g.order(r.dir);
         let k = r.next as usize;
+        if order.len() != r.calls.len() || g.secs.is_empty() {
+            return None;
+        }
         match r.phase {
             RunPhase::Waiting => g.pts.get(order[0].0).copied(),
             RunPhase::AtStop | RunPhase::Held => {

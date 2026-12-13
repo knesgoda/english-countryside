@@ -1170,6 +1170,7 @@ fn input(
                 v.hover_road = None;
                 v.preview_key = None;
                 v.follow = None;
+                v.line_stops.clear();
                 let m = format!("Loaded {} (hash {h:016x})", path.display());
                 let v2 = &mut *v;
                 if let Some(rec) = v2.recording.as_mut() {
@@ -1374,6 +1375,14 @@ fn line_key(
     ctrl: bool,
 ) -> String {
     use ec_sim::lines::LineMode;
+    // Only stations and stops of this world (a load replaces the world).
+    pending.retain(|p| {
+        p.index() < w.places.len()
+            && matches!(
+                w.place(*p).kind,
+                PlaceKind::MetroStation | PlaceKind::TramStop
+            )
+    });
     if ctrl {
         if pending.len() < 2 {
             return "Choose at least two stations or stops with F12, then Ctrl+F12 opens the line"
@@ -4192,6 +4201,10 @@ mod lines_tests {
         assert!(text.contains("Westworks line (metro)"), "{text}");
         assert!(text.contains("Change for the Northfield line"), "{text}");
         assert!(village_text(&w).contains("Northfield line (tram)"));
+        // Stops chosen in another world (before a load) are not used.
+        let mut pending = vec![PlaceId(u32::MAX - 1), t.westworks];
+        let m = line_key(&mut w, &mut pending, None, false, true);
+        assert!(m.starts_with("Choose at least two"), "{m}");
         let mut pending = Vec::new();
         let m = line_key(&mut w, &mut pending, Some(t.market), false, false);
         assert!(m.starts_with("New line: Market station (1 stop)"), "{m}");
