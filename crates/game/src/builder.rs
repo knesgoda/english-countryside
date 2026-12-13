@@ -153,9 +153,8 @@ struct Village {
     crest_mm: u32,
     /// Line tool (F12): the stations or stops chosen so far, in order.
     line_stops: Vec<PlaceId>,
-    /// Delegation (F3): the village whose council's change was previewed,
-    /// waiting for F3 again.
-    delegate_pending: Option<ec_sim_core::ids::VillageId>,
+    /// Delegation (F3): the change previewed, waiting for F3 again.
+    delegate_pending: Option<DelegatePreview>,
     /// Naming an animal (Enter on one): its number and the name so far.
     naming: Option<(u32, String)>,
     /// Set by the name box when it used this frame's keys.
@@ -1646,17 +1645,30 @@ fn housing_key(w: &mut SimWorld, b: u32, prevention: bool) -> String {
 /// The most preview lines shown at once (the message list keeps 8).
 const DELEGATE_PREVIEW_LINES: usize = 7;
 
+/// A preview stays good for this long (six game hours); older, F3 shows a
+/// fresh one.
+const DELEGATE_PREVIEW_TICKS: u64 = ec_sim_core::time::TICKS_PER_DAY / 4;
+
+/// What the first F3 previewed: on which building, which way, and when.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct DelegatePreview {
+    building: BuildingId,
+    on: bool,
+    at: u64,
+}
+
 /// F3 (Section 49): on building `b`, the first press previews handing its
 /// village's council to a delegate under the region's defaults (or taking
 /// it back) and the second does it; with Shift or Ctrl, the oldest request
 /// waiting for the player is approved or declined. Lines top first.
 fn delegate_key(
     w: &mut SimWorld,
-    pending: &mut Option<ec_sim_core::ids::VillageId>,
+    pending: &mut Option<DelegatePreview>,
     building: Option<BuildingId>,
     shift: bool,
     ctrl: bool,
 ) -> Vec<String> {
+    let previewed = pending.take();
     if shift || ctrl {
         let Some(n) = w.waiting_request() else {
             return vec!["No delegate is waiting for your decision".into()];
@@ -1668,7 +1680,6 @@ fn delegate_key(
         return vec![r.unwrap_or_else(|e| format!("Not decided: {e}"))];
     }
     let Some(b) = building else {
-        *pending = None;
         return vec![
             "Click a building first, then F3 to hand its council to a delegate (F3 again to confirm)"
                 .into(),
@@ -1676,8 +1687,10 @@ fn delegate_key(
     };
     let village = w.village_of_building(b);
     let on = w.delegate_of(w.council_of(village)).is_none();
-    if *pending == Some(village) {
-        *pending = None;
+    let fresh = previewed.is_some_and(|p| {
+        p.building == b && p.on == on && w.tick.saturating_sub(p.at) <= DELEGATE_PREVIEW_TICKS
+    });
+    if fresh {
         let r = w.submit(Command::SetDelegate {
             village,
             on,
@@ -1687,7 +1700,11 @@ fn delegate_key(
     }
     match w.delegate_preview(village, on, None) {
         Ok(mut lines) => {
-            *pending = Some(village);
+            *pending = Some(DelegatePreview {
+                building: b,
+                on,
+                at: w.tick,
+            });
             lines.truncate(DELEGATE_PREVIEW_LINES);
             lines.push(format!(
                 "F3 again to {}",
@@ -1699,10 +1716,7 @@ fn delegate_key(
             ));
             lines
         }
-        Err(e) => {
-            *pending = None;
-            vec![format!("No delegate: {e}")]
-        }
+        Err(e) => vec![format!("No delegate: {e}")],
     }
 }
 
@@ -4870,7 +4884,7 @@ mod delegation_tests {
         assert!(m[0].contains("now run by you"), "{m:?}");
         assert!(m.last().unwrap().contains("F3 again"), "{m:?}");
         assert!(m.len() <= DELEGATE_PREVIEW_LINES + 1);
-        assert_eq!(pending, Some(netherby));
+        assert!(pending.is_some_and(|p| p.building == b && p.on));
         assert_eq!(w.delegate_of(w.council_of(netherby)), None);
         // Second press: handed over.
         let m = delegate_key(&mut w, &mut pending, Some(b), false, false);
@@ -4891,6 +4905,36 @@ mod delegation_tests {
         let m = delegate_key(&mut w, &mut pending, Some(b), false, false);
         assert!(m[0].contains("run by you again"), "{m:?}");
         assert_eq!(w.delegate_of(w.council_of(netherby)), None);
+    }
+
+    /// Review: a preview goes stale. After Shift+F3, after a few game
+    /// hours, or on another building, F3 shows a fresh preview instead of
+    /// acting on the old one.
+    #[test]
+    fn a_stale_preview_is_shown_again_not_acted_on() {
+        let mut w = school_world();
+        let netherby = VillageId(1);
+        let homes: Vec<BuildingId> = w
+            .households
+            .iter()
+            .map(|h| w.place(h.home).building)
+            .filter(|b| w.village_of_building(*b) == netherby)
+            .collect();
+        let (b, other) = (homes[0], *homes.iter().find(|x| **x != homes[0]).unwrap());
+        let mut pending = None;
+        delegate_key(&mut w, &mut pending, Some(b), false, false);
+        delegate_key(&mut w, &mut pending, None, true, false);
+        let m = delegate_key(&mut w, &mut pending, Some(b), false, false);
+        assert!(m[0].contains("now run by you"), "{m:?}");
+        let t = w.tick;
+        w.run_until(t + ec_sim_core::time::TICKS_PER_DAY / 2);
+        let m = delegate_key(&mut w, &mut pending, Some(b), false, false);
+        assert!(m[0].contains("now run by you"), "{m:?}");
+        let m = delegate_key(&mut w, &mut pending, Some(other), false, false);
+        assert!(m[0].contains("now run by you"), "{m:?}");
+        assert_eq!(w.delegate_of(w.council_of(netherby)), None);
+        let m = delegate_key(&mut w, &mut pending, Some(other), false, false);
+        assert!(m[0].contains("run by a delegate"), "{m:?}");
     }
 
     /// Ctrl+F3 declines: the council says no.

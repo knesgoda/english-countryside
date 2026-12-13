@@ -297,14 +297,6 @@ fn your_own_decision_on_prevention_holds_the_delegate_off_for_a_year() {
     };
     let all = assignment(ALL_POWERS, 1_000, 2_000);
     assert_eq!(w.verdict(c, &all, &intent), Verdict::Act);
-    // Your decision before a delegate runs the council holds nothing.
-    w.submit(Command::SetPrevention {
-        village: BROOKSIDE,
-        on: false,
-    })
-    .expect("prevention");
-    assert_eq!(w.verdict(c, &all, &intent), Verdict::Act);
-    delegate(&mut w, BROOKSIDE, Some(all)).expect("delegate");
     w.submit(Command::SetPrevention {
         village: BROOKSIDE,
         on: false,
@@ -323,20 +315,15 @@ fn your_own_decision_on_prevention_holds_the_delegate_off_for_a_year() {
     assert!(matches!(w.verdict(c, &all, &intent), Verdict::Refuse(_)));
     w.run_until(t + ec_sim::condition::YEAR as u64 + TICKS_PER_DAY);
     assert_eq!(w.verdict(c, &all, &intent), Verdict::Act);
-    // Taking the council back clears the hold.
-    w.submit(Command::SetPrevention {
-        village: BROOKSIDE,
-        on: false,
-    })
-    .expect("again");
-    assert!(!w.delegation.holds.is_empty());
-    w.submit(Command::SetDelegate {
-        village: BROOKSIDE,
-        on: false,
-        assignment: None,
-    })
-    .expect("back");
-    assert!(w.delegation.holds.is_empty());
+    // A rejected command holds nothing.
+    let mut plain = ec_sim::tenure_report::blank(true);
+    assert!(plain
+        .submit(Command::SetPrevention {
+            village: BROOKSIDE,
+            on: true
+        })
+        .is_err());
+    assert_eq!(plain.verdict(c, &all, &intent), Verdict::Act);
 }
 
 #[test]
@@ -538,7 +525,12 @@ fn the_invariants_catch_bad_records() {
 fn the_prevention_service_starts_when_a_household_faces_losing_its_home() {
     use ec_sim::housing_report::{fall_behind, pick, village, Pick, Story};
     let mut w = village();
-    delegate(&mut w, BROOKSIDE, Some(assignment(PREVENTION, 0, 0))).expect("delegate");
+    delegate(
+        &mut w,
+        BROOKSIDE,
+        Some(assignment(PREVENTION, 10_000, 10_000)),
+    )
+    .expect("delegate");
     let h = pick(&w, Pick::Family);
     let mut s = Story::new("prevention", &w, h);
     fall_behind(&mut w, h);
@@ -546,6 +538,91 @@ fn the_prevention_service_starts_when_a_household_faces_losing_its_home() {
     assert!(w.housing_policy(Account::Parish).prevention);
     assert!(logged(&w, "prevention service").is_some());
     assert_eq!(w.delegation.book.acted, 1);
-    // It costs nothing up front: no budget is needed to start it.
-    assert_eq!(w.delegate_spent(Account::Parish), 0);
+    // The officer to the end of the villager year counts against its budget.
+    let spent = w.delegate_spent(Account::Parish);
+    assert!(spent >= ec_sim::housing::OFFICER_WEEK_P, "{spent}");
+    assert_eq!(spent % ec_sim::housing::OFFICER_WEEK_P, 0);
+    assert!(spent <= 4 * ec_sim::housing::OFFICER_WEEK_P);
+}
+
+// ---------------------------------------------------------------- review
+
+/// Review: a host delegate's proposal waiting for its partner has paid
+/// nothing, so it counts against the delegate's budget only once built.
+#[test]
+fn a_proposal_counts_against_the_budget_only_once_built() {
+    let mut w = school_world();
+    delegate(
+        &mut w,
+        BROOKSIDE,
+        Some(assignment(ALL_POWERS, 1_000_000, 2_000_000)),
+    )
+    .expect("Brookside");
+    meet(&mut w);
+    let x = w.shared.expansions.first().cloned().expect("proposed");
+    assert_eq!(x.outcome, Outcome::Waiting);
+    assert_eq!(w.delegate_spent(Account::Parish), 0, "nothing paid yet");
+    let mut declined = w.clone();
+    declined
+        .submit(Command::DecideSchoolExpansion {
+            expansion: 0,
+            approve: false,
+        })
+        .expect("decline");
+    meet(&mut declined);
+    assert_eq!(declined.delegate_spent(Account::Parish), 0);
+    w.submit(Command::DecideSchoolExpansion {
+        expansion: 0,
+        approve: true,
+    })
+    .expect("agree");
+    meet(&mut w);
+    assert_eq!(w.delegate_spent(Account::Parish), x.shares[0].1);
+}
+
+/// Review: your prevention decision made before the council was handed
+/// over, or before it was taken back and handed over again, still holds.
+#[test]
+fn your_prevention_decision_holds_across_handing_over() {
+    use ec_sim::housing_report::{fall_behind, pick, village, Pick, Story};
+    let mut w = village();
+    w.submit(Command::SetPrevention {
+        village: BROOKSIDE,
+        on: false,
+    })
+    .expect("closed");
+    delegate(&mut w, BROOKSIDE, None).expect("delegate");
+    w.submit(Command::SetDelegate {
+        village: BROOKSIDE,
+        on: false,
+        assignment: None,
+    })
+    .expect("back");
+    delegate(&mut w, BROOKSIDE, None).expect("again");
+    let h = pick(&w, Pick::Family);
+    let mut s = Story::new("held", &w, h);
+    fall_behind(&mut w, h);
+    s.days(&mut w, 8, 13, |_, _, _| {});
+    assert!(
+        !w.housing_policy(Account::Parish).prevention,
+        "still closed"
+    );
+    assert!(logged(&w, "you made that decision").is_some());
+}
+
+/// Review: the prevention service costs an officer every week, so it goes
+/// through the spending limits like anything else.
+#[test]
+fn the_prevention_service_counts_its_officer_against_the_limits() {
+    use ec_sim::housing_report::{fall_behind, pick, village, Pick, Story};
+    let mut w = village();
+    delegate(&mut w, BROOKSIDE, Some(assignment(PREVENTION, 0, 0))).expect("delegate");
+    let h = pick(&w, Pick::Family);
+    let mut s = Story::new("asks", &w, h);
+    fall_behind(&mut w, h);
+    s.days(&mut w, 8, 13, |_, _, _| {});
+    assert!(!w.housing_policy(Account::Parish).prevention);
+    let r = w.delegation.requests.first().cloned().expect("asks you");
+    assert_eq!(r.act, Act::Prevention { village: BROOKSIDE });
+    assert!(r.cost_p >= ec_sim::housing::OFFICER_WEEK_P);
 }

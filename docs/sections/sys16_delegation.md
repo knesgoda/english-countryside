@@ -11,9 +11,10 @@ budgets, policies and pending decisions before commit." T-23 (G3) adds that "an 
 delegate receives a clear reason and leaves the project and ledger intact". O-05 asks to "confirm
 default delegate spending and approval limits".
 
-Status: in review. Evidence: `evidence/sys16_delegation/delegation_report.md` (14 of 14) and
-`village_panel.png`. Tests: `crates/sim/tests/delegation.rs` (18), a unit test in
-`crates/sim/src/delegation.rs`, and the game's `delegation_tests`. Run it:
+Status: in review (PR #52). Codex was out of credit, so an independent review ran instead: 8
+findings, each reproduced by a failing test (one by design, below) and fixed. Evidence: `evidence/sys16_delegation/delegation_report.md` (14 of 14) and
+`village_panel.png`. Tests: `crates/sim/tests/delegation.rs` (21), three unit tests in
+`crates/sim/src/delegation.rs`, and the game's `delegation_tests` (3). Run it:
 `cargo run --release -p ec_headless -- delegation`.
 
 ## Design
@@ -42,7 +43,9 @@ powers are the decisions a council takes in the game so far:
 - **Council homes**: buying the cheapest empty home that fits a household it has placed in
   temporary accommodation, when no council home fits (net of the Homes England grant), one a
   meeting.
-- **The prevention service**: starting it when a household in its area faces losing its home.
+- **The prevention service**: starting it when a household in its area faces losing its home. It
+  costs the officer (£144.47 a week) to the end of the villager year, which goes through the
+  limits like anything else; the fund's payments are the service's own, case by case.
 
 The delegates **meet each payday**, after the books close, and only in Management (in Creative the
 subsidy pays and there is nothing to delegate). For each thing its delegate would do, a council's
@@ -50,8 +53,9 @@ delegate checks, in this order:
 
 1. **Its area**: a school run by another council is not its to expand, whatever its powers.
 2. **Its powers.**
-3. **Your own decisions**: when you set a delegated council's prevention service yourself, its
-   delegate leaves the service to you for a villager year.
+3. **Your own decisions**: when you set a council's prevention service yourself, its delegate
+   leaves the service to you for a villager year from that day, whether you did it before or after
+   handing the council over (read from the journal of your own commands).
 4. **Its council's money**: never more than the council has.
 5. **Its limit for one decision**: over it, the delegate **asks you** (a request, shown on the
    village panel), and does nothing until you answer. Approving runs the decision on your
@@ -60,9 +64,15 @@ delegate checks, in this order:
    will not ask again for a villager year. A request no longer needed lapses at the next meeting.
 6. **Its budget for the villager year**.
 
-Otherwise it **acts**, through the same checks as your own commands. Every decision is logged with
+Otherwise it **acts**, through the same checks as your own commands. A proposal that waits for the
+partner council has paid nothing, so it counts against the delegate's budget only once built.
+Proposals are made before answers at each meeting, so a delegated partner answers at the same
+meeting whichever council's turn comes first. A request is about one thing (a school's places, an
+expansion, council homes, the prevention service): while it waits it is brought up to date as the
+waiting list or the price changes, under the same number, and a request declined is not asked
+again for a villager year even if the numbers change. Every decision is logged with
 its reason and what it paid ("Netherby Parish Council's delegate decided: … (10 of its children are
-waiting for a place)"). A refusal is said once a villager year, with the reason, and leaves the
+waiting for a place)"). A refusal is said once a villager year for each decision, with the reason, and leaves the
 ledger, the proposal and the council's money exactly as they were ("… did not agree to 30 more
 places …: school places is not one of its powers (it has council homes and the prevention
 service). Nothing was paid or changed"). Rent rules and council tax stay with you.
@@ -94,6 +104,7 @@ Delegate actions run inside the payday, not from the journal, so a replay reprod
 - Meetings are weekly at payday rather than four a year: a villager year is 28 days.
 - Three powers, the council decisions the game has. Policy (rents, council tax) stays with you.
 - Your own decision on prevention holds its delegate off for a villager year.
+- The prevention service is costed at its officer to the end of the villager year.
 - Declining a request to agree to places declines the expansion.
 
 ## Results

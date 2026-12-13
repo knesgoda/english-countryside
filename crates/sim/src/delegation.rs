@@ -70,6 +70,7 @@ use crate::shared::{place_price_p, Outcome, MAX_EXPANSION};
 use crate::works::WorksMode;
 use crate::world::{Command, World};
 use ec_sim_core::ids::*;
+use ec_sim_core::time::TICKS_PER_DAY;
 use ec_sim_core::{persist_struct, Dec, DecodeError, Enc, Persist, Tick};
 use std::collections::BTreeMap;
 
@@ -174,6 +175,19 @@ pub enum Act {
 }
 
 impl Act {
+    /// What the decision is about, whatever its numbers: requests and
+    /// refusals about the same thing are one, even as the waiting list or
+    /// the price changes.
+    pub fn subject(&self) -> u64 {
+        let (kind, id) = match self {
+            Act::Propose { school, .. } => (0u64, school.0 as u64),
+            Act::Agree { expansion } | Act::Decline { expansion } => (1, *expansion as u64),
+            Act::BuyHomes { .. } => (2, 0),
+            Act::Prevention { village } => (3, village.0 as u64),
+        };
+        (kind << 32) | id
+    }
+
     pub fn power(&self) -> u8 {
         match self {
             Act::Propose { .. } | Act::Agree { .. } | Act::Decline { .. } => SCHOOL,
@@ -347,11 +361,13 @@ pub struct Delegation {
     pub requests: Vec<Request>,
     /// Each council's delegate's spending: (villager year, spent).
     pub spent: Vec<(Account, (u64, i64))>,
-    /// The player's own decisions a delegate leaves alone: (council,
-    /// (power, until)), sorted.
-    pub holds: Vec<(Account, (u8, Tick))>,
-    /// Refusals given in the last villager year: each is said once a year.
-    pub refusals: Vec<(Tick, String)>,
+    /// Proposals a delegate made that wait for the partner council:
+    /// (expansion, (council, its share)). Its share counts against the
+    /// delegate's budget once built (nothing is paid before).
+    pub pending: Vec<(u32, (Account, i64))>,
+    /// Refusals given in the last villager year, by council and subject:
+    /// each is said once a year.
+    pub refusals: Vec<(Account, (u64, Tick))>,
     pub log: Vec<(Tick, String)>,
     pub book: Book,
 }
@@ -360,7 +376,7 @@ persist_struct!(Delegation {
     councils,
     requests,
     spent,
-    holds,
+    pending,
     refusals,
     log,
     book
@@ -454,13 +470,24 @@ impl World {
     }
 
     /// The player's own decision `c`'s delegate leaves alone, if any:
-    /// until when.
+    /// until when. Read from the journal (the player's own commands, not
+    /// the delegates'), so a decision made before the council was handed
+    /// over, or before it was taken back, holds as well.
     fn held(&self, c: Account, power: u8) -> Option<Tick> {
-        self.delegation
-            .holds
+        if power != PREVENTION {
+            return None;
+        }
+        let year = crate::condition::YEAR as u64;
+        self.journal
             .iter()
-            .find(|(a, (p, until))| *a == c && *p == power && *until > self.tick)
-            .map(|(_, (_, until))| *until)
+            .rev()
+            .take_while(|e| e.tick + year > self.tick)
+            .find(|e| {
+                e.accepted
+                    && matches!(e.command, Command::SetPrevention { village, .. }
+                        if self.council_of(village) == c)
+            })
+            .map(|e| e.tick + year)
     }
 
     // ------------------------------------------------------------ plans
@@ -720,14 +747,20 @@ impl World {
         if n == 0 {
             return;
         }
+        // The officer, from now to the end of the villager year (the fund's
+        // payments are the service's own, case by case).
+        let year = crate::condition::YEAR as u64;
+        let weeks = (year - self.tick % year).div_ceil(7 * TICKS_PER_DAY).max(1) as i64;
+        let cost_p = crate::housing::OFFICER_WEEK_P * weeks;
         out.push(Intent {
             act: Act::Prevention {
                 village: self.village_of_council(c),
             },
-            cost_p: 0,
+            cost_p,
             what: format!(
-                "start the homelessness prevention service (an officer a day a week, {} a week)",
-                self.money_of_day(crate::housing::OFFICER_WEEK_P)
+                "start the homelessness prevention service (an officer a day a week, {} a week, {} to the end of the villager year)",
+                self.money_of_day(crate::housing::OFFICER_WEEK_P),
+                self.pounds_of_day(cost_p)
             ),
             why: if n == 1 {
                 "a household in its area faces losing its home".into()
@@ -796,18 +829,41 @@ impl World {
             return;
         }
         self.delegation.book.meetings += 1;
+        self.settle_pending();
         self.lapse_requests();
         let councils: Vec<Account> = self.delegation.councils.iter().map(|x| x.0).collect();
-        for c in councils {
-            let Some(a) = self.delegate_of(c) else {
-                continue;
-            };
-            for i in self.delegate_plan(c) {
-                match self.verdict(c, &a, &i) {
-                    Verdict::Act => self.delegate_act(c, &i),
-                    Verdict::Ask(why) => self.delegate_ask(c, &i, why),
-                    Verdict::Refuse(why) => self.delegate_refuse(c, &i, &why),
+        // Proposals and everything else first, then answers to proposals,
+        // so a partner answers at the same meeting whichever council's
+        // turn comes first.
+        for answers in [false, true] {
+            for &c in &councils {
+                let Some(a) = self.delegate_of(c) else {
+                    continue;
+                };
+                for i in self.delegate_plan(c) {
+                    if matches!(i.act, Act::Agree { .. } | Act::Decline { .. }) != answers {
+                        continue;
+                    }
+                    match self.verdict(c, &a, &i) {
+                        Verdict::Act => self.delegate_act(c, &i),
+                        Verdict::Ask(why) => self.delegate_ask(c, &i, why),
+                        Verdict::Refuse(why) => self.delegate_refuse(c, &i, &why),
+                    }
                 }
+            }
+        }
+        self.settle_pending();
+    }
+
+    /// Delegates' proposals the partner has answered: built, the host's
+    /// share counts against its delegate's budget; declined, nothing does.
+    fn settle_pending(&mut self) {
+        let pending = std::mem::take(&mut self.delegation.pending);
+        for (x, (c, p)) in pending {
+            match self.shared.expansions.get(x as usize).map(|e| e.outcome) {
+                Some(Outcome::Waiting) => self.delegation.pending.push((x, (c, p))),
+                Some(Outcome::Built) => self.add_spent(c, p),
+                _ => {}
             }
         }
     }
@@ -815,12 +871,35 @@ impl World {
     fn delegate_act(&mut self, c: Account, i: &Intent) {
         match self.act(&i.act.command()) {
             Ok(m) => {
-                if i.cost_p > 0 {
+                let waits = matches!(i.act, Act::Propose { .. })
+                    && self
+                        .shared
+                        .expansions
+                        .last()
+                        .is_some_and(|x| x.outcome == Outcome::Waiting);
+                if waits {
+                    let x = self.shared.expansions.len() as u32 - 1;
+                    self.delegation.pending.push((x, (c, i.cost_p)));
+                } else if i.cost_p > 0 {
                     self.add_spent(c, i.cost_p);
                 }
                 self.delegation.book.acted += 1;
                 let line = format!("{} decided: {m} ({})", self.delegate_label(c), i.why);
                 self.delegation_log(line);
+                // A request about the same thing is no longer needed.
+                let subject = i.act.subject();
+                let tick = self.tick;
+                for n in 0..self.delegation.requests.len() {
+                    let r = &mut self.delegation.requests[n];
+                    if r.council == c && r.state == ReqState::Waiting && r.act.subject() == subject
+                    {
+                        r.state = ReqState::Lapsed;
+                        r.decided = tick;
+                        self.delegation.book.lapsed += 1;
+                        let line = format!("Request {n} lapsed: its delegate has decided it");
+                        self.delegation_log(line);
+                    }
+                }
             }
             Err(e) => self.delegate_refuse(c, i, &e),
         }
@@ -829,13 +908,28 @@ impl World {
     fn delegate_ask(&mut self, c: Account, i: &Intent, why: String) {
         let year = crate::condition::YEAR as u64;
         let now = self.tick;
-        let asked = self.delegation.requests.iter().any(|r| {
-            r.council == c
-                && r.act == i.act
-                && (r.state == ReqState::Waiting
-                    || r.state == ReqState::Declined && r.decided + year > now)
-        });
-        if asked {
+        let subject = i.act.subject();
+        let same = |r: &Request| r.council == c && r.act.subject() == subject;
+        // Waiting already: brought up to date (the waiting list or the price
+        // may have changed), under the same number.
+        if let Some(r) = self
+            .delegation
+            .requests
+            .iter_mut()
+            .find(|r| same(r) && r.state == ReqState::Waiting)
+        {
+            r.act = i.act.clone();
+            r.cost_p = i.cost_p;
+            r.what = i.what.clone();
+            r.why = format!("{}; {why}", i.why);
+            return;
+        }
+        if self
+            .delegation
+            .requests
+            .iter()
+            .any(|r| same(r) && r.state == ReqState::Declined && r.decided + year > now)
+        {
             return;
         }
         let n = self.delegation.requests.len();
@@ -867,12 +961,13 @@ impl World {
         );
         let year = crate::condition::YEAR as u64;
         let now = self.tick;
+        let subject = i.act.subject();
         let said = &mut self.delegation.refusals;
-        said.retain(|(t, _)| *t + year > now);
-        if said.iter().any(|(_, l)| *l == line) {
+        said.retain(|(_, (_, t))| *t + year > now);
+        if said.iter().any(|(a, (s, _))| *a == c && *s == subject) {
             return;
         }
-        said.push((now, line.clone()));
+        said.push((c, (subject, now)));
         self.delegation.book.refused += 1;
         self.delegation_log(line);
     }
@@ -892,7 +987,7 @@ impl World {
             && self
                 .delegate_plan(r.council)
                 .iter()
-                .any(|i| i.act == r.act && i.barred.is_none())
+                .any(|i| i.act.subject() == r.act.subject() && i.barred.is_none())
     }
 
     fn lapse_requests(&mut self) {
@@ -908,24 +1003,6 @@ impl World {
             self.delegation.book.lapsed += 1;
             let line = format!("Request {n} lapsed: {} is no longer needed", r.what);
             self.delegation_log(line);
-        }
-    }
-
-    /// The player's own command: decisions a delegate then leaves alone.
-    pub(crate) fn delegation_saw_player(&mut self, command: &Command) {
-        if self.delegation.councils.is_empty() {
-            return;
-        }
-        if let Command::SetPrevention { village, .. } = command {
-            let c = self.council_of(*village);
-            if self.delegate_of(c).is_none() {
-                return;
-            }
-            let until = self.tick + crate::condition::YEAR as u64;
-            let holds = &mut self.delegation.holds;
-            holds.retain(|(a, (p, _))| !(*a == c && *p == PREVENTION));
-            let i = holds.partition_point(|h| h.0 <= c);
-            holds.insert(i, (c, (PREVENTION, until)));
         }
     }
 
@@ -970,7 +1047,6 @@ impl World {
                 }
             }
             self.delegation.book.lapsed += lapsed;
-            self.delegation.holds.retain(|h| h.0 != c);
             return Ok(format!(
                 "{who} is run by you again{}",
                 if lapsed > 0 {
@@ -1270,6 +1346,11 @@ impl World {
         if d.spent.windows(2).any(|w| w[0].0 >= w[1].0) {
             v.push("delegate spending out of order".into());
         }
+        for (x, (_, p)) in &d.pending {
+            if *x as usize >= self.shared.expansions.len() || *p < 0 {
+                v.push(format!("a delegate's proposal {x} that does not exist"));
+            }
+        }
         v
     }
 }
@@ -1290,5 +1371,56 @@ mod tests {
         w.add_spent(c, 70);
         assert_eq!(w.delegate_spent(c), 70);
         assert_eq!(w.delegation.book.spent_p, 220);
+    }
+
+    fn propose_intent(w: &World, partner_seats: u32) -> Intent {
+        let s = crate::shared_report::brookside_school(w);
+        Intent {
+            act: Act::Propose {
+                school: s,
+                seats: 30,
+                partner: Some(VillageId(1)),
+                partner_seats,
+            },
+            cost_p: 1_000,
+            what: format!("propose 30 places ({partner_seats} for Netherby)"),
+            why: "test".into(),
+            barred: None,
+        }
+    }
+
+    /// Review: a request is the same request when the waiting numbers
+    /// change: updated while it waits, not asked again once declined.
+    #[test]
+    fn a_request_is_the_same_request_when_the_numbers_change() {
+        let mut w = crate::delegation_report::school_world();
+        w.cmd_set_delegate(VillageId(0), true, None)
+            .expect("delegate");
+        let c = Account::Parish;
+        w.delegate_ask(c, &propose_intent(&w, 6), "over".into());
+        w.delegate_ask(c, &propose_intent(&w, 7), "over".into());
+        assert_eq!(w.delegation.requests.len(), 1);
+        assert!(matches!(
+            w.delegation.requests[0].act,
+            Act::Propose {
+                partner_seats: 7,
+                ..
+            }
+        ));
+        w.cmd_decide_delegate_request(0, false).expect("decline");
+        w.delegate_ask(c, &propose_intent(&w, 8), "over".into());
+        assert_eq!(w.delegation.requests.len(), 1, "not asked again");
+    }
+
+    /// Review: a refusal is said once a villager year even when its
+    /// amounts change.
+    #[test]
+    fn a_refusal_is_said_once_even_when_its_amounts_change() {
+        let mut w = crate::delegation_report::school_world();
+        let c = Account::Parish;
+        let i = propose_intent(&w, 6);
+        w.delegate_refuse(c, &i, "it has only £10");
+        w.delegate_refuse(c, &i, "it has only £9");
+        assert_eq!(w.delegation.book.refused, 1);
     }
 }

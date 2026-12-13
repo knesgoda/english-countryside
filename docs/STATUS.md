@@ -16,7 +16,10 @@ Design, sources, results and limits: `docs/sections/sys16_delegation.md`.
    `DecideDelegateRequest`, Shift+F3 / Ctrl+F3) and the villager year's budget. A refusal gives
    its reason once and leaves the ledger as it was.
 4. `ec_headless delegation` 14 of 14 on Section 32's shared school and the Section 39 village.
-   `crates/sim/tests/delegation.rs` 18, each key branch checked against a deliberate fault.
+   `crates/sim/tests/delegation.rs` 21, each key branch checked against a deliberate fault.
+   Review (in place of Codex, out of credit): a waiting proposal counts only once built; your
+   prevention decisions hold from the journal; prevention is costed; requests and refusals are
+   about one thing whatever the numbers; proposals before answers; a stale F3 preview is redone.
 
 ## Section 48: help with housing costs, possession and homelessness (GP-044 part 2; SYS-08/09/16): merged (PR #51, 57c13e7)
 

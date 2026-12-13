@@ -2321,10 +2321,6 @@ impl World {
     pub fn submit(&mut self, command: Command) -> Result<String, String> {
         let id = CommandId(self.journal.len() as u32);
         let result = self.act(&command);
-        if result.is_ok() {
-            // Decisions a delegate then leaves to the player (Section 49).
-            self.delegation_saw_player(&command);
-        }
         let (accepted, message) = match &result {
             Ok(m) => (true, m.clone()),
             Err(m) => (false, m.clone()),

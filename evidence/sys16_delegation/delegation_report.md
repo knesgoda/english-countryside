@@ -1,6 +1,6 @@
 # Section 49: delegates who run a council within limits you set (g2-delegation v1)
 
-Build: ec_headless 0.1.0 (46751df, release, linux x86_64). Wall time: 299.59ms.
+Build: ec_headless 0.1.0 (0d2ebee, release, linux x86_64). Wall time: 303.64ms.
 
 SYS-16 "Modes and automation": a council can be handed to a delegate with powers (school places, council homes, the prevention service), a limit for one decision and a budget for a villager year. Decisions over the limit come to you as requests; decisions outside its powers, its area, its budget or its council's money are not taken, and it says why. Run it: `cargo run --release -p ec_headless -- delegation`.
 
@@ -63,7 +63,7 @@ SYS-16 "Modes and automation": a council can be handed to a delegate with powers
 ## The parish council's delegate and the prevention service
 
 - Day 12 18:00: the parish's delegate decided: the parish council runs a homelessness prevention service: an officer a day a week (£144.47 a week) and a fund for arrears (a household in its area faces losing its home)
-- Day 19 18:00: the parish's delegate did not start the homelessness prevention service (an officer a day a week, £144.47 a week): you made that decision for the parish yourself: it leaves the prevention service to you until day 41. Nothing was paid or changed
+- Day 19 18:00: the parish's delegate did not start the homelessness prevention service (an officer a day a week, £144.47 a week, £288.94 to the end of the villager year): you made that decision for the parish yourself: it leaves the prevention service to you until day 41. Nothing was paid or changed
 
 ## Village panel (a request waiting)
 
