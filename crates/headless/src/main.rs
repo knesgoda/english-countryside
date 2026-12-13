@@ -12,6 +12,8 @@
 //!   ec-headless gp [--out DIR]      SYS-11 a doctors' surgery, four weeks
 //!   ec-headless life [--years N] [--out DIR]
 
+mod register;
+
 use ec_sim::acceptance;
 use ec_sim::fixture::{build, ACCEPTANCE_SEED, FIXTURE_NAME, FIXTURE_VERSION};
 use ec_sim_core::time::{at, TICKS_PER_DAY};
@@ -103,6 +105,7 @@ fn main() -> ExitCode {
         Some("junctions") => junctions_cmd(&out),
         Some("redevelop") => redevelop_cmd(&out),
         Some("recovery") => recovery_cmd(&out),
+        Some("register") => register_cmd(&out),
         Some("saveinfo") => saveinfo_cmd(&args[2..]),
         Some("migrate") => migrate_cmd(&args[2..]),
         Some("recover") => recover_cmd(&args[2..]),
@@ -146,7 +149,7 @@ fn main() -> ExitCode {
             ladder_cmd(&out, &sizes)
         }
         _ => {
-            eprintln!("usage: ec-headless acceptance | t04 | t05 | t07 | t11 | t22 | t28 | gp | t30 | t31 | t31g2 | t31g2b | t31g2c | t31g2d | t09 | t09b | t09c | t09d | t09e | works | regional | funerals | eras | condition | defences | winter | villages | shared | fire | medical | rail | t19 | soak | grants | tenure | gateway | visitors | watch | packs | utilities | transit | wildlife | housing | delegation | placement | zoning | region | junctions | redevelop | recovery | saveinfo FILE... | migrate FILE... [--dry-run] | recover FILE | checkpack FILE... | life [--years N] | bench [--days N] | ladder [--sizes A,B] [--out DIR] | scale [--sizes A,B] [--report-only]");
+            eprintln!("usage: ec-headless acceptance | t04 | t05 | t07 | t11 | t22 | t28 | gp | t30 | t31 | t31g2 | t31g2b | t31g2c | t31g2d | t09 | t09b | t09c | t09d | t09e | works | regional | funerals | eras | condition | defences | winter | villages | shared | fire | medical | rail | t19 | soak | grants | tenure | gateway | visitors | watch | packs | utilities | transit | wildlife | housing | delegation | placement | zoning | region | junctions | redevelop | recovery | register | saveinfo FILE... | migrate FILE... [--dry-run] | recover FILE | checkpack FILE... | life [--years N] | bench [--days N] | ladder [--sizes A,B] [--out DIR] | scale [--sizes A,B] [--report-only]");
             ExitCode::from(2)
         }
     }
@@ -900,6 +903,34 @@ fn junctions_cmd(out: &Path) -> ExitCode {
         println!("{} {}", if c.pass { "PASS" } else { "FAIL" }, c.name);
     }
     if rep.all_pass() {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
+}
+
+/// `register`: check the launch register (Section 56, T-33) and write
+/// `register_report.md`. Run from the repository's top folder.
+fn register_cmd(out: &Path) -> ExitCode {
+    let file = Path::new("docs/register/launch_register.tsv");
+    let Ok(text) = fs::read_to_string(file) else {
+        eprintln!(
+            "register: run from the repository's top folder ({} not found)",
+            file.display()
+        );
+        return ExitCode::FAILURE;
+    };
+    let c = register::check(&text, &|p| Path::new(p).exists());
+    let path = out.join("register_report.md");
+    fs::write(&path, register::markdown(&c, &build_id())).expect("write register report");
+    println!("Wrote {}", path.display());
+    for st in register::STATUSES {
+        println!("{st}: {}", c.count(st));
+    }
+    for p in &c.problems {
+        println!("PROBLEM {p}");
+    }
+    if c.problems.is_empty() {
         ExitCode::SUCCESS
     } else {
         ExitCode::FAILURE
