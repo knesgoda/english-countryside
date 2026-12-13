@@ -36,6 +36,8 @@ pub struct DelegationReport {
     pub stories: Vec<(String, Vec<String>)>,
     pub preview: Vec<String>,
     pub panel: Vec<String>,
+    /// The world behind the panel (a request waiting), for a screenshot.
+    pub panel_save: String,
 }
 
 impl DelegationReport {
@@ -54,7 +56,13 @@ impl DelegationReport {
     fn story(&mut self, title: &str, w: &World, from: usize) {
         let lines = w.delegation.log[from.min(w.delegation.log.len())..]
             .iter()
-            .map(|(t, l)| format!("Day {} {}: {l}", day_of(*t), ec_sim_core::time::fmt_clock(*t)))
+            .map(|(t, l)| {
+                format!(
+                    "Day {} {}: {l}",
+                    day_of(*t),
+                    ec_sim_core::time::fmt_clock(*t)
+                )
+            })
             .collect();
         self.stories.push((title.into(), lines));
     }
@@ -224,10 +232,13 @@ pub fn run() -> DelegationReport {
     let before = snapshot(&w);
     meet(&mut w);
     let asked = w.delegation.requests.first().cloned();
-    let unchanged = w.shared.expansions == before.expansions && w.shared.extra_seats == before.extra;
+    let unchanged =
+        w.shared.expansions == before.expansions && w.shared.extra_seats == before.extra;
     let ok_ask = on.is_ok()
         && asked.as_ref().is_some_and(|r| {
-            r.state == ReqState::Waiting && r.act == Act::Agree { expansion: 0 } && r.cost_p == share
+            r.state == ReqState::Waiting
+                && r.act == Act::Agree { expansion: 0 }
+                && r.cost_p == share
         })
         && unchanged;
     let approve = w.submit(Command::DecideDelegateRequest {
@@ -315,7 +326,12 @@ pub fn run() -> DelegationReport {
         assignment: assignment(ALL_POWERS, 250_000, 1_000_000),
     })
     .expect("defaults");
-    delegate(&mut o, NETHERBY, Some(assignment(ALL_POWERS, 50_000, 1_000_000))).expect("own");
+    delegate(
+        &mut o,
+        NETHERBY,
+        Some(assignment(ALL_POWERS, 50_000, 1_000_000)),
+    )
+    .expect("own");
     meet(&mut o);
     let own_asks = o
         .delegation
@@ -382,8 +398,12 @@ pub fn run() -> DelegationReport {
     let mut w = proposed.clone();
     let mut twin = proposed.clone();
     let from = w.delegation.log.len();
-    delegate(&mut w, NETHERBY, Some(assignment(HOMES | PREVENTION, 1_000_000, 1_000_000)))
-        .expect("delegate");
+    delegate(
+        &mut w,
+        NETHERBY,
+        Some(assignment(HOMES | PREVENTION, 1_000_000, 1_000_000)),
+    )
+    .expect("delegate");
     meet(&mut w);
     meet(&mut twin);
     let refusal = w
@@ -411,8 +431,12 @@ pub fn run() -> DelegationReport {
     let mut w = base.clone();
     let mut twin = base.clone();
     let from = w.delegation.log.len();
-    delegate(&mut w, NETHERBY, Some(assignment(ALL_POWERS, 1_000_000, 1_000_000)))
-        .expect("delegate");
+    delegate(
+        &mut w,
+        NETHERBY,
+        Some(assignment(ALL_POWERS, 1_000_000, 1_000_000)),
+    )
+    .expect("delegate");
     meet(&mut w);
     meet(&mut twin);
     let barred = w
@@ -434,14 +458,19 @@ pub fn run() -> DelegationReport {
 
     // 8. Over its budget for the villager year.
     let mut w = proposed.clone();
-    delegate(&mut w, NETHERBY, Some(assignment(ALL_POWERS, 250_000, 100_000))).expect("delegate");
+    delegate(
+        &mut w,
+        NETHERBY,
+        Some(assignment(ALL_POWERS, 250_000, 100_000)),
+    )
+    .expect("delegate");
     let before = snapshot(&w);
     meet(&mut w);
     let over = w
         .delegation
         .log
         .iter()
-        .find(|(_, l)| l.contains("for this villager year is left"))
+        .find(|(_, l)| l.contains("left of its"))
         .map(|(_, l)| l.clone());
     rep.push(
         "Over its budget for the villager year: not done, and nothing paid",
@@ -458,8 +487,12 @@ pub fn run() -> DelegationReport {
         assignment: assignment(ALL_POWERS, 250_000, 1_000_000),
     })
     .expect("defaults");
-    delegate(&mut w, BROOKSIDE, Some(assignment(ALL_POWERS, 1_000_000, 2_000_000)))
-        .expect("Brookside");
+    delegate(
+        &mut w,
+        BROOKSIDE,
+        Some(assignment(ALL_POWERS, 1_000_000, 2_000_000)),
+    )
+    .expect("Brookside");
     delegate(&mut w, NETHERBY, None).expect("Netherby");
     let list0: Vec<ResidentId> = w.waiting_list(s).iter().map(|(r, _)| *r).collect();
     meet(&mut w);
@@ -492,8 +525,12 @@ pub fn run() -> DelegationReport {
 
     // 10. Creative: the delegates do not meet.
     let mut w = proposed.clone();
-    delegate(&mut w, NETHERBY, Some(assignment(ALL_POWERS, 1_000_000, 1_000_000)))
-        .expect("delegate");
+    delegate(
+        &mut w,
+        NETHERBY,
+        Some(assignment(ALL_POWERS, 1_000_000, 1_000_000)),
+    )
+    .expect("delegate");
     w.submit(Command::SetPublicWorks {
         mode: WorksMode::Creative,
         grant_p: 0,
@@ -503,7 +540,10 @@ pub fn run() -> DelegationReport {
     rep.push(
         "Creative: the delegates do not meet; the subsidy covers it",
         w.delegation.book.meetings == 0 && w.delegation.log.is_empty(),
-        format!("{} meetings, {} decisions", w.delegation.book.meetings, w.delegation.book.acted),
+        format!(
+            "{} meetings, {} decisions",
+            w.delegation.book.meetings, w.delegation.book.acted
+        ),
     );
 
     // 11. Saves with a request waiting; taking the council back.
@@ -539,6 +579,7 @@ pub fn run() -> DelegationReport {
         ),
     );
     rep.panel = w.delegation_lines();
+    rep.panel_save = w.save_string();
 
     // 12 and 13. Council homes and the prevention service.
     homes_story(&mut rep);
@@ -561,7 +602,9 @@ fn homes_story(rep: &mut DelegationReport) {
     w.submit(building("ec.terrace_pair", WEST)).expect("west");
     let from = w.delegation.log.len();
     delegate(&mut w, VillageId(0), None).expect("delegate");
-    let preview = w.delegate_preview(VillageId(0), true, None).unwrap_or_default();
+    let preview = w
+        .delegate_preview(VillageId(0), true, None)
+        .unwrap_or_default();
     // To the payday on day 33, when the delegates meet (still out of work).
     s.days(&mut w, 31, 33, |_, _, _| {});
     let req = w.delegation.requests.first().cloned();
@@ -591,7 +634,11 @@ fn homes_story(rep: &mut DelegationReport) {
             w.place(home).name
         ),
     );
-    rep.story("The parish council's delegate and a family in temporary accommodation", &w, from);
+    rep.story(
+        "The parish council's delegate and a family in temporary accommodation",
+        &w,
+        from,
+    );
 }
 
 fn prevention_story(rep: &mut DelegationReport) {
@@ -633,7 +680,11 @@ fn prevention_story(rep: &mut DelegationReport) {
             if held { "closed" } else { "open" }
         ),
     );
-    rep.story("The parish council's delegate and the prevention service", &w, from);
+    rep.story(
+        "The parish council's delegate and the prevention service",
+        &w,
+        from,
+    );
 }
 
 pub fn markdown(rep: &DelegationReport, build: &str, wall: &str) -> String {

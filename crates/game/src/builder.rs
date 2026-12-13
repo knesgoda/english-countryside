@@ -4858,7 +4858,10 @@ mod delegation_tests {
         let mut pending = None;
         // No request yet.
         let m = delegate_key(&mut w, &mut pending, None, true, false);
-        assert_eq!(m, vec!["No delegate is waiting for your decision".to_string()]);
+        assert_eq!(
+            m,
+            vec!["No delegate is waiting for your decision".to_string()]
+        );
         // Nothing clicked.
         let m = delegate_key(&mut w, &mut pending, None, false, false);
         assert!(m[0].starts_with("Click a building first"), "{m:?}");

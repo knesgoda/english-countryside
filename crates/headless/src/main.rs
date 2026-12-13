@@ -810,6 +810,9 @@ fn delegation_cmd(out: &Path) -> ExitCode {
     let path = out.join("delegation_report.md");
     fs::write(&path, &md).expect("write Section 49 report");
     println!("Wrote {}", path.display());
+    let save = out.join("delegation_panel.ecsave");
+    fs::write(&save, &rep.panel_save).expect("write Section 49 save");
+    println!("Wrote {}", save.display());
     for c in &rep.checks {
         println!("{} {}", if c.pass { "PASS" } else { "FAIL" }, c.name);
     }

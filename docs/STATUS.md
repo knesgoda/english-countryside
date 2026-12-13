@@ -1,5 +1,23 @@
 # Status
 
+## Section 49: delegates who run a council within limits you set (SYS-16): in review
+
+Design, sources, results and limits: `docs/sections/sys16_delegation.md`.
+
+1. `SetDelegate` (F3 previews, F3 again commits) hands a village's council to a delegate under its
+   own assignment or the region's defaults (`SetDelegateDefaults`; £100,000 a decision and
+   £500,000 a villager year, a design call for O-05); off again lapses its requests. Off in every
+   older world.
+2. Powers are the council decisions the game has: school places (propose for waiting children,
+   agree or decline a partner's proposal), council homes for a household in temporary
+   accommodation, and the prevention service. The delegates meet each payday in Management.
+3. Each decision is checked for the council's area, the powers, your own recent decisions, the
+   council's money, the limit for one decision (over it: a request for you,
+   `DecideDelegateRequest`, Shift+F3 / Ctrl+F3) and the villager year's budget. A refusal gives
+   its reason once and leaves the ledger as it was.
+4. `ec_headless delegation` 14 of 14 on Section 32's shared school and the Section 39 village.
+   `crates/sim/tests/delegation.rs` 18, each key branch checked against a deliberate fault.
+
 ## Section 48: help with housing costs, possession and homelessness (GP-044 part 2; SYS-08/09/16): merged (PR #51, 57c13e7)
 
 Design, sources, results and limits: `docs/sections/gp044_housing2.md`.

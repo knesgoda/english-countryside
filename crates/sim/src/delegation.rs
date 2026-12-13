@@ -261,9 +261,7 @@ impl Persist for Act {
             2 => Act::Decline {
                 expansion: d.u32()?,
             },
-            3 => Act::BuyHomes {
-                building: d.get()?,
-            },
+            3 => Act::BuyHomes { building: d.get()? },
             4 => Act::Prevention { village: d.get()? },
             n => return Err(DecodeError(format!("bad delegate act {n}"))),
         })
@@ -507,7 +505,9 @@ impl World {
             let seats = self.side_seats(x.school, Some(side));
             if waiting > 0 || pupils >= seats {
                 out.push(Intent {
-                    act: Act::Agree { expansion: n as u32 },
+                    act: Act::Agree {
+                        expansion: n as u32,
+                    },
                     cost_p: cost,
                     what: format!(
                         "agree to {} more places at {school} ({} of them its own; its share {})",
@@ -524,7 +524,9 @@ impl World {
                 });
             } else {
                 out.push(Intent {
-                    act: Act::Decline { expansion: n as u32 },
+                    act: Act::Decline {
+                        expansion: n as u32,
+                    },
                     cost_p: 0,
                     what: format!("decline {} more places at {school}", x.seats),
                     why: format!(
@@ -776,7 +778,8 @@ impl World {
             let left = (a.year_limit_p - self.delegate_spent(c)).max(0);
             if i.cost_p > left {
                 return Verdict::Refuse(format!(
-                    "only {} of its {} for this villager year is left",
+                    "{} is more than the {} left of its {} for this villager year",
+                    self.pounds_of_day(i.cost_p),
                     self.pounds_of_day(left),
                     self.pounds_of_day(a.year_limit_p)
                 ));
@@ -903,10 +906,7 @@ impl World {
             x.state = ReqState::Lapsed;
             x.decided = tick;
             self.delegation.book.lapsed += 1;
-            let line = format!(
-                "Request {n} lapsed: {} is no longer needed",
-                r.what
-            );
+            let line = format!("Request {n} lapsed: {} is no longer needed", r.what);
             self.delegation_log(line);
         }
     }
@@ -1164,7 +1164,9 @@ impl World {
                 }
                 for i in plan {
                     out.push(match self.verdict(c, &a, &i) {
-                        Verdict::Act => format!("At its next meeting it would {} ({})", i.what, i.why),
+                        Verdict::Act => {
+                            format!("At its next meeting it would {} ({})", i.what, i.why)
+                        }
                         Verdict::Ask(why) => {
                             format!("It would ask you to {} ({}; {why})", i.what, i.why)
                         }
@@ -1172,7 +1174,9 @@ impl World {
                     });
                 }
             }
-            Some(_) => out.push("Delegates act in Management; in Creative the subsidy covers it".into()),
+            Some(_) => {
+                out.push("Delegates act in Management; in Creative the subsidy covers it".into())
+            }
             None => {}
         }
         Ok(out)

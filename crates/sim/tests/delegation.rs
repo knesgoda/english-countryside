@@ -144,7 +144,9 @@ fn within_its_limits_it_acts_as_the_preview_said_and_its_own_assignment_wins() {
     o.submit(Command::SetDelegateDefaults { assignment: raised })
         .expect("defaults");
     let own = assignment(ALL_POWERS, 50_000, 1_000_000);
-    let p = o.delegate_preview(NETHERBY, true, Some(own)).expect("preview");
+    let p = o
+        .delegate_preview(NETHERBY, true, Some(own))
+        .expect("preview");
     assert!(
         p.iter().any(|l| l.contains("would ask you to agree")),
         "{p:#?}"
@@ -198,7 +200,10 @@ fn without_the_power_the_world_is_as_if_it_never_met() {
     assert_eq!(w.shared, twin.shared);
     assert_eq!(w.households, twin.households);
     let line = logged(&w, "not one of its powers").expect("a reason");
-    assert!(line.contains("school places is not one of its powers"), "{line}");
+    assert!(
+        line.contains("school places is not one of its powers"),
+        "{line}"
+    );
     assert!(line.contains("Nothing was paid or changed"), "{line}");
     assert_eq!(w.delegation.book.refused, 1);
     // Said once a villager year, not every meeting.
@@ -210,8 +215,12 @@ fn without_the_power_the_world_is_as_if_it_never_met() {
 #[test]
 fn outside_its_councils_area_it_is_barred_whatever_its_powers() {
     let mut w = school_world();
-    delegate(&mut w, NETHERBY, Some(assignment(ALL_POWERS, 1_000_000, 1_000_000)))
-        .expect("delegate");
+    delegate(
+        &mut w,
+        NETHERBY,
+        Some(assignment(ALL_POWERS, 1_000_000, 1_000_000)),
+    )
+    .expect("delegate");
     meet(&mut w);
     let line = logged(&w, "only that council can propose").expect("barred");
     assert!(line.contains("did not propose more places at"), "{line}");
@@ -223,10 +232,14 @@ fn outside_its_councils_area_it_is_barred_whatever_its_powers() {
 #[test]
 fn over_its_budget_for_the_year_it_does_not_act() {
     let mut w = proposed();
-    delegate(&mut w, NETHERBY, Some(assignment(ALL_POWERS, 250_000, 100_000)))
-        .expect("delegate");
+    delegate(
+        &mut w,
+        NETHERBY,
+        Some(assignment(ALL_POWERS, 250_000, 100_000)),
+    )
+    .expect("delegate");
     meet(&mut w);
-    assert!(logged(&w, "for this villager year is left").is_some());
+    assert!(logged(&w, "left of its").is_some());
     assert_eq!(w.shared.expansions[0].outcome, Outcome::Waiting);
     assert!(w.delegation.requests.is_empty());
     assert_eq!(w.delegate_spent(w.council_of(NETHERBY)), 0);
@@ -234,7 +247,7 @@ fn over_its_budget_for_the_year_it_does_not_act() {
 
 #[test]
 fn the_verdict_checks_in_order() {
-    let mut w = school_world();
+    let w = school_world();
     let c = Account::Parish;
     let has = w.balance(c);
     assert!(has > 1_000);
@@ -252,7 +265,11 @@ fn the_verdict_checks_in_order() {
     };
     refused(w.verdict(c, &all, &intent(0, Some("barred"))), "barred");
     refused(
-        w.verdict(c, &assignment(SCHOOL | HOMES, 1_000, 2_000), &intent(0, None)),
+        w.verdict(
+            c,
+            &assignment(SCHOOL | HOMES, 1_000, 2_000),
+            &intent(0, None),
+        ),
         "the prevention service is not one of its powers (it has school places and council homes)",
     );
     refused(w.verdict(c, &all, &intent(has + 1, None)), "has only");
@@ -263,7 +280,7 @@ fn the_verdict_checks_in_order() {
     assert_eq!(w.verdict(c, &all, &intent(100_000, None)), Verdict::Act);
     assert_eq!(w.verdict(c, &all, &intent(0, None)), Verdict::Act);
     let tight = assignment(ALL_POWERS, 1_000, 500);
-    refused(w.verdict(c, &tight, &intent(50_001, None)), "for this villager year is left");
+    refused(w.verdict(c, &tight, &intent(50_001, None)), "left of its");
     assert_eq!(w.verdict(c, &tight, &intent(50_000, None)), Verdict::Act);
 }
 
@@ -327,13 +344,19 @@ fn spending_counts_for_one_villager_year() {
     let mut w = proposed();
     let nb = w.council_of(NETHERBY);
     let share = w.shared.expansions[0].shares[1].1;
-    delegate(&mut w, NETHERBY, Some(assignment(ALL_POWERS, 250_000, 1_000_000)))
-        .expect("delegate");
+    delegate(
+        &mut w,
+        NETHERBY,
+        Some(assignment(ALL_POWERS, 250_000, 1_000_000)),
+    )
+    .expect("delegate");
     meet(&mut w);
     assert_eq!(w.delegate_spent(nb), share);
     let lines = w.delegation_lines();
     assert!(
-        lines.iter().any(|l| l.contains("Netherby") && l.contains("spent this villager year")),
+        lines
+            .iter()
+            .any(|l| l.contains("Netherby") && l.contains("spent this villager year")),
         "{lines:#?}"
     );
     let year = ec_sim::condition::YEAR as u64;
@@ -352,8 +375,12 @@ fn both_councils_delegated_place_the_waiting_children() {
         assignment: assignment(ALL_POWERS, 250_000, 1_000_000),
     })
     .expect("defaults");
-    delegate(&mut w, BROOKSIDE, Some(assignment(ALL_POWERS, 1_000_000, 2_000_000)))
-        .expect("Brookside");
+    delegate(
+        &mut w,
+        BROOKSIDE,
+        Some(assignment(ALL_POWERS, 1_000_000, 2_000_000)),
+    )
+    .expect("Brookside");
     delegate(&mut w, NETHERBY, None).expect("Netherby");
     let waiting: Vec<ResidentId> = w.waiting_list(s).iter().map(|(r, _)| *r).collect();
     assert!(!waiting.is_empty() && waiting.len() <= 30);
@@ -370,14 +397,22 @@ fn both_councils_delegated_place_the_waiting_children() {
     let n = w.shared.expansions.len();
     meet(&mut w);
     assert_eq!(w.shared.expansions.len(), n);
-    assert!(w.check_invariants().is_empty(), "{:?}", w.check_invariants());
+    assert!(
+        w.check_invariants().is_empty(),
+        "{:?}",
+        w.check_invariants()
+    );
 }
 
 #[test]
 fn in_creative_the_delegates_do_not_meet() {
     let mut w = proposed();
-    delegate(&mut w, NETHERBY, Some(assignment(ALL_POWERS, 1_000_000, 1_000_000)))
-        .expect("delegate");
+    delegate(
+        &mut w,
+        NETHERBY,
+        Some(assignment(ALL_POWERS, 1_000_000, 1_000_000)),
+    )
+    .expect("delegate");
     w.submit(Command::SetPublicWorks {
         mode: WorksMode::Creative,
         grant_p: 0,
