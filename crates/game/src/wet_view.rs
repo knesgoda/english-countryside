@@ -20,6 +20,18 @@ use ec_sim::World as SimWorld;
 /// The road surfaces sit just above the ground's top (-0.05 m), under the
 /// brooks' water (-0.02 m) so a ford shows its water over the road.
 pub const ROAD_Y: f32 = -0.04;
+/// Gravel paths sit a little lower, so where a path meets a street the
+/// street lies over it (Section 62: at the same height they flickered
+/// through each other).
+pub const PATH_Y: f32 = -0.045;
+
+/// How high a surface is drawn.
+pub fn paving_y(p: Paving) -> f32 {
+    match p {
+        Paving::Tarmac => ROAD_Y,
+        Paving::Gravel => PATH_Y,
+    }
+}
 /// Puddles lie on the road.
 pub const PUDDLE_Y: f32 = -0.03;
 /// One repeat of the moving-water pattern covers this many metres of brook.
@@ -94,7 +106,8 @@ pub fn road_mesh(edges: &[EdgeVisual], paving: Paving) -> Mesh {
         if p != paving {
             continue;
         }
-        let (a, b) = (v3(e.a, ROAD_Y), v3(e.b, ROAD_Y));
+        let y = paving_y(p);
+        let (a, b) = (v3(e.a, y), v3(e.b, y));
         let side = (b - a).cross(Vec3::Y).normalize_or_zero() * half;
         let n = pos.len() as u32;
         pos.extend([a + side, a - side, b - side, b + side].map(|p| p.to_array()));
@@ -590,6 +603,65 @@ mod tests {
             look,
             label: String::new(),
         }
+    }
+
+    #[test]
+    fn the_flat_layers_keep_their_order_5_mm_apart() {
+        // Review finding: paths only 5 mm over the ground might flicker
+        // from 320 m up. The depth buffer (32-bit float, reverse Z, near
+        // 0.1 m) tells apart well under a millimetre at that distance,
+        // so 5 mm is enough; this keeps the order and the gaps.
+        let layers = [
+            ("ground's top", -0.05),
+            ("gravel path", PATH_Y),
+            ("tarmac", ROAD_Y),
+            ("crop", crate::field_view::FIELD_Y),
+            ("puddle", PUDDLE_Y),
+            ("brook", crate::water_view::CHANNEL_Y),
+        ];
+        for w in layers.windows(2) {
+            assert!(
+                w[1].1 - w[0].1 >= 0.0049,
+                "{} {} not 5 mm over {} {}",
+                w[1].0,
+                w[1].1,
+                w[0].0,
+                w[0].1
+            );
+        }
+        // At 320 m one step of the depth buffer is about 0.03 mm.
+        let (near, d) = (0.1_f64, 320.0_f64);
+        let ndc = (near / d) as f32;
+        let ulp = (f32::from_bits(ndc.to_bits() + 1) - ndc) as f64;
+        assert!(d * d / near * ulp < 0.0001);
+    }
+
+    #[test]
+    fn a_path_meeting_a_street_lies_under_it_not_in_it() {
+        // Section 62 review shots: a doorstep path drawn at the street's
+        // height flickered through it in shards where they overlapped.
+        let edges = vec![
+            edge(1, (0.0, 0.0), (40.0, 0.0), EdgeLook::Street),
+            edge(2, (20.0, 0.0), (20.0, 12.0), EdgeLook::Footpath),
+        ];
+        let ys = |m: &Mesh| -> Vec<f32> {
+            match m.attribute(Mesh::ATTRIBUTE_POSITION) {
+                Some(bevy::mesh::VertexAttributeValues::Float32x3(v)) => {
+                    v.iter().map(|p| p[1]).collect()
+                }
+                _ => panic!("positions"),
+            }
+        };
+        let tar = ys(&road_mesh(&edges, Paving::Tarmac));
+        let grav = ys(&road_mesh(&edges, Paving::Gravel));
+        let top_gravel = grav.iter().cloned().fold(f32::MIN, f32::max);
+        let low_tarmac = tar.iter().cloned().fold(f32::MAX, f32::min);
+        assert!(
+            top_gravel + 0.003 <= low_tarmac,
+            "gravel {top_gravel} under tarmac {low_tarmac}"
+        );
+        // Still above the ground's top (-0.05 m).
+        assert!(grav.iter().all(|y| *y > -0.05 + 0.003));
     }
 
     #[test]

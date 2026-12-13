@@ -83,6 +83,8 @@ pub mod regional_report;
 pub mod regiongen;
 pub mod regiongen_report;
 pub mod responders;
+pub mod review;
+pub mod review_report;
 pub mod savefile;
 pub mod scale;
 pub mod settlement;

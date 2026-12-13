@@ -21,6 +21,7 @@ mod field_view;
 mod folk_ui;
 mod placing;
 mod region_view;
+mod review_run;
 mod saves;
 mod sheep_view;
 mod sky;
@@ -170,6 +171,11 @@ fn main() {
     }
     if args.iter().any(|a| a == "--families") {
         builder::run(out_dir, builder::Start::Families);
+        return;
+    }
+    if args.iter().any(|a| a == "--review") {
+        // T-12 (Section 62): every review shot in turn, saved to out/review.
+        builder::run(out_dir, builder::Start::Review);
         return;
     }
     if let Some(i) = args.iter().position(|a| a == "--region") {

@@ -7,7 +7,17 @@ is `docs/decisions/G2_review.md`, also sent to Kevin as a Claude Doc. Kevin's an
 December): follow the recommendations and go through G3. T-11 (fresh players) and T-32 (held
 back) keep the gate open.
 
-## Section 61: walk the village at street level and ride the train (G4): open
+## Section 62: the T-12 visual review kit (G4): open
+
+One command builds the review scene and checks it (`ec_headless review`, 11 of 11): the seed-52
+region with a lane of two cottages added, twelve shots of the cottages, the curved row, the
+bridge, the brook, the station and the train ride, in overcast daylight and wet dusk. Another
+(`ec_game --review`) takes all 24 pictures and writes a manifest with what each drew and a blank
+verdict. T-12 cannot pass until production assets exist: every asset is still a placeholder,
+and the kit records their defects. Kit: `docs/playtest/T-12_G4_kit.md`; design:
+`docs/sections/g4_review.md`; evidence: `evidence/g4_review/`.
+
+## Section 61: walk the village at street level and ride the train (G4): merged (PR #65, ed61f85)
 
 The camera can now drop from the aerial view to eye height (the ` key) and walk the village at
 1.65 m, sliding along walls and walking onto platforms, with the rain closing in round the
