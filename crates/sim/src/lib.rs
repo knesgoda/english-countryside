@@ -67,6 +67,7 @@ pub mod rail;
 pub mod rail_report;
 pub mod region;
 pub mod regiongen;
+pub mod regiongen_report;
 pub mod regional;
 pub mod regional_report;
 pub mod responders;
