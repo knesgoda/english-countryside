@@ -7,7 +7,7 @@ is `docs/decisions/G2_review.md`, also sent to Kevin as a Claude Doc. Kevin's an
 December): follow the recommendations and go through G3. T-11 (fresh players) and T-32 (held
 back) keep the gate open.
 
-## Section 58: a keep built from pieces, and a ruined castle restored (T-03): in review
+## Section 58: a keep built from pieces, and a ruined castle restored (T-03): merged (PR #62, 70af0e2)
 
 The first G4 section. Castles from pieces (keep, tower, curtain wall, gatehouse, hall,
 battlements), each refused with the rule it breaks; one ruined castle a map with its history; a

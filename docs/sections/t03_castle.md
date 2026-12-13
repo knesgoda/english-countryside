@@ -8,7 +8,7 @@ the next section).
 
 Before this section the map had no castles, and no building could be made of parts.
 
-Status: in review. Evidence: `evidence/t03_castle/castle_report.md` (13 of 13), `ruin_plan.png`
+Status: merged (PR #62, 70af0e2). Evidence: `evidence/t03_castle/castle_report.md` (13 of 13), `ruin_plan.png`
 (the ruin with a plan's preview on its panel) and `restored.png` (after that plan, in Creative).
 Tests: `crates/sim/tests/castle.rs` (14), the game's `castle_view` (2) and `castle_tests` (3). Run it:
 `cargo run --release -p ec_headless -- castles`.
