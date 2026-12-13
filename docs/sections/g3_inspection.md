@@ -40,7 +40,7 @@ Then:
 - who may use it now (on foot, handcarts, cars and vans), or "nobody now";
 - the speed limit on a street (30 mph, the village limit);
 - the addresses on a zoned street, as the plots number them ("1 to 36 Market Street (22 plots,
-  20 built)");
+  19 built)").
 - its surface when it is not dry (wet, icy, slush, snow, deep snow; salted or not).
 
 The panel is built in the simulation (`World::way_lines`), so the report checks the same words the
