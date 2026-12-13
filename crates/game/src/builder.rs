@@ -65,7 +65,7 @@ enum Tool {
     Zone(usize),
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Inspect {
     Village,
     Building(u32),
@@ -200,6 +200,8 @@ struct Village {
     delegate_pending: Option<DelegatePreview>,
     /// Naming an animal (Enter on one): its number and the name so far.
     naming: Option<(u32, String)>,
+    /// The journal entry chosen with PageUp/PageDown (Section 56).
+    journal_at: usize,
     /// Naming a zoned street (F2 on a plot): its zone and the name so far.
     street_naming: Option<(u32, String)>,
     /// Zoning tool: the plots the frontage would get.
@@ -280,6 +282,7 @@ impl Village {
             line_stops: Vec::new(),
             delegate_pending: None,
             naming: None,
+            journal_at: 0,
             street_naming: None,
             zone_layout: None,
             keys_eaten: false,
@@ -4570,8 +4573,11 @@ fn animal_key(w: &mut SimWorld, id: u32, forget: bool) -> String {
     }
 }
 
-/// The wildlife keys: F4 the journal (Shift+F4 notes on or off); on an
-/// animal, Enter names it, T follows it, Shift+T forgets it.
+/// The wildlife keys: F4 the journal (Shift+F4 notes on or off); in the
+/// journal, PageUp/PageDown choose an animal and Enter opens it, the camera
+/// going to where it was last seen (Section 56: every animal in the journal
+/// can be reached by keyboard, out or not); on an animal, Enter names or
+/// renames it, T follows it, Shift+T forgets it.
 fn animal_keys(keys: &ButtonInput<KeyCode>, v: &mut Village) {
     let shift = keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight);
     if keys.just_pressed(KeyCode::F4) {
@@ -4590,12 +4596,33 @@ fn animal_keys(keys: &ButtonInput<KeyCode>, v: &mut Village) {
             };
         }
     }
+    let enter = keys.just_pressed(KeyCode::Enter) || keys.just_pressed(KeyCode::NumpadEnter);
+    if v.inspect == Inspect::Journal && v.tool == Tool::None && !v.typing() {
+        let n = v.w.wild_journal.entries.len();
+        if n == 0 {
+            return;
+        }
+        let at = v.journal_at.min(n - 1);
+        v.journal_at = if keys.just_pressed(KeyCode::PageDown) {
+            (at + 1) % n
+        } else if keys.just_pressed(KeyCode::PageUp) {
+            (at + n - 1) % n
+        } else {
+            at
+        };
+        if enter {
+            let a = v.w.wild_journal.entries[v.journal_at].animal.0;
+            v.inspect = Inspect::Animal(a);
+            // The camera keeps to where it was last seen.
+            v.follow = Some(Follow::Animal(a));
+        }
+        // Enter opened it: it does not also open the name box.
+        return;
+    }
     let Inspect::Animal(a) = v.inspect else {
         return;
     };
-    if v.tool == Tool::None
-        && (keys.just_pressed(KeyCode::Enter) || keys.just_pressed(KeyCode::NumpadEnter))
-    {
+    if v.tool == Tool::None && enter {
         match name_box(&v.w, a) {
             Ok(start) => v.naming = Some((a, start)),
             Err(e) => v.msg(e),
@@ -4632,16 +4659,31 @@ fn animal_text(w: &SimWorld, id: u32, naming: Option<&(u32, String)>) -> String 
 }
 
 /// The journal panel (F4): every animal named or followed, where each is
-/// or why it cannot be seen, and the latest notes.
-fn journal_text(w: &SimWorld) -> String {
-    let mut s = w.journal_lines().join("\n");
-    s.push('\n');
+/// or why it cannot be seen, the one chosen marked, and the latest notes.
+fn journal_text(w: &SimWorld, at: usize) -> String {
+    let lines = w.journal_lines();
+    let n = lines.len().saturating_sub(1);
+    let at = at.min(n.saturating_sub(1));
+    let mut s = String::new();
+    for (k, l) in lines.iter().enumerate() {
+        if k == 0 {
+            s.push_str(l);
+        } else {
+            // Words, not colour, say which is chosen.
+            s.push_str(if k - 1 == at { "> " } else { "  " });
+            s.push_str(l);
+        }
+        s.push('\n');
+    }
     let notes = &w.wild_journal.notes;
     if !notes.is_empty() {
         s.push_str("Notes:\n");
         for n in notes.iter().rev().take(6) {
             s.push_str(&format!(" {} {}\n", fmt_tick(n.at), n.text));
         }
+    }
+    if n > 0 {
+        s.push_str("PageUp/PageDown choose   Enter open it (the camera goes to\n  where it was last seen)\n");
     }
     s.push_str("F4 close   Shift+F4 notes on or off\n");
     s
@@ -5811,7 +5853,7 @@ fn ui(
                 field_view::field_text(w, i as usize) + &sheep_view::flock_text(w, i as usize)
             }
             Inspect::Animal(a) => animal_text(w, a, v.naming.as_ref()),
-            Inspect::Journal => journal_text(w),
+            Inspect::Journal => journal_text(w, v.journal_at),
             Inspect::Plot(z, p) => {
                 let naming = v
                     .street_naming
@@ -5837,7 +5879,7 @@ fn ui(
         t.0 = s;
     }
     if let Ok(mut t) = help.single_mut() {
-        t.0 = "BUILD A VILLAGE\nR road tool (again: street,\n  footpath, service lane)\nC curved road on/off\nV bridge on/off\nShift+R railway: click where the\n  line goes next (C curve, V bridge)\nB building tool (again: next type)\nShift+B use the content packs in\n  the packs folder (their buildings\n  join the B list)\nX turn building a quarter; , . a\n  degree (Shift: 15); / face the\n  street, ; ' its setback\nAlt+arrows nudge 10 cm (Shift: 1 m);\n  just placed: nudges and turns\n  move it; Backslash 1 m grid\nCtrl+Z undo, Ctrl+Shift+Z redo\n  (while paused: time moving on\n  ends the undo history)\nEsc/right-click stop\nBackspace bulldozer (remove a road)\nH field: click its corners near a\n  farmyard, Enter to finish\nField: G grass/arable, K buy ewes,\n  M move the flock there\nJ flood wall (again: bank): click\n  its line, Enter; [ ] lower/raise\nU flood guards on the building\nShift+U the council buys its\n  empty homes for social rent\nCtrl+U its council: Affordable\n  Rent or social rent on new lets\n  (Ctrl+Shift+U: homelessness\n  prevention service on/off)\nN newcomers welcome / closed\nShift+N shut the county road for\n  a day (again: open it)\nClick (no tool) inspect a building,\n  person, animal, handcart or\n  junction\nP people in a building / family\nF follow the person, animal or\n  handcart\n  (a person is watched: panning\n  away keeps them on the watch list)\nShift+F watch the person only\n  (again: stop watching)\nI the delivery for a shop or yard\nJunction: Tab arm, G sign,\n  Z crossing, T automatic,\n  L lights, K plan, M turn,\n  Y ban/allow turn: a draft;\n  Enter applies it, Shift+Enter\n  estimates it, Esc drops it;\n  Ctrl+Z undoes a junction edit\nO sky preview (look only)\nShift+O hold the weather / let go\nF6 grit the road you point at\n  (again: take it off the route)\nF7 found a new village here, with\n  its own council (Shift: looked\n  after by the first village's)\nF8 on a school: share 10 places\n  with the other village; again:\n  propose 30 more (Shift+F8 its\n  council agrees, Ctrl+F8 declines)\nF8 on a fire station: cover the\n  other village (it pays 40%);\n  again: stop\nF11 first responders for the\n  village you point at (again:\n  wind up); Shift+F11 they cover\n  the other village (it pays 40%)\nF12 on a metro station or tram\n  stop: add it to a new line;\n  Ctrl+F12 opens the line;\n  Shift+F12 stops it 30 min\n  (again: restarts it)\nF3 on a building: what a delegate\n  would do for its council (again:\n  hand it over, or take it back);\n  Shift+F3 approve the oldest\n  request, Ctrl+F3 decline it\nAnimal (out at night): Enter name\n  it, T follow in the journal,\n  Shift+T forget it\nF4 wildlife journal   Shift+F4\n  journal notes on/off\nShift+Z zone a street's frontage\n  (again: terraced, Georgian, semi-\n  detached, detached): click beside\n  the street, then where it ends\nPlot: Enter build its house,\n  Shift+Enter every free plot, Tab\n  build as homes are wanted, F2\n  name the street, Shift+Backspace\n  unzone\nHouse on a plot: 6 draft a rear\n  extension (again: deeper), 7 a\n  shop below (again: move them out\n  instead), 8 begin the works\n  (Ctrl+8: the delegate decides;\n  Alt+8 gives it that power),\n  9 pause/resume, Shift+9 cancel\n0 divide a plot in half, Shift+0\n  join it with one beside it\nPageUp/PageDown raise or lower a\n  building's ground floor 15 cm\nShift+F10 (a region started with\n  --region SEED): the next seed's\n  region, until you change this one\nSpace pause   1-4 speed\nWASD pan  Q/E rotate  wheel zoom\nF5 save   F9 load (a damaged save\n  is recovered)   Shift+F9 the\n  newest autosave (one a day, 03:00)\n\nHow it works: the white ball in the\neast is the road to the region. New\nhouseholds arrive there on their\nown, on foot or in their own cars,\nfor an empty home they can reach.\nFront doors need a street within\n25 m. A shop's goods-in (orange)\nneeds a cart way behind it. A\nparish church holds the funerals;\nclick it to see its churchyard.".into();
+        t.0 = "BUILD A VILLAGE\nR road tool (again: street,\n  footpath, service lane)\nC curved road on/off\nV bridge on/off\nShift+R railway: click where the\n  line goes next (C curve, V bridge)\nB building tool (again: next type)\nShift+B use the content packs in\n  the packs folder (their buildings\n  join the B list)\nX turn building a quarter; , . a\n  degree (Shift: 15); / face the\n  street, ; ' its setback\nAlt+arrows nudge 10 cm (Shift: 1 m);\n  just placed: nudges and turns\n  move it; Backslash 1 m grid\nCtrl+Z undo, Ctrl+Shift+Z redo\n  (while paused: time moving on\n  ends the undo history)\nEsc/right-click stop\nBackspace bulldozer (remove a road)\nH field: click its corners near a\n  farmyard, Enter to finish\nField: G grass/arable, K buy ewes,\n  M move the flock there\nJ flood wall (again: bank): click\n  its line, Enter; [ ] lower/raise\nU flood guards on the building\nShift+U the council buys its\n  empty homes for social rent\nCtrl+U its council: Affordable\n  Rent or social rent on new lets\n  (Ctrl+Shift+U: homelessness\n  prevention service on/off)\nN newcomers welcome / closed\nShift+N shut the county road for\n  a day (again: open it)\nClick (no tool) inspect a building,\n  person, animal, handcart or\n  junction\nP people in a building / family\nF follow the person, animal or\n  handcart\n  (a person is watched: panning\n  away keeps them on the watch list)\nShift+F watch the person only\n  (again: stop watching)\nI the delivery for a shop or yard\nJunction: Tab arm, G sign,\n  Z crossing, T automatic,\n  L lights, K plan, M turn,\n  Y ban/allow turn: a draft;\n  Enter applies it, Shift+Enter\n  estimates it, Esc drops it;\n  Ctrl+Z undoes a junction edit\nO sky preview (look only)\nShift+O hold the weather / let go\nF6 grit the road you point at\n  (again: take it off the route)\nF7 found a new village here, with\n  its own council (Shift: looked\n  after by the first village's)\nF8 on a school: share 10 places\n  with the other village; again:\n  propose 30 more (Shift+F8 its\n  council agrees, Ctrl+F8 declines)\nF8 on a fire station: cover the\n  other village (it pays 40%);\n  again: stop\nF11 first responders for the\n  village you point at (again:\n  wind up); Shift+F11 they cover\n  the other village (it pays 40%)\nF12 on a metro station or tram\n  stop: add it to a new line;\n  Ctrl+F12 opens the line;\n  Shift+F12 stops it 30 min\n  (again: restarts it)\nF3 on a building: what a delegate\n  would do for its council (again:\n  hand it over, or take it back);\n  Shift+F3 approve the oldest\n  request, Ctrl+F3 decline it\nAnimal (out at night): Enter name\n  it, T follow in the journal,\n  Shift+T forget it\nF4 wildlife journal (PageUp/\n  PageDown choose, Enter open)\n  Shift+F4 journal notes on/off\nShift+Z zone a street's frontage\n  (again: terraced, Georgian, semi-\n  detached, detached): click beside\n  the street, then where it ends\nPlot: Enter build its house,\n  Shift+Enter every free plot, Tab\n  build as homes are wanted, F2\n  name the street, Shift+Backspace\n  unzone\nHouse on a plot: 6 draft a rear\n  extension (again: deeper), 7 a\n  shop below (again: move them out\n  instead), 8 begin the works\n  (Ctrl+8: the delegate decides;\n  Alt+8 gives it that power),\n  9 pause/resume, Shift+9 cancel\n0 divide a plot in half, Shift+0\n  join it with one beside it\nPageUp/PageDown raise or lower a\n  building's ground floor 15 cm\nShift+F10 (a region started with\n  --region SEED): the next seed's\n  region, until you change this one\nSpace pause   1-4 speed\nWASD pan  Q/E rotate  wheel zoom\nF5 save   F9 load (a damaged save\n  is recovered)   Shift+F9 the\n  newest autosave (one a day, 03:00)\n\nHow it works: the white ball in the\neast is the road to the region. New\nhouseholds arrive there on their\nown, on foot or in their own cars,\nfor an empty home they can reach.\nFront doors need a street within\n25 m. A shop's goods-in (orange)\nneeds a cart way behind it. A\nparish church holds the funerals;\nclick it to see its churchyard.".into();
     }
 }
 
@@ -6050,6 +6092,150 @@ mod lines_tests {
     }
 }
 
+/// Section 56: T-34 at G3, the wildlife journal in the game, by keyboard,
+/// through a save and a reload.
+#[cfg(test)]
+mod journal_ui_tests {
+    use super::*;
+    use ec_sim::wildlife::Species;
+    use ec_sim::wildlife_report::{village, WILD_SEED};
+
+    fn keys(held: &[KeyCode], key: KeyCode) -> ButtonInput<KeyCode> {
+        let mut k = ButtonInput::<KeyCode>::default();
+        for h in held {
+            k.press(*h);
+        }
+        k.press(key);
+        k
+    }
+
+    /// Run on until one more animal of `kind` that is not in the journal is
+    /// out; its id.
+    fn next_out(v: &mut Village, kind: Species) -> u32 {
+        let end = v.w.tick + 30 * 86_400;
+        loop {
+            let t = v.w.tick;
+            let hit =
+                v.w.wild_visible(t)
+                    .into_iter()
+                    .find(|(id, sp, _)| *sp == kind && v.w.journal_entry(*id).is_none());
+            if let Some((id, _, _)) = hit {
+                return id.0;
+            }
+            assert!(t < end, "no {kind:?} came out");
+            v.w.run_until(t + 600);
+        }
+    }
+
+    #[test]
+    fn two_foxes_a_hedgehog_and_a_badger_named_renamed_found_and_kept_through_a_reload() {
+        let (w, _) = village(WILD_SEED);
+        let d = std::env::temp_dir().join(format!("ec_journal_ui_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let mut v = Village::fresh(w, d.clone());
+        v.tool = Tool::None;
+        // Named as each comes out: two foxes given the same name.
+        let fox1 = next_out(&mut v, Species::Fox);
+        assert!(name_animal(&mut v.w, fox1, "Rusty").contains("Rusty"));
+        let fox2 = next_out(&mut v, Species::Fox);
+        let said = name_animal(&mut v.w, fox2, "Rusty");
+        assert!(
+            said.contains("another animal is called Rusty too"),
+            "{said}"
+        );
+        let hog = next_out(&mut v, Species::Hedgehog);
+        name_animal(&mut v.w, hog, "Spike");
+        let badger = next_out(&mut v, Species::Badger);
+        name_animal(&mut v.w, badger, "Brock");
+        // The journal: by keyboard, the second fox chosen and opened.
+        animal_keys(&keys(&[], KeyCode::F4), &mut v);
+        assert_eq!(v.inspect, Inspect::Journal);
+        let j = journal_text(&v.w, v.journal_at);
+        assert!(
+            j.starts_with("Wildlife journal: 4 animals, 4 followed"),
+            "{j}"
+        );
+        assert!(j.contains("> Rusty fox"), "the first is chosen: {j}");
+        animal_keys(&keys(&[], KeyCode::PageDown), &mut v);
+        assert_eq!(v.journal_at, 1);
+        animal_keys(&keys(&[], KeyCode::Enter), &mut v);
+        assert_eq!(v.inspect, Inspect::Animal(fox2));
+        assert!(
+            v.follow == Some(Follow::Animal(fox2)),
+            "the camera goes to it"
+        );
+        assert!(v.naming.is_none(), "opening it does not open the name box");
+        // Renamed from its panel, whether it is out or not: same id.
+        animal_keys(&keys(&[], KeyCode::Enter), &mut v);
+        let (id, mut text) = v.naming.take().expect("the name box");
+        assert_eq!((id, text.as_str()), (fox2, "Rusty"));
+        name_typed(&mut text, " the younger");
+        name_animal(&mut v.w, id, &text);
+        let e = v.w.journal_entry(AnimalId(fox2)).unwrap();
+        assert_eq!(e.name, "Rusty the younger");
+        assert_eq!(v.w.journal_entry(AnimalId(fox1)).unwrap().name, "Rusty");
+        // PageUp wraps round; untrack and retrack the hedgehog.
+        animal_keys(&keys(&[], KeyCode::F4), &mut v);
+        assert_eq!(v.inspect, Inspect::Journal);
+        v.journal_at = 0;
+        animal_keys(&keys(&[], KeyCode::PageUp), &mut v);
+        assert_eq!(v.journal_at, 3);
+        v.inspect = Inspect::Animal(hog);
+        animal_keys(&keys(&[], KeyCode::KeyT), &mut v);
+        assert!(!v.w.journal_entry(AnimalId(hog)).unwrap().tracked);
+        animal_keys(&keys(&[], KeyCode::KeyT), &mut v);
+        assert!(v.w.journal_entry(AnimalId(hog)).unwrap().tracked);
+        // Saved while the hedgehog is out of sight; opened in a new game.
+        let end = v.w.tick + 3 * 86_400;
+        while v.w.animal_visible(AnimalId(hog), v.w.tick) {
+            assert!(v.w.tick < end, "the hedgehog stayed out");
+            let t = v.w.tick + 600;
+            v.w.run_until(t);
+        }
+        let path = d.join("village.ecsave");
+        let saved = crate::saves::save(&v.w, &path, &v.game);
+        assert!(saved.starts_with("Saved"), "{saved}");
+        let before: Vec<(u32, String)> =
+            v.w.wild_journal
+                .entries
+                .iter()
+                .map(|e| (e.animal.0, e.name.clone()))
+                .collect();
+        let mut other = Village::fresh(SimWorld::blank(1), d.clone());
+        let m = load_save(&mut other, &path);
+        assert!(m.starts_with("Loaded"), "{m}");
+        let t = other.w.tick + 86_400;
+        other.w.run_until(t);
+        let after: Vec<(u32, String)> = other
+            .w
+            .wild_journal
+            .entries
+            .iter()
+            .map(|e| (e.animal.0, e.name.clone()))
+            .collect();
+        assert_eq!(
+            after, before,
+            "the same animals, the same names, none twice"
+        );
+        // Each found again, or what is truthfully known of it.
+        other.inspect = Inspect::Journal;
+        other.tool = Tool::None;
+        for k in 0..4 {
+            other.journal_at = k;
+            other.inspect = Inspect::Journal;
+            animal_keys(&keys(&[], KeyCode::Enter), &mut other);
+            let Inspect::Animal(a) = other.inspect else {
+                panic!("opened")
+            };
+            assert_eq!(a, before[k].0);
+            let panel = animal_text(&other.w, a, None);
+            assert!(panel.contains(&before[k].1), "{panel}");
+        }
+        std::fs::remove_dir_all(&d).ok();
+    }
+}
+
 #[cfg(test)]
 mod wildlife_tests {
     use super::*;
@@ -6103,7 +6289,7 @@ mod wildlife_tests {
         assert!(animal_key(&mut w, id.0, false).contains("no longer followed"));
         assert!(animal_text(&w, id.0, None).contains("T follow again"));
         assert!(animal_key(&mut w, id.0, false).contains("followed again"));
-        let journal = journal_text(&w);
+        let journal = journal_text(&w, 0);
         assert!(
             journal.contains("Bramble") && journal.contains("1 followed"),
             "{journal}"
