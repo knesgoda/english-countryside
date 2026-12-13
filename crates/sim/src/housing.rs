@@ -1697,11 +1697,14 @@ impl World {
             }
             Rehome::Family(kin) => {
                 let with = self.households[kin.index()].name.clone();
+                let at = self.place(self.households[kin.index()].home).name.clone();
                 self.close_case(h);
                 let members = self.households[h.index()].members.clone();
                 self.move_unit_as(&members, kin, "moved in with family after losing their home");
                 self.housing.book.with_family += 1;
-                self.housing_log(format!("{family} moved in with {with}"));
+                self.housing_log(format!(
+                    "{family} moved in with their relatives, {with}, at {at}: no priority need, so no temporary accommodation"
+                ));
             }
             Rehome::Leave(placed) => {
                 let why = if placed {
