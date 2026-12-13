@@ -11,9 +11,11 @@
 //! cleared nothing of it is left. Nothing here changes the world.
 
 use crate::{p3, vehicle_body, P3};
+use ec_sim::bodies::LANE_MM;
 use ec_sim::emergency::{
     CasState, Case, Hurt, NeedState, Service, Stage, CONFIRM_DEATH, CORDON_MM, TREAT_SERIOUS,
 };
+use ec_sim::geo::EdgeKind;
 use ec_sim::model::*;
 use ec_sim::World;
 use ec_sim_core::ids::*;
@@ -133,11 +135,17 @@ pub fn role_of(s: Service) -> Option<Role> {
 pub const TAPE_HALF_MM: i64 = ec_sim::bodies::KERB_EDGE_MM + 1_500;
 /// People at one scene are drawn at least this far apart (centres).
 pub const APART_M: f32 = 1.8;
-/// ...and this far at least from the middle line of the vehicle that hit
-/// them (half a car's width and a person's), wherever it stopped.
+/// ...and this far at least from the middle line of any lane on the road
+/// (half a car's width and a person's), so wherever the vehicle that hit
+/// them stops, or is moved, they are not under it.
 pub const CLEAR_OF_VEHICLE_M: f32 = 1.5;
-/// ...and never further than this from where they stopped.
-pub const SPREAD_MAX_M: f32 = 4.0 * (APART_M + 0.1);
+/// Steps along the road between people drawn apart (a little more than
+/// [`APART_M`]), and the most steps taken.
+const STEP_M: f32 = APART_M + 0.1;
+const STEPS: i32 = 4;
+/// ...and never further than this from where they stopped: the steps along
+/// the road, and out of the lane to its kerb.
+pub const SPREAD_MAX_M: f32 = 8.5;
 /// Paramedics kneel this far either side of the person they see to.
 pub const BESIDE_MM: i64 = 900;
 
@@ -219,24 +227,82 @@ pub fn from_segment(p: P3, a: P3, b: P3) -> f32 {
     )
 }
 
-/// People hit together stop at almost the same spot, and the vehicle may
-/// stop over where someone fell. Each in turn keeps where they stopped if
-/// that is clear of the vehicle (`car`: its front and rear) and of everyone
-/// placed before them; otherwise they move along the road (one step back,
-/// one on, two back...) to the first clear spot, at most [`SPREAD_MAX_M`]
-/// away.
-fn spread(cs: &mut [CasualtyVisual], car: Option<(P3, P3)>) {
-    let step = (APART_M + 0.1) * 1000.0;
-    for i in 0..cs.len() {
-        let (base, along) = (cs[i].stopped, cs[i].along);
-        for k in [0.0, -1.0, 1.0, -2.0, 2.0, -3.0, 3.0, -4.0, 4.0] {
-            let p = at(base, along, k * step, 0.0);
-            let clear = car.is_none_or(|(f, r)| from_segment(p, f, r) >= CLEAR_OF_VEHICLE_M);
-            if clear && cs[..i].iter().all(|o| apart(o.pos, p) >= APART_M) {
-                cs[i].pos = p;
-                break;
+/// How far `p` is along the line from `a` in `dir`, and to its left (m).
+fn along_left(p: P3, a: P3, dir: (f32, f32)) -> (f32, f32) {
+    let (dx, dy) = (p.x - a.x, p.y - a.y);
+    (dx * dir.0 + dy * dir.1, dx * -dir.1 + dy * dir.0)
+}
+
+/// Where someone who stopped `left` metres to the left of the road's
+/// middle is drawn across it: out of the lanes (a street's lanes are
+/// [`LANE_MM`] either side of the middle, a lane's or a track's in the
+/// middle) to the nearer clear side, the kerb side unless they are nearer
+/// the middle than any lane.
+fn clear_across(left: f32, street: bool) -> f32 {
+    let lane = if street { LANE_MM as f32 / 1000.0 } else { 0.0 };
+    let side = if left < 0.0 { -1.0 } else { 1.0 };
+    let off = left.abs();
+    if street && off <= lane - CLEAR_OF_VEHICLE_M {
+        return left;
+    }
+    side * off.max(lane + CLEAR_OF_VEHICLE_M)
+}
+
+/// People hit together stop at almost the same spot, and the vehicle that
+/// hit them stops over or beside where they fell (and may later be moved).
+/// So each of the case's people (by where they stopped, in the case's
+/// order) is drawn out of the lanes ([`clear_across`]) and, if someone
+/// before them in the case is there, a step along the road (one back, one
+/// on, two back...) to the first clear spot. Only what never changes in a
+/// case is used (where each stopped, their order, the road), so each is
+/// drawn in one place for as long as they are at the scene, whoever else
+/// has left.
+fn spread(stopped: &[P3], a: P3, dir: (f32, f32), street: bool) -> Vec<P3> {
+    let mut out: Vec<P3> = Vec::with_capacity(stopped.len());
+    for p0 in stopped {
+        let (s, left) = along_left(*p0, a, dir);
+        let base = P3 {
+            z: p0.z,
+            ..at(a, dir, s * 1000.0, clear_across(left, street) * 1000.0)
+        };
+        let mut chosen = base;
+        'steps: for k in 0..=STEPS {
+            for p in [-k, k] {
+                let q = at(base, dir, p as f32 * STEP_M * 1000.0, 0.0);
+                if out.iter().all(|o| apart(*o, q) >= APART_M) {
+                    chosen = q;
+                    break 'steps;
+                }
             }
         }
+        out.push(chosen);
+    }
+    out
+}
+
+/// The way the vehicle that hit them was going: along the scene's edge
+/// (from `a`) or against it. Vehicles keep to the left, so on a street it
+/// is told by which side of the middle the first contact was, which never
+/// changes; elsewhere (lanes and tracks are driven down the middle) by its
+/// hold at the scene, while it is held.
+fn going_forward(w: &World, c: &Case, a: P3, dir: (f32, f32)) -> bool {
+    let street = w.graph.edge(c.scene.edge).kind == EdgeKind::Street;
+    let contact = c
+        .casualties
+        .iter()
+        .filter_map(|x| x.incident)
+        .filter_map(|i| w.contact.incidents.iter().find(|n| n.id == i))
+        .map(|n| along_left(p3(n.pos), a, dir).1)
+        .next();
+    match contact {
+        Some(left) if street && left.abs() > 0.01 => left > 0.0,
+        _ => c
+            .scene
+            .held
+            .iter()
+            .find(|h| h.mover == c.vehicle)
+            .map(|h| h.forward)
+            .unwrap_or(true),
     }
 }
 
@@ -246,14 +312,7 @@ pub fn scenes(w: &World) -> Vec<SceneVisual> {
     let mut out = Vec::new();
     for c in w.emergency.cases.iter().filter(|c| c.open()) {
         let (a, dir, len) = edge_line(w, c);
-        // The way the vehicle was going: along the edge or against it.
-        let forward = c
-            .scene
-            .held
-            .iter()
-            .find(|h| h.mover == c.vehicle)
-            .map(|h| h.forward)
-            .unwrap_or(true);
+        let forward = going_forward(w, c, p3(a), dir);
         let along = if forward { dir } else { (-dir.0, -dir.1) };
         // Each crew at work: the need, its responder, since when.
         let working: Vec<(usize, ResponderId, Tick)> = c
@@ -278,6 +337,9 @@ pub fn scenes(w: &World) -> Vec<SceneVisual> {
             .iter()
             .find(|(k, _, _)| c.needs[*k].service == Service::AnimalRescue)
             .map(|(_, _, t)| now.saturating_sub(*t));
+        let street = w.graph.edge(c.scene.edge).kind == EdgeKind::Street;
+        let stopped: Vec<P3> = c.casualties.iter().map(|x| p3(x.pos)).collect();
+        let placed = spread(&stopped, p3(a), dir, street);
         let mut casualties = Vec::new();
         for (k, x) in c.casualties.iter().enumerate() {
             let dog = matches!(x.actor, Actor::Dog(_));
@@ -311,17 +373,14 @@ pub fn scenes(w: &World) -> Vec<SceneVisual> {
             casualties.push(CasualtyVisual {
                 case: c.id,
                 actor: x.actor,
-                pos: p3(x.pos),
+                pos: placed[k],
                 stopped: p3(x.pos),
                 along,
                 pose,
                 at: c.at,
             });
         }
-        let car = w
-            .vehicle_body_at(c.vehicle, now)
-            .map(|(f, r, _)| (p3(f), p3(r)));
-        spread(&mut casualties, car);
+
         // The crews out of their vehicles.
         let mut crew = Vec::new();
         let mut doors_open = Vec::new();

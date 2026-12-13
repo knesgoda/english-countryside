@@ -172,7 +172,7 @@ impl Watch {
 
 /// The kinds of problem checked at every second.
 pub const KINDS: [&str; 8] = [
-    "everyone at the scene drawn once, near where they stopped, clear of the vehicle and of each other, and no one else",
+    "everyone at the scene drawn once, in one place near where they stopped, clear of the vehicle and of each other, and no one else",
     "each drawn as their state says",
     "nobody hurt also drawn standing or walking",
     "crews out only while at work, beside who they see to",
@@ -207,6 +207,8 @@ pub fn watch(g: &G2, sc: &Scenario, draw: bool) -> (World, Watch) {
     let mut w = start(g, sc);
     let mut out = Watch::default();
     let mut last: BTreeMap<Actor, Pose> = BTreeMap::new();
+    // Where each is drawn: one place for as long as they are at the scene.
+    let mut placed: BTreeMap<Actor, (crate::P3, (f32, f32))> = BTreeMap::new();
     let mut shot: Vec<&'static str> = Vec::new();
     let end_cap = sc.at + LONGEST;
     loop {
@@ -231,6 +233,21 @@ pub fn watch(g: &G2, sc: &Scenario, draw: bool) -> (World, Watch) {
                 }
             }
             check_frame(&w, &s, &f, &mut out);
+            let mut now_at = BTreeMap::new();
+            for x in s.iter().flat_map(|s| s.casualties.iter()) {
+                if placed
+                    .get(&x.actor)
+                    .is_some_and(|(p, al)| scene::apart(*p, x.pos) > 0.001 || *al != x.along)
+                {
+                    out.problem(
+                        KINDS[0],
+                        t,
+                        format!("{:?} moved while at the scene", x.actor),
+                    );
+                }
+                now_at.insert(x.actor, (x.pos, x.along));
+            }
+            placed = now_at;
             // Pose changes (and a reopened save drawn the same at each).
             let mut now: BTreeMap<Actor, Pose> = BTreeMap::new();
             for x in s.iter().flat_map(|s| s.casualties.iter()) {
@@ -424,6 +441,20 @@ fn check_frame(w: &World, s: &[SceneVisual], f: &VisualFrame, out: &mut Watch) {
         let car = w
             .vehicle_body_at(c.vehicle, t)
             .map(|(f, r, _)| (p3(f), p3(r)));
+        // Lying the way the vehicle was going (as its hold records it).
+        let held = c.scene.held.iter().find(|h| h.mover == c.vehicle);
+        if let (Some(h), Some((f, r))) = (held, car) {
+            let way = (f.x - r.x, f.y - r.y);
+            for x in &sv.casualties {
+                if way.0 * x.along.0 + way.1 * x.along.1 < 0.0 {
+                    let what = format!(
+                        "{:?} lying against the way it went ({})",
+                        x.actor, h.forward
+                    );
+                    out.problem(KINDS[1], t, what);
+                }
+            }
+        }
         for (i, a) in sv.casualties.iter().enumerate() {
             if car.is_some_and(|(f, r)| scene::from_segment(a.pos, f, r) < CLEAR_OF_VEHICLE_M) {
                 out.problem(
