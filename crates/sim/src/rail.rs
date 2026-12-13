@@ -518,7 +518,7 @@ fn z_along(p: PosMm, q: PosMm, num: i128, den: i128) -> i64 {
 /// line ending exactly where a road bends, or a road ending exactly where
 /// the line bends, was let across on the level.) Pieces on one line meet
 /// where they overlap.
-fn pieces_meet(p: PosMm, q: PosMm, r: PosMm, s: PosMm) -> Option<PosMm> {
+pub(crate) fn pieces_meet(p: PosMm, q: PosMm, r: PosMm, s: PosMm) -> Option<PosMm> {
     let cross = |ax: i128, ay: i128, bx: i128, by: i128| ax * by - ay * bx;
     let (rx, ry) = ((q.x - p.x) as i128, (q.y - p.y) as i128);
     let (sx, sy) = ((s.x - r.x) as i128, (s.y - r.y) as i128);

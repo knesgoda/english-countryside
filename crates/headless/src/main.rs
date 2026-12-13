@@ -101,6 +101,7 @@ fn main() -> ExitCode {
         Some("delegation") => delegation_cmd(&out),
         Some("placement") => placement_cmd(&out),
         Some("zoning") => zoning_cmd(&out),
+        Some("region") => region_cmd(&out),
         Some("transit") => transit_cmd(&out),
         Some("eras") => eras_cmd(&out),
         Some("condition") => condition_cmd(&out),
@@ -139,7 +140,7 @@ fn main() -> ExitCode {
             ladder_cmd(&out, &sizes)
         }
         _ => {
-            eprintln!("usage: ec-headless acceptance | t04 | t05 | t07 | t11 | t22 | t28 | gp | t30 | t31 | t31g2 | t31g2b | t31g2c | t31g2d | t09 | t09b | t09c | t09d | t09e | works | regional | funerals | eras | condition | defences | winter | villages | shared | fire | medical | rail | t19 | soak | grants | tenure | gateway | visitors | watch | packs | utilities | transit | wildlife | housing | delegation | placement | zoning | checkpack FILE... | life [--years N] | bench [--days N] | ladder [--sizes A,B] [--out DIR] | scale [--sizes A,B] [--report-only]");
+            eprintln!("usage: ec-headless acceptance | t04 | t05 | t07 | t11 | t22 | t28 | gp | t30 | t31 | t31g2 | t31g2b | t31g2c | t31g2d | t09 | t09b | t09c | t09d | t09e | works | regional | funerals | eras | condition | defences | winter | villages | shared | fire | medical | rail | t19 | soak | grants | tenure | gateway | visitors | watch | packs | utilities | transit | wildlife | housing | delegation | placement | zoning | region | checkpack FILE... | life [--years N] | bench [--days N] | ladder [--sizes A,B] [--out DIR] | scale [--sizes A,B] [--report-only]");
             ExitCode::from(2)
         }
     }
@@ -862,6 +863,33 @@ fn zoning_cmd(out: &Path) -> ExitCode {
     ] {
         let p = out.join(name);
         fs::write(&p, save).expect("write Section 51 save");
+        println!("Wrote {}", p.display());
+    }
+    for c in &rep.checks {
+        println!("{} {}", if c.pass { "PASS" } else { "FAIL" }, c.name);
+    }
+    if rep.all_pass() {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
+}
+
+fn region_cmd(out: &Path) -> ExitCode {
+    use ec_sim::regiongen_report as rr;
+    let t0 = Instant::now();
+    let rep = rr::run();
+    let wall = format!("{:.2?}", t0.elapsed());
+    let md = rr::markdown(&rep, &build_id(), &wall);
+    let path = out.join("region_report.md");
+    fs::write(&path, &md).expect("write Section 52 report");
+    println!("Wrote {}", path.display());
+    for (name, save) in [
+        ("region_made.ecsave", &rep.made_save),
+        ("region_lived.ecsave", &rep.lived_save),
+    ] {
+        let p = out.join(name);
+        fs::write(&p, save).expect("write Section 52 save");
         println!("Wrote {}", p.display());
     }
     for c in &rep.checks {
