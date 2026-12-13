@@ -8,6 +8,7 @@
 //!   ec-headless t07 [--out DIR]
 //!   ec-headless t22 [--out DIR]
 //!   ec-headless t11 [--out DIR]     T-11 G1 first-session playtest rehearsal
+//!   ec-headless t11g3 [--out DIR]   T-11 G3 high-street session rehearsal (integrated tools)
 //!   ec-headless t28 [--out DIR]     T-28 G1 travel between districts
 //!   ec-headless gp [--out DIR]      SYS-11 a doctors' surgery, four weeks
 //!   ec-headless life [--years N] [--out DIR]
@@ -126,6 +127,7 @@ fn main() -> ExitCode {
         Some("soak") => soak_cmd(&out),
         Some("t22") => t22_cmd(&out),
         Some("t11") => t11_cmd(&out),
+        Some("t11g3") => t11g3_cmd(&out),
         Some("t28") => t28_cmd(&out),
         Some("gp") => gp_cmd(&out),
         Some("t04") => t04_cmd(&out),
@@ -150,7 +152,7 @@ fn main() -> ExitCode {
             ladder_cmd(&out, &sizes)
         }
         _ => {
-            eprintln!("usage: ec-headless acceptance | t04 | t05 | t07 | t11 | t22 | t28 | gp | t30 | t31 | t31g2 | t31g2b | t31g2c | t31g2d | t09 | t09b | t09c | t09d | t09e | works | regional | funerals | eras | condition | defences | winter | villages | shared | fire | medical | rail | t19 | soak | grants | tenure | gateway | visitors | watch | packs | utilities | transit | wildlife | housing | delegation | placement | zoning | region | junctions | redevelop | recovery | register | inspection | saveinfo FILE... | migrate FILE... [--dry-run] | recover FILE | checkpack FILE... | life [--years N] | bench [--days N] | ladder [--sizes A,B] [--out DIR] | scale [--sizes A,B] [--report-only]");
+            eprintln!("usage: ec-headless acceptance | t04 | t05 | t07 | t11 | t11g3 | t22 | t28 | gp | t30 | t31 | t31g2 | t31g2b | t31g2c | t31g2d | t09 | t09b | t09c | t09d | t09e | works | regional | funerals | eras | condition | defences | winter | villages | shared | fire | medical | rail | t19 | soak | grants | tenure | gateway | visitors | watch | packs | utilities | transit | wildlife | housing | delegation | placement | zoning | region | junctions | redevelop | recovery | register | inspection | saveinfo FILE... | migrate FILE... [--dry-run] | recover FILE | checkpack FILE... | life [--years N] | bench [--days N] | ladder [--sizes A,B] [--out DIR] | scale [--sizes A,B] [--report-only]");
             ExitCode::from(2)
         }
     }
@@ -292,6 +294,33 @@ fn t22_cmd(out: &Path) -> ExitCode {
         println!("{} {}", if c.pass { "PASS" } else { "FAIL" }, c.name);
     }
     if rep.checks.iter().all(|c| c.pass) {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
+}
+
+fn t11g3_cmd(out: &Path) -> ExitCode {
+    use ec_sim::t11g3;
+    let t0 = Instant::now();
+    let rep = t11g3::run();
+    let wall = format!("{:.2?}", t0.elapsed());
+    let md = t11g3::markdown(&rep, &build_id(), &wall);
+    let path = out.join("t11g3_report.md");
+    fs::write(&path, &md).expect("write T-11 G3 report");
+    println!("Wrote {}", path.display());
+    for r in &rep.runs {
+        let slug = r.preset.label().to_lowercase();
+        if let Some(text) = &r.saved_text {
+            let _ = fs::write(out.join(format!("t11g3_{slug}.ecsave")), text);
+        }
+        let rec = ec_sim::playtest::record_markdown(&r.session, &r.w, &build_id(), r.wall);
+        let _ = fs::write(out.join(format!("t11g3_{slug}_record.md")), rec);
+    }
+    for c in &rep.checks {
+        println!("{} {}", if c.pass { "PASS" } else { "FAIL" }, c.name);
+    }
+    if rep.all_pass() {
         ExitCode::SUCCESS
     } else {
         ExitCode::FAILURE

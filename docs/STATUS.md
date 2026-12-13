@@ -7,7 +7,25 @@ is `docs/decisions/G2_review.md`, also sent to Kevin as a Claude Doc. Kevin's an
 December): follow the recommendations and go through G3. T-11 (fresh players) and T-32 (held
 back) keep the gate open.
 
-## Section 56: streets inspected, the wildlife journal at G3, the launch register (T-34, T-33): in review
+## Section 57: the high-street session at G3, and switching who pays through a preview (T-11): in review
+
+Design, sources, results and limits: `docs/sections/t11_g3_session.md`. Kit for fresh players:
+`docs/playtest/T-11_G3_kit.md`. G3 review pack: `docs/decisions/G3_review.md` and the Claude Doc
+"English Countryside: G3 review pack" (https://claude.ai/artifact/EWnjAD56NaPCB9u7DFfuHH).
+
+1. The playtest presets now set who pays: Creative's works are priced and paid by the subsidy,
+   Management's parish pays from the £3,000,000 start-up grant. Same hamlet, same hash.
+2. `World::preview_public_works` makes the switch on a copy: the one-off grant first, warnings,
+   what starts or stops applying, each account before and after, and proof that only the works
+   book, the ledger, the councils' books and the journal change. The game's F1 shows it; F1 again
+   switches only if the figures still hold, and checks the result against the preview's hash.
+3. `ec_headless t11g3` 27 of 27: both presets played with the G3 tools (curved, named street; exact
+   placement, nudge, undo and redo; street panel; checked save and reopen; the switch); both fit 20
+   minutes. Tests: `crates/sim/tests/t11g3.rs` 6, game `switch_tests`.
+   Findings: Management's money does not bite in a 15-minute session (2.4% of the grant); the debt
+   warning cannot be reached until councils can borrow.
+
+## Section 56: streets inspected, the wildlife journal at G3, the launch register (T-34, T-33): merged (PR #60, a8966d3)
 
 Design, sources, results and limits: `docs/sections/g3_inspection.md`.
 
