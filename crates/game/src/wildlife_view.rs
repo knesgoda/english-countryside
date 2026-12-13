@@ -33,6 +33,30 @@ impl TextSize {
     }
 }
 
+/// Reduced motion (Ctrl+Shift+F4): the camera following an animal (or a
+/// person or a handcart) holds still and recentres in one cut when what it
+/// follows nears the edge of the view, instead of gliding with it. A view
+/// setting, like the text size.
+#[derive(Resource, Default, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ReducedMotion(pub bool);
+
+/// How far what is followed may get from the middle of the view (as a
+/// share of the camera's distance) before a reduced-motion cut.
+pub const CUT_SHARE: f32 = 0.35;
+
+/// The camera's next focus when following `goal`: a glide (`k` of the way
+/// there), or with reduced motion no movement until a cut is needed.
+pub fn follow_step(focus: Vec3, goal: Vec3, dist: f32, k: f32, reduced: bool) -> Vec3 {
+    if !reduced {
+        return focus.lerp(goal, k);
+    }
+    if focus.distance(goal) > dist * CUT_SHARE {
+        goal
+    } else {
+        focus
+    }
+}
+
 /// The animals as drawn this frame, for this eye (worked out once).
 #[derive(Resource, Default, Debug, Clone)]
 pub struct WildNow {
@@ -385,6 +409,24 @@ mod tests {
         w.wild_journal.notes.push(note(30, "Willow seen again"));
         let (now, _) = notices_due(&w, &told, 2);
         assert!(now.is_empty());
+    }
+
+    #[test]
+    fn reduced_motion_holds_the_camera_still_then_cuts() {
+        let at = Vec3::ZERO;
+        let near = Vec3::new(10.0, 0.0, 0.0);
+        let far = Vec3::new(50.0, 0.0, 0.0);
+        // Gliding: a step of the way every frame.
+        assert_eq!(
+            follow_step(at, near, 100.0, 0.1, false),
+            Vec3::new(1.0, 0.0, 0.0)
+        );
+        // Reduced: still while it is near the middle of the view...
+        assert_eq!(follow_step(at, near, 100.0, 0.1, true), at);
+        // ...then straight there in one cut, never in between.
+        assert_eq!(follow_step(at, far, 100.0, 0.1, true), far);
+        // Up close the view is small, so the cut comes sooner.
+        assert_eq!(follow_step(at, near, 20.0, 0.1, true), near);
     }
 
     #[test]
