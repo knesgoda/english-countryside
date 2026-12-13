@@ -1,6 +1,6 @@
 # Metro and tram with changes between them (Section 46; T-22 G2 part 2, SYS-02/04/10/21)
 
-Fixture t22-transit v1. Build: ec_headless 0.1.0 (ec60b44, release, linux x86_64). Wall time 5.63s (the city built in 1.4 s; the clean day watched in 0.77 s).
+Fixture t22-transit v1. Build: ec_headless 0.1.0 (4aff172, release, linux x86_64). Wall time 5.73s (the city built in 1.5 s; the clean day watched in 0.78 s).
 
 22 of 22 checks pass.
 
