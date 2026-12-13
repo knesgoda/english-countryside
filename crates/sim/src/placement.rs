@@ -154,6 +154,9 @@ pub fn undoable(c: &Command) -> bool {
             | Command::Unzone { .. }
             | Command::NameStreet { .. }
             | Command::SetFloorRaise { .. }
+            | Command::SplitPlot { .. }
+            | Command::JoinPlots { .. }
+            | Command::StartProject { .. }
     )
 }
 

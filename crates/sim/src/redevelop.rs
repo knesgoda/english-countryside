@@ -62,7 +62,7 @@ use crate::construction::{join_at, nearest_on_edges, DOOR_REACH_MM, STAIR_MM_PER
 use crate::geo::{EdgeKind, Footprint};
 use crate::model::*;
 use crate::works::WorksMode;
-use crate::world::{Command, Event, World};
+use crate::world::{Event, World};
 use crate::zoning::{convex, cross, lerp, spec, step, unit, MIN_SIDE_MM};
 use ec_sim_core::ids::*;
 use ec_sim_core::time::{at, day_of, TICKS_PER_DAY};
@@ -157,7 +157,7 @@ persist_unit_enum!(ProjState {
 });
 
 /// What the player asks for (the `StartProject` command).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Ask {
     pub building: BuildingId,
     pub work: WorkKind,
@@ -178,6 +178,19 @@ persist_struct!(Ask {
     rehouse,
     delegate
 });
+
+impl Default for Ask {
+    fn default() -> Self {
+        Ask {
+            building: BuildingId(0),
+            work: WorkKind::Extend,
+            size_mm: 0,
+            door_first: false,
+            rehouse: false,
+            delegate: false,
+        }
+    }
+}
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Phase {
@@ -215,7 +228,7 @@ impl Phase {
 }
 
 /// Building works on one house.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Project {
     pub id: u32,
     pub ask: Ask,
@@ -295,6 +308,43 @@ persist_struct!(Project {
     wait,
     log
 });
+
+impl Default for Project {
+    fn default() -> Self {
+        Project {
+            id: 0,
+            ask: Ask::default(),
+            phases: vec![],
+            council: Account::Parish,
+            payer: Account::Parish,
+            state: ProjState::Running,
+            phase: 0,
+            begun: false,
+            on_site: false,
+            due: None,
+            days_done: 0,
+            reserved_p: 0,
+            spent_p: 0,
+            materials_p: 0,
+            labour_p: 0,
+            used_p: 0,
+            released_p: 0,
+            left_over_p: 0,
+            crew_days: 0,
+            home: PlaceId(0),
+            old_access: AccessId(0),
+            old_node: NodeId(0),
+            door: None,
+            household: None,
+            temp: None,
+            away: false,
+            started_at: 0,
+            ended_at: None,
+            wait: String::new(),
+            log: vec![],
+        }
+    }
+}
 
 impl Project {
     pub fn active(&self) -> bool {
@@ -718,6 +768,16 @@ impl World {
         Some([c[i], c[(i + 1) % 4], c[(i + 2) % 4], c[(i + 3) % 4]])
     }
 
+    /// A building's history lines (from its heritage record).
+    pub fn building_history(&self, b: BuildingId) -> Vec<String> {
+        self.condition
+            .records
+            .iter()
+            .find(|r| r.building == b)
+            .map(|r| r.history.iter().map(|e| e.text.clone()).collect())
+            .unwrap_or_default()
+    }
+
     /// Bedrooms works have added to a house.
     pub fn rooms_added(&self, b: BuildingId) -> u32 {
         self.redevelop
@@ -771,14 +831,6 @@ impl World {
             ));
         }
         Ok((home.id, bld.accesses[0]))
-    }
-
-    /// The household living in `home`, if any.
-    fn household_at(&self, home: PlaceId) -> Option<HouseholdId> {
-        self.households
-            .iter()
-            .find(|h| h.home == home && !h.members.is_empty())
-            .map(|h| h.id)
     }
 
     /// An extension's corners, or why it cannot be built.

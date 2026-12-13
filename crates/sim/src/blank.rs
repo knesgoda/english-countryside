@@ -89,6 +89,7 @@ impl World {
             placement: Default::default(),
             zoning: Default::default(),
             jedits: Default::default(),
+            redevelop: Default::default(),
             trace: vec![],
             trace_enabled: false,
             rejected_motion: 0,

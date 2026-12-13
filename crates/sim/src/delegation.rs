@@ -80,7 +80,13 @@ pub const SCHOOL: u8 = 1;
 pub const HOMES: u8 = 2;
 /// Run the homelessness prevention service.
 pub const PREVENTION: u8 = 4;
+/// The powers a delegate holds unless given others.
 pub const ALL_POWERS: u8 = SCHOOL | HOMES | PREVENTION;
+/// Authorize, pause, resume and cancel building works on council homes
+/// (Section 54). Given only on purpose: not in the default assignment.
+pub const REDEVELOP: u8 = 8;
+/// Every power there is.
+pub const EVERY_POWER: u8 = ALL_POWERS | REDEVELOP;
 /// The most a delegate spends on one decision without asking: £100,000
 /// (design call, PRD O-05).
 pub const ITEM_LIMIT_P: i64 = 10_000_000;
@@ -96,13 +102,14 @@ pub fn power_label(p: u8) -> &'static str {
         SCHOOL => "school places",
         HOMES => "council homes",
         PREVENTION => "the prevention service",
+        REDEVELOP => "building works",
         _ => "nothing",
     }
 }
 
 /// "school places, council homes and the prevention service".
 pub fn powers_label(powers: u8) -> String {
-    let names: Vec<&str> = [SCHOOL, HOMES, PREVENTION]
+    let names: Vec<&str> = [SCHOOL, HOMES, PREVENTION, REDEVELOP]
         .iter()
         .filter(|p| powers & **p != 0)
         .map(|p| power_label(*p))
@@ -141,7 +148,7 @@ impl Default for Assignment {
 
 impl Assignment {
     fn check(&self) -> Result<(), String> {
-        if self.powers & !ALL_POWERS != 0 {
+        if self.powers & !EVERY_POWER != 0 {
             return Err(format!("there is no power {}", self.powers));
         }
         if self.item_limit_p < 0 || self.year_limit_p < 0 {
@@ -453,7 +460,7 @@ impl World {
             .map_or(0, |(_, (_, p))| *p)
     }
 
-    fn add_spent(&mut self, c: Account, p: i64) {
+    pub(crate) fn add_spent(&mut self, c: Account, p: i64) {
         let year = self.villager_year();
         let d = &mut self.delegation;
         match d.spent.binary_search_by_key(&c, |x| x.0) {

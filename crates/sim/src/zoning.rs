@@ -772,8 +772,12 @@ impl World {
     /// A plot's address: its number and street.
     pub fn address(&self, zone: usize, plot: usize) -> String {
         let z = &self.zoning.zones[zone];
+        let letter = self
+            .plot_letter(zone, plot)
+            .map(String::from)
+            .unwrap_or_default();
         format!(
-            "{} {}",
+            "{}{letter} {}",
             z.plots[plot].number,
             self.roads[z.road.index()].name
         )
@@ -1163,7 +1167,7 @@ impl World {
                 if p.removed {
                     continue;
                 }
-                if !numbers.insert((z.road, z.left, p.number)) {
+                if !numbers.insert((z.road, z.left, p.number, self.plot_letter(zi, pi))) {
                     v.push(format!("two plots are {}", self.address(zi, pi)));
                 }
                 if p.number % 2 != if z.left { 1 } else { 0 } {
