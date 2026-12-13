@@ -199,8 +199,9 @@ fn check_view(w: &World, eye: Eye, v: &WildView, rep: &mut G4Report) {
     }
     if v.counts.iter().any(|c| {
         c.counts.iter().any(|(s, _)| {
-            out.iter()
-                .any(|(id, (sp, _))| sp == s && w.journal_entry(*id).is_some() && !drawn.contains(id))
+            out.iter().any(|(id, (sp, _))| {
+                sp == s && w.journal_entry(*id).is_some() && !drawn.contains(id)
+            })
         })
     }) {
         rep.problem(KINDS[1], t, "a journal animal only counted".into());
@@ -216,7 +217,11 @@ fn check_view(w: &World, eye: Eye, v: &WildView, rep: &mut G4Report) {
     for (id, tg) in &tags {
         let kind = w.animal(*id).map(|a| a.species.name()).unwrap_or("?");
         if !uniq.insert(tg.clone()) || !tg.contains(kind) {
-            rep.problem(KINDS[2], t, format!("tag {tg:?} not unique or without its kind"));
+            rep.problem(
+                KINDS[2],
+                t,
+                format!("tag {tg:?} not unique or without its kind"),
+            );
         }
     }
     // 4: pins for followed animals out of sight.
@@ -240,7 +245,11 @@ fn check_view(w: &World, eye: Eye, v: &WildView, rep: &mut G4Report) {
                     && !p.status.contains("died")
                     && !p.status.contains("left")
                 {
-                    rep.problem(KINDS[3], t, format!("{id}'s pin does not say why: {}", p.status));
+                    rep.problem(
+                        KINDS[3],
+                        t,
+                        format!("{id}'s pin does not say why: {}", p.status),
+                    );
                 }
             }
             (v, p, l) => rep.problem(
@@ -256,7 +265,13 @@ fn check_view(w: &World, eye: Eye, v: &WildView, rep: &mut G4Report) {
 }
 
 /// Watches every minute from `from` to `to` through the four eyes.
-fn watch_night(w: &mut World, from: Tick, to: Tick, rep: &mut G4Report, rename: Option<(Tick, AnimalId)>) {
+fn watch_night(
+    w: &mut World,
+    from: Tick,
+    to: Tick,
+    rep: &mut G4Report,
+    rename: Option<(Tick, AnimalId)>,
+) {
     let mid = middle(w);
     let es = eyes(mid);
     rep.seen = EYES.iter().map(|n| (*n, 0, 0, 0, 0)).collect();
@@ -319,12 +334,17 @@ fn watch_night(w: &mut World, from: Tick, to: Tick, rep: &mut G4Report, rename: 
         // 5: whereabouts from the street.
         for e in w.wild_journal.entries.iter().filter(|e| e.tracked) {
             let s = wildview::whereabouts(w, e.animal, mid);
-            let ok = match w.animal_pos(e.animal, t).filter(|_| w.animal_visible(e.animal, t)) {
+            let ok = match w
+                .animal_pos(e.animal, t)
+                .filter(|_| w.animal_visible(e.animal, t))
+            {
                 Some(p) => {
                     let q = p3(p);
                     let (dx, dy) = (q.x - mid.x, q.y - mid.y);
                     let d = (dx * dx + dy * dy).sqrt();
-                    d < 5.0 || (s.contains(&format!("{:.0} m {}", d, compass(dx, dy))) && !s.contains("from here"))
+                    d < 5.0
+                        || (s.contains(&format!("{:.0} m {}", d, compass(dx, dy)))
+                            && !s.contains("from here"))
                 }
                 None => s.contains(&w.animal_status(e.animal, t)),
             };
@@ -361,17 +381,24 @@ fn snap_moments(w: &World, per_eye: &[WildView], mid: P3, rep: &mut G4Report) {
     // A named animal out near the middle: seen at street level.
     if !have(rep, "street_named") {
         if let Some(m) = per_eye[0].marks.iter().find(|m| {
-            m.tag.is_some() && ((m.pos.x - mid.x).powi(2) + (m.pos.y - mid.y).powi(2)).sqrt() < 120.0
+            m.tag.is_some()
+                && ((m.pos.x - mid.x).powi(2) + (m.pos.y - mid.y).powi(2)).sqrt() < 120.0
         }) {
-            rep.snaps.push(("street_named".into(), w.tick, w.save_string(), m.pos));
+            rep.snaps
+                .push(("street_named".into(), w.tick, w.save_string(), m.pos));
         }
     }
     // Markers with tags and a pin together.
-    if !have(rep, "markers") && per_eye[2].marks.iter().filter(|m| m.tag.is_some()).count() >= 2 && !per_eye[2].last_seen.is_empty() {
-        rep.snaps.push(("markers".into(), w.tick, w.save_string(), mid));
+    if !have(rep, "markers")
+        && per_eye[2].marks.iter().filter(|m| m.tag.is_some()).count() >= 2
+        && !per_eye[2].last_seen.is_empty()
+    {
+        rep.snaps
+            .push(("markers".into(), w.tick, w.save_string(), mid));
     }
     if !have(rep, "counts") && per_eye[3].counts.len() >= 3 {
-        rep.snaps.push(("counts".into(), w.tick, w.save_string(), mid));
+        rep.snaps
+            .push(("counts".into(), w.tick, w.save_string(), mid));
     }
 }
 
@@ -408,7 +435,10 @@ fn name_them(w: &mut World, rep: &mut G4Report) {
                 if follow {
                     rep.followed.push(id);
                 } else {
-                    let _ = w.submit(Command::TrackAnimal { animal: id, on: false });
+                    let _ = w.submit(Command::TrackAnimal {
+                        animal: id,
+                        on: false,
+                    });
                 }
                 rep.named.push((role.into(), id, name.into(), w.tick, said));
             }
@@ -429,7 +459,10 @@ fn tell_notes(w: &mut World, days: u64, asked: bool, last: &mut Option<Note>, re
         rep.notes_made += new.len();
         for n in &new {
             // Told once: never one told before, and only ones made since.
-            if rep.notices.iter().any(|(t, s)| *t == n.at && *s == wildview::notice(n))
+            if rep
+                .notices
+                .iter()
+                .any(|(t, s)| *t == n.at && *s == wildview::notice(n))
                 || n.at < t0
             {
                 rep.repeats += 1;
@@ -462,7 +495,10 @@ pub fn report(seed: u64) -> G4Report {
     rep.tag_samples = tags(&w).values().cloned().collect();
     watch_night(&mut w, from, to, &mut rep, fox.map(|f| (at(day, 23, 0), f)));
     // Notices: ten days asked for, three not, three again.
-    last = new_notes(&w, last.as_ref()).last().map(|n| (*n).clone()).or(last);
+    last = new_notes(&w, last.as_ref())
+        .last()
+        .map(|n| (*n).clone())
+        .or(last);
     tell_notes(&mut w, 10, true, &mut last, &mut rep);
     tell_notes(&mut w, 3, false, &mut last, &mut rep);
     tell_notes(&mut w, 3, true, &mut last, &mut rep);
@@ -497,10 +533,17 @@ fn checks(rep: &G4Report) -> Vec<Check> {
     // Each eye drew what its distance says.
     let s = &rep.seen;
     let tiers_ok = s.len() == 4
-        && s[0].1 > 0 && s[0].2 == 0 && s[0].3 == 0
-        && s[1].1 > 0 && s[1].2 == 0
-        && s[2].2 > 0 && s[2].1 == 0 && s[2].3 == 0
-        && s[3].3 > 0 && s[3].2 > 0 && s[3].1 == 0;
+        && s[0].1 > 0
+        && s[0].2 == 0
+        && s[0].3 == 0
+        && s[1].1 > 0
+        && s[1].2 == 0
+        && s[2].2 > 0
+        && s[2].1 == 0
+        && s[2].3 == 0
+        && s[3].3 > 0
+        && s[3].2 > 0
+        && s[3].1 == 0;
     v.push(check(
         &format!("Up close (street, under {BODY_M:.0} m) each animal is itself; to {MARK_M:.0} m a marker; beyond, counted by district with journal animals still marked"),
         tiers_ok,
@@ -509,7 +552,12 @@ fn checks(rep: &G4Report) -> Vec<Check> {
             .collect::<Vec<_>>()
             .join("; "),
     ));
-    let dup = rep.tag_samples.iter().filter(|t| t.starts_with("Bramble (hedgehog ANI")).count() == 2;
+    let dup = rep
+        .tag_samples
+        .iter()
+        .filter(|t| t.starts_with("Bramble (hedgehog ANI"))
+        .count()
+        == 2;
     v.push(check(
         "Tags say name and kind; the two hedgehogs called Bramble are told apart by their numbers",
         dup,
@@ -523,7 +571,15 @@ fn checks(rep: &G4Report) -> Vec<Check> {
     v.push(check(
         "Followed animals out of sight are pinned where last seen, with why",
         rep.pins > 0,
-        format!("{} pin-minutes over the night; e.g. {}", rep.pins, rep.words.iter().find(|w| w.contains("from here")).cloned().unwrap_or_default()),
+        format!(
+            "{} pin-minutes over the night; e.g. {}",
+            rep.pins,
+            rep.words
+                .iter()
+                .find(|w| w.contains("from here"))
+                .cloned()
+                .unwrap_or_default()
+        ),
     ));
     v.push(check(
         "Notices: each journal note told once while notes are asked for, none while not",
@@ -533,13 +589,20 @@ fn checks(rep: &G4Report) -> Vec<Check> {
             rep.notices.len(),
             rep.told_off,
             rep.repeats,
-            rep.notices.first().map(|x| format!("{} {}", fmt_tick(x.0), x.1)).unwrap_or_default()
+            rep.notices
+                .first()
+                .map(|x| format!("{} {}", fmt_tick(x.0), x.1))
+                .unwrap_or_default()
         ),
     ));
     v.push(check(
         "What the view costs: under 2 ms for each eye's animals",
         rep.micros_per_view < 2000.0,
-        format!("{:.0} µs a view, {} views", rep.micros_per_view, rep.minutes * 4),
+        format!(
+            "{:.0} µs a view, {} views",
+            rep.micros_per_view,
+            rep.minutes * 4
+        ),
     ));
     v
 }
@@ -552,7 +615,10 @@ pub fn markdown(rep: &G4Report, build: &str, wall: &str) -> String {
         rep.seed
     ));
     let pass = rep.checks.iter().filter(|c| c.pass).count();
-    s.push_str(&format!("**{pass} of {} checks pass.**\n\n", rep.checks.len()));
+    s.push_str(&format!(
+        "**{pass} of {} checks pass.**\n\n",
+        rep.checks.len()
+    ));
     for c in &rep.checks {
         s.push_str(&format!(
             "- **{}** {}: {}\n",

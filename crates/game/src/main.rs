@@ -29,6 +29,7 @@ mod sky;
 mod street_view;
 mod water_view;
 mod wet_view;
+mod wildlife_view;
 mod winter_view;
 mod works_view;
 mod zoning_view;

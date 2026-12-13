@@ -137,7 +137,10 @@ pub fn tags(w: &World) -> BTreeMap<AnimalId, String> {
         .map(|(id, t)| {
             if shared.contains(&t) {
                 let kind = w.animal(id).map(|a| a.species.name()).unwrap_or("animal");
-                let name = w.journal_entry(id).map(|e| e.name.clone()).unwrap_or_default();
+                let name = w
+                    .journal_entry(id)
+                    .map(|e| e.name.clone())
+                    .unwrap_or_default();
                 if name.is_empty() {
                     (id, format!("a followed {kind} ({id})"))
                 } else {
@@ -186,7 +189,11 @@ pub fn wild_view(w: &World, eye: Eye) -> WildView {
                 (pos.x / DISTRICT_M).floor() as i64,
                 (pos.y / DISTRICT_M).floor() as i64,
             );
-            *districts.entry(cell).or_default().entry(species).or_default() += 1;
+            *districts
+                .entry(cell)
+                .or_default()
+                .entry(species)
+                .or_default() += 1;
             continue;
         }
         v.marks.push(WildMark {
@@ -293,7 +300,10 @@ pub fn new_notes<'a>(w: &'a World, after: Option<&Note>) -> Vec<&'a Note> {
         None => 0,
         Some(last) => match notes.iter().rposition(|n| n == last) {
             Some(i) => i + 1,
-            None => notes.iter().position(|n| n.at > last.at).unwrap_or(notes.len()),
+            None => notes
+                .iter()
+                .position(|n| n.at > last.at)
+                .unwrap_or(notes.len()),
         },
     };
     notes[from..].iter().collect()

@@ -271,6 +271,11 @@ struct Village {
     present: crate::scene_view::Presentation,
     /// Collision cases already told of, in which world (Section 63).
     cases_told: Option<(u32, usize)>,
+    /// Section 64: the last wildlife journal note told on the screen (in
+    /// which world), and how near a click must be to pick an animal (the
+    /// marker's size from far up).
+    notes_told: Option<(u32, Option<ec_sim::wildlife::Note>)>,
+    wild_pick_mm: i64,
     /// P key: the building whose people are being stepped through.
     people_of: Option<BuildingId>,
     messages: VecDeque<String>,
@@ -351,6 +356,8 @@ impl Village {
                 _ => crate::scene_view::Presentation::Standard,
             },
             cases_told: None,
+            notes_told: None,
+            wild_pick_mm: PICK_ANIMAL_MM,
             people_of: None,
             messages: VecDeque::new(),
             out_dir,
@@ -887,6 +894,8 @@ pub fn run(out_dir: PathBuf, start: Start) {
     .insert_resource(ClearColor(Color::srgb(0.62, 0.72, 0.80)))
     .init_resource::<wet_view::Puddles>()
     .init_resource::<crate::scene_view::SceneAnim>()
+    .init_resource::<crate::wildlife_view::WildNow>()
+    .init_resource::<crate::wildlife_view::TextSize>()
     .insert_resource(Village {
         // QA: EC_PREVIEW_SKY=n shows sky n (0 clear .. 7 snow) for its look.
         preview_sky: std::env::var("EC_PREVIEW_SKY")
@@ -924,26 +933,35 @@ pub fn run(out_dir: PathBuf, start: Start) {
     .add_systems(
         Update,
         (
-            review_quiet,
-            name_entry,
-            input,
-            review_drive,
-            advance,
-            record,
-            spawn_new,
-            fit_ground,
-            brook_view,
-            wet_vis,
-            field_vis,
-            sheep_vis,
-            wild_vis,
-            damage_vis,
-            castle_vis,
-            sync,
-            draw,
-            camera,
-            weather_view,
-            ui,
+            (
+                review_quiet,
+                name_entry,
+                input,
+                review_drive,
+                advance,
+                record,
+                spawn_new,
+                fit_ground,
+                brook_view,
+                wet_vis,
+                field_vis,
+                sheep_vis,
+            )
+                .chain(),
+            (
+                wild_now,
+                wild_vis,
+                damage_vis,
+                castle_vis,
+                sync,
+                draw,
+                camera,
+                wild_tags,
+                text_size,
+                weather_view,
+                ui,
+            )
+                .chain(),
         )
             .chain(),
     );
@@ -1193,6 +1211,25 @@ fn setup(
             p.spawn((stacked(13.0, 460.0), PanelText));
         });
     commands.spawn((text(13.0, 8.0, None, Some(8.0), 340.0), HelpText));
+    // Section 64: name tags over wild animals, placed each frame.
+    for i in 0..crate::wildlife_view::TAGS {
+        commands.spawn((
+            Text::new(""),
+            TextFont {
+                font_size: 12.0.into(),
+                ..default()
+            },
+            TextColor(Color::WHITE),
+            BackgroundColor(Color::srgba(0.05, 0.07, 0.10, 0.55)),
+            Node {
+                position_type: PositionType::Absolute,
+                padding: UiRect::axes(Val::Px(3.0), Val::Px(1.0)),
+                ..default()
+            },
+            Visibility::Hidden,
+            crate::wildlife_view::WildTag(i),
+        ));
+    }
     if v.region.is_some() && std::env::var("EC_LOAD").is_err() {
         // The region's preview is already in the messages.
     } else if v.recording.is_some() && std::env::var("EC_LOAD").is_err() {
@@ -2928,7 +2965,7 @@ fn pick(v: &mut Village, c: PosMm) {
         v.inspect = Inspect::Resident(r);
         return;
     }
-    if let Some(a) = animal_at(w, c) {
+    if let Some(a) = animal_at(w, c, v.wild_pick_mm) {
         v.inspect = Inspect::Animal(a);
         return;
     }
@@ -4259,10 +4296,12 @@ fn sheep_vis(
 /// How near a click must be to an animal to pick it (m x 1000).
 const PICK_ANIMAL_MM: i64 = 4_000;
 
-/// The animal out in the open nearest a click, if one is near enough.
+/// The animal out in the open nearest a click, if one is near enough
+/// (`within`: at least 4 m; a marker's size from further up, Section 64).
 /// Animals in their homes or beyond the edge cannot be picked.
-fn animal_at(w: &SimWorld, c: PosMm) -> Option<u32> {
-    w.animal_near(c, PICK_ANIMAL_MM, w.tick).map(|a| a.0)
+fn animal_at(w: &SimWorld, c: PosMm, within: i64) -> Option<u32> {
+    w.animal_near(c, within.max(PICK_ANIMAL_MM), w.tick)
+        .map(|a| a.0)
 }
 
 /// An animal's look in the view: body length (m), height (m) and colour.
@@ -4298,14 +4337,19 @@ fn wild_vis(
     mut meshes: ResMut<Assets<Mesh>>,
     mut mats: ResMut<Assets<StandardMaterial>>,
     v: Res<Village>,
+    now: Res<crate::wildlife_view::WildNow>,
     mut shown: Query<(Entity, &WildVis, &mut Transform)>,
 ) {
     use std::collections::BTreeMap;
     let w = &v.w;
-    let out: BTreeMap<u32, (ec_sim::wildlife::Species, PosMm)> = w
-        .wild_visible(w.tick)
-        .into_iter()
-        .map(|(id, s, p)| (id.0, (s, p)))
+    // Section 64: only those drawn as themselves (up close); from further
+    // up they are markers or counts (`draw_animals`, the tags).
+    let out: BTreeMap<u32, (ec_sim::wildlife::Species, PosMm)> = now
+        .view
+        .marks
+        .iter()
+        .filter(|m| m.tier == ec_placeholder_view::wildview::Tier::Body)
+        .filter_map(|m| w.animal_pos(m.id, w.tick).map(|p| (m.id.0, (m.species, p))))
         .collect();
     let mut have = std::collections::BTreeSet::new();
     for (e, wv, mut t) in &mut shown {
@@ -4343,20 +4387,160 @@ fn wild_vis(
     }
 }
 
-/// A ring round each animal out in the open, so the small ones can be
-/// found: white for those in the journal, yellow for the one inspected.
-fn draw_animals(v: &Village, gizmos: &mut Gizmos) {
+/// Section 64: the animals by how far up the eye is. Up close (drawn as
+/// themselves) a ring round each from above, so the small ones can be
+/// found: white for those in the journal, yellow for the one inspected (at
+/// street level only the inspected one). Further up, a marker each that
+/// keeps its size on the screen: a post with a ring on top in its kind's
+/// colour (white in the journal, yellow inspected). A followed animal that
+/// cannot be seen: a grey post where it was last seen. From far up, a ring
+/// at each district's middle (its count is written beside it).
+fn draw_animals(v: &Village, now: &crate::wildlife_view::WildNow, gizmos: &mut Gizmos) {
+    use ec_placeholder_view::wildview::Tier;
     let flat = Quat::from_rotation_x(std::f32::consts::FRAC_PI_2);
-    for (id, s, p) in v.w.wild_visible(v.w.tick) {
-        let (_, _, colour) = wild_look(s);
-        let c = if v.inspect == Inspect::Animal(id.0) {
+    let Some(eye) = now.eye else {
+        return;
+    };
+    let size = crate::wildlife_view::marker_m(eye.dist_m);
+    let at3 = |p: ec_placeholder_view::P3, up: f32| Vec3::new(p.x, p.z + up, -p.y);
+    for m in &now.view.marks {
+        let (_, _, colour) = wild_look(m.species);
+        let picked = v.inspect == Inspect::Animal(m.id.0);
+        let c = if picked {
             Color::srgb(1.0, 0.9, 0.2)
-        } else if v.w.journal_entry(id).is_some() {
+        } else if m.journal {
             Color::WHITE
         } else {
             colour
         };
-        gizmos.circle(Isometry3d::new(mm3(p, 0.15), flat), 1.8, c);
+        match m.tier {
+            Tier::Body => {
+                if !eye.street || picked {
+                    gizmos.circle(Isometry3d::new(at3(m.pos, 0.15), flat), 1.8, c);
+                }
+            }
+            Tier::Marker | Tier::Count => {
+                let top = at3(m.pos, size * 3.0);
+                gizmos.line(at3(m.pos, 0.1), top, c);
+                gizmos.circle(Isometry3d::new(top, flat), size, c);
+                gizmos.circle(Isometry3d::new(top, flat), size * 0.5, colour);
+            }
+        }
+    }
+    let grey = Color::srgb(0.7, 0.7, 0.72);
+    let pin = if eye.street { 1.5 } else { size };
+    for p in &now.view.last_seen {
+        let top = at3(p.pos, pin * 3.0);
+        gizmos.line(at3(p.pos, 0.1), top, grey);
+        gizmos.circle(Isometry3d::new(top, flat), pin * 0.6, grey);
+        gizmos.circle(Isometry3d::new(at3(p.pos, 0.12), flat), pin * 0.6, grey);
+    }
+    for c in &now.view.counts {
+        gizmos.circle(Isometry3d::new(at3(c.pos, 0.2), flat), size * 1.5, grey);
+    }
+}
+
+/// Section 64: what the eye sees of the animals, worked out once a frame
+/// (from the camera as it was last frame), and how near a click must be.
+fn wild_now(
+    mut v: ResMut<Village>,
+    view: Res<Viewer>,
+    cams: Query<&MainCamera>,
+    mut now: ResMut<crate::wildlife_view::WildNow>,
+) {
+    let Ok(cam) = cams.single() else {
+        return;
+    };
+    let eye = crate::wildlife_view::eye(&view, cam.focus, cam.dist);
+    now.view = ec_placeholder_view::wildview::wild_view(&v.w, eye);
+    now.eye = Some(eye);
+    v.wild_pick_mm = crate::wildlife_view::pick_mm(Some(eye));
+}
+
+/// Section 64: tags, pins and counts written beside their places.
+#[allow(clippy::type_complexity)]
+fn wild_tags(
+    now: Res<crate::wildlife_view::WildNow>,
+    size: Res<crate::wildlife_view::TextSize>,
+    cams: Query<(&Camera, &Transform), With<MainCamera>>,
+    mut tags: Query<(
+        &crate::wildlife_view::WildTag,
+        &mut Text,
+        &mut Node,
+        &mut Visibility,
+        &mut TextFont,
+        &mut TextColor,
+    )>,
+) {
+    let Ok((camera, t)) = cams.single() else {
+        return;
+    };
+    let gt = GlobalTransform::from(*t);
+    let ls = crate::wildlife_view::labels(&now.view);
+    let mut placed: Vec<(usize, Vec2, &crate::wildlife_view::Label)> = Vec::new();
+    for l in &ls {
+        if placed.len() >= crate::wildlife_view::TAGS {
+            break;
+        }
+        let world = Vec3::new(l.at.x, l.at.z + 1.2, -l.at.y);
+        if let Ok(px) = camera.world_to_viewport(&gt, world) {
+            placed.push((placed.len(), px, l));
+        }
+    }
+    let scale = size.scale();
+    for (tag, mut text, mut node, mut vis, mut font, mut colour) in &mut tags {
+        match placed.get(tag.0) {
+            Some((_, px, l)) => {
+                if text.0 != l.text {
+                    text.0 = l.text.clone();
+                }
+                node.left = Val::Px(px.x + 6.0);
+                node.top = Val::Px(px.y - 20.0 * scale);
+                let fs = (12.0 * scale).into();
+                if font.font_size != fs {
+                    font.font_size = fs;
+                }
+                colour.0 = if l.bright {
+                    Color::WHITE
+                } else {
+                    Color::srgb(0.86, 0.86, 0.8)
+                };
+                *vis = Visibility::Inherited;
+            }
+            None => *vis = Visibility::Hidden,
+        }
+    }
+}
+
+/// Section 64: Ctrl+F4 makes all the text larger (normal, larger,
+/// largest); the panels grow with it.
+#[allow(clippy::type_complexity)]
+fn text_size(
+    keys: Res<ButtonInput<KeyCode>>,
+    mut size: ResMut<crate::wildlife_view::TextSize>,
+    mut v: ResMut<Village>,
+    mut texts: Query<
+        (&mut TextFont, &mut Node, Has<ClockText>, Has<PanelText>),
+        Or<(With<ClockText>, With<PanelText>, With<HelpText>)>,
+    >,
+) {
+    let ctrl = keys.pressed(KeyCode::ControlLeft) || keys.pressed(KeyCode::ControlRight);
+    if ctrl && keys.just_pressed(KeyCode::F4) && !v.typing() {
+        *size = size.next();
+        v.msg(format!("Text size: {}", size.label()));
+    }
+    if !size.is_changed() {
+        return;
+    }
+    let k = size.scale();
+    for (mut font, mut node, clock, panel) in &mut texts {
+        let (fs, width) = match (clock, panel) {
+            (true, _) => (15.0, 560.0),
+            (_, true) => (13.0, 460.0),
+            _ => (13.0, 340.0),
+        };
+        font.font_size = (fs * k).into();
+        node.width = Val::Px(width * k);
     }
 }
 
@@ -4387,6 +4571,24 @@ fn advance(time: Res<Time>, mut v: ResMut<Village>) {
         _ => {}
     }
     v.cases_told = Some((v.world_no, cases));
+    // Section 64: journal notes (births, deaths, leavings, hibernation,
+    // seen again) as on-screen notices. A save just opened tells nothing
+    // old; the notes are only kept when the player asked for them.
+    let told = match &v.notes_told {
+        Some((no, last)) if *no == v.world_no => {
+            let fresh: Vec<String> = ec_placeholder_view::wildview::new_notes(&v.w, last.as_ref())
+                .into_iter()
+                .map(ec_placeholder_view::wildview::notice)
+                .collect();
+            Some(fresh)
+        }
+        _ => None,
+    };
+    for m in told.unwrap_or_default() {
+        v.msg(m);
+    }
+    let last = v.w.wild_journal.notes.last().cloned();
+    v.notes_told = Some((v.world_no, last));
     if let Some(day) = crate::saves::autosave_due(v.w.tick, v.autosaved) {
         // Section 55: one autosave a game day, after 03:00.
         v.autosaved = Some(day);
@@ -4875,6 +5077,7 @@ fn draw(
     view: Res<Viewer>,
     time: Res<Time>,
     anim: Res<crate::scene_view::SceneAnim>,
+    wild: Res<crate::wildlife_view::WildNow>,
     mut gizmos: Gizmos,
 ) {
     let aerial = view.mode == ViewMode::Aerial;
@@ -4920,7 +5123,7 @@ fn draw(
         );
     }
     draw_junctions(&v, aerial, &mut gizmos);
-    draw_animals(&v, &mut gizmos);
+    draw_animals(&v, &wild, &mut gizmos);
     castle_view::draw_unsafe(&mut gizmos, &v.w);
     castle_view::draw_draft(
         &mut gizmos,
@@ -5482,7 +5685,9 @@ fn animal_key(w: &mut SimWorld, id: u32, forget: bool) -> String {
 /// renames it, T follows it, Shift+T forgets it.
 fn animal_keys(keys: &ButtonInput<KeyCode>, v: &mut Village) {
     let shift = keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight);
-    if keys.just_pressed(KeyCode::F4) {
+    let ctrl = keys.pressed(KeyCode::ControlLeft) || keys.pressed(KeyCode::ControlRight);
+    // (Ctrl+F4 is the text size, Section 64.)
+    if keys.just_pressed(KeyCode::F4) && !ctrl {
         if shift {
             let on = !v.w.wild_journal.notify;
             let m = match v.w.submit(Command::SetWildNotes { on }) {
@@ -7012,6 +7217,7 @@ fn draft_lines(p: &ec_sim::jedit::JunctionPreview, at: ec_sim_core::Tick) -> Str
 fn ui(
     mut v: ResMut<Village>,
     view: Res<Viewer>,
+    wild: Res<crate::wildlife_view::WildNow>,
     mut clock: Query<&mut Text, (With<ClockText>, Without<PanelText>, Without<HelpText>)>,
     mut panel: Query<&mut Text, (With<PanelText>, Without<ClockText>, Without<HelpText>)>,
     mut help: Query<&mut Text, (With<HelpText>, Without<ClockText>, Without<PanelText>)>,
@@ -7151,6 +7357,12 @@ fn ui(
                 street_view::mode_help(view.mode)
             ),
         };
+        // Section 64: where the followed animals are, from here.
+        let mut mode = mode;
+        for l in crate::wildlife_view::whereabouts_lines(w, wild.eye) {
+            mode.push('\n');
+            mode.push_str(&l);
+        }
         let tool = match (mode.is_empty(), tool.is_empty()) {
             (true, _) => tool,
             (false, true) => mode,
@@ -7235,7 +7447,7 @@ fn ui(
         t.0 = s;
     }
     if let Ok(mut t) = help.single_mut() {
-        t.0 = "BUILD A VILLAGE\nR road tool (again: street,\n  footpath, service lane)\nC curved road on/off\nV bridge on/off\nShift+R railway: click where the\n  line goes next (C curve, V bridge)\nB building tool (again: next type)\nShift+B use the content packs in\n  the packs folder (their buildings\n  join the B list)\nX turn building a quarter; , . a\n  degree (Shift: 15); / face the\n  street, ; ' its setback\nAlt+arrows nudge 10 cm (Shift: 1 m);\n  just placed: nudges and turns\n  move it; Backslash 1 m grid\nCtrl+Z undo, Ctrl+Shift+Z redo\n  (while paused: time moving on\n  ends the undo history)\nEsc/right-click stop\nBackspace bulldozer (remove a road)\nH field: click its corners near a\n  farmyard, Enter to finish\nField: G grass/arable, K buy ewes,\n  M move the flock there\nJ flood wall (again: bank): click\n  its line, Enter; [ ] lower/raise\nU flood guards on the building\nShift+U the council buys its\n  empty homes for social rent\nCtrl+U its council: Affordable\n  Rent or social rent on new lets\n  (Ctrl+Shift+U: homelessness\n  prevention service on/off)\nN newcomers welcome / closed\nShift+N shut the county road for\n  a day (again: open it)\nClick (no tool) inspect a building,\n  person, animal, handcart,\n  junction or street\nP people in a building / family\nF follow the person, animal or\n  handcart\n  (a person is watched: panning\n  away keeps them on the watch list)\nShift+F watch the person only\n  (again: stop watching)\nI the delivery for a shop or yard\nJunction: Tab arm, G sign,\n  Z crossing, T automatic,\n  L lights, K plan, M turn,\n  Y ban/allow turn: a draft;\n  Enter applies it, Shift+Enter\n  estimates it, Esc drops it;\n  Ctrl+Z undoes a junction edit\nO sky preview (look only)\nShift+O hold the weather / let go\nF6 grit the road you point at\n  (again: take it off the route)\nCtrl+F6 collisions shown: standard\n  or gentle (no falls; anyone lying\n  under a blanket)\nF7 found a new village here, with\n  its own council (Shift: looked\n  after by the first village's)\nF8 on a school: share 10 places\n  with the other village; again:\n  propose 30 more (Shift+F8 its\n  council agrees, Ctrl+F8 declines)\nF8 on a fire station: cover the\n  other village (it pays 40%);\n  again: stop\nF11 first responders for the\n  village you point at (again:\n  wind up); Shift+F11 they cover\n  the other village (it pays 40%)\nF12 on a metro station or tram\n  stop: add it to a new line;\n  Ctrl+F12 opens the line;\n  Shift+F12 stops it 30 min\n  (again: restarts it)\nF3 on a building: what a delegate\n  would do for its council (again:\n  hand it over, or take it back);\n  Shift+F3 approve the oldest\n  request, Ctrl+F3 decline it\nAnimal (out at night): Enter name\n  it, T follow in the journal,\n  Shift+T forget it\nF4 wildlife journal (PageUp/\n  PageDown choose, Enter open)\n  Shift+F4 journal notes on/off\nF1 who pays for public works:\n  Creative or Management (a preview\n  first; F1 again to switch)\n5 castle tool (again: keep, tower,\n  wall, gatehouse, hall,\n  battlements); [ ] height, Shift+\n  [ ] width; Enter builds (joined\n  to a castle: adds to it)\nCastle: 5 draft a restoration plan\n  (again: the next), Shift+5 begin\n  it (Ctrl: at once, Creative)\nShift+Z zone a street's frontage\n  (again: terraced, Georgian, semi-\n  detached, detached): click beside\n  the street, then where it ends\nPlot: Enter build its house,\n  Shift+Enter every free plot, Tab\n  build as homes are wanted, F2\n  name the street, Shift+Backspace\n  unzone\nHouse on a plot: 6 draft a rear\n  extension (again: deeper), 7 a\n  shop below (again: move them out\n  instead), 8 begin the works\n  (Ctrl+8: the delegate decides;\n  Alt+8 gives it that power),\n  9 pause/resume, Shift+9 cancel\n0 divide a plot in half, Shift+0\n  join it with one beside it\nPageUp/PageDown raise or lower a\n  building's ground floor 15 cm\nShift+F10 (a region started with\n  --region SEED): the next seed's\n  region, until you change this one\nSpace pause   1-4 speed\nWASD pan  Q/E rotate  wheel zoom\n` street level: walk at eye height\n  (again: back up)\nShift+` ride the nearest train or\n  bus from a window seat\nF5 save   F9 load (a damaged save\n  is recovered)   Shift+F9 the\n  newest autosave (one a day, 03:00)\n\nHow it works: the white ball in the\neast is the road to the region. New\nhouseholds arrive there on their\nown, on foot or in their own cars,\nfor an empty home they can reach.\nFront doors need a street within\n25 m. A shop's goods-in (orange)\nneeds a cart way behind it. A\nparish church holds the funerals;\nclick it to see its churchyard.".into();
+        t.0 = "BUILD A VILLAGE\nR road tool (again: street,\n  footpath, service lane)\nC curved road on/off\nV bridge on/off\nShift+R railway: click where the\n  line goes next (C curve, V bridge)\nB building tool (again: next type)\nShift+B use the content packs in\n  the packs folder (their buildings\n  join the B list)\nX turn building a quarter; , . a\n  degree (Shift: 15); / face the\n  street, ; ' its setback\nAlt+arrows nudge 10 cm (Shift: 1 m);\n  just placed: nudges and turns\n  move it; Backslash 1 m grid\nCtrl+Z undo, Ctrl+Shift+Z redo\n  (while paused: time moving on\n  ends the undo history)\nEsc/right-click stop\nBackspace bulldozer (remove a road)\nH field: click its corners near a\n  farmyard, Enter to finish\nField: G grass/arable, K buy ewes,\n  M move the flock there\nJ flood wall (again: bank): click\n  its line, Enter; [ ] lower/raise\nU flood guards on the building\nShift+U the council buys its\n  empty homes for social rent\nCtrl+U its council: Affordable\n  Rent or social rent on new lets\n  (Ctrl+Shift+U: homelessness\n  prevention service on/off)\nN newcomers welcome / closed\nShift+N shut the county road for\n  a day (again: open it)\nClick (no tool) inspect a building,\n  person, animal, handcart,\n  junction or street\nP people in a building / family\nF follow the person, animal or\n  handcart\n  (a person is watched: panning\n  away keeps them on the watch list)\nShift+F watch the person only\n  (again: stop watching)\nI the delivery for a shop or yard\nJunction: Tab arm, G sign,\n  Z crossing, T automatic,\n  L lights, K plan, M turn,\n  Y ban/allow turn: a draft;\n  Enter applies it, Shift+Enter\n  estimates it, Esc drops it;\n  Ctrl+Z undoes a junction edit\nO sky preview (look only)\nShift+O hold the weather / let go\nF6 grit the road you point at\n  (again: take it off the route)\nCtrl+F6 collisions shown: standard\n  or gentle (no falls; anyone lying\n  under a blanket)\nF7 found a new village here, with\n  its own council (Shift: looked\n  after by the first village's)\nF8 on a school: share 10 places\n  with the other village; again:\n  propose 30 more (Shift+F8 its\n  council agrees, Ctrl+F8 declines)\nF8 on a fire station: cover the\n  other village (it pays 40%);\n  again: stop\nF11 first responders for the\n  village you point at (again:\n  wind up); Shift+F11 they cover\n  the other village (it pays 40%)\nF12 on a metro station or tram\n  stop: add it to a new line;\n  Ctrl+F12 opens the line;\n  Shift+F12 stops it 30 min\n  (again: restarts it)\nF3 on a building: what a delegate\n  would do for its council (again:\n  hand it over, or take it back);\n  Shift+F3 approve the oldest\n  request, Ctrl+F3 decline it\nAnimal (out at night): Enter name\n  it, T follow in the journal,\n  Shift+T forget it\nF4 wildlife journal (PageUp/\n  PageDown choose, Enter open)\n  Shift+F4 journal notes on/off\n  (each note shown as it comes)\nCtrl+F4 text size: normal,\n  larger, largest\nWild animals: drawn as themselves\n  close up, as markers further up,\n  as counts from far up; named ones\n  always with their name, and a\n  pin where each followed one was\n  last seen; at street level the\n  clock says where they are\nF1 who pays for public works:\n  Creative or Management (a preview\n  first; F1 again to switch)\n5 castle tool (again: keep, tower,\n  wall, gatehouse, hall,\n  battlements); [ ] height, Shift+\n  [ ] width; Enter builds (joined\n  to a castle: adds to it)\nCastle: 5 draft a restoration plan\n  (again: the next), Shift+5 begin\n  it (Ctrl: at once, Creative)\nShift+Z zone a street's frontage\n  (again: terraced, Georgian, semi-\n  detached, detached): click beside\n  the street, then where it ends\nPlot: Enter build its house,\n  Shift+Enter every free plot, Tab\n  build as homes are wanted, F2\n  name the street, Shift+Backspace\n  unzone\nHouse on a plot: 6 draft a rear\n  extension (again: deeper), 7 a\n  shop below (again: move them out\n  instead), 8 begin the works\n  (Ctrl+8: the delegate decides;\n  Alt+8 gives it that power),\n  9 pause/resume, Shift+9 cancel\n0 divide a plot in half, Shift+0\n  join it with one beside it\nPageUp/PageDown raise or lower a\n  building's ground floor 15 cm\nShift+F10 (a region started with\n  --region SEED): the next seed's\n  region, until you change this one\nSpace pause   1-4 speed\nWASD pan  Q/E rotate  wheel zoom\n` street level: walk at eye height\n  (again: back up)\nShift+` ride the nearest train or\n  bus from a window seat\nF5 save   F9 load (a damaged save\n  is recovered)   Shift+F9 the\n  newest autosave (one a day, 03:00)\n\nHow it works: the white ball in the\neast is the road to the region. New\nhouseholds arrive there on their\nown, on foot or in their own cars,\nfor an empty home they can reach.\nFront doors need a street within\n25 m. A shop's goods-in (orange)\nneeds a cart way behind it. A\nparish church holds the funerals;\nclick it to see its churchyard.".into();
     }
 }
 
@@ -7751,11 +7963,24 @@ mod wildlife_tests {
             let t = w.tick + 300;
             w.run_until(t);
         };
-        assert_eq!(animal_at(&w, PosMm::new(p.x + 1_500, p.y, 0)), Some(id.0));
         assert_eq!(
-            animal_at(&w, PosMm::new(p.x + 60_000, p.y + 60_000, 0)).filter(|a| *a == id.0),
+            animal_at(&w, PosMm::new(p.x + 1_500, p.y, 0), 0),
+            Some(id.0)
+        );
+        assert_eq!(
+            animal_at(&w, PosMm::new(p.x + 60_000, p.y + 60_000, 0), 0).filter(|a| *a == id.0),
             None
         );
+        // Section 64: from far up a click picks within a marker's size.
+        let far = Some(ec_placeholder_view::wildview::Eye {
+            at: ec_placeholder_view::P3::default(),
+            dist_m: 1_200.0,
+            street: false,
+        });
+        let wide = crate::wildlife_view::pick_mm(far);
+        let off = PosMm::new(p.x + 10_000, p.y, 0);
+        assert_eq!(animal_at(&w, off, 0).filter(|a| *a == id.0), None);
+        assert!(animal_at(&w, off, wide).is_some(), "a marker 10 m off");
         let panel = animal_text(&w, id.0, None);
         assert!(
             panel.contains("Not in the journal") && panel.contains("Enter name it"),
@@ -7799,7 +8024,7 @@ mod wildlife_tests {
         let noon = at(day_of(w.tick) + 1, 13, 0);
         w.run_until(noon);
         if matches!(w.animal_seen(id, w.tick), Seen::Home { .. }) {
-            assert_eq!(animal_at(&w, p), None);
+            assert_eq!(animal_at(&w, p, 0), None);
             let e = name_box(&w, id.0).unwrap_err();
             assert!(e.starts_with("Only an animal out in the open"), "{e}");
         }
