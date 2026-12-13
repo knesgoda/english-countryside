@@ -223,6 +223,9 @@ struct Village {
     /// A restoration plan drafted on a castle's panel, and which of the
     /// plans it is.
     castle_plan: Option<(ec_sim::castle::Plan, usize)>,
+    /// What a castle would reopen as (Alt+5 on its panel): the castle and
+    /// which use.
+    castle_use: Option<(u32, usize)>,
     /// What the castles drawn show (redrawn when it changes).
     castle_sig: u64,
     /// Naming a zoned street (F2 on a plot): its zone and the name so far.
@@ -311,6 +314,7 @@ impl Village {
             castle_first: None,
             castle_sizes: castle_view::SIZES,
             castle_plan: None,
+            castle_use: None,
             castle_sig: 0,
             street_naming: None,
             zone_layout: None,
@@ -584,9 +588,11 @@ pub fn run(out_dir: PathBuf, start: Start) {
     // The map's ruined castle (Section 58): `--castle` puts it in place.
     // QA: EC_CASTLE=ruin does the same and opens its panel; =plan drafts
     // the second restoration plan there; =restored does that plan at once
-    // (with --creative). Each also lays a footpath in by the gate.
+    // (with --creative); =reopen then shows it reopening as a museum, =open
+    // reopens it so. Each also lays a footpath in by the gate.
     let castle_qa = std::env::var("EC_CASTLE").ok();
     let mut qa_castle_plan = None;
+    let mut qa_castle_use = None;
     if !loaded && (std::env::args().any(|a| a == "--castle") || castle_qa.is_some()) {
         match found_ruin(&mut w) {
             Ok(m) => region_msgs.push(m),
@@ -607,11 +613,29 @@ pub fn run(out_dir: PathBuf, start: Start) {
             let p = castle_view::plan_for(&c, 1);
             match q {
                 "plan" => qa_castle_plan = Some((p, 1)),
-                "restored" => {
+                "restored" | "open" | "reopen" => {
                     let mut p = p;
                     p.instant = true;
                     if let Err(e) = w.submit(Command::RestoreCastle { plan: p }) {
-                        eprintln!("EC_CASTLE=restored: {e}");
+                        eprintln!("EC_CASTLE={q}: {e}");
+                    }
+                    // =reopen shows the museum it would be; =open opens it.
+                    if q == "reopen" {
+                        qa_castle_use = Some((c.id, 1));
+                    }
+                    if q == "open" {
+                        if let Err(e) = w.submit(Command::ReopenCastle {
+                            castle: c.id,
+                            opening: ec_sim::landmark::Use::Museum,
+                            admission_p: 1_200,
+                        }) {
+                            eprintln!("EC_CASTLE=open: {e}");
+                        }
+                        // Its staff, in a cottage by the hamlet's street
+                        // (the playtest hamlet's spot).
+                        if let Err(e) = ec_sim::landmark_report::invite_staff(&mut w) {
+                            eprintln!("EC_CASTLE=open staff: {e}");
+                        }
                     }
                 }
                 _ => {}
@@ -814,6 +838,7 @@ pub fn run(out_dir: PathBuf, start: Start) {
             inspect,
             mode_preview: qa_switch,
             castle_plan: qa_castle_plan,
+            castle_use: qa_castle_use,
             // QA: pick a junction arm and one of its turns for a screenshot.
             arm: qa_index("EC_ARM"),
             turn: qa_index("EC_TURN"),
@@ -2506,6 +2531,9 @@ fn world_swapped(v: &mut Village) {
     {
         v.castle_plan = None;
     }
+    if v.castle_use.is_some_and(|(c, _)| c as usize >= n) {
+        v.castle_use = None;
+    }
 }
 
 /// Undo or redo, as the player asked.
@@ -2876,10 +2904,90 @@ fn escape_keys(esc: bool, right_click: bool, v: &mut Village) {
             v.castle_draft.retain(|s| s.on.is_none_or(|o| o < n));
         } else if esc && v.castle_plan.is_some() {
             v.castle_plan = None;
+        } else if esc && v.castle_use.is_some() {
+            v.castle_use = None;
         } else {
             v.tool = Tool::None;
         }
     }
+}
+
+/// Reopening a castle (Section 59), on its panel: Alt+5 shows what it
+/// would reopen as (again: the next use), Alt+Shift+5 reopens it so at the
+/// usual admission; once open, [ ] lower or raise the admission by £1.
+/// True when the keys were for this.
+fn reopen_keys(
+    keys: &ButtonInput<KeyCode>,
+    v: &mut Village,
+    k: u32,
+    alt: bool,
+    shift: bool,
+) -> bool {
+    use ec_sim::landmark::Use;
+    if alt && keys.just_pressed(KeyCode::Digit5) {
+        if !shift {
+            let n = match v.castle_use {
+                Some((c, n)) if c == k => (n + 1) % Use::ALL.len(),
+                _ => 0,
+            };
+            v.castle_use = Some((k, n));
+            v.castle_plan = None;
+            let u = Use::ALL[n];
+            let m = match v.w.reopen_preview(k, u, u.usual_admission_p()) {
+                Ok(l) => l[0].clone(),
+                Err(e) => format!("Cannot reopen as {}: {e}", u.label()),
+            };
+            v.msg(m);
+            return true;
+        }
+        let Some((_, n)) = v.castle_use.filter(|(c, _)| *c == k) else {
+            v.msg("Press Alt+5 first to choose what it reopens as");
+            return true;
+        };
+        let u = Use::ALL[n];
+        match build(
+            v,
+            Command::ReopenCastle {
+                castle: k,
+                opening: u,
+                admission_p: u.usual_admission_p(),
+            },
+        ) {
+            Ok(m) => {
+                v.castle_use = None;
+                v.msg(m);
+            }
+            Err(e) => v.msg(format!("Not reopened: {e}")),
+        }
+        return true;
+    }
+    let Some(o) = v.w.opening_of(k).cloned() else {
+        return false;
+    };
+    for (key, up) in [(KeyCode::BracketLeft, false), (KeyCode::BracketRight, true)] {
+        if !keys.just_pressed(key) {
+            continue;
+        }
+        let p = if up {
+            o.admission_p + 100
+        } else {
+            (o.admission_p - 100).max(0)
+        };
+        let r = build(
+            v,
+            Command::ReopenCastle {
+                castle: k,
+                opening: o.opening,
+                admission_p: p,
+            },
+        );
+        match r {
+            Ok(m) => v.msg(m),
+            Err(e) => v.msg(format!("Admission unchanged: {e}")),
+        }
+        return true;
+    }
+    false
 }
 
 /// The castle keys (Section 58): 5 takes up the castle tool (again: the
@@ -2895,6 +3003,12 @@ fn castle_keys(keys: &ButtonInput<KeyCode>, v: &mut Village) {
         Inspect::Castle(k) => Some(k),
         _ => None,
     };
+    let alt = keys.pressed(KeyCode::AltLeft) || keys.pressed(KeyCode::AltRight);
+    if let (Some(k), true) = (on_castle, !matches!(v.tool, Tool::Castle(_))) {
+        if reopen_keys(keys, v, k, alt, shift) {
+            return;
+        }
+    }
     if keys.just_pressed(KeyCode::Digit5) {
         match (on_castle, shift) {
             (Some(k), false) if !matches!(v.tool, Tool::Castle(_)) => {
@@ -6372,7 +6486,8 @@ fn ui(
             Inspect::Way(e) => way_text(w, e),
             Inspect::Switch => switch_text(v.mode_preview.as_ref()),
             Inspect::Castle(k) => {
-                castle_view::castle_text(w, k, v.castle_plan.as_ref().map(|(p, n)| (p, *n)))
+                let reopen = v.castle_use.filter(|(c, _)| *c == k).map(|(_, n)| n);
+                castle_view::castle_text(w, k, v.castle_plan.as_ref().map(|(p, n)| (p, *n)), reopen)
             }
             Inspect::Plot(z, p) => {
                 let naming = v
@@ -8578,5 +8693,149 @@ mod castle_tests {
             "{:?}",
             v.messages
         );
+    }
+}
+
+#[cfg(test)]
+mod landmark_tests {
+    use super::*;
+    use ec_sim::landmark::Use;
+    use ec_sim::landmark_report::{invite_staff, restored_world};
+
+    fn keys(held: &[KeyCode], key: KeyCode) -> ButtonInput<KeyCode> {
+        let mut k = ButtonInput::<KeyCode>::default();
+        for h in held {
+            k.press(*h);
+        }
+        k.press(key);
+        k
+    }
+
+    fn on_restored() -> Village {
+        let mut v = Village::fresh(restored_world(), PathBuf::from("/tmp"));
+        v.paused = true;
+        v.inspect = Inspect::Castle(0);
+        v
+    }
+
+    fn panel(v: &Village) -> String {
+        let reopen = v.castle_use.filter(|(c, _)| *c == 0).map(|(_, n)| n);
+        castle_view::castle_text(&v.w, 0, None, reopen)
+    }
+
+    /// Alt+5 goes through the uses with what each would do; Alt+Shift+5
+    /// reopens it as the one shown.
+    #[test]
+    fn alt_5_shows_each_use_and_alt_shift_5_reopens_as_it() {
+        let mut v = on_restored();
+        castle_keys(&keys(&[KeyCode::AltLeft], KeyCode::Digit5), &mut v);
+        assert_eq!(v.castle_use, Some((0, 0)));
+        assert!(v.castle_plan.is_none(), "not a restoration plan");
+        let p = panel(&v);
+        assert!(p.contains("REOPEN: as an open ruin"), "{p}");
+        // Only the gatehouse is restored: the rest is made safe, so an open
+        // ruin is possible.
+        assert!(p.contains("Reopen as an open ruin at £5"), "{p}");
+        castle_keys(&keys(&[KeyCode::AltLeft], KeyCode::Digit5), &mut v);
+        assert_eq!(v.castle_use, Some((0, 1)));
+        let p = panel(&v);
+        assert!(p.contains("Reopen as a museum at £12"), "{p}");
+        assert!(
+            p.contains("Posts to fill: Museum manager, 2 Visitor assistants"),
+            "{p}"
+        );
+        assert!(p.contains("Would draw about 32,120 people a year"), "{p}");
+        // Nothing has changed yet.
+        assert!(v.w.opening_of(0).is_none());
+        castle_keys(
+            &keys(&[KeyCode::AltLeft, KeyCode::ShiftLeft], KeyCode::Digit5),
+            &mut v,
+        );
+        let o = v.w.opening_of(0).expect("reopened");
+        assert_eq!(o.opening, Use::Museum);
+        assert_eq!(o.admission_p, 1_200);
+        assert!(v.castle_use.is_none());
+        assert!(
+            v.messages[0].contains("Ashendell Castle reopened as a museum"),
+            "{:?}",
+            v.messages
+        );
+        let p = panel(&v);
+        assert!(p.contains("Open as a museum since"), "{p}");
+        assert!(p.contains("Staff: Museum manager (vacant)"), "{p}");
+        assert!(!p.contains("REOPEN"), "{p}");
+    }
+
+    #[test]
+    fn alt_shift_5_before_a_use_is_chosen_asks_for_one() {
+        let mut v = on_restored();
+        castle_keys(
+            &keys(&[KeyCode::AltLeft, KeyCode::ShiftLeft], KeyCode::Digit5),
+            &mut v,
+        );
+        assert!(v.w.opening_of(0).is_none());
+        assert!(
+            v.messages[0].contains("Press Alt+5 first"),
+            "{:?}",
+            v.messages
+        );
+    }
+
+    /// A use it cannot take says why, on the panel and in the messages.
+    #[test]
+    fn a_use_it_cannot_take_says_why() {
+        let mut v = Village::fresh(
+            ec_sim::castle_report::ruin_world(ec_sim::playtest::Preset::Management),
+            PathBuf::from("/tmp"),
+        );
+        v.inspect = Inspect::Castle(0);
+        castle_keys(&keys(&[KeyCode::AltLeft], KeyCode::Digit5), &mut v);
+        assert!(
+            v.messages[0]
+                .contains("Cannot reopen as an open ruin: its way in, the gatehouse, is unsafe"),
+            "{:?}",
+            v.messages
+        );
+        let p = panel(&v);
+        assert!(p.contains("Cannot reopen so: its way in"), "{p}");
+    }
+
+    /// Once open, [ ] lower or raise the admission by £1.
+    #[test]
+    fn brackets_change_the_admission_of_an_open_castle() {
+        let mut v = on_restored();
+        v.w.submit(ec_sim::landmark_report::museum()).expect("open");
+        invite_staff(&mut v.w).expect("staff");
+        castle_keys(&keys(&[], KeyCode::BracketRight), &mut v);
+        assert_eq!(v.w.opening_of(0).expect("open").admission_p, 1_300);
+        castle_keys(&keys(&[], KeyCode::BracketLeft), &mut v);
+        castle_keys(&keys(&[], KeyCode::BracketLeft), &mut v);
+        assert_eq!(v.w.opening_of(0).expect("open").admission_p, 1_100);
+        assert!(
+            v.messages[0].contains("admission at Ashendell Castle is now £11"),
+            "{:?}",
+            v.messages
+        );
+        // Not the castle tool's sizes.
+        assert_eq!(v.castle_sizes, castle_view::SIZES);
+        let p = panel(&v);
+        assert!(p.contains("Staff: Museum manager (Ada Marsh)"), "{p}");
+    }
+
+    /// Esc puts the reopening preview away; a world without the castle
+    /// drops it.
+    #[test]
+    fn the_preview_goes_with_esc_or_with_the_castle() {
+        let mut v = on_restored();
+        castle_keys(&keys(&[KeyCode::AltLeft], KeyCode::Digit5), &mut v);
+        assert!(v.castle_use.is_some());
+        escape_keys(true, false, &mut v);
+        assert!(v.castle_use.is_none());
+        assert_eq!(v.inspect, Inspect::Castle(0), "the panel stays");
+        castle_keys(&keys(&[KeyCode::AltLeft], KeyCode::Digit5), &mut v);
+        v.w = ec_sim::castle_report::hamlet(ec_sim::playtest::Preset::Management);
+        world_swapped(&mut v);
+        assert!(v.castle_use.is_none());
+        assert_eq!(v.inspect, Inspect::Village);
     }
 }

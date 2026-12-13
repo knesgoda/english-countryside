@@ -146,13 +146,7 @@ fn far_keep(x: i64, name: &str) -> Command {
     Command::BuildCastle {
         design: Design {
             name: name.into(),
-            pieces: vec![Spec::new(
-                Kind::Keep,
-                mm(x, -8),
-                mm(x, -22),
-                12_000,
-                18_000,
-            )],
+            pieces: vec![Spec::new(Kind::Keep, mm(x, -8), mm(x, -22), 12_000, 18_000)],
         },
     }
 }
@@ -286,7 +280,7 @@ pub fn run() -> LandmarkReport {
         opened.is_ok()
             && place_ok
             && fits == 1
-            && fit_p == 43_200_00
+            && fit_p == 4_320_000
             && w.balance(Account::Parish) == parish_before - fit_p,
         format!("{opened:?}; fit-out £{}", fit_p / 100),
     );
@@ -312,14 +306,10 @@ pub fn run() -> LandmarkReport {
     // 5. Staff come; a week of visitors.
     let invited = invite_staff(&mut w);
     let start = w.ledger.len();
-    let gw_before = w.gateway.book.clone();
     days(&mut w, 7);
     let o = w.opening_of(0).expect("open").clone();
     let b = o.book.clone();
-    let staffed = o
-        .jobs
-        .iter()
-        .all(|j| w.jobs[j.index()].holder.is_some());
+    let staffed = o.jobs.iter().all(|j| w.jobs[j.index()].holder.is_some());
     check(
         &mut r,
         "The staff move in and take the three posts: villagers with jobs at the castle",
@@ -335,8 +325,8 @@ pub fn run() -> LandmarkReport {
             && b.people_in == b.parties_in * PARTY
             && w.check_invariants().is_empty(),
         format!(
-            "a week: {} parties ({} people) came in, {} went out, {here} here; {} found it full; county road busiest hour {} vehicles (was {})",
-            b.parties_in, b.people_in, b.parties_out, b.full, w.gateway.book.peak, gw_before.peak
+            "a week: {} parties ({} people) came in, {} went out, {here} here; {} found it full",
+            b.parties_in, b.people_in, b.parties_out, b.full
         ),
     );
     let (n_adm, adm) = entries(&w, "admission to Ashendell Castle", start);
@@ -388,9 +378,7 @@ pub fn run() -> LandmarkReport {
         .filter(|e| {
             e.reason == "wages"
                 && e.from == Account::Parish
-                && marsh
-                    .iter()
-                    .any(|h| e.to == Account::Household(*h))
+                && marsh.iter().any(|h| e.to == Account::Household(*h))
         })
         .map(|e| e.amount)
         .sum();
@@ -405,8 +393,10 @@ pub fn run() -> LandmarkReport {
             w.landmark_lines(0)[3]
         ),
     );
-    r.panels
-        .push(("Ashendell Castle a week after its staff came".into(), w.landmark_lines(0)));
+    r.panels.push((
+        "Ashendell Castle a week after its staff came".into(),
+        w.landmark_lines(0),
+    ));
 
     // 6. Inaccessible: a castle visitors cannot drive to draws nobody, and
     //    takes nothing from the one they can.
@@ -503,13 +493,12 @@ pub fn run() -> LandmarkReport {
         let mut opened = 0;
         for c in 1..=built as u32 {
             // A whole new keep: roofed, so a museum.
-            if v
-                .submit(Command::ReopenCastle {
-                    castle: c,
-                    opening: Use::Museum,
-                    admission_p: 1_200,
-                })
-                .is_ok()
+            if v.submit(Command::ReopenCastle {
+                castle: c,
+                opening: Use::Museum,
+                admission_p: 1_200,
+            })
+            .is_ok()
             {
                 opened += 1;
             }
@@ -551,12 +540,7 @@ pub fn run() -> LandmarkReport {
         });
         let before = v.landmarks.next_id;
         days(&mut v, 7);
-        let came = v
-            .landmarks
-            .visits
-            .iter()
-            .filter(|x| x.id >= before)
-            .count();
+        let came = v.landmarks.visits.iter().filter(|x| x.id >= before).count();
         let mut ruin = ruin_world(Preset::Creative);
         let mut p = gatehouse_plan(&ruin);
         for j in p.jobs.iter_mut() {

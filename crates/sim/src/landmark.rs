@@ -192,6 +192,23 @@ pub fn price_pm(u: Use, admission_p: i64) -> i64 {
     }
 }
 
+/// A whole number with its thousands marked: 32,120.
+pub fn grouped(n: i64) -> String {
+    let digits = n.unsigned_abs().to_string();
+    let mut out = String::new();
+    for (i, ch) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(ch);
+    }
+    if n < 0 {
+        format!("-{out}")
+    } else {
+        out
+    }
+}
+
 /// How much `n` open castles draw together, the best alone being 1000:
 /// 1000, 1500, 1750, ... never 2000.
 pub fn pool_pm(n: usize) -> i64 {
@@ -210,7 +227,11 @@ pub fn season_pm(day: u64) -> i64 {
 /// A day's share of a week, Saturdays and Sundays counting twice (pm).
 pub fn weekday_pm(day: u64) -> i64 {
     let week = 5 + 2 * 2;
-    let times = if crate::daily::weekday(day) >= 5 { 2 } else { 1 };
+    let times = if crate::daily::weekday(day) >= 5 {
+        2
+    } else {
+        1
+    };
     1000 * 7 * times / week
 }
 
@@ -377,13 +398,49 @@ pub(crate) fn load_chunk(s: &str) -> Result<Landmarks, DecodeError> {
             return Err(DecodeError(format!("castle {} is open twice", o.castle)));
         }
     }
-    if l.visits.iter().any(|v| !l.list.iter().any(|o| o.castle == v.castle)) {
-        return Err(DecodeError("a visit is to a castle that is not open".into()));
+    if l.visits
+        .iter()
+        .any(|v| !l.list.iter().any(|o| o.castle == v.castle))
+    {
+        return Err(DecodeError(
+            "a visit is to a castle that is not open".into(),
+        ));
     }
     Ok(l)
 }
 
 impl World {
+    /// After loading: every open castle is a castle the save has, its way in
+    /// a landmark place, its posts jobs at that place.
+    pub(crate) fn landmarks_after_load(&self) -> Result<(), DecodeError> {
+        for o in &self.landmarks.list {
+            if o.castle as usize >= self.castles.list.len() {
+                return Err(DecodeError(format!(
+                    "castle {} is open but the save has no such castle",
+                    o.castle
+                )));
+            }
+            let place_ok = (o.place.index() < self.places.len())
+                && self.place(o.place).kind == PlaceKind::Landmark;
+            if !place_ok {
+                return Err(DecodeError(format!(
+                    "castle {}'s way in is not a landmark place",
+                    o.castle
+                )));
+            }
+            if o.jobs
+                .iter()
+                .any(|j| j.index() >= self.jobs.len() || self.jobs[j.index()].place != o.place)
+            {
+                return Err(DecodeError(format!(
+                    "castle {}'s posts are not at its way in",
+                    o.castle
+                )));
+            }
+        }
+        Ok(())
+    }
+
     fn opening_index(&self, castle: u32) -> Option<usize> {
         self.landmarks.list.iter().position(|o| o.castle == castle)
     }
@@ -953,7 +1010,11 @@ impl World {
         let b = self.lvisit_book(i);
         b.admitted += people;
         b.admission_p += paid;
-        let mut rng = SimRng::stream(self.seed, "landmark_stay", self.landmarks.visits[i].id as u64);
+        let mut rng = SimRng::stream(
+            self.seed,
+            "landmark_stay",
+            self.landmarks.visits[i].id as u64,
+        );
         let stay = STAY_MIN + rng.below(STAY_SPAN);
         self.lvisit_next(i, Phase::Seeing, now + stay);
     }
@@ -999,7 +1060,11 @@ impl World {
         self.finance.businesses[b.index()].week.takings_p += paid;
         self.landmarks.visits[i].spent_p = paid;
         self.lvisit_book(i).spend_p += paid;
-        let mut rng = SimRng::stream(self.seed, "landmark_pub", self.landmarks.visits[i].id as u64);
+        let mut rng = SimRng::stream(
+            self.seed,
+            "landmark_pub",
+            self.landmarks.visits[i].id as u64,
+        );
         let stay = PUB_MIN + rng.below(PUB_SPAN);
         self.lvisit_next(i, Phase::AtPub, now + stay);
     }
@@ -1025,7 +1090,11 @@ impl World {
                 self.landmarks.visits[i].note = format!("cannot set off home: {why}");
                 let ph = self.landmarks.visits[i].phase;
                 // Wait where they are and try again.
-                let ph = if ph == Phase::Coming { Phase::Seeing } else { ph };
+                let ph = if ph == Phase::Coming {
+                    Phase::Seeing
+                } else {
+                    ph
+                };
                 self.lvisit_next(i, ph, now + RETRY);
             }
         }
@@ -1088,6 +1157,76 @@ impl World {
 
     // ------------------------------------------------------------ panels
 
+    /// What reopening castle `castle` as `u` at `admission_p` would do, tried
+    /// on a copy of the world: the fit-out and who pays, the room, the posts
+    /// and the visitors it would draw; or why it cannot.
+    pub fn reopen_preview(
+        &self,
+        castle: u32,
+        u: Use,
+        admission_p: i64,
+    ) -> Result<Vec<String>, String> {
+        if let Some(o) = self.opening_of(castle) {
+            if o.opening != u {
+                return Err(format!(
+                    "{} is open as {} already",
+                    self.castles.list[castle as usize].name,
+                    o.opening.label()
+                ));
+            }
+        }
+        let mut t = self.clone();
+        t.cmd_reopen_castle(castle, u, admission_p)?;
+        let i = t.opening_index(castle).expect("open");
+        let c = &t.castles.list[castle as usize];
+        let fit = Self::fit_out_p(c, u);
+        let fitting = match self.works.mode {
+            _ if fit == 0 => "nothing to fit out".to_string(),
+            WorksMode::Off => "the fit-out costs nothing".to_string(),
+            WorksMode::Management => format!(
+                "{} to fit out from {}",
+                self.pounds_of_day(fit),
+                self.council_label(self.castle_payer(c))
+            ),
+            WorksMode::Creative => format!(
+                "{} to fit out (paid by the Creative subsidy)",
+                self.pounds_of_day(fit)
+            ),
+        };
+        let mut posts: Vec<(String, u32)> = Vec::new();
+        for (title, _, _, _) in u.staff() {
+            match posts.iter_mut().find(|(t, _)| t == title) {
+                Some((_, n)) => *n += 1,
+                None => posts.push((title.to_string(), 1)),
+            }
+        }
+        let posts: Vec<String> = posts
+            .iter()
+            .map(|(t, n)| {
+                if *n == 1 {
+                    t.clone()
+                } else {
+                    format!("{n} {t}s")
+                }
+            })
+            .collect();
+        let shared = t.shared_people_a_year()[i];
+        Ok(vec![
+            format!(
+                "Reopen as {} at {}: {fitting}; room for {} at once",
+                u.label(),
+                self.pounds_of_day(admission_p),
+                Self::landmark_room(c, u)
+            ),
+            format!("Posts to fill: {}", posts.join(", ")),
+            if t.landmarks.list[i].reachable {
+                format!("Would draw about {} people a year", grouped(shared))
+            } else {
+                "Would draw nobody: visitors cannot drive to it".to_string()
+            },
+        ])
+    }
+
     /// The castle's lines once it is open, for its panel.
     pub fn landmark_lines(&self, castle: u32) -> Vec<String> {
         let Some(o) = self.opening_of(castle) else {
@@ -1124,11 +1263,13 @@ impl World {
         let i = self.opening_index(castle).expect("open");
         let shared = self.shared_people_a_year()[i];
         let mut draw = format!(
-            "Draws about {shared} people a year at this admission",
+            "Draws about {} people a year at this admission",
+            grouped(shared)
         );
         if shared < alone {
             draw.push_str(&format!(
-                " ({alone} if it were the only castle open: the others share the region's visitors)"
+                " ({} if it were the only castle open: the others share the region's visitors)",
+                grouped(alone)
             ));
         }
         v.push(format!("Looking round now: {here}. {draw}"));
@@ -1189,10 +1330,16 @@ impl World {
         }
         for x in &self.landmarks.visits {
             if under_way(x.phase) && x.crossed_in.is_none() {
-                v.push(format!("castle visit {} is here but never crossed in", x.id));
+                v.push(format!(
+                    "castle visit {} is here but never crossed in",
+                    x.id
+                ));
             }
             if x.phase == Phase::Gone && x.crossed_out.is_none() {
-                v.push(format!("castle visit {} is gone but never crossed out", x.id));
+                v.push(format!(
+                    "castle visit {} is gone but never crossed out",
+                    x.id
+                ));
             }
         }
         v

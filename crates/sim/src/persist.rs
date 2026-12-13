@@ -803,6 +803,7 @@ impl World {
         }
         w.sync_turn_bans();
         w.placement_after_load()?;
+        w.landmarks_after_load()?;
         w.water_after_load();
         if !had_walkers {
             // Saves from before crossings acted on people: turn them on if
