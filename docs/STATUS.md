@@ -1,6 +1,6 @@
 # Status
 
-## Section 49: delegates who run a council within limits you set (SYS-16): in review
+## Section 49: delegates who run a council within limits you set (SYS-16): merged (PR #52, 48d61a2)
 
 Design, sources, results and limits: `docs/sections/sys16_delegation.md`.
 
