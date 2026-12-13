@@ -13,7 +13,7 @@ Section 50 did the first part of T-02 (placing at any angle, nudges, undo and re
 does the rest: zoning along any street, the crescent and its addresses, and raised floors (the
 "elevation" SYS-03 lists for plopped buildings).
 
-Status: in review. Evidence: `evidence/sec51_zoning/zoning_report.md` (11 of 11) and
+Status: merged (PR #55, d1edb73). Evidence: `evidence/sec51_zoning/zoning_report.md` (11 of 11) and
 `crescent.png`. Tests: `crates/sim/tests/zoning.rs` (23) and the game's `zoning_tests` (11). Run it:
 `cargo run --release -p ec_headless -- zoning`.
 

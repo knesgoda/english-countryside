@@ -7,7 +7,7 @@ is `docs/decisions/G2_review.md`, also sent to Kevin as a Claude Doc. Kevin's an
 December): follow the recommendations and go through G3. T-11 (fresh players) and T-32 (held
 back) keep the gate open.
 
-## Section 51: zone a street's frontage, a curved Georgian crescent with its own addresses, raised floors (G3, T-02 part 2): in review
+## Section 51: zone a street's frontage, a curved Georgian crescent with its own addresses, raised floors (G3, T-02 part 2): merged (PR #55, d1edb73)
 
 Design, sources, results and limits: `docs/sections/sys03_zoning.md`.
 
