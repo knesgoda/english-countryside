@@ -221,6 +221,8 @@ struct Village {
     jpreview: Option<(ec_sim_core::Tick, ec_sim::jedit::JunctionPreview)>,
     jundo: Vec<JEditStep>,
     jredo: Vec<JEditStep>,
+    /// The draft is "back to the automatic controls" (T).
+    jauto: bool,
     /// P key: the building whose people are being stepped through.
     people_of: Option<BuildingId>,
     messages: VecDeque<String>,
@@ -282,6 +284,7 @@ impl Village {
             jpreview: None,
             jundo: Vec::new(),
             jredo: Vec::new(),
+            jauto: false,
             people_of: None,
             messages: VecDeque::new(),
             out_dir,
@@ -303,6 +306,7 @@ impl Village {
         self.jpreview = None;
         self.jundo.clear();
         self.jredo.clear();
+        self.jauto = false;
     }
 
     /// A name box is open: the keys are its letters.
@@ -2882,10 +2886,15 @@ fn junction_undo(v: &mut Village, redo: bool) -> bool {
     if !matches!(v.inspect, Inspect::Junction(_)) {
         return false;
     }
-    let step = if redo { v.jredo.pop() } else { v.jundo.pop() };
-    let Some(step) = step else {
+    let Inspect::Junction(j) = v.inspect else {
         return false;
     };
+    // Only this junction's edits, newest first.
+    let stack = if redo { &mut v.jredo } else { &mut v.jundo };
+    let Some(at) = stack.iter().rposition(|s| s.junction.0 == j) else {
+        return false;
+    };
+    let step = stack.remove(at);
     let c = if redo { &step.redo } else { &step.undo };
     match v.w.submit(c.clone()) {
         Ok(m) => {
@@ -2902,11 +2911,17 @@ fn junction_undo(v: &mut Village, redo: bool) -> bool {
             }
             v.jdraft = None;
             v.jpreview = None;
+            v.jauto = false;
         }
-        Err(e) => v.msg(format!(
-            "Can't {} that junction edit: {e}",
-            if redo { "redo" } else { "undo" }
-        )),
+        Err(e) => {
+            v.msg(format!(
+                "Can't {} that junction edit: {e}",
+                if redo { "redo" } else { "undo" }
+            ));
+            // Kept: it may work again once the roads are as they were.
+            let stack = if redo { &mut v.jredo } else { &mut v.jundo };
+            stack.insert(at, step);
+        }
     }
     true
 }
@@ -2993,8 +3008,15 @@ fn junction_keys(keys: &ButtonInput<KeyCode>, v: &mut Village) {
         }
     }
     if keys.just_pressed(KeyCode::KeyK) {
-        if let Some(d) = draft_of(v, jn.id) {
-            if d.lights {
+        // Lights in the draft, or now if there is no draft here.
+        let lit = match v.jdraft.as_ref().filter(|d| d.junction == jn.id) {
+            Some(d) => d.lights,
+            None => v.w.traffic.lights(jn.id).is_some(),
+        };
+        if !lit {
+            v.msg("No traffic lights in the draft (L to put them in)");
+        } else if let Some(d) = draft_of(v, jn.id) {
+            {
                 let now = (d.min_green, d.max_green);
                 let i = PLANS.iter().position(|p| *p == now).map_or(0, |i| i + 1);
                 let (min_green, max_green) = PLANS[i % PLANS.len()];
@@ -3003,8 +3025,6 @@ fn junction_keys(keys: &ButtonInput<KeyCode>, v: &mut Village) {
                 changed = Some(format!(
                     "Signal plan: green {min_green} to {max_green} seconds"
                 ));
-            } else {
-                v.msg("No traffic lights in the draft (L to put them in)");
             }
         }
     }
@@ -3025,11 +3045,15 @@ fn junction_keys(keys: &ButtonInput<KeyCode>, v: &mut Village) {
             });
         }
     }
-    if keys.just_pressed(KeyCode::KeyT) {
+    let auto = keys.just_pressed(KeyCode::KeyT);
+    if auto {
         if let Some(p) = v.w.default_plan(jn.id) {
             v.jdraft = Some(p);
             changed = Some("Back to the automatic controls".into());
         }
+    }
+    if changed.is_some() {
+        v.jauto = auto;
     }
     if let Some(what) = changed {
         // The quick preview: no traffic is run (that is Shift+Enter).
@@ -3044,7 +3068,7 @@ fn junction_keys(keys: &ButtonInput<KeyCode>, v: &mut Village) {
     let enter = !matches!(v.tool, Tool::Field | Tool::Defence(_))
         && (keys.just_pressed(KeyCode::Enter) || keys.just_pressed(KeyCode::NumpadEnter));
     if enter && shift {
-        estimate_junction_draft(v);
+        estimate_junction_draft(v, jn.id);
     } else if enter {
         apply_junction_draft(v, jn.id);
     }
@@ -3053,8 +3077,8 @@ fn junction_keys(keys: &ButtonInput<KeyCode>, v: &mut Village) {
 /// Shift+Enter with a draft: run the next half hour of the village's own
 /// traffic as it is and with the draft (on copies) and show both. It can
 /// take a moment in a big place, so it only runs when asked.
-fn estimate_junction_draft(v: &mut Village) {
-    let Some(d) = v.jdraft.clone() else {
+fn estimate_junction_draft(v: &mut Village, j: JunctionId) {
+    let Some(d) = v.jdraft.clone().filter(|d| d.junction == j) else {
         v.msg("Nothing drafted to estimate: change a control first");
         return;
     };
@@ -3082,6 +3106,7 @@ fn cancel_junction_draft(v: &mut Village) -> bool {
         return false;
     };
     v.jpreview = None;
+    v.jauto = false;
     if v.inspect != Inspect::Junction(d.junction.0) {
         // A draft left behind on another junction goes quietly, and Esc
         // does what it would have done.
@@ -3105,11 +3130,30 @@ fn apply_junction_draft(v: &mut Village, j: JunctionId) {
             return;
         }
     };
-    // With no draft, Enter only marks the junction looked at: there is
-    // nothing to undo.
-    let looked = v.jdraft.as_ref().is_none_or(|d| d.junction != j);
-    let undo = v.w.junction_restore(j).filter(|_| !looked);
-    let redo = Command::EditJunction { plan };
+    // With no draft, or one that changes nothing, Enter only marks the
+    // junction looked at: there is nothing to undo.
+    let now = v.w.junction_plan(j);
+    let looked = v.jdraft.as_ref().is_none_or(|d| d.junction != j) || now.as_ref() == Some(&plan);
+    // T then Enter at a junction with the player's controls: back on the
+    // automatic controls, even where they are the same as the defaults.
+    let manual =
+        v.w.junctions
+            .junctions
+            .get(j.index())
+            .is_some_and(|x| x.manual);
+    let reset = v.jauto && manual;
+    // A reset that changes no control (only whose controls they are) has
+    // nothing a plan could put back.
+    let same = now.is_some() && now == v.w.default_plan(j);
+    let undo =
+        v.w.junction_restore(j)
+            .filter(|_| (reset && !same) || !looked);
+    let redo = if reset {
+        Command::ResetJunction { junction: j }
+    } else {
+        Command::EditJunction { plan }
+    };
+    let looked = looked && !reset;
     match v.w.submit(redo.clone()) {
         Ok(m) if looked => {
             v.msg(m);
@@ -3121,10 +3165,11 @@ fn apply_junction_draft(v: &mut Village, j: JunctionId) {
                     undo,
                     redo,
                 });
-                v.jredo.clear();
+                v.jredo.retain(|s| s.junction != j);
             }
             v.jdraft = None;
             v.jpreview = None;
+            v.jauto = false;
             v.msg(format!(
                 "Applied: {}",
                 m.split_once(": ").map_or(m.as_str(), |x| x.1)
@@ -5326,6 +5371,21 @@ fn junction_text(
     if !banned.is_empty() {
         s.push_str(&format!("Banned turns: {}\n", banned.join(", ")));
     }
+    let lifted: Vec<String> = mv
+        .iter()
+        .filter(|m| !m.allowed && !is_banned(m))
+        .map(|m| {
+            format!(
+                "{} from the {} into the {}*",
+                m.turn.label(),
+                compass(js.approach(m.from).dir),
+                compass(js.approach(m.to).dir)
+            )
+        })
+        .collect();
+    if !lifted.is_empty() {
+        s.push_str(&format!("Allowed again: {}\n", lifted.join(", ")));
+    }
     let sel = jn.approaches[arm.min(jn.approaches.len() - 1)];
     let turns = turns_from(w, jn.id, sel);
     if !turns.is_empty() {
@@ -7006,5 +7066,143 @@ mod jedit_tests {
         press(&mut v, &[], KeyCode::Enter);
         assert!(v.w.junction_reviews(j).is_empty());
         assert!(v.messages[0].contains("looked at"), "{:?}", v.messages);
+    }
+
+    // Review of PR 57, finding 2: K at a junction without lights leaves no
+    // draft behind; a draft that changes nothing is not an edit to undo.
+    #[test]
+    fn k_without_lights_drafts_nothing_and_an_unchanged_draft_is_no_edit() {
+        let (mut v, j) = open();
+        press(&mut v, &[], KeyCode::KeyK);
+        assert!(v.jdraft.is_none(), "no draft from K without lights");
+        assert!(
+            v.messages[0].contains("No traffic lights"),
+            "{:?}",
+            v.messages
+        );
+        // Set it up, flag it, then draft a sign round and back to where it was.
+        press(&mut v, &[], KeyCode::KeyG);
+        press(&mut v, &[], KeyCode::Enter);
+        v.w.submit(Command::BuildRoad {
+            a: PosMm::new(0, 0, 0),
+            b: PosMm::new(150_000, 150_000, 0),
+            kind: EdgeKind::Street,
+            bend: None,
+            raised: false,
+        })
+        .unwrap();
+        let steps = v.jundo.len();
+        for _ in 0..3 {
+            press(&mut v, &[], KeyCode::KeyG);
+        }
+        assert_eq!(v.jdraft, v.w.junction_plan(j));
+        press(&mut v, &[], KeyCode::Enter);
+        assert!(v.messages[0].contains("looked at"), "{:?}", v.messages);
+        assert_eq!(v.jundo.len(), steps, "nothing to undo");
+    }
+
+    // Findings 3 and 4: a refused undo is kept; undo and the estimate only
+    // reach the junction that is open.
+    #[test]
+    fn undo_and_estimate_stay_with_the_open_junction_and_a_refused_undo_is_kept() {
+        let (mut v, a) = open();
+        // A side road off the east arm makes a second junction.
+        v.w.submit(Command::BuildRoad {
+            a: PosMm::new(120_000, 0, 0),
+            b: PosMm::new(120_000, 80_000, 0),
+            kind: EdgeKind::Street,
+            bend: None,
+            raised: false,
+        })
+        .unwrap();
+        let b =
+            v.w.junctions
+                .junctions
+                .iter()
+                .find(|x| !x.removed && x.id != a)
+                .map(|x| x.id)
+                .expect("a second junction");
+        press(&mut v, &[], KeyCode::KeyL);
+        press(&mut v, &[], KeyCode::Enter);
+        assert!(v.w.traffic.lights(a).is_some());
+        press(&mut v, &[], KeyCode::KeyL);
+        // At the other junction: no estimate of A's draft, no undo of A.
+        v.inspect = Inspect::Junction(b.0);
+        let p = v.jpreview.clone();
+        press(&mut v, &[KeyCode::ShiftLeft], KeyCode::Enter);
+        assert!(
+            v.messages[0].contains("Nothing drafted to estimate"),
+            "{:?}",
+            v.messages
+        );
+        assert_eq!(v.jpreview, p, "A's preview is left alone");
+        press(&mut v, &[KeyCode::ControlLeft], KeyCode::KeyZ);
+        assert!(v.w.traffic.lights(a).is_some(), "A's edit not undone at B");
+        assert_eq!(v.jundo.len(), 1);
+        // Back at A, after a road edit there: refused, and kept.
+        v.inspect = Inspect::Junction(a.0);
+        cancel_junction_draft(&mut v);
+        v.w.submit(Command::BuildRoad {
+            a: PosMm::new(0, 0, 0),
+            b: PosMm::new(150_000, 150_000, 0),
+            kind: EdgeKind::Street,
+            bend: None,
+            raised: false,
+        })
+        .unwrap();
+        press(&mut v, &[KeyCode::ControlLeft], KeyCode::KeyZ);
+        assert!(v.messages[0].contains("Can't undo"), "{:?}", v.messages);
+        assert_eq!(v.jundo.len(), 1, "kept for when the roads are back");
+    }
+
+    // Finding 10: a ban the draft lifts is shown.
+    #[test]
+    fn the_panel_shows_a_turn_the_draft_allows_again() {
+        let (mut v, j) = open();
+        let m = v.w.junctions.live_movements(j).next().unwrap().id;
+        let mut p = v.w.junction_plan(j).unwrap();
+        p.set_banned(m, true);
+        v.w.submit(Command::EditJunction { plan: p.clone() })
+            .unwrap();
+        p.set_banned(m, false);
+        v.jdraft = Some(p);
+        let t = panel(&v, j);
+        assert!(t.contains("Allowed again: "), "{t}");
+    }
+
+    // After finding 5: T then Enter at a flagged junction set up by hand,
+    // with the defaults' controls, still puts it back on automatic.
+    #[test]
+    fn t_then_enter_puts_a_flagged_junction_back_on_automatic() {
+        let (mut v, j) = open();
+        let a = v.w.junctions.junctions[j.index()].approaches[1];
+        for sign in [Sign::Stop, Sign::GiveWay, Sign::None] {
+            let _ = v.w.submit(Command::SetApproachSign { approach: a, sign });
+        }
+        v.w.submit(Command::SetApproachSign {
+            approach: a,
+            sign: v.w.default_plan(j).unwrap().sign(a).unwrap(),
+        })
+        .unwrap();
+        assert!(v.w.junctions.junctions[j.index()].manual);
+        v.w.submit(Command::BuildRoad {
+            a: PosMm::new(0, 0, 0),
+            b: PosMm::new(150_000, 150_000, 0),
+            kind: EdgeKind::Street,
+            bend: None,
+            raised: false,
+        })
+        .unwrap();
+        assert_eq!(v.w.junction_reviews(j).len(), 1);
+        press(&mut v, &[], KeyCode::KeyT);
+        press(&mut v, &[], KeyCode::Enter);
+        assert!(
+            !v.w.junctions.junctions[j.index()].manual,
+            "{:?}",
+            v.messages
+        );
+        assert!(v.w.junction_reviews(j).is_empty());
+        // No control changed, so there is no plan to put back.
+        assert!(v.jundo.is_empty());
     }
 }

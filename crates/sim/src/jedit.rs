@@ -262,11 +262,17 @@ pub struct Review {
     pub junction: JunctionId,
     pub since: Tick,
     pub what: String,
+    /// The arms it is about (a flag goes when its arm goes).
+    pub arms: Vec<ApproachId>,
+    /// A new arm the player has not looked at yet.
+    pub new_arm: bool,
 }
 persist_struct!(Review {
     junction,
     since,
-    what
+    what,
+    arms,
+    new_arm
 });
 
 /// The editor's state. Default (no `jedit` chunk) until a junction is
@@ -596,14 +602,16 @@ impl World {
         let defaults = self.default_plan(j).as_ref() == Some(p);
         let manual = self.junctions.junctions[j.index()].manual;
         if changes.is_empty() {
+            // Looking at a flagged junction keeps the player's controls,
+            // even ones that happen to be the defaults.
+            if self.jedits.reviews.iter().any(|r| r.junction == j) {
+                self.jedits.reviews.retain(|r| r.junction != j);
+                return Ok(format!("{j} looked at: its controls stay as they are"));
+            }
             if defaults && manual {
                 self.junctions.junctions[j.index()].manual = false;
                 self.jedit_done(j, "back on automatic controls");
                 return Ok(format!("{j} back on automatic controls"));
-            }
-            if self.jedits.reviews.iter().any(|r| r.junction == j) {
-                self.jedits.reviews.retain(|r| r.junction != j);
-                return Ok(format!("{j} looked at: its controls stay as they are"));
             }
             return Err("nothing to change: that is what the junction has now".into());
         }
@@ -731,8 +739,15 @@ impl World {
     /// A reset (the old single command): flags cleared, and a watched
     /// junction rolls over to a new window.
     pub(crate) fn jedit_reset(&mut self, j: JunctionId) {
+        self.jedit_touched(j, "back on automatic controls");
+    }
+
+    /// A control at `j` was changed outside the editor (one at a time, or a
+    /// reset): its flags are cleared and, if it is watched, the watch rolls
+    /// over. An unwatched junction is not started on a watch.
+    pub(crate) fn jedit_touched(&mut self, j: JunctionId, what: &str) {
         if self.watched(j).is_some() {
-            self.jedit_done(j, "back on automatic controls");
+            self.jedit_done(j, what);
         } else {
             self.jedits.reviews.retain(|r| r.junction != j);
         }
@@ -743,8 +758,8 @@ impl World {
     fn jedit_done(&mut self, j: JunctionId, what: &str) {
         let now = self.tick;
         self.jedits.reviews.retain(|r| r.junction != j);
-        let i = match self.jedits.watched.binary_search_by_key(&j, |x| x.junction) {
-            Ok(i) => i,
+        let (i, was_watched) = match self.jedits.watched.binary_search_by_key(&j, |x| x.junction) {
+            Ok(i) => (i, true),
             Err(i) => {
                 self.jedits.watched.insert(
                     i,
@@ -761,13 +776,15 @@ impl World {
                         clear: vec![],
                     },
                 );
-                i
+                (i, false)
             }
         };
         let w = &mut self.jedits.watched[i];
         w.edits += 1;
         w.last_edit = what.to_string();
-        if w.edits > 1 {
+        // What was seen since the last edit (or since watching began) is
+        // kept as the window before this one.
+        if was_watched {
             let mut old = std::mem::take(&mut w.now);
             old.to = now;
             w.before = Some(old);
@@ -964,22 +981,41 @@ impl World {
                 ));
                 continue;
             }
-            let mut notes = Vec::new();
+            // (what, the arms it is about, a new arm)
+            let mut notes: Vec<(String, Vec<ApproachId>, bool)> = Vec::new();
             for a in &jn.approaches {
                 if !s.approaches.iter().any(|(x, _, _)| x == a) {
-                    notes.push(format!(
-                        "a new arm, {}, has Give Way (the automatic default){}: check it",
-                        self.approach_label(*a),
-                        if s.lit {
-                            " and joins the lights' cycle"
-                        } else {
-                            ""
-                        }
+                    notes.push((
+                        format!(
+                            "a new arm, {}, has Give Way (the automatic default){}: check it",
+                            self.approach_label(*a),
+                            if s.lit {
+                                " and joins the lights' cycle"
+                            } else {
+                                ""
+                            }
+                        ),
+                        vec![*a],
+                        true,
                     ));
                 }
             }
             for (a, sign, kind) in &s.approaches {
                 if jn.approaches.contains(a) {
+                    continue;
+                }
+                // Flags about this arm go with it. An arm that came since
+                // the player last looked, and went again, leaves the
+                // junction as they left it: nothing to flag.
+                let unseen = self
+                    .jedits
+                    .reviews
+                    .iter()
+                    .any(|r| r.junction == j && r.new_arm && r.arms.contains(a));
+                self.jedits
+                    .reviews
+                    .retain(|r| !(r.junction == j && r.arms.contains(a)));
+                if unseen {
                     continue;
                 }
                 let mut went = Vec::new();
@@ -1003,34 +1039,44 @@ impl World {
                         if bans == 1 { "" } else { "s" }
                     ));
                 }
-                notes.push(format!(
-                    "the arm {} has gone{}",
-                    self.approach_label(*a),
-                    if went.is_empty() {
-                        String::new()
-                    } else {
-                        format!(", with {}", went.join(" and "))
-                    }
+                notes.push((
+                    format!(
+                        "the arm {} has gone{}",
+                        self.approach_label(*a),
+                        if went.is_empty() {
+                            String::new()
+                        } else {
+                            format!(", with {}", went.join(" and "))
+                        }
+                    ),
+                    vec![*a],
+                    false,
                 ));
             }
             for (m, turn) in &s.banned {
                 let mv = &self.junctions.movements[m.index()];
                 if !mv.removed && mv.turn != *turn {
-                    notes.push(format!(
-                        "the banned {} turn from {} into {} is now a {} turn: check it",
-                        turn.label(),
-                        self.approach_label(mv.from),
-                        self.approach_name(mv.to),
-                        mv.turn.label()
+                    notes.push((
+                        format!(
+                            "the banned {} turn from {} into {} is now a {} turn: check it",
+                            turn.label(),
+                            self.approach_label(mv.from),
+                            self.approach_name(mv.to),
+                            mv.turn.label()
+                        ),
+                        vec![mv.from, mv.to],
+                        false,
                     ));
                 }
             }
-            for what in notes {
+            for (what, arms, new_arm) in notes {
                 self.log(format!("{j} needs a look: {what}"));
                 self.jedits.reviews.push(Review {
                     junction: j,
                     since: now,
                     what,
+                    arms,
+                    new_arm,
                 });
             }
         }
@@ -1094,6 +1140,15 @@ impl World {
         }
         out.routes = self.route_lines(&changed);
         if estimate {
+            // Both copies counted the same way from now (a plan that
+            // changes nothing starts no watch of its own).
+            changed.watch_junction(j);
+            if let Some(w) = changed.watched_mut(j) {
+                w.now = Window {
+                    from: self.tick,
+                    ..Default::default()
+                };
+            }
             let mut as_is = self.clone();
             as_is.watch_junction(j);
             if let Some(w) = as_is.watched_mut(j) {

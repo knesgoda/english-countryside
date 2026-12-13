@@ -2561,13 +2561,19 @@ impl World {
             }
             Command::RemoveRoad { road } => self.cmd_remove_road(*road),
             Command::SetApproachSign { approach, sign } => {
-                self.junctions.set_sign(*approach, *sign)
+                let r = self.junctions.set_sign(*approach, *sign);
+                if r.is_ok() {
+                    let j = self.junctions.approach(*approach).junction;
+                    self.jedit_touched(j, "a sign changed on its own");
+                }
+                r
             }
             Command::SetCrossing { crossing, kind } => {
                 let r = self.junctions.set_crossing(*crossing, *kind);
                 if r.is_ok() {
                     let j = self.junctions.crossings[crossing.index()].junction;
                     self.crossings_changed(j);
+                    self.jedit_touched(j, "a crossing changed on its own");
                 }
                 r
             }
@@ -2586,15 +2592,29 @@ impl World {
                 let r = self.cmd_set_lights(*junction, *on);
                 if r.is_ok() {
                     self.crossings_changed(*junction);
+                    self.jedit_touched(*junction, "the lights changed on their own");
                 }
                 r
             }
-            Command::SetTurnAllowed { movement, allowed } => self.cmd_set_turn(*movement, *allowed),
+            Command::SetTurnAllowed { movement, allowed } => {
+                let r = self.cmd_set_turn(*movement, *allowed);
+                if r.is_ok() {
+                    let j = self.junctions.movements[movement.index()].junction;
+                    self.jedit_touched(j, "a turn changed on its own");
+                }
+                r
+            }
             Command::SetSignalPlan {
                 junction,
                 min_green,
                 max_green,
-            } => self.cmd_set_plan(*junction, *min_green as Tick, *max_green as Tick),
+            } => {
+                let r = self.cmd_set_plan(*junction, *min_green as Tick, *max_green as Tick);
+                if r.is_ok() {
+                    self.jedit_touched(*junction, "the signal plan changed on its own");
+                }
+                r
+            }
             Command::SetSettlement {
                 enabled,
                 max_households,

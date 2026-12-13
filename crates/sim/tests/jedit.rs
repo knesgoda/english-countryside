@@ -538,3 +538,154 @@ fn a_plan_is_paid_for_once_and_fitted_stays_fitted() {
     w.submit(redo).unwrap();
     assert_eq!(cash - w.finance.parish.cash_p, spent);
 }
+
+/// A road from the crossroads to the north-east: a fifth arm.
+fn north_east_arm(w: &mut World) {
+    w.submit(Command::BuildRoad {
+        a: m(0, 0),
+        b: m(150, 150),
+        kind: EdgeKind::Street,
+        bend: None,
+        raised: false,
+    })
+    .unwrap();
+}
+
+// Review of PR 57, finding 1: the estimate of an unchanged plan at a
+// flagged junction nobody watched panicked (the "looked at" path does not
+// start a watch on the copy).
+#[test]
+fn estimating_an_unchanged_plan_at_a_flagged_unwatched_junction_works() {
+    let (f, mut w) = crossroads();
+    let j = f.j;
+    // Set up by a single-control command (as the demo village is): manual,
+    // not watched.
+    w.submit(Command::SetApproachSign {
+        approach: south(&w, j),
+        sign: Sign::Stop,
+    })
+    .unwrap();
+    assert!(w.watched(j).is_none());
+    north_east_arm(&mut w);
+    assert_eq!(w.junction_reviews(j).len(), 1);
+    let p = w.junction_plan(j).unwrap();
+    let pv = w.preview_junction(&p, true);
+    assert_eq!(pv.refused, None);
+    let e = pv.estimate.expect("an estimate");
+    assert_eq!(e.as_is, e.changed, "nothing changes, so nor does traffic");
+}
+
+// Finding 5: looking at a flagged junction whose controls happen to be the
+// defaults must not put it back on automatic controls.
+#[test]
+fn looking_at_a_flagged_junction_keeps_the_players_controls() {
+    let (f, mut w) = crossroads();
+    let j = f.j;
+    let s = south(&w, j);
+    for sign in [Sign::Stop, Sign::GiveWay] {
+        w.submit(Command::SetApproachSign { approach: s, sign })
+            .unwrap();
+    }
+    assert!(w.junctions.junctions[j.index()].manual);
+    north_east_arm(&mut w);
+    assert_eq!(w.junction_reviews(j).len(), 1);
+    let p = w.junction_plan(j).unwrap();
+    let r = w.submit(Command::EditJunction { plan: p }).unwrap();
+    assert!(r.contains("looked at"), "{r}");
+    assert!(w.junction_reviews(j).is_empty());
+    assert!(
+        w.junctions.junctions[j.index()].manual,
+        "still the player's"
+    );
+}
+
+// Finding 6: an arm that comes and goes again leaves no stale flag.
+#[test]
+fn an_arm_that_comes_and_goes_again_leaves_nothing_to_look_at() {
+    let (f, mut w) = crossroads();
+    let j = f.j;
+    let mut p = w.junction_plan(j).unwrap();
+    p.set_sign(south(&w, j), Sign::Stop);
+    w.submit(Command::EditJunction { plan: p }).unwrap();
+    north_east_arm(&mut w);
+    let r: Vec<String> = w
+        .junction_reviews(j)
+        .iter()
+        .map(|r| r.what.clone())
+        .collect();
+    assert_eq!(r.len(), 1, "{r:?}");
+    let ne = *w.junctions.junctions[j.index()]
+        .approaches
+        .iter()
+        .find(|a| {
+            let d = w.junctions.approach(**a).dir;
+            d.0 > 300 && d.1 > 300
+        })
+        .unwrap();
+    let road = w.junctions.approach(ne).road.unwrap();
+    w.submit(Command::RemoveRoad { road }).unwrap();
+    let r: Vec<String> = w
+        .junction_reviews(j)
+        .iter()
+        .map(|r| r.what.clone())
+        .collect();
+    assert!(r.is_empty(), "the junction is as the player left it: {r:?}");
+}
+
+// Finding 7: a single-control change is an edit too: it clears the flags
+// and rolls the watch over.
+#[test]
+fn a_single_control_change_clears_the_flags_and_rolls_the_watch() {
+    let (f, mut w) = crossroads();
+    let j = f.j;
+    let mut p = w.junction_plan(j).unwrap();
+    p.set_sign(south(&w, j), Sign::Stop);
+    w.submit(Command::EditJunction { plan: p }).unwrap();
+    w.run_until(w.tick + 20 * MIN);
+    north_east_arm(&mut w);
+    assert_eq!(w.junction_reviews(j).len(), 1);
+    let edits = w.watched(j).unwrap().edits;
+    w.submit(Command::SetApproachSign {
+        approach: north(&w, j),
+        sign: Sign::Stop,
+    })
+    .unwrap();
+    assert!(w.junction_reviews(j).is_empty());
+    let wd = w.watched(j).unwrap();
+    assert_eq!(wd.edits, edits + 1);
+    assert_eq!(wd.now.from, w.tick, "a new window from this change");
+    assert!(wd.before.is_some());
+}
+
+// Finding 8: the first edit at a junction already watched keeps what was
+// seen before it.
+#[test]
+fn the_first_edit_at_a_watched_junction_keeps_the_window_before_it() {
+    let (f, mut w) = crossroads();
+    let j = f.j;
+    w.watch_junction(j);
+    // Everyone in the timetable up to 04:30 sets off.
+    for t in &f.timetable {
+        if t.depart > at(1, 4, 30) {
+            break;
+        }
+        if t.depart > w.tick {
+            w.run_until(t.depart);
+        }
+        let dest = if t.inbound {
+            w.resident(t.rid).home
+        } else {
+            f.region
+        };
+        let _ = w.drive_now(t.rid, dest);
+    }
+    w.run_until(at(1, 4, 40));
+    let seen = w.watched(j).unwrap().now.clone();
+    assert!(seen.through > 0);
+    let mut p = w.junction_plan(j).unwrap();
+    p.set_lights(true);
+    w.submit(Command::EditJunction { plan: p }).unwrap();
+    let before = w.watched(j).unwrap().before.clone().expect("kept");
+    assert_eq!(before.through, seen.through);
+    assert_eq!(before.to, w.tick);
+}
