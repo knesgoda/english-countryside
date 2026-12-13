@@ -1064,8 +1064,9 @@ impl World {
         if !self.tenure.on {
             return None;
         }
-        let home = self.households.get(h.index())?.home;
-        if !self.is_dwelling(home) {
+        let hh = self.households.get(h.index())?;
+        let home = hh.home;
+        if hh.members.is_empty() || !self.is_dwelling(home) {
             return None;
         }
         let name = self.place(home).name.clone();
@@ -1088,11 +1089,18 @@ impl World {
                 self.pounds_of_day(x.loan_p),
                 owed_note(self, x.owed_p)
             ),
-            None => format!(
-                "Council tenant at {name}: {} a week to {}",
-                self.money_of_day(crate::content::rent_p(self.dwelling_capacity(home))),
-                self.council_label(self.council_of_place(home))
-            ),
+            None => match self.placement_of(h) {
+                Some(p) => format!(
+                    "In temporary accommodation at {name}: {} a week to {}",
+                    self.money_of_day(p.charge_p),
+                    self.council_label(p.council)
+                ),
+                None => format!(
+                    "Council tenant at {name}: {} a week to {}",
+                    self.money_of_day(self.council_rent_p(home)),
+                    self.council_label(self.council_of_place(home))
+                ),
+            },
         })
     }
 
@@ -1198,7 +1206,10 @@ impl World {
             if h.members.is_empty() || !self.is_dwelling(h.home) {
                 continue;
             }
-            if !self.is_council_home(h.home) && self.holding_of(h.id).is_none() {
+            if !self.is_council_home(h.home)
+                && self.holding_of(h.id).is_none()
+                && self.placement_of(h.id).is_none()
+            {
                 v.push(format!(
                     "tenure: {} lives in market home {} with no owner or tenancy",
                     h.id, h.home

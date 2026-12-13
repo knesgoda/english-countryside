@@ -38,8 +38,10 @@
 //!   week for each £500 of savings over £10,000; with **Housing Benefit**
 //!   for the rent, less 65% of income above the same amount.
 //! - **Support for Mortgage Interest**: a loan, after three monthly
-//!   assessment periods on Universal Credit with nobody earning (from the
-//!   start on Pension Credit), of 3.66% a year on what is owed up to
+//!   assessment periods on Universal Credit, earning or not (the rules
+//!   since 3 April 2023; thirteen paydays here, like three months'
+//!   arrears), and from the start on Pension Credit, of 3.66% a year on
+//!   what is owed up to
 //!   £200,000 (£100,000 on Pension Credit), paid to the lender and repaid
 //!   when the home is sold.
 //! - **Council tax reduction**: council tax schemes are local. Pensioners
@@ -63,9 +65,11 @@
 //!   2026, median).
 //! - A lender claims once three months' payments are owed (a design call;
 //!   lenders follow the pre-action protocol first). At the hearing a
-//!   household that has paid in full for the last four weeks gets a
-//!   suspended order: missing a week after that brings the bailiffs eight
-//!   weeks later (a design call). Otherwise an outright order: repossession
+//!   household that paid in full at the last payday gets a suspended order
+//!   (courts look for about four weeks kept up, less than a payday in
+//!   villager time); so does one that gets back on the payments before the
+//!   repossession date. Missing a payday after that brings the bailiffs
+//!   eight weeks later (a design call). Otherwise an outright order: repossession
 //!   49.0 weeks after the claim (MoJ, outright orders, median), and not
 //!   within a year of the first missed payment (the Mortgage Charter). The
 //!   home is sold; the mortgage, arrears and any SMI loan come out of the
@@ -193,8 +197,10 @@ pub const LANDLORD_DAYS: u64 = 181;
 pub const OUTRIGHT_DAYS: u64 = 343;
 pub const CHARTER_DAYS: u64 = 365;
 pub const WARRANT_DAYS: u64 = 56;
-/// Weeks paid in full before a hearing that earn a suspended order.
-pub const KEPT_UP_WEEKS: u32 = 4;
+/// Paydays paid in full that earn a suspended mortgage order. Courts look
+/// for about four weeks of the payments kept up; four real weeks is less
+/// than one payday in villager time, so the last payday paid in full counts.
+pub const KEPT_UP_PAYDAYS: u32 = 1;
 /// Temporary accommodation: the council's cost a week, and how long it
 /// pays for a household placed in the towns (real days).
 pub const TA_WEEK_P: i64 = 41_560;
@@ -368,7 +374,7 @@ pub struct Claim {
     pub rent_p: i64,
     /// Taken off by the benefit cap.
     pub capped_p: i64,
-    /// Weeks in a row on Universal Credit with nobody earning (for SMI).
+    /// Paydays in a row on Universal Credit (for SMI).
     pub weeks: u32,
 }
 persist_struct!(Claim {
@@ -1036,16 +1042,12 @@ impl World {
             .flat_map(|u| u.adults.iter())
             .filter(|a| (21..PENSION_AGE).contains(&self.resident(**a).age))
             .count() as i64;
-        let mut nobody_earns = true;
         let mut on_uc = false;
         let mut pension_head = false;
         for (k, u) in units.iter().enumerate() {
             let head = k == 0;
             let capital = if head { cash } else { 0 };
             let (earned, unearned) = self.unit_income(&u.adults);
-            if earned > 0 {
-                nobody_earns = false;
-            }
             let couple = u.adults.len() == 2;
             let pension = u
                 .adults
@@ -1095,14 +1097,12 @@ impl World {
             }
         }
         // Support for Mortgage Interest on the household's own home.
-        c.weeks = if on_uc && nobody_earns {
-            weeks_before + 1
-        } else {
-            0
-        };
+        // Since 3 April 2023 work does not stop it, and the wait is three
+        // assessment periods (DWP).
+        c.weeks = if on_uc { weeks_before + 1 } else { 0 };
         if let Some(x) = self.holding_of(h).filter(|x| x.kind == Hold::Owned) {
             let left = self.mortgage_left_p(x);
-            let due = (on_uc && nobody_earns && c.weeks > SMI_WAIT_WEEKS)
+            let due = (on_uc && c.weeks > SMI_WAIT_WEEKS)
                 || (pension_head && (c.pc_p > 0));
             if left > 0 && due {
                 let cap = if pension_head { SMI_CAP_PC_P } else { SMI_CAP_P };
@@ -1146,6 +1146,24 @@ impl World {
             let k = &mut self.housing.cases[i];
             k.kept = if kept_up { k.kept + 1 } else { 0 };
             k.owed_p = owed;
+            if c.kind == CaseKind::Mortgage
+                && c.stage == Stage::Order
+                && owed > 0
+                && k.kept >= KEPT_UP_PAYDAYS
+            {
+                // Back on the payments before the repossession: the court
+                // suspends the order on the household's application.
+                k.stage = Stage::Suspended;
+                k.next = 0;
+                self.housing.book.suspended += 1;
+                let line = format!(
+                    "Possession of {} suspended: {} are keeping up the payments again, and may stay while they do",
+                    self.place(c.home).name,
+                    self.households[c.household.index()].name
+                );
+                self.housing_log(line);
+                continue;
+            }
             if c.stage == Stage::Suspended && !kept_up {
                 k.stage = Stage::Warrant;
                 k.next = now + real_days(WARRANT_DAYS);
@@ -1408,7 +1426,7 @@ impl World {
                         "{family} paid off the arrears on {name}: the lender's claim was dismissed"
                     ));
                 }
-                CaseKind::Mortgage if c.kept >= KEPT_UP_WEEKS => {
+                CaseKind::Mortgage if c.kept >= KEPT_UP_PAYDAYS => {
                     self.housing.book.suspended += 1;
                     self.set_case(c.household, Stage::Suspended, 0);
                     self.housing_log(format!(
@@ -1573,12 +1591,39 @@ impl World {
             self.housing_log(format!(
                 "The prevention service helped {family} move from {name} to {to} before the bailiffs came"
             ));
+        } else if c.tried == 0 {
+            // Said once, the first night the officer looks at the case.
+            let (have, need) = self.keep_up(c.household);
+            let why = if owed > PREVENTION_CAP_P {
+                format!(
+                    "the arrears are more than the fund's {} limit",
+                    self.pounds_of_day(PREVENTION_CAP_P)
+                )
+            } else if have < need {
+                format!(
+                    "{} a week coming in against {} going out, so clearing the arrears would not last",
+                    self.money_of_day(have),
+                    self.money_of_day(need)
+                )
+            } else {
+                "the council cannot afford the arrears".to_string()
+            };
+            self.housing_log(format!(
+                "The prevention service could not save {family}'s tenancy at {name}: {why}, and no home they can take is free"
+            ));
         }
     }
 
     /// Can household `h` meet its rent, council tax, food and bills from
     /// its pay, pensions and benefits?
     fn can_keep_up(&self, h: HouseholdId) -> bool {
+        let (have, need) = self.keep_up(h);
+        have >= need
+    }
+
+    /// What household `h` has coming in each week (pay, pensions and
+    /// benefits) and what it must pay out (rent, council tax, food, bills).
+    fn keep_up(&self, h: HouseholdId) -> (i64, i64) {
         let members = self.households[h.index()].members.clone();
         let m = self.means_of(&members, 0);
         let benefits = self.claim_of(h).map_or(0, |c| c.total_p());
@@ -1591,7 +1636,7 @@ impl World {
             + self.council_tax_due(h)
             + members.len() as i64 * 7 * self.food_price_p()
             + bills;
-        m.income_p + benefits >= need
+        (m.income_p + benefits, need)
     }
 
     /// Household `h` is out of its home (`first`: the bailiffs have just
@@ -1807,7 +1852,7 @@ impl World {
             .housing
             .claims
             .iter()
-            .filter(|c| c.housing_p > 0 && c.housing_p < c.rent_p)
+            .filter(|c| c.uc_p + c.hb_p > 0 && c.housing_p > 0 && c.housing_p < c.rent_p)
             .collect();
         if !short.is_empty() {
             v.push(format!(
@@ -1911,7 +1956,7 @@ impl World {
             if !parts.is_empty() {
                 v.push(format!("Benefits a week: {}", parts.join(", ")));
             }
-            if c.housing_p > 0 && c.housing_p < c.rent_p {
+            if c.uc_p + c.hb_p > 0 && c.housing_p > 0 && c.housing_p < c.rent_p {
                 v.push(format!(
                     "Help with rent {} of {}: {} a week to find",
                     self.money_of_day(c.housing_p),
