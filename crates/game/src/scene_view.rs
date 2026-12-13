@@ -139,7 +139,9 @@ impl SceneAnim {
 
     /// How far through their fall someone is (0 to 1), if falling.
     pub fn fall(&self, a: Actor, now: f32) -> Option<f32> {
-        self.falls.get(&a).map(|t| ((now - t) / FALL_S).clamp(0.0, 1.0))
+        self.falls
+            .get(&a)
+            .map(|t| ((now - t) / FALL_S).clamp(0.0, 1.0))
     }
 }
 
@@ -349,7 +351,10 @@ pub fn draw(gizmos: &mut Gizmos, scenes: &[SceneVisual], present: Presentation) 
             let (a, b) = (to3(t.a, 1.0), to3(t.b, 1.0));
             let n = 8;
             for k in 0..n {
-                let (p, q) = (a.lerp(b, k as f32 / n as f32), a.lerp(b, (k + 1) as f32 / n as f32));
+                let (p, q) = (
+                    a.lerp(b, k as f32 / n as f32),
+                    a.lerp(b, (k + 1) as f32 / n as f32),
+                );
                 gizmos.line(p, q, if k % 2 == 0 { TAPE } else { TAPE_LIGHT });
             }
             for p in [a, b] {
@@ -474,11 +479,19 @@ mod tests {
         assert!(t0.scale.abs_diff_eq(Vec3::ONE, 1e-4));
         // ...where they stopped (x 8), ending where they are drawn (x 10,
         // apart from anyone hit with them): no jump at the impact.
-        assert!((t0.translation.x - 8.0).abs() < 1e-4, "{:?}", t0.translation);
+        assert!(
+            (t0.translation.x - 8.0).abs() < 1e-4,
+            "{:?}",
+            t0.translation
+        );
         // Lying at the end: their length along the way the car was going
         // (east, +x), resting on the ground.
         let (t1, blanket) = figure(x, Some(1.0), Presentation::Standard);
-        assert!((t1.rotation * Vec3::Y).abs_diff_eq(Vec3::X, 1e-4), "{:?}", t1.rotation * Vec3::Y);
+        assert!(
+            (t1.rotation * Vec3::Y).abs_diff_eq(Vec3::X, 1e-4),
+            "{:?}",
+            t1.rotation * Vec3::Y
+        );
         assert!((t1.translation.y - RADIUS).abs() < 1e-4);
         let feet = t1.translation - t1.rotation * Vec3::Y * (HEIGHT / 2.0);
         assert!((feet.x - 10.0).abs() < 1e-3, "{feet:?}");
@@ -495,7 +508,11 @@ mod tests {
         // On the stretcher: raised onto it.
         let mut on = x.clone();
         on.pose = Pose::OnStretcher;
-        assert!((figure(&on, None, Presentation::Standard).0.translation.y - RADIUS - STRETCHER_Y).abs() < 1e-4);
+        assert!(
+            (figure(&on, None, Presentation::Standard).0.translation.y - RADIUS - STRETCHER_Y)
+                .abs()
+                < 1e-4
+        );
     }
 
     #[test]
@@ -504,7 +521,10 @@ mod tests {
         let (c, blanket) = figure(&x, None, Presentation::Standard);
         assert!(blanket);
         // Its upright axis (local X once lying) is flattened.
-        assert!((c.rotation * Vec3::X).abs_diff_eq(-Vec3::Y, 1e-4) || (c.rotation * Vec3::X).abs_diff_eq(Vec3::Y, 1e-4));
+        assert!(
+            (c.rotation * Vec3::X).abs_diff_eq(-Vec3::Y, 1e-4)
+                || (c.rotation * Vec3::X).abs_diff_eq(Vec3::Y, 1e-4)
+        );
         assert!(c.scale.x < RADIUS / WALKER.0);
         // Gentle: anyone lying is under a blanket too; sitting is not.
         x.pose = Pose::Lying;

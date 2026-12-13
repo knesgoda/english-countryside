@@ -9,32 +9,71 @@ fn each_state_is_shown_without_injury() {
     use CasState::*;
     // Hit and hurt: a minor injury sits up; a serious one lies until the
     // crew have been at work half their time, then is on the stretcher.
-    assert_eq!(pose(Hurt::Minor, Down, false, true, None, false), Some(Pose::Sitting));
-    assert_eq!(pose(Hurt::Serious, Down, false, true, None, false), Some(Pose::Lying));
     assert_eq!(
-        pose(Hurt::Serious, Down, false, true, Some(TREAT_SERIOUS / 2 - 1), false),
+        pose(Hurt::Minor, Down, false, true, None, false),
+        Some(Pose::Sitting)
+    );
+    assert_eq!(
+        pose(Hurt::Serious, Down, false, true, None, false),
         Some(Pose::Lying)
     );
     assert_eq!(
-        pose(Hurt::Serious, Down, false, true, Some(TREAT_SERIOUS / 2), false),
+        pose(
+            Hurt::Serious,
+            Down,
+            false,
+            true,
+            Some(TREAT_SERIOUS / 2 - 1),
+            false
+        ),
+        Some(Pose::Lying)
+    );
+    assert_eq!(
+        pose(
+            Hurt::Serious,
+            Down,
+            false,
+            true,
+            Some(TREAT_SERIOUS / 2),
+            false
+        ),
         Some(Pose::OnStretcher)
     );
     // A dog lies, hurt a little or badly; never on a stretcher.
-    assert_eq!(pose(Hurt::Minor, Down, true, true, None, false), Some(Pose::Lying));
+    assert_eq!(
+        pose(Hurt::Minor, Down, true, true, None, false),
+        Some(Pose::Lying)
+    );
     assert_eq!(
         pose(Hurt::Serious, Down, true, true, Some(TREAT_SERIOUS), false),
         Some(Pose::Lying)
     );
     // Not hit (staying with someone, or a dog left at the scene).
-    assert_eq!(pose(Hurt::Unhurt, Down, false, false, None, false), Some(Pose::Kneeling));
-    assert_eq!(pose(Hurt::Unhurt, Down, true, false, None, false), Some(Pose::Kneeling));
+    assert_eq!(
+        pose(Hurt::Unhurt, Down, false, false, None, false),
+        Some(Pose::Kneeling)
+    );
+    assert_eq!(
+        pose(Hurt::Unhurt, Down, true, false, None, false),
+        Some(Pose::Kneeling)
+    );
     // Died: lying still until a crew has seen them, then covered.
-    assert_eq!(pose(Hurt::Fatal, Died, false, true, None, false), Some(Pose::Lying));
-    assert_eq!(pose(Hurt::Fatal, Died, false, true, None, true), Some(Pose::Covered));
+    assert_eq!(
+        pose(Hurt::Fatal, Died, false, true, None, false),
+        Some(Pose::Lying)
+    );
+    assert_eq!(
+        pose(Hurt::Fatal, Died, false, true, None, true),
+        Some(Pose::Covered)
+    );
     // Anywhere else (aboard, in hospital, home, on their way): not at the
     // scene.
     for s in [OnTheirWay, Aboard, Away, Waiting, Home] {
-        assert_eq!(pose(Hurt::Serious, s, false, true, None, true), None, "{s:?}");
+        assert_eq!(
+            pose(Hurt::Serious, s, false, true, None, true),
+            None,
+            "{s:?}"
+        );
     }
 }
 
@@ -82,7 +121,12 @@ fn people_hurt_together_are_drawn_apart() {
     for (i, a) in c.iter().enumerate() {
         for b in &c[i + 1..] {
             let d = ((a.pos.x - b.pos.x).powi(2) + (a.pos.y - b.pos.y).powi(2)).sqrt();
-            assert!(d >= scene::APART_M, "{:?} and {:?} {d:.2} m apart", a.actor, b.actor);
+            assert!(
+                d >= scene::APART_M,
+                "{:?} and {:?} {d:.2} m apart",
+                a.actor,
+                b.actor
+            );
         }
     }
 }
@@ -97,7 +141,9 @@ fn the_crew_picture_has_a_crew_beside_the_one_hit() {
         let w = World::load_string(save).expect("load");
         let s = scene::scenes(&w);
         assert!(
-            s.iter().flat_map(|s| s.crew.iter()).any(|c| c.kneeling && c.with.is_some()),
+            s.iter()
+                .flat_map(|s| s.crew.iter())
+                .any(|c| c.kneeling && c.with.is_some()),
             "{name}: no crew beside anyone"
         );
     }
@@ -119,7 +165,11 @@ fn nobody_is_drawn_under_the_vehicle() {
             };
             for x in &s.casualties {
                 let d = scene::from_segment(x.pos, p3(f), p3(r));
-                assert!(d >= scene::CLEAR_OF_VEHICLE_M, "{name}: {:?} {d:.2} m from the vehicle", x.actor);
+                assert!(
+                    d >= scene::CLEAR_OF_VEHICLE_M,
+                    "{name}: {:?} {d:.2} m from the vehicle",
+                    x.actor
+                );
             }
         }
     }

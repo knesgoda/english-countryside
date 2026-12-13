@@ -292,7 +292,11 @@ pub fn watch(g: &G2, sc: &Scenario, draw: bool) -> (World, Watch) {
         }
     });
     if draw && !scene::scenes(&w).is_empty() {
-        out.problem(KINDS[7], w.tick, "a scene still drawn after it was cleared".into());
+        out.problem(
+            KINDS[7],
+            w.tick,
+            "a scene still drawn after it was cleared".into(),
+        );
     }
     out.hash = w.state_hash();
     (w, out)
@@ -319,14 +323,18 @@ fn moments(
     let tape = !sv.tapes.is_empty();
     let looks: [(&'static str, bool); 4] = [
         ("down", pose.is_some() && !crew),
-        ("crew", crew && matches!(pose, Some(Pose::Sitting | Pose::Lying))),
+        (
+            "crew",
+            crew && matches!(pose, Some(Pose::Sitting | Pose::Lying)),
+        ),
         ("stretcher", pose == Some(Pose::OnStretcher)),
         ("covered", pose == Some(Pose::Covered) && tape),
     ];
     for (name, now) in looks {
         if now && !shot.contains(&name) {
             shot.push(name);
-            out.moments.push((format!("{}_{name}", sc.slug), w.tick, w.save_string()));
+            out.moments
+                .push((format!("{}_{name}", sc.slug), w.tick, w.save_string()));
         }
     }
 }
@@ -350,7 +358,11 @@ fn check_frame(w: &World, s: &[SceneVisual], f: &VisualFrame, out: &mut Watch) {
         };
         for (k, x) in c.casualties.iter().enumerate() {
             let here = matches!(x.state, CasState::Down | CasState::Died);
-            let v: Vec<_> = sv.casualties.iter().filter(|y| y.actor == x.actor).collect();
+            let v: Vec<_> = sv
+                .casualties
+                .iter()
+                .filter(|y| y.actor == x.actor)
+                .collect();
             match (here, v.len()) {
                 (true, 1) => {}
                 (false, 0) => continue,
@@ -366,7 +378,11 @@ fn check_frame(w: &World, s: &[SceneVisual], f: &VisualFrame, out: &mut Watch) {
             let y = v[0];
             drawn.push(x.actor);
             if y.stopped != p3(x.pos) || scene::apart(y.pos, y.stopped) > SPREAD_MAX_M {
-                out.problem(KINDS[0], t, format!("{:?} drawn away from where they stopped", x.actor));
+                out.problem(
+                    KINDS[0],
+                    t,
+                    format!("{:?} drawn away from where they stopped", x.actor),
+                );
             }
             let dog = matches!(x.actor, Actor::Dog(_));
             let hit = x.incident.is_some();
@@ -392,25 +408,37 @@ fn check_frame(w: &World, s: &[SceneVisual], f: &VisualFrame, out: &mut Watch) {
                 }
             };
             // Someone who died is not covered before a crew has seen them.
-            let early_cover = y.pose == Pose::Covered
-                && !dog
-                && !amb.is_some_and(|n| n.arrived.is_some());
+            let early_cover =
+                y.pose == Pose::Covered && !dog && !amb.is_some_and(|n| n.arrived.is_some());
             if !ok || early_cover {
                 out.problem(
                     KINDS[1],
                     t,
-                    format!("{:?} {:?} {:?} drawn {:?}", x.actor, x.hurt, x.state, y.pose),
+                    format!(
+                        "{:?} {:?} {:?} drawn {:?}",
+                        x.actor, x.hurt, x.state, y.pose
+                    ),
                 );
             }
         }
-        let car = w.vehicle_body_at(c.vehicle, t).map(|(f, r, _)| (p3(f), p3(r)));
+        let car = w
+            .vehicle_body_at(c.vehicle, t)
+            .map(|(f, r, _)| (p3(f), p3(r)));
         for (i, a) in sv.casualties.iter().enumerate() {
             if car.is_some_and(|(f, r)| scene::from_segment(a.pos, f, r) < CLEAR_OF_VEHICLE_M) {
-                out.problem(KINDS[0], t, format!("{:?} drawn under the vehicle", a.actor));
+                out.problem(
+                    KINDS[0],
+                    t,
+                    format!("{:?} drawn under the vehicle", a.actor),
+                );
             }
             for b in &sv.casualties[i + 1..] {
                 if scene::apart(a.pos, b.pos) < APART_M {
-                    out.problem(KINDS[0], t, format!("{:?} drawn on top of {:?}", a.actor, b.actor));
+                    out.problem(
+                        KINDS[0],
+                        t,
+                        format!("{:?} drawn on top of {:?}", a.actor, b.actor),
+                    );
                 }
             }
         }
@@ -419,15 +447,19 @@ fn check_frame(w: &World, s: &[SceneVisual], f: &VisualFrame, out: &mut Watch) {
         for cr in &sv.crew {
             *per.entry(cr.unit).or_default() += 1;
             let r = &w.emergency.responders[cr.unit.index()];
-            let working = c.needs.iter().any(|n| {
-                n.unit == Some(cr.unit) && n.state == NeedState::Working
-            });
+            let working = c
+                .needs
+                .iter()
+                .any(|n| n.unit == Some(cr.unit) && n.state == NeedState::Working);
             if !(working && r.phase == Stage::OnScene && !r.arriving) {
                 out.problem(KINDS[3], t, format!("{} out but not at work", r.name));
             }
             if cr.kneeling {
-                let near = cr.with.and_then(|a| sv.casualties.iter().find(|x| x.actor == a));
-                let d = near.map(|x| ((x.pos.x - cr.pos.x).powi(2) + (x.pos.y - cr.pos.y).powi(2)).sqrt());
+                let near = cr
+                    .with
+                    .and_then(|a| sv.casualties.iter().find(|x| x.actor == a));
+                let d = near
+                    .map(|x| ((x.pos.x - cr.pos.x).powi(2) + (x.pos.y - cr.pos.y).powi(2)).sqrt());
                 if !d.is_some_and(|d| d < 1.5) {
                     out.problem(KINDS[3], t, format!("{} kneeling away from anyone", r.name));
                 }
@@ -440,7 +472,11 @@ fn check_frame(w: &World, s: &[SceneVisual], f: &VisualFrame, out: &mut Watch) {
                 let want = crew_of(n.service);
                 let got = per.get(&u).copied().unwrap_or(0);
                 if want != got {
-                    out.problem(KINDS[3], t, format!("{} at work with {got} out, not {want}", r.name));
+                    out.problem(
+                        KINDS[3],
+                        t,
+                        format!("{} at work with {got} out, not {want}", r.name),
+                    );
                 }
             }
         }
@@ -467,7 +503,11 @@ fn check_frame(w: &World, s: &[SceneVisual], f: &VisualFrame, out: &mut Watch) {
             if d > (CORDON_MM as f32 + 1_000.0) / 1000.0
                 || (l - 2.0 * TAPE_HALF_MM as f32 / 1000.0).abs() > 0.01
             {
-                out.problem(KINDS[4], t, format!("tape {d:.1} m from the scene, {l:.2} m long"));
+                out.problem(
+                    KINDS[4],
+                    t,
+                    format!("tape {d:.1} m from the scene, {l:.2} m long"),
+                );
             }
         }
         // 6: doors open only on an ambulance whose crew are with someone.
@@ -478,13 +518,22 @@ fn check_frame(w: &World, s: &[SceneVisual], f: &VisualFrame, out: &mut Watch) {
                 .iter()
                 .any(|cr| cr.unit == *u && cr.role == Role::Paramedic && cr.kneeling);
             if r.service != Service::Ambulance || !with {
-                out.problem(KINDS[5], t, format!("{} doors open with no one seen to", r.name));
+                out.problem(
+                    KINDS[5],
+                    t,
+                    format!("{} doors open with no one seen to", r.name),
+                );
             }
         }
     }
     // Nobody drawn at a scene that is not open.
     for sv in s {
-        if !w.emergency.cases.iter().any(|c| c.id == sv.case && c.open()) {
+        if !w
+            .emergency
+            .cases
+            .iter()
+            .any(|c| c.id == sv.case && c.open())
+        {
             out.problem(KINDS[7], t, format!("{} drawn but not open", sv.case));
         }
     }
@@ -494,19 +543,31 @@ fn check_frame(w: &World, s: &[SceneVisual], f: &VisualFrame, out: &mut Watch) {
             Actor::Resident(r) => {
                 let look = f.residents[r.index()].look;
                 if look.shown() {
-                    out.problem(KINDS[2], t, format!("{a:?} drawn at the scene and as {look:?}"));
+                    out.problem(
+                        KINDS[2],
+                        t,
+                        format!("{a:?} drawn at the scene and as {look:?}"),
+                    );
                 }
             }
             Actor::Dog(d) => {
                 if f.dogs.iter().any(|x| x.id == *d && !x.down) {
-                    out.problem(KINDS[2], t, format!("{a:?} drawn at the scene and out walking"));
+                    out.problem(
+                        KINDS[2],
+                        t,
+                        format!("{a:?} drawn at the scene and out walking"),
+                    );
                 }
             }
         }
     }
     for r in f.residents.iter().filter(|r| r.look == ResidentLook::Down) {
         if !drawn.contains(&Actor::Resident(r.id)) {
-            out.problem(KINDS[0], t, format!("{} down but not drawn at a scene", r.id));
+            out.problem(
+                KINDS[0],
+                t,
+                format!("{} down but not drawn at a scene", r.id),
+            );
         }
     }
     // 6: lights as each vehicle's stage says.
@@ -517,7 +578,10 @@ fn check_frame(w: &World, s: &[SceneVisual], f: &VisualFrame, out: &mut Watch) {
             out.problem(
                 KINDS[5],
                 t,
-                format!("{}: drawn blue {} at scene {}, stage {:?}", r.name, sv.blue, sv.at_scene, r.phase),
+                format!(
+                    "{}: drawn blue {} at scene {}, stage {:?}",
+                    r.name, sv.blue, sv.at_scene, r.phase
+                ),
             );
         }
     }
@@ -593,14 +657,20 @@ pub fn report(seed: u64) -> G4Report {
             })
             .collect();
         rep.checks.push(check(
-            &format!("{}: drawn from the moment of impact as the case goes ({})", sc.name, sc.what),
+            &format!(
+                "{}: drawn from the moment of impact as the case goes ({})",
+                sc.name, sc.what
+            ),
             seq == sc.poses && from_impact,
             format!(
                 "{}; the scene cleared {}; afterwards: {}; {} seconds watched",
                 if seq.is_empty() {
                     "nothing drawn".to_string()
                 } else {
-                    seq.iter().map(|p| p.label()).collect::<Vec<_>>().join(", then ")
+                    seq.iter()
+                        .map(|p| p.label())
+                        .collect::<Vec<_>>()
+                        .join(", then ")
                 },
                 o.cleared.map(fmt_tick).unwrap_or("never".into()),
                 o.after.clone().unwrap_or_default(),
@@ -608,7 +678,8 @@ pub fn report(seed: u64) -> G4Report {
             ),
         ));
         let _ = gone;
-        rep.runs.push((sc.name.to_string(), sc.what.to_string(), story));
+        rep.runs
+            .push((sc.name.to_string(), sc.what.to_string(), story));
         for m in &o.moments {
             rep.snaps.push(m.clone());
         }
@@ -654,7 +725,10 @@ pub fn report(seed: u64) -> G4Report {
         ),
     ));
     // 4. Reopened at each change: drawn the same.
-    let reopened: Vec<(Tick, bool)> = all.iter().flat_map(|(_, _, o)| o.reopened.clone()).collect();
+    let reopened: Vec<(Tick, bool)> = all
+        .iter()
+        .flat_map(|(_, _, o)| o.reopened.clone())
+        .collect();
     rep.checks.push(check(
         "Saved and reopened at every change of the scene, it is drawn the same",
         !reopened.is_empty() && reopened.iter().all(|(_, s)| *s),
@@ -665,7 +739,10 @@ pub fn report(seed: u64) -> G4Report {
         ),
     ));
     // 5. Drawing changes nothing: the killed scene run without drawing.
-    let k = all.iter().find(|(s, _, _)| s.slug == "killed").expect("killed");
+    let k = all
+        .iter()
+        .find(|(s, _, _)| s.slug == "killed")
+        .expect("killed");
     let (_, plain) = watch(&g, &k.0, false);
     let hashes: u64 = all.iter().map(|(_, _, o)| o.hashes_checked).sum();
     rep.checks.push(check(
@@ -684,7 +761,10 @@ pub fn report(seed: u64) -> G4Report {
             .and_then(|(_, _, o)| o.after.clone())
             .unwrap_or_default()
     };
-    let minor = all.iter().find(|(s, _, _)| s.slug == "minor").expect("minor");
+    let minor = all
+        .iter()
+        .find(|(s, _, _)| s.slug == "minor")
+        .expect("minor");
     let walked = minor
         .2
         .changes
@@ -725,7 +805,10 @@ pub fn markdown(rep: &G4Report, build: &str, wall: &str) -> String {
         rep.seed
     ));
     let pass = rep.checks.iter().filter(|c| c.pass).count();
-    s.push_str(&format!("**{pass} of {} checks pass.**\n\n", rep.checks.len()));
+    s.push_str(&format!(
+        "**{pass} of {} checks pass.**\n\n",
+        rep.checks.len()
+    ));
     for c in &rep.checks {
         s.push_str(&format!(
             "- **{}** {}: {}\n",
@@ -750,9 +833,18 @@ pub fn markdown(rep: &G4Report, build: &str, wall: &str) -> String {
         let at = World::load_string(save)
             .ok()
             .and_then(|w| w.emergency.cases.first().map(|c| c.scene.pos))
-            .map(|p| format!(", the scene at ({:.1}, {:.1}) m", p.x as f64 / 1000.0, p.y as f64 / 1000.0))
+            .map(|p| {
+                format!(
+                    ", the scene at ({:.1}, {:.1}) m",
+                    p.x as f64 / 1000.0,
+                    p.y as f64 / 1000.0
+                )
+            })
             .unwrap_or_default();
-        s.push_str(&format!("- `t31g4_{name}.ecsave` at {}{at}\n", fmt_tick(*t)));
+        s.push_str(&format!(
+            "- `t31g4_{name}.ecsave` at {}{at}\n",
+            fmt_tick(*t)
+        ));
     }
     s
 }

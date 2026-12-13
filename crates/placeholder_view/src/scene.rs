@@ -177,7 +177,11 @@ fn edge_line(w: &World, c: &Case) -> (PosMm, (f32, f32), i64) {
     let (a, b) = (w.graph.node(e.a).pos, w.graph.node(e.b).pos);
     let (dx, dy) = ((b.x - a.x) as f32, (b.y - a.y) as f32);
     let l = (dx * dx + dy * dy).sqrt();
-    let dir = if l > 1.0 { (dx / l, dy / l) } else { (1.0, 0.0) };
+    let dir = if l > 1.0 {
+        (dx / l, dy / l)
+    } else {
+        (1.0, 0.0)
+    };
     (a, dir, l as i64)
 }
 
@@ -277,9 +281,11 @@ pub fn scenes(w: &World) -> Vec<SceneVisual> {
         let mut casualties = Vec::new();
         for (k, x) in c.casualties.iter().enumerate() {
             let dog = matches!(x.actor, Actor::Dog(_));
-            let amb = c.needs.iter().enumerate().find(|(_, n)| {
-                n.service == Service::Ambulance && n.for_who == Some(k as u32)
-            });
+            let amb = c
+                .needs
+                .iter()
+                .enumerate()
+                .find(|(_, n)| n.service == Service::Ambulance && n.for_who == Some(k as u32));
             let worked = if dog {
                 van_at
             } else {
@@ -332,9 +338,9 @@ pub fn scenes(w: &World) -> Vec<SceneVisual> {
                     let a = c.casualties.get(k as usize)?.actor;
                     casualties.iter().find(|x| x.actor == a)
                 }),
-                Service::AnimalRescue => casualties
-                    .iter()
-                    .find(|x| matches!(x.actor, Actor::Dog(_))),
+                Service::AnimalRescue => {
+                    casualties.iter().find(|x| matches!(x.actor, Actor::Dog(_)))
+                }
                 _ => None,
             }
             .filter(|x| x.pose != Pose::Covered);
@@ -363,7 +369,11 @@ pub fn scenes(w: &World) -> Vec<SceneVisual> {
                     }
                     // The police: one at the scene, one at the tape.
                     (Service::Police, _) => {
-                        let off = if i == 0 { -6_000.0 } else { -CORDON_MM as f32 + 2_000.0 };
+                        let off = if i == 0 {
+                            -6_000.0
+                        } else {
+                            -CORDON_MM as f32 + 2_000.0
+                        };
                         let p = at(p3(c.scene.pos), along, off, -(TAPE_HALF_MM as f32) + 500.0);
                         (p, along, false, None)
                     }

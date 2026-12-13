@@ -4576,14 +4576,13 @@ fn sync(
     let f = frame(&v.w, v.acc as f32);
     // Section 63: collision scenes, read from the case record.
     let scenes = ec_placeholder_view::scene::scenes(&v.w);
-    let bumps: Vec<Actor> = v
-        .w
-        .contact
-        .incidents
-        .iter()
-        .filter(|i| i.harmless)
-        .map(|i| i.actor)
-        .collect();
+    let bumps: Vec<Actor> =
+        v.w.contact
+            .incidents
+            .iter()
+            .filter(|i| i.harmless)
+            .map(|i| i.actor)
+            .collect();
     let now = time.elapsed_secs();
     anim.update(&scenes, &bumps, v.w.tick, v.world_no, now, v.present);
     let m = looks.get_or_insert_with(|| SceneMats {
@@ -4599,15 +4598,17 @@ fn sync(
             ..default()
         }),
     });
-    let at_scene: std::collections::BTreeMap<ResidentId, &ec_placeholder_view::scene::CasualtyVisual> =
-        scenes
-            .iter()
-            .flat_map(|s| s.casualties.iter())
-            .filter_map(|x| match x.actor {
-                Actor::Resident(r) => Some((r, x)),
-                Actor::Dog(_) => None,
-            })
-            .collect();
+    let at_scene: std::collections::BTreeMap<
+        ResidentId,
+        &ec_placeholder_view::scene::CasualtyVisual,
+    > = scenes
+        .iter()
+        .flat_map(|s| s.casualties.iter())
+        .filter_map(|x| match x.actor {
+            Actor::Resident(r) => Some((r, x)),
+            Actor::Dog(_) => None,
+        })
+        .collect();
     for (rv, mut t, mut vis, mut mat) in &mut people {
         let rid = ResidentId(rv.0 as u32);
         let actor = Actor::Resident(rid);
@@ -5077,7 +5078,7 @@ fn draw(v: Res<Village>, view: Res<Viewer>, time: Res<Time>, mut gizmos: Gizmos)
         // Blue lights flash (in real time, twice a second) on the way and
         // while pulled up at the scene; not on the way home.
         if crate::scene_view::lights_on(sv.blue, sv.at_scene)
-            && (time.elapsed_secs() * 4.0) as u32 % 2 == 0
+            && ((time.elapsed_secs() * 4.0) as u32).is_multiple_of(2)
         {
             gizmos.sphere(
                 Isometry3d::from_translation(c + Vec3::Y * 1.5),
