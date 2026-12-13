@@ -1148,6 +1148,23 @@ pub enum Command {
         village: VillageId,
         on: bool,
     },
+    /// Hand a village's council to a delegate (Section 49), with its own
+    /// assignment or (None) the region's defaults; `on: false` takes it
+    /// back.
+    SetDelegate {
+        village: VillageId,
+        on: bool,
+        assignment: Option<crate::delegation::Assignment>,
+    },
+    /// The region's defaults for delegates with no assignment of their own.
+    SetDelegateDefaults {
+        assignment: crate::delegation::Assignment,
+    },
+    /// Approve or decline a delegate's request.
+    DecideDelegateRequest {
+        request: u32,
+        approve: bool,
+    },
 }
 
 impl Persist for Command {
@@ -1576,6 +1593,25 @@ impl Persist for Command {
                 e.put(village);
                 e.bool(*on)
             }
+            Command::SetDelegate {
+                village,
+                on,
+                assignment,
+            } => {
+                e.tag("delegate");
+                e.put(village);
+                e.bool(*on);
+                e.put(assignment)
+            }
+            Command::SetDelegateDefaults { assignment } => {
+                e.tag("delegatedefaults");
+                e.put(assignment)
+            }
+            Command::DecideDelegateRequest { request, approve } => {
+                e.tag("delegaterequest");
+                e.u32(*request);
+                e.bool(*approve)
+            }
         }
     }
     fn load(d: &mut Dec) -> Result<Self, DecodeError> {
@@ -1798,6 +1834,18 @@ impl Persist for Command {
                 village: d.get()?,
                 on: d.bool()?,
             },
+            "delegate" => Command::SetDelegate {
+                village: d.get()?,
+                on: d.bool()?,
+                assignment: d.get()?,
+            },
+            "delegatedefaults" => Command::SetDelegateDefaults {
+                assignment: d.get()?,
+            },
+            "delegaterequest" => Command::DecideDelegateRequest {
+                request: d.u32()?,
+                approve: d.bool()?,
+            },
             "calendar" => Command::SetCalendar {
                 start_year: d.get()?,
                 mode: d.get()?,
@@ -1969,6 +2017,9 @@ pub struct World {
     /// Benefits, possession and homelessness (Section 48). Off, with
     /// nothing recorded (no `housing` chunk), until a world turns it on.
     pub housing: crate::housing::Housing,
+    /// Delegates who run councils (Section 49). None, with nothing
+    /// recorded (no `delegation` chunk), until a world hands one over.
+    pub delegation: crate::delegation::Delegation,
     /// Transient human-readable trace. Not part of saved state or the hash.
     pub trace: Vec<String>,
     pub trace_enabled: bool,
@@ -2268,30 +2319,12 @@ impl World {
     /// Apply a command at the current tick boundary. Journaled whether or not it
     /// is accepted, so replays reproduce rejections too.
     pub fn submit(&mut self, command: Command) -> Result<String, String> {
-        // Any command may change roads or junctions.
-        self.walk_kerb_cache.clear();
         let id = CommandId(self.journal.len() as u32);
-        // Public works are priced first and refused whole if the parish
-        // cannot pay (G1 decision 3): then nothing is built and no money
-        // moves.
-        let quote = self.works_quote(&command);
-        // Nothing is built before its time (heritage part 2, SYS-15).
-        let refusal = self
-            .era_refusal(&command)
-            .or_else(|| self.works_refusal(&quote));
-        let result = match refusal {
-            Some(why) => Err(why),
-            None => self.run_command(&command),
-        };
-        let result = result.map(|m| {
-            // New buildings and roads take their village before they are
-            // paid for.
-            self.region_catch_up();
-            // Wild animals keep clear of new buildings.
-            self.wild_after_build();
-            let note = self.works_settle(&command, quote);
-            m + &note
-        });
+        let result = self.act(&command);
+        if result.is_ok() {
+            // Decisions a delegate then leaves to the player (Section 49).
+            self.delegation_saw_player(&command);
+        }
         let (accepted, message) = match &result {
             Ok(m) => (true, m.clone()),
             Err(m) => (false, m.clone()),
@@ -2309,6 +2342,36 @@ impl World {
             message,
         });
         result
+    }
+
+    /// Validate and apply a command, atomically: the player's (through
+    /// `submit`, which journals it) or a delegate's (Section 49: run
+    /// inside the simulation, so replays reproduce it without a journal
+    /// entry).
+    pub(crate) fn act(&mut self, command: &Command) -> Result<String, String> {
+        // Any command may change roads or junctions.
+        self.walk_kerb_cache.clear();
+        // Public works are priced first and refused whole if the parish
+        // cannot pay (G1 decision 3): then nothing is built and no money
+        // moves.
+        let quote = self.works_quote(command);
+        // Nothing is built before its time (heritage part 2, SYS-15).
+        let refusal = self
+            .era_refusal(command)
+            .or_else(|| self.works_refusal(&quote));
+        let result = match refusal {
+            Some(why) => Err(why),
+            None => self.run_command(command),
+        };
+        result.map(|m| {
+            // New buildings and roads take their village before they are
+            // paid for.
+            self.region_catch_up();
+            // Wild animals keep clear of new buildings.
+            self.wild_after_build();
+            let note = self.works_settle(command, quote);
+            m + &note
+        })
     }
 
     fn run_command(&mut self, command: &Command) -> Result<String, String> {
@@ -2516,6 +2579,17 @@ impl World {
                 affordable,
             } => self.cmd_set_rent_rule(*village, *affordable),
             Command::SetPrevention { village, on } => self.cmd_set_prevention(*village, *on),
+            Command::SetDelegate {
+                village,
+                on,
+                assignment,
+            } => self.cmd_set_delegate(*village, *on, *assignment),
+            Command::SetDelegateDefaults { assignment } => {
+                self.cmd_set_delegate_defaults(*assignment)
+            }
+            Command::DecideDelegateRequest { request, approve } => {
+                self.cmd_decide_delegate_request(*request, *approve)
+            }
         }
     }
 
@@ -2635,6 +2709,7 @@ impl World {
             wildlife: Default::default(),
             wild_journal: Default::default(),
             housing: Default::default(),
+            delegation: Default::default(),
             trace: Vec::new(),
             trace_enabled: false,
             rejected_motion: 0,
@@ -2961,5 +3036,20 @@ pub fn command_label(c: &Command) -> String {
         Command::SetPrevention { village, on: false } => {
             format!("no prevention service in village {}", village.0)
         }
+        Command::SetDelegate {
+            village, on: true, ..
+        } => format!("a delegate runs village {}'s council", village.0),
+        Command::SetDelegate {
+            village, on: false, ..
+        } => format!("run village {}'s council yourself", village.0),
+        Command::SetDelegateDefaults { .. } => "the region's delegate defaults".into(),
+        Command::DecideDelegateRequest {
+            request,
+            approve: true,
+        } => format!("approve delegate request {request}"),
+        Command::DecideDelegateRequest {
+            request,
+            approve: false,
+        } => format!("decline delegate request {request}"),
     }
 }

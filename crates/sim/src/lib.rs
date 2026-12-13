@@ -44,6 +44,8 @@ pub mod grants_report;
 pub mod health;
 pub mod housing;
 pub mod housing_report;
+pub mod delegation;
+pub mod delegation_report;
 pub mod life;
 pub mod lights;
 pub mod lines;

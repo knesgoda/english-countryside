@@ -1430,6 +1430,8 @@ impl World {
         self.bus.roll_week();
         self.finance.paydays += 1;
         self.update_hardship();
+        // The delegates meet after the week's books close (Section 49).
+        self.delegates_meet();
     }
 
     /// Weekly price review: small steps within fixed bounds, so prices settle
