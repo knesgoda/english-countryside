@@ -684,6 +684,9 @@ impl World {
         if let Some(why) = self.field_in_way(p, q) {
             return Some(why);
         }
+        if let Some(why) = self.castle_in_way(p, q, crate::geo::EdgeKind::Street) {
+            return Some(why);
+        }
         // Nor through a house's garden (Section 51).
         if let Some(why) = self.garden_in_way(p, q) {
             return Some(why);

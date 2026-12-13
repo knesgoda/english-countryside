@@ -90,6 +90,7 @@ impl World {
             zoning: Default::default(),
             jedits: Default::default(),
             redevelop: Default::default(),
+            castles: Default::default(),
             trace: vec![],
             trace_enabled: false,
             rejected_motion: 0,

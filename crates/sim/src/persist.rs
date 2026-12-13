@@ -267,6 +267,9 @@ pub(crate) fn chunks(w: &World) -> Vec<(&'static str, String)> {
     if crate::redevelop::wanted(w) {
         out.push(("redevelop", crate::redevelop::save_chunk(w)));
     }
+    if crate::castle::wanted(w) {
+        out.push(("castles", crate::castle::save_chunk(w)));
+    }
     if crate::region::wanted(w) {
         out.push(("region", crate::region::save_chunk(w)));
     }
@@ -279,7 +282,7 @@ pub(crate) fn chunks(w: &World) -> Vec<(&'static str, String)> {
 
 /// Every chunk this build reads. A save with any other came from a newer
 /// build: it is refused rather than opened without that part.
-pub const KNOWN_CHUNKS: [&str; 58] = [
+pub const KNOWN_CHUNKS: [&str; 59] = [
     "meta",
     "geography",
     "built",
@@ -336,6 +339,7 @@ pub const KNOWN_CHUNKS: [&str; 58] = [
     "placement",
     "jedit",
     "redevelop",
+    "castles",
     "region",
     "districts",
 ];
@@ -681,6 +685,10 @@ impl World {
             Some(body) => crate::redevelop::load_chunk(body)?,
             None => Default::default(),
         };
+        let castles = match bodies.get("castles") {
+            Some(body) => crate::castle::load_chunk(body)?,
+            None => Default::default(),
+        };
         let (partitions, district_checks) = match bodies.get("districts") {
             Some(body) => crate::partition::load_chunk(body)?,
             None => (Default::default(), vec![]),
@@ -760,6 +768,7 @@ impl World {
             zoning,
             jedits,
             redevelop,
+            castles,
             trace: Vec::new(),
             trace_enabled: false,
             rejected_motion: 0,

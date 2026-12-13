@@ -157,6 +157,10 @@ pub fn undoable(c: &Command) -> bool {
             | Command::SplitPlot { .. }
             | Command::JoinPlots { .. }
             | Command::StartProject { .. }
+            | Command::BuildCastle { .. }
+            | Command::AddCastlePiece { .. }
+            | Command::FoundRuin { .. }
+            | Command::RestoreCastle { .. }
     )
 }
 

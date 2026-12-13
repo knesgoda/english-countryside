@@ -651,6 +651,11 @@ impl World {
             if let Some(why) = self.rail_in_way_of_road(w[0], w[1]) {
                 return Err(why);
             }
+            // Nor through a castle's walls (a footpath may pass through
+            // a gatehouse; Section 58).
+            if let Some(why) = self.castle_in_way(w[0], w[1], kind) {
+                return Err(why);
+            }
             // A farm's field keeps its land (SYS-12); a footpath may cross it.
             if kind != EdgeKind::Footpath {
                 if let Some(why) = self.field_in_way(w[0], w[1]) {
@@ -905,6 +910,9 @@ impl World {
             return Err(format!("would stand on {d}"));
         }
         if let Some(why) = self.rail_under(&fp) {
+            return Err(why);
+        }
+        if let Some(why) = self.castle_under(&fp) {
             return Err(why);
         }
         // Not on a plot zoned along a street, or in a plot's garden

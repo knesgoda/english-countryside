@@ -8,6 +8,8 @@ pub mod blank;
 pub mod bodies;
 pub mod brookside;
 pub mod bus;
+pub mod castle;
+pub mod castle_report;
 pub mod condition;
 pub mod condition_report;
 pub mod construction;

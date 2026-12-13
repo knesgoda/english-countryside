@@ -283,6 +283,10 @@ pub enum Event {
     ProjectDay {
         day: u64,
     },
+    /// 16:00: the masons' day on a castle's works (Section 58).
+    CastleDay {
+        day: u64,
+    },
 }
 
 impl Event {
@@ -345,6 +349,7 @@ impl Event {
             Event::WildDay { .. } => "WildDay",
             Event::ZoneDay { .. } => "ZoneDay",
             Event::ProjectDay { .. } => "ProjectDay",
+            Event::CastleDay { .. } => "CastleDay",
         }
     }
 }
@@ -520,6 +525,10 @@ impl Persist for Event {
             }
             Event::ProjectDay { day } => {
                 e.tag("project_day");
+                e.u64(*day)
+            }
+            Event::CastleDay { day } => {
+                e.tag("castle_day");
                 e.u64(*day)
             }
             Event::FireStart { place } => {
@@ -700,6 +709,7 @@ impl Persist for Event {
             "wild_day" => Event::WildDay { day: d.u64()? },
             "zone_day" => Event::ZoneDay { day: d.u64()? },
             "project_day" => Event::ProjectDay { day: d.u64()? },
+            "castle_day" => Event::CastleDay { day: d.u64()? },
             "fire_start" => Event::FireStart { place: d.get()? },
             "fire_step" => Event::FireStep {
                 fire: d.u32()?,
@@ -909,6 +919,23 @@ pub enum Command {
     /// back on automatic controls.
     EditJunction {
         plan: crate::jedit::JunctionPlan,
+    },
+    /// Build a castle from pieces, whole or not at all (Section 58).
+    BuildCastle {
+        design: crate::castle::Design,
+    },
+    /// Add a piece to a castle, checked with the whole.
+    AddCastlePiece {
+        castle: u32,
+        piece: crate::castle::Spec,
+    },
+    /// Map set-up: the map's ruined castle, about `at`.
+    FoundRuin {
+        at: PosMm,
+    },
+    /// Begin restoring a castle to a plan (previewed first).
+    RestoreCastle {
+        plan: crate::castle::Plan,
     },
     /// A chosen household arrives from the region and walks to `home`
     /// (create your own household, GP-064).
@@ -1438,6 +1465,23 @@ impl Persist for Command {
                 e.tag("jedit");
                 e.put(plan)
             }
+            Command::BuildCastle { design } => {
+                e.tag("castle");
+                e.put(design)
+            }
+            Command::AddCastlePiece { castle, piece } => {
+                e.tag("castlepiece");
+                e.u32(*castle);
+                e.put(piece)
+            }
+            Command::FoundRuin { at } => {
+                e.tag("ruin");
+                e.put(at)
+            }
+            Command::RestoreCastle { plan } => {
+                e.tag("restore");
+                e.put(plan)
+            }
             Command::SetSettlement {
                 enabled,
                 max_households,
@@ -1904,6 +1948,13 @@ impl Persist for Command {
                 max_green: d.u32()?,
             },
             "jedit" => Command::EditJunction { plan: d.get()? },
+            "castle" => Command::BuildCastle { design: d.get()? },
+            "castlepiece" => Command::AddCastlePiece {
+                castle: d.u32()?,
+                piece: d.get()?,
+            },
+            "ruin" => Command::FoundRuin { at: d.get()? },
+            "restore" => Command::RestoreCastle { plan: d.get()? },
             "settlement" => Command::SetSettlement {
                 enabled: d.bool()?,
                 max_households: d.u32()?,
@@ -2264,6 +2315,8 @@ pub struct World {
     /// Building works on lived-in houses, and divided or joined plots
     /// (Section 54).
     pub redevelop: crate::redevelop::Redevelop,
+    /// Castles: built from pieces, or the map's ruin (Section 58).
+    pub castles: crate::castle::Castles,
     /// Transient human-readable trace. Not part of saved state or the hash.
     pub trace: Vec<String>,
     pub trace_enabled: bool,
@@ -2541,6 +2594,7 @@ impl World {
             Event::WildDay { day } => self.on_wild_day(day),
             Event::ZoneDay { day } => self.on_zone_day(day),
             Event::ProjectDay { day } => self.on_project_day(day),
+            Event::CastleDay { day } => self.on_castle_day(day),
             Event::FireStart { place } => self.on_fire_start(place),
             Event::FireStep { fire, step } => self.on_fire_step(fire, step),
             Event::FireDraw { day } => self.on_fire_draw(day),
@@ -2692,6 +2746,10 @@ impl World {
                 r
             }
             Command::EditJunction { plan } => self.cmd_edit_junction(plan),
+            Command::BuildCastle { design } => self.cmd_build_castle(design),
+            Command::AddCastlePiece { castle, piece } => self.cmd_add_castle_piece(*castle, piece),
+            Command::FoundRuin { at } => self.cmd_found_ruin(*at),
+            Command::RestoreCastle { plan } => self.cmd_restore_castle(plan),
             Command::SetJunctionLights { junction, on } => {
                 let r = self.cmd_set_lights(*junction, *on);
                 if r.is_ok() {
@@ -2997,6 +3055,7 @@ impl World {
             zoning: Default::default(),
             jedits: Default::default(),
             redevelop: Default::default(),
+            castles: Default::default(),
             trace: Vec::new(),
             trace_enabled: false,
             rejected_motion: 0,
@@ -3176,6 +3235,26 @@ pub fn command_label(c: &Command) -> String {
             max_green,
         } => format!("signal plan at {junction}: green {min_green} to {max_green}s"),
         Command::EditJunction { plan } => format!("edit {}", plan.junction),
+        Command::BuildCastle { design } => {
+            format!("build {} ({} pieces)", design.name, design.pieces.len())
+        }
+        Command::AddCastlePiece { castle, piece } => {
+            format!("add a {} to castle {castle}", piece.kind.label())
+        }
+        Command::FoundRuin { at } => format!(
+            "put the ruined castle at ({:.1}, {:.1})",
+            at.x as f64 / 1000.0,
+            at.y as f64 / 1000.0
+        ),
+        Command::RestoreCastle { plan } => format!(
+            "restore castle {} ({} pieces worked{})",
+            plan.castle,
+            plan.jobs
+                .iter()
+                .filter(|j| j.work != crate::castle::Work::Leave)
+                .count(),
+            if plan.instant { ", at once" } else { "" }
+        ),
         Command::SetJunctionLights { junction, on } => format!(
             "traffic lights {} at {junction}",
             if *on { "on" } else { "off" }
