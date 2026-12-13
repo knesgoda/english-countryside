@@ -277,6 +277,10 @@ pub struct Project {
     /// What it waits for, if anything.
     pub wait: String,
     pub log: Vec<String>,
+    /// What a delegate's decision counted against its year's budget, and
+    /// which villager year: a cancel gives back only that, to that year.
+    pub counted_p: i64,
+    pub counted_year: u64,
 }
 persist_struct!(Project {
     id,
@@ -308,7 +312,9 @@ persist_struct!(Project {
     started_at,
     ended_at,
     wait,
-    log
+    log,
+    counted_p,
+    counted_year
 });
 
 impl Default for Project {
@@ -344,6 +350,8 @@ impl Default for Project {
             ended_at: None,
             wait: String::new(),
             log: vec![],
+            counted_p: 0,
+            counted_year: 0,
         }
     }
 }
@@ -351,6 +359,15 @@ impl Default for Project {
 impl Project {
     pub fn active(&self) -> bool {
         matches!(self.state, ProjState::Running | ProjState::Paused)
+    }
+
+    /// The house is still to be shut whole (or is shut now): nobody new
+    /// may move in until that phase is over.
+    pub fn shut_ahead(&self) -> bool {
+        self.phases
+            .iter()
+            .skip(self.phase as usize)
+            .any(|x| x.step == Step::Whole)
     }
 
     pub fn current(&self) -> Option<&Phase> {
@@ -523,7 +540,7 @@ impl World {
     }
 
     /// The next free letter for number `n` on one side of a street.
-    fn next_letter(&self, zi: usize, n: u32) -> u8 {
+    fn next_letter(&self, zi: usize, n: u32) -> Option<u8> {
         let z = &self.zoning.zones[zi];
         let mut used = Vec::new();
         for (zj, oz) in self.zoning.zones.iter().enumerate() {
@@ -538,7 +555,7 @@ impl World {
                 }
             }
         }
-        (b'A'..=b'Z').find(|c| !used.contains(c)).unwrap_or(b'Z')
+        (b'A'..=b'Z').find(|c| !used.contains(c))
     }
 
     fn plot_of(&self, zone: u32, plot: u32) -> Result<(usize, usize), String> {
@@ -636,7 +653,9 @@ impl World {
         let (parts, houses, _) = self.split_layout(zone, plot, at_mm)?;
         let old = self.address(zi, pi);
         let number = self.zoning.zones[zi].plots[pi].number;
-        let letter = self.next_letter(zi, number);
+        let letter = self.next_letter(zi, number).ok_or_else(|| {
+            format!("{old}: every letter from A to Z is taken for number {number} on this street")
+        })?;
         let building = self.zoning.zones[zi].plots[pi].building;
         {
             let p = &mut self.zoning.zones[zi].plots[pi];
@@ -801,10 +820,9 @@ impl World {
     /// A home or house held by works: closed for them, or held for a
     /// household moved out by them. Nobody new moves in.
     pub fn redevelop_holds(&self, home: PlaceId) -> bool {
-        self.redevelop
-            .projects
-            .iter()
-            .any(|p| p.active() && (p.temp == Some(home) || (p.home == home && p.away)))
+        self.redevelop.projects.iter().any(|p| {
+            p.active() && (p.temp == Some(home) || (p.home == home && (p.away || p.shut_ahead())))
+        })
     }
 
     /// The active project on building `b`.
@@ -930,13 +948,12 @@ impl World {
     fn own_door_spot(&self, b: BuildingId) -> Result<PosMm, String> {
         let q = self.house_quad(b).ok_or("no footprint")?;
         let p = lerp(q[0], q[1], 15, 100);
-        let fps = self.graph.footprints.clone();
         nearest_on_edges(
             &self.graph,
             p,
             DOOR_REACH_MM,
             |k| k == EdgeKind::Street,
-            &fps,
+            &self.graph.footprints,
         )
         .map(|_| p)
         .ok_or_else(|| {
@@ -1301,6 +1318,10 @@ impl World {
         });
         if ask.delegate && self.works.mode == WorksMode::Management {
             self.add_spent(council, cost);
+            let year = self.villager_year();
+            let p = &mut self.redevelop.projects[id as usize];
+            p.counted_p = cost;
+            p.counted_year = year;
         }
         self.condition_note(ask.building, format!("works begun: {}", ask.work.label()));
         self.projects_ensure_ticking();
@@ -1419,6 +1440,7 @@ impl World {
         }
         let when = self.when(self.tick);
         let done_phases = self.redevelop.projects[pi].phase;
+        let year_now = self.villager_year();
         let p = &mut self.redevelop.projects[pi];
         p.state = ProjState::Cancelled;
         p.on_site = false;
@@ -1429,8 +1451,12 @@ impl World {
         p.ended_at = Some(self.tick);
         p.wait = String::new();
         let (spent, released, left) = (p.spent_p, p.released_p, p.left_over_p);
-        let by_delegate = p.ask.delegate;
         let council = p.council;
+        let refund = if p.counted_p > 0 && p.counted_year == year_now {
+            released.min(p.counted_p)
+        } else {
+            0
+        };
         let kept = match (done_phases, p.phases.first().map(|x| x.step)) {
             (0, _) => "nothing finished".to_string(),
             (_, Some(Step::Door)) => "their own door and stair stay".to_string(),
@@ -1442,8 +1468,8 @@ impl World {
             crate::works::pounds(released),
             crate::works::pounds(left)
         ));
-        if by_delegate && self.works.mode == WorksMode::Management && released > 0 {
-            self.add_spent(council, -released);
+        if refund > 0 {
+            self.add_spent(council, -refund);
         }
         self.condition_note(b, "works cancelled".to_string());
         Ok(format!(
@@ -1664,9 +1690,13 @@ impl World {
                 );
             }
             Some(Step::Whole) => {
-                let p = &self.redevelop.projects[pi];
-                if let (Some(h), Some(t)) = (p.household, p.temp) {
-                    if !self.households[h.index()].members.is_empty() {
+                // Whoever lives there now, not whoever did at the start.
+                let (home, temp) = {
+                    let p = &self.redevelop.projects[pi];
+                    (p.home, p.temp)
+                };
+                match (self.household_at(home), temp) {
+                    (Some(h), Some(t)) => {
                         let nh = self.move_household(
                             h,
                             t,
@@ -1679,6 +1709,19 @@ impl World {
                             "; the house closed, the household moved to {}",
                             self.place(t).name
                         ));
+                    }
+                    (Some(h), None) => {
+                        return Err(format!(
+                            "the {} household live at {name} and have nowhere to go while it is shut",
+                            self.surname_of(h)
+                        ));
+                    }
+                    (None, _) => {
+                        // Nobody to move: a home held for them is let go.
+                        let p = &mut self.redevelop.projects[pi];
+                        p.household = None;
+                        p.temp = None;
+                        note.push_str("; the house closed (nobody lives there)");
                     }
                 }
             }
@@ -1693,7 +1736,38 @@ impl World {
         Ok(())
     }
 
+    /// Whether the phase's last day could finish it: what it builds still
+    /// fits. Checked before the last day is paid for.
+    fn finish_check(&self, pi: usize) -> Result<(), String> {
+        let p = &self.redevelop.projects[pi];
+        let b = p.ask.building;
+        match p.current().map(|x| x.step) {
+            Some(Step::Extend) => self.extended_quad(b, p.ask.size_mm).map(|_| ()),
+            Some(Step::Door) | Some(Step::Whole) if p.door.is_none() => {
+                self.own_door_spot(b).map(|_| ())
+            }
+            _ => Ok(()),
+        }
+    }
+
     fn work_a_day(&mut self, pi: usize) {
+        {
+            let p = &self.redevelop.projects[pi];
+            if p.current().is_some_and(|ph| p.days_done >= ph.days) {
+                // Every day is worked and paid; only the finishing waits.
+                self.finish_phase(pi);
+                return;
+            }
+        }
+        if self.redevelop.projects[pi]
+            .current()
+            .is_some_and(|ph| self.redevelop.projects[pi].days_done + 1 >= ph.days)
+        {
+            if let Err(why) = self.finish_check(pi) {
+                self.project_wait(pi, format!("cannot finish: {why}"));
+                return;
+            }
+        }
         let (labour, what, d, days, mat) = {
             let p = &self.redevelop.projects[pi];
             let Some(ph) = p.current() else {
@@ -1736,11 +1810,14 @@ impl World {
         if d + 1 < days {
             return;
         }
+        self.finish_phase(pi);
+    }
+
+    /// Every day of the phase is worked: it is finished, and the next one
+    /// ordered, or it waits, saying why, with nothing more to pay.
+    fn finish_phase(&mut self, pi: usize) {
         if let Err(why) = self.phase_done(pi) {
-            // It cannot be finished yet: the last day is worked again.
-            let p = &mut self.redevelop.projects[pi];
-            p.days_done = d;
-            p.wait = why;
+            self.redevelop.projects[pi].wait = format!("cannot finish: {why}");
             return;
         }
         let p = &mut self.redevelop.projects[pi];

@@ -31,7 +31,11 @@ Design, sources, results and limits: `docs/sections/t23_redevelopment.md`.
    stay within their limits, and a refused delegate changes nothing.
 6. The game: `6` and `7` draft works on a house (preview in the panel), `8` begins (`Ctrl`: the
    delegate), `9` pauses or resumes (`Shift+9` cancels), `0` divides a plot, `Shift+0` joins.
-7. `ec_headless redevelop` 20 of 20; `crates/sim/tests/redevelop.rs` 14; game `works_tests` 5.
+7. `ec_headless redevelop` 20 of 20; `crates/sim/tests/redevelop.rs` 19; game `works_tests` 6.
+   Independent review: 7 findings, 5 reproduced by failing tests and fixed (a blocked last day
+   paid again daily, newcomers could move into a house to be shut, a cancel in a later year
+   refunded the delegate's new year, `Ctrl+8` could never work in the game, a 27th letter
+   repeated Z), one not reachable (now pinned by a test), one a speed fix.
 
 ## Section 53: the junction editor (G3, T-30 and T-31): merged (PR #57, 290eedc)
 

@@ -22,8 +22,8 @@ Before this section a built house could only be bulldozed. Plots (Section 51) we
 zoned, and no building changed after it was built.
 
 Status: in review. Evidence: `evidence/sec54_redevelop/redevelop_report.md` (20 of 20), the two
-saves beside it, and `works_paused.png`. Tests: `crates/sim/tests/redevelop.rs` (14) and the game's
-`works_tests` (5). Run it: `cargo run --release -p ec_headless -- redevelop`.
+saves beside it, and `works_paused.png`. Tests: `crates/sim/tests/redevelop.rs` (19) and the game's
+`works_tests` (6). Run it: `cargo run --release -p ec_headless -- redevelop`.
 
 ## Design
 
@@ -144,7 +144,7 @@ in the game's undo (Section 50's rules: while paused, and only while nothing els
 
 Click a house on a plot. `6` drafts a rear extension (3 m; again: half a metre deeper, back to 2 m
 after 6), `7` a shop below with their own door first (again: move them out instead). The building
-panel shows the preview under WORKS DRAFT. `8` begins it (`Ctrl+8`: the delegate decides), `9`
+panel shows the preview under WORKS DRAFT. `8` begins it (`Ctrl+8`: the delegate decides; `Alt+8` gives the council's delegate the building works power, or takes it away), `9`
 pauses or resumes the works there (`Shift+9` cancels; `Ctrl` as the delegate). `0` divides the plot
 in half beside the house, `Shift+0` joins it with the plot beside it; the plot panel shows its
 parcel history. The village panel lists works under way. QA: `EC_INSPECT_BUILDING=n
@@ -173,6 +173,29 @@ home is left without water or power.
    their own door first; the preview says so.
 4. **An extension adds a bedroom, not a home.** The extended house sleeps one more; nobody moves in
    because of it unless the household grows.
+
+## Independent review
+
+`/code-review medium 58` found 7 things. Five were reproduced by a failing test and fixed:
+
+1. A phase that could not finish on its last day paid that day again every day (spent went past
+   what was reserved). The last day is now checked before it is paid; a phase that cannot finish
+   waits ("cannot finish: ...") and pays nothing more. No player action can block works today
+   (roads, rail, walls, fields and buildings all keep out of a built plot's garden), so the test
+   lays a path across the garden by hand.
+2. An empty house to be shut for a conversion (or one whose household left before it shut) was
+   offered to newcomers, who would then have lived behind its closed door. The house is now held
+   from the start until it reopens, and the phase moves whoever lives there when it begins.
+3. Cancelling a delegate's project in a later villager year took the refund off the new year,
+   letting the delegate spend more than its limit. Each project now records what it counted
+   against which year, and a cancel gives back only that, to that year.
+4. In the game, `Ctrl+8` (the delegate decides) could never work: a council handed over with `F3`
+   gets the default powers, which leave out building works. `Alt+8` now gives the power.
+5. With A to Z all used for one number, the next divide repeated `Z`; it is now refused.
+
+Two more: the shop definition a conversion opens cannot be missing (it is in the built-in
+catalogue, now pinned by a test), and the building panel's preview cloned every footprint each
+frame for a shop draft (now borrowed instead; no behaviour to test).
 
 ## Limits
 

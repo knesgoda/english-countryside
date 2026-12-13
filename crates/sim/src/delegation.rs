@@ -446,7 +446,7 @@ impl World {
             .unwrap_or(VillageId(0))
     }
 
-    fn villager_year(&self) -> u64 {
+    pub(crate) fn villager_year(&self) -> u64 {
         self.tick / crate::condition::YEAR as u64
     }
 

@@ -1,7 +1,7 @@
 //! Section 54: redeveloping lived-in houses (T-23).
 
 use ec_sim::delegation::{Assignment, ALL_POWERS, EVERY_POWER};
-use ec_sim::geo::Footprint;
+use ec_sim::geo::{EdgeKind, Footprint};
 use ec_sim::model::*;
 use ec_sim::redevelop::{Ask, ProjState, Step, WorkKind, PART_MIN_MM};
 use ec_sim::redevelop_report::{
@@ -10,6 +10,7 @@ use ec_sim::redevelop_report::{
 use ec_sim::works::WorksMode;
 use ec_sim::world::{Command, World};
 use ec_sim_core::ids::*;
+use ec_sim_core::PosMm;
 
 fn start(w: &mut World, a: Ask) -> Result<String, String> {
     w.submit(Command::StartProject { ask: a })
@@ -462,4 +463,154 @@ fn the_chunk_round_trips_and_a_bad_one_is_refused() {
     let bad = s.replacen("Project", "Projekt", 1);
     assert!(bad == s || World::load_string(&bad).is_err());
     let _ = SEED;
+}
+
+// ------------------------------------------------------------ review
+
+/// Review: a phase that cannot finish on its last day waits, saying why,
+/// and pays nothing more until it can. No player action blocks an
+/// extension today (roads, rail, walls, fields and buildings all keep out
+/// of a built plot's garden), so a path is laid across the garden by hand
+/// to stand for whatever might in future.
+#[test]
+fn a_phase_that_cannot_finish_waits_without_paying_again() {
+    let mut w = street_world();
+    let b = house(&w, TERRACE, 0);
+    start(&mut w, ask(b, WorkKind::Extend)).expect("begun");
+    let mut d = 1;
+    while w.redevelop.projects[0].days_done < 7 && d < 20 {
+        to_day(&mut w, d);
+        d += 1;
+    }
+    assert_eq!(w.redevelop.projects[0].days_done, 7);
+    // A path across the garden, 1.5 m behind the back wall.
+    let q = w.house_quad(b).expect("quad");
+    let back = |c: PosMm, o: PosMm| {
+        let (dx, dy) = (c.x - o.x, c.y - o.y);
+        let len = ((dx * dx + dy * dy) as f64).sqrt();
+        PosMm::new(
+            c.x + (dx as f64 * 1_500.0 / len) as i64,
+            c.y + (dy as f64 * 1_500.0 / len) as i64,
+            0,
+        )
+    };
+    let (p3, p2) = (back(q[3], q[0]), back(q[2], q[1]));
+    let n3 = w.graph.add_node(p3, "test path end");
+    let n2 = w.graph.add_node(p2, "test path end");
+    w.graph
+        .add_edge(n3, n2, EdgeKind::Footpath, "a path across the garden");
+    assert!(
+        w.extended_quad(b, 3_000).is_err(),
+        "the extension is blocked"
+    );
+    let spent = w.redevelop.projects[0].spent_p;
+    for day in d..d + 4 {
+        to_day(&mut w, day);
+    }
+    let p = &w.redevelop.projects[0];
+    assert_eq!(p.state, ProjState::Running);
+    assert_eq!(p.spent_p, spent, "nothing paid while it cannot finish");
+    assert!(p.wait.contains("cannot finish"), "{}", p.wait);
+    assert!(p.used_p <= p.materials_p);
+    assert!(p.spent_p <= p.reserved_p);
+    assert_eq!(p.crew_days, 7);
+}
+
+/// Review: an empty house shut for a conversion is not offered to
+/// newcomers while the works are on, and nobody lives behind its closed
+/// door.
+#[test]
+fn nobody_moves_into_a_house_shut_for_a_conversion() {
+    let mut w = street_world();
+    let (b, home) = (house(&w, TERRACE, 9), home_of(&w, TERRACE, 9));
+    assert!(w.household_at(home).is_none(), "an empty council house");
+    let mut a = ask(b, WorkKind::ShopBelow);
+    a.door_first = false;
+    start(&mut w, a).expect("begun with nobody to rehouse");
+    assert!(
+        !w.vacant_homes().contains(&home),
+        "a house about to be shut is not offered"
+    );
+    for d in 1..6 {
+        to_day(&mut w, d);
+        assert!(!w.vacant_homes().contains(&home), "day {d}");
+    }
+    ok(&w);
+}
+
+/// Review: cancelling a delegate's project in a later villager year gives
+/// nothing back to the new year's budget.
+#[test]
+fn a_cancel_in_a_later_year_does_not_refund_the_new_years_budget() {
+    let mut w = street_world();
+    w.submit(delegate(EVERY_POWER)).expect("delegate");
+    let b = house(&w, TERRACE, 0);
+    let mut a = ask(b, WorkKind::Extend);
+    a.delegate = true;
+    start(&mut w, a).expect("begun by the delegate");
+    w.submit(Command::PauseProject {
+        project: 0,
+        on: true,
+        delegate: false,
+    })
+    .expect("paused");
+    // Into the next villager year (28 days).
+    to_day(&mut w, 30);
+    assert_eq!(w.delegate_spent(Account::Parish), 0, "a new year");
+    w.submit(Command::CancelProject {
+        project: 0,
+        delegate: false,
+    })
+    .expect("cancelled");
+    assert_eq!(w.delegate_spent(Account::Parish), 0);
+    ok(&w);
+}
+
+/// Review: the shop a conversion opens is always in the catalogue.
+#[test]
+fn the_shop_a_conversion_opens_is_in_the_catalogue() {
+    assert!(ec_sim::content::find_ref(ec_sim::redevelop::SHOP_DEF).is_some());
+}
+
+/// Review: when every letter is taken for a number, a divide is refused
+/// instead of repeating Z.
+#[test]
+fn a_number_out_of_letters_is_not_divided_again() {
+    let mut w = street_world();
+    // Plots 2 and 3 joined make room for a divide.
+    w.submit(Command::JoinPlots {
+        zone: DETACHED,
+        plot: 2,
+        other: 3,
+    })
+    .expect("joined");
+    let n = w.zoning.zones[DETACHED as usize].plots[2].number;
+    // Pretend A to Z have all been used on this number before.
+    let plots = w.zoning.zones[DETACHED as usize].plots.len() as u32;
+    for (i, c) in (b'A'..=b'Z').enumerate() {
+        let mut p = w.zoning.zones[DETACHED as usize].plots[3].clone();
+        p.number = n;
+        p.removed = false;
+        p.building = None;
+        // Far away so nothing overlaps: only the letters matter here.
+        for k in p.corners.iter_mut() {
+            k.y += 500_000 + 20_000 * i as i64;
+        }
+        w.zoning.zones[DETACHED as usize].plots.push(p);
+        w.redevelop.letters.push(ec_sim::redevelop::Letter {
+            zone: DETACHED,
+            plot: plots + i as u32,
+            letter: c,
+        });
+    }
+    let front = {
+        let p = &w.zoning.zones[DETACHED as usize].plots[2];
+        p.corners[0].dist_mm(p.corners[1])
+    };
+    let r = w.submit(Command::SplitPlot {
+        zone: DETACHED,
+        plot: 2,
+        at_mm: front / 2,
+    });
+    assert!(r.is_err_and(|e| e.contains("letter")));
 }

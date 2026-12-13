@@ -149,3 +149,23 @@ pub fn plot_command(w: &SimWorld, zone: u32, plot: u32, join: bool) -> Result<Co
     };
     Ok(Command::SplitPlot { zone, plot, at_mm })
 }
+
+/// Alt+8: gives the delegate of the council `b` is in the building works
+/// power, or takes it away. A council not handed over yet is told how.
+pub fn toggle_works_power(w: &mut SimWorld, b: BuildingId) -> String {
+    let village = w.village_of_building(b);
+    let Some(a) = w.delegate_of(w.council_of(village)) else {
+        return "Hand its council to a delegate first (F3), then Alt+8 gives it building works"
+            .into();
+    };
+    let a = ec_sim::delegation::Assignment {
+        powers: a.powers ^ ec_sim::delegation::REDEVELOP,
+        ..a
+    };
+    w.submit(Command::SetDelegate {
+        village,
+        on: true,
+        assignment: Some(a),
+    })
+    .unwrap_or_else(|e| format!("No change: {e}"))
+}
