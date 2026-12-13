@@ -212,7 +212,7 @@ const FOX: Ways = Ways {
     range_mm: 560_000,
     night_mm: (6_000_000, 10_000_000),
     leg_mm: (80_000, 300_000),
-    likes: [0, 1, 3, 3, 3, 2, 3],
+    likes: [0, 1, 3, 3, 3, 2, 1],
     die_young_ppm: 48_300,
     die_adult_ppm: 24_450,
     oldest: 9 * YEAR,
@@ -224,7 +224,7 @@ const BADGER: Ways = Ways {
     range_mm: 470_000,
     night_mm: (2_000_000, 5_000_000),
     leg_mm: (40_000, 200_000),
-    likes: [0, 0, 4, 1, 3, 2, 3],
+    likes: [0, 0, 4, 1, 3, 2, 1],
     die_young_ppm: 24_450,
     die_adult_ppm: 10_220,
     oldest: 14 * YEAR,
@@ -236,7 +236,7 @@ const HEDGEHOG: Ways = Ways {
     range_mm: 300_000,
     night_mm: (1_000_000, 2_000_000),
     leg_mm: (20_000, 120_000),
-    likes: [0, 0, 1, 5, 2, 2, 2],
+    likes: [0, 0, 1, 5, 2, 2, 1],
     die_young_ppm: 42_090,
     die_adult_ppm: 15_270,
     oldest: 7 * YEAR,
@@ -248,7 +248,7 @@ const DEER: Ways = Ways {
     range_mm: 250_000,
     night_mm: (500_000, 1_500_000),
     leg_mm: (30_000, 200_000),
-    likes: [0, 0, 4, 0, 3, 2, 3],
+    likes: [0, 0, 4, 0, 3, 2, 1],
     die_young_ppm: 18_080,
     die_adult_ppm: 5_787,
     oldest: 16 * YEAR,
@@ -656,50 +656,38 @@ pub fn pos_on(round: &[Stop], t: Tick) -> Option<(PosMm, Option<StopKind>)> {
 }
 
 /// The last moment up to `upto` the round had the animal out in the open
-/// on the ground, and where.
+/// on the ground (coming out of its home and going in count), and where.
 pub fn last_out(g: &Ground, round: &[Stop], upto: Tick) -> Option<(Tick, PosMm)> {
-    let seen = |t: Tick| match pos_on(round, t) {
-        Some((p, k)) => k != Some(StopKind::Home) && g.inside(p),
-        None => false,
-    };
-    // Walk back through stops and legs.
     for i in (0..round.len()).rev() {
         let s = round[i];
         if s.arrive > upto {
             continue;
         }
-        // The leg after this stop (if under way by upto).
+        // The leg after this stop, if under way by `upto`.
         if let Some(n) = round.get(i + 1) {
-            if s.leave < upto.min(n.arrive) {
-                let end = upto.min(n.arrive);
-                if seen(end) && !(end == n.arrive && n.kind == StopKind::Home) {
-                    return pos_on(round, end).map(|(p, _)| (end, p));
+            if s.leave <= upto {
+                let (a0, a1) = (s.leave, n.arrive.min(upto));
+                let span = (n.arrive - s.leave).max(1) as i64;
+                let at = |t: Tick| s.pos.lerp(n.pos, (t - s.leave) as i64, span);
+                if g.inside(at(a1)) {
+                    return Some((a1, at(a1)));
                 }
-                if end == n.arrive && n.kind == StopKind::Home {
-                    // Going in: seen up to the moment it went in.
-                    let p = n.pos;
-                    if g.inside(p) {
-                        return Some((end, p));
-                    }
-                }
-                // Out of sight at the end of the leg: seen earlier on it?
-                if seen(s.leave) {
-                    let (mut lo, mut hi) = (s.leave, end);
+                if g.inside(at(a0)) {
+                    let (mut lo, mut hi) = (a0, a1);
                     while hi - lo > 1 {
                         let mid = lo + (hi - lo) / 2;
-                        if seen(mid) {
+                        if g.inside(at(mid)) {
                             lo = mid;
                         } else {
                             hi = mid;
                         }
                     }
-                    return pos_on(round, lo).map(|(p, _)| (lo, p));
+                    return Some((lo, at(lo)));
                 }
             }
         }
         if s.kind != StopKind::Home && g.inside(s.pos) {
-            let t = s.leave.min(upto);
-            return Some((t, s.pos));
+            return Some((s.leave.min(upto), s.pos));
         }
     }
     None
@@ -1235,7 +1223,7 @@ impl World {
         let s = a.species;
         let w = s.ways();
         let end = day_end(ad);
-        let today = day_of(from.max(1));
+        let today = ad.max(1);
         let age = a.age_days(today);
         let den = self.den_pos(a);
         let g = self.wild_ground();
@@ -1260,7 +1248,7 @@ impl World {
         let (set, rise) = sun(ad);
         let clip = |t: i64| -> Tick { (t.max(begin as i64 + 1) as Tick).min(end - 1) };
         // Followers: a roe kid with its mother copies her day.
-        if s == Species::RoeDeer && age >= w.in_home && age < YEAR {
+        if goal.is_none() && s == Species::RoeDeer && age >= w.in_home && age < YEAR {
             if let Some(m) = a.mother.map(|m| &self.wildlife.animals[m.index()]) {
                 if m.here_at(from) && m.home == a.home && !m.round.is_empty() {
                     return m.round.clone();
@@ -1507,8 +1495,17 @@ impl World {
             if in_building(&self.graph.footprints, p) {
                 continue;
             }
+            // Spread out, away from the map's edge (where the range would
+            // run past it), on ground its kind likes.
             let gap = taken.iter().map(|q| dist(p, *q)).min().unwrap_or(spacing).min(spacing);
-            let score = gap * 16 + rng.below(1 + (spacing / 10) as u64) as i64;
+            let range = s.ways().range_mm;
+            let edge = (p.x - g.min.x)
+                .min(g.max.x - p.x)
+                .min(p.y - g.min.y)
+                .min(g.max.y - p.y)
+                .clamp(0, range);
+            let like = s.ways().likes[g.hab(p) as usize];
+            let score = gap * 1_000 / spacing + edge * 1_000 / range + like * 300 + rng.below(100) as i64;
             if best.is_none_or(|(b, _)| score > b) {
                 best = Some((score, p));
             }
@@ -2128,7 +2125,8 @@ impl World {
         let ad = activity_day(now);
         let a = &self.wildlife.animals[i];
         // A kid with its mother goes as she does.
-        if a.species == Species::RoeDeer && a.age_days(day_of(now)) >= DEER.in_home && a.age_days(day_of(now)) < YEAR {
+        let age = a.age_days(ad.max(1));
+        if a.fate == Fate::Alive && a.species == Species::RoeDeer && age >= DEER.in_home && age < YEAR {
             if let Some(m) = a.mother {
                 let m = &self.wildlife.animals[m.index()];
                 if m.here_at(now) && m.home == a.home && !m.round.is_empty() {
@@ -2286,7 +2284,7 @@ impl World {
         if a.since > t {
             return Seen::NotHere;
         }
-        let day = day_of(t);
+        let day = activity_day(t).max(1);
         match pos_on(&a.round, t) {
             Some((_, Some(StopKind::Home))) | None => Seen::Home {
                 since: Self::in_since_at(a, t),
@@ -2421,7 +2419,7 @@ impl World {
         let last = self.animal_last_seen(id, t);
         let seen_note = |t0: Tick| match last {
             Some((lt, lp)) if lt <= t0 => format!("; last seen {} at {}", fmt_hm(lt), self.where_label(lp)),
-            _ => "; not seen out since it was first recorded".to_string(),
+            _ => "; no sighting on record".to_string(),
         };
         match self.animal_seen(id, t) {
             Seen::NotHere => format!("not on the map yet (coming in from beyond it at {})", fmt_hm(a.since)),
@@ -2436,10 +2434,16 @@ impl World {
                 hibernating,
                 unborn_out,
             } => {
+                if unborn_out {
+                    return format!(
+                        "a {} in its {} with its mother since {}, too young to come out (cannot be seen); never seen out",
+                        s.young(),
+                        s.home(),
+                        fmt_hm(since)
+                    );
+                }
                 let what = if hibernating {
                     format!("hibernating in its {}", s.home())
-                } else if unborn_out {
-                    format!("in its {} with its mother, not yet out", s.home())
                 } else if s == Species::RoeDeer {
                     "lying up in cover".to_string()
                 } else {
@@ -2686,13 +2690,16 @@ impl World {
         self.wildlife.day = ad;
         self.wild_plan_all(ad, now, &BTreeMap::new());
         self.schedule(at(ad + 1, 12, 0), Event::WildDay { day: ad + 1 });
-        let dens = |s: Species| self.dens_in_use(s, now).len();
+        let dens = |s: Species, one: &str, many: &str| {
+            let n = self.dens_in_use(s, now).len();
+            format!("{n} {}", if n == 1 { one } else { many })
+        };
         Ok(format!(
-            "Wildlife on: {} foxes at {} earths, {} badgers at {} setts, {} hedgehogs, {} roe deer",
+            "Wildlife on: {} foxes at {}, {} badgers at {}, {} hedgehogs, {} roe deer",
             made[0],
-            dens(Species::Fox),
+            dens(Species::Fox, "earth", "earths"),
             made[1],
-            dens(Species::Badger),
+            dens(Species::Badger, "sett", "setts"),
             made[2],
             made[3]
         ))
