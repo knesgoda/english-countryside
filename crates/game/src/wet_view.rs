@@ -606,6 +606,37 @@ mod tests {
     }
 
     #[test]
+    fn the_flat_layers_keep_their_order_5_mm_apart() {
+        // Review finding: paths only 5 mm over the ground might flicker
+        // from 320 m up. The depth buffer (32-bit float, reverse Z, near
+        // 0.1 m) tells apart well under a millimetre at that distance,
+        // so 5 mm is enough; this keeps the order and the gaps.
+        let layers = [
+            ("ground's top", -0.05),
+            ("gravel path", PATH_Y),
+            ("tarmac", ROAD_Y),
+            ("crop", crate::field_view::FIELD_Y),
+            ("puddle", PUDDLE_Y),
+            ("brook", crate::water_view::CHANNEL_Y),
+        ];
+        for w in layers.windows(2) {
+            assert!(
+                w[1].1 - w[0].1 >= 0.0049,
+                "{} {} not 5 mm over {} {}",
+                w[1].0,
+                w[1].1,
+                w[0].0,
+                w[0].1
+            );
+        }
+        // At 320 m one step of the depth buffer is about 0.03 mm.
+        let (near, d) = (0.1_f64, 320.0_f64);
+        let ndc = (near / d) as f32;
+        let ulp = (f32::from_bits(ndc.to_bits() + 1) - ndc) as f64;
+        assert!(d * d / near * ulp < 0.0001);
+    }
+
+    #[test]
     fn a_path_meeting_a_street_lies_under_it_not_in_it() {
         // Section 62 review shots: a doorstep path drawn at the street's
         // height flickered through it in shards where they overlapped.

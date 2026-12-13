@@ -4,7 +4,7 @@
 //! `review` and `docs/playtest/T-12_G4_kit.md`.
 
 use crate::acceptance::Check;
-use crate::geo::{EdgeKind, Mode};
+use crate::geo::{closest_on_segment, EdgeKind, Mode};
 use crate::model::PlaceKind;
 use crate::rail::TrainPhase;
 use crate::review::{self, Light, View, ASSETS};
@@ -134,6 +134,58 @@ fn train_standing(w: &World, station: PlaceId) -> Option<u32> {
                 && r.calls.get(r.next as usize).map(|c| c.station) == Some(station)
         })
         .map(|r| r.id)
+}
+
+/// Check 7: a walk from the road to Alderfield's platform. From the street
+/// the station shot's camera stands beside (within 20 m of it) to the
+/// station's door within 40 m, and that street joined to the rest of the
+/// scene: the platform is reached on foot from Waterside.
+pub fn station_walk(w: &World, s: &review::Scene) -> (bool, String) {
+    let station_node = w.place(s.station).node;
+    let stand = s
+        .shots
+        .iter()
+        .find(|x| x.id == "station_street")
+        .and_then(|x| match x.view {
+            View::Street { stand, .. } => Some(stand),
+            _ => None,
+        });
+    let Some(stand) = stand else {
+        return (false, "no station_street shot".into());
+    };
+    // The street beside the camera, and how far off it stands.
+    let street = w
+        .graph
+        .edges
+        .iter()
+        .filter(|e| !e.removed && e.kind == EdgeKind::Street)
+        .map(|e| {
+            let (a, b) = (w.graph.node(e.a).pos, w.graph.node(e.b).pos);
+            (closest_on_segment(stand, a, b).0.dist_mm(stand), e.id)
+        })
+        .min();
+    let Some((off, edge)) = street else {
+        return (false, "no street at all".into());
+    };
+    let e = w.graph.edge(edge);
+    let name = e
+        .road
+        .and_then(|r| w.roads.iter().find(|x| x.id == r))
+        .map(|r| r.name.clone())
+        .filter(|n| !n.is_empty())
+        .unwrap_or_else(|| "an unnamed street".into());
+    let to_door = walk_from(w, &[e.a, e.b], station_node);
+    let from_lane = walk_from(w, &street_nodes(w, review::LANE), station_node);
+    (
+        off <= 20_000 && to_door.is_some_and(|l| l <= 40_000) && from_lane.is_some(),
+        format!(
+            "the camera stands {} from {name}; from it to the station's door on foot: {}; from {} to the platform on foot: {}",
+            m(off),
+            to_door.map(m).unwrap_or("no route".into()),
+            review::LANE,
+            from_lane.map(m).unwrap_or("no route".into())
+        ),
+    )
 }
 
 pub fn run() -> ReviewReport {
@@ -342,29 +394,12 @@ pub fn run() -> ReviewReport {
     );
 
     // 7. The station's walk from the road.
-    let roads_near: Vec<NodeId> = w
-        .graph
-        .edges
-        .iter()
-        .filter(|e| !e.removed && e.kind == EdgeKind::Street)
-        .flat_map(|e| [e.a, e.b])
-        .collect();
-    let to_platform = roads_near
-        .iter()
-        .filter_map(|n| {
-            w.graph
-                .route_open(*n, station_node, Mode::Walk)
-                .map(|x| (x.length_mm, *n))
-        })
-        .min();
+    let (ok, detail) = station_walk(w, &s);
     check(
         &mut r,
         "A walking route from the road to Alderfield's platform",
-        to_platform.is_some_and(|(l, _)| l <= 40_000),
-        format!(
-            "from the nearest street corner to the station's door on foot: {}",
-            to_platform.map(|(l, _)| m(l)).unwrap_or("no route".into())
-        ),
+        ok,
+        detail,
     );
 
     // 8. The two lights.

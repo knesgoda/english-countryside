@@ -914,6 +914,7 @@ pub fn run(out_dir: PathBuf, start: Start) {
     .add_systems(
         Update,
         (
+            review_quiet,
             name_entry,
             input,
             review_drive,
@@ -5452,6 +5453,29 @@ fn follow_target(v: &Village) -> Option<PosMm> {
 /// for the view to settle, take the picture and note what was drawn; dusk's
 /// world after daylight's; then write the manifest and close.
 #[allow(clippy::too_many_arguments)]
+/// T-12 (Section 62): while the review run takes its pictures nothing
+/// pressed, clicked or scrolled reaches the game (a key could start the
+/// clock or move the camera mid-shot), and the panels and the clock stay
+/// out of the pictures.
+fn review_quiet(
+    run: Option<Res<crate::review_run::ReviewRun>>,
+    mut keys: ResMut<ButtonInput<KeyCode>>,
+    mut mouse: ResMut<ButtonInput<MouseButton>>,
+    mut scroll: ResMut<AccumulatedMouseScroll>,
+    mut ui: Query<&mut Visibility, Or<(With<PanelText>, With<HelpText>, With<ClockText>)>>,
+) {
+    if run.is_none() {
+        return;
+    }
+    keys.reset_all();
+    mouse.reset_all();
+    scroll.delta = Vec2::ZERO;
+    for mut vis in &mut ui {
+        *vis = Visibility::Hidden;
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
 fn review_drive(
     mut commands: Commands,
     run: Option<ResMut<crate::review_run::ReviewRun>>,
@@ -5464,27 +5488,33 @@ fn review_drive(
         &ViewVisibility,
     )>,
     meshes: Res<Assets<Mesh>>,
-    mut ui: Query<&mut Visibility, Or<(With<PanelText>, With<HelpText>)>>,
     mut exit: MessageWriter<AppExit>,
 ) {
-    use crate::review_run::{self as rr, Cam};
+    use crate::review_run as rr;
     let Some(mut run) = run else {
         return;
     };
-    // No pointer: nothing under it is marked or previewed.
+    // No pointer: nothing under it is marked or previewed. The world
+    // stays still: the review only moves the camera.
     v.cursor = None;
     v.hover_road = None;
-    // The pictures are of the place: the panels stay out of them.
-    for mut vis in &mut ui {
-        *vis = Visibility::Hidden;
-    }
+    v.paused = true;
     if run.i >= run.steps.len() {
         run.frames += 1;
-        if run.frames == rr::CLOSE {
-            let path = run.out.join("manifest.md");
-            let _ = std::fs::write(&path, rr::manifest(&run.rows, &crate::build_id()));
-            println!("Wrote {}", path.display());
-            exit.write(AppExit::Success);
+        // The last pictures are saved a few frames after they are taken.
+        let saved = || rr::unsaved(&run.rows, &run.out).is_empty();
+        if !run.closed && run.frames >= rr::CLOSE && (run.frames >= rr::CLOSE_LIMIT || saved()) {
+            run.closed = true;
+            match rr::finish(&run.rows, &run.out, &crate::build_id()) {
+                Ok(path) => {
+                    println!("Wrote {}", path.display());
+                    exit.write(AppExit::Success);
+                }
+                Err(e) => {
+                    eprintln!("The review run failed: {e}");
+                    exit.write(AppExit::error());
+                }
+            }
         }
         return;
     }
@@ -5502,27 +5532,8 @@ fn review_drive(
     }
     let shot = run.shots[si].clone();
     let cam = rr::camera_for(&v.w, &shot.view);
-    view.world_no = v.world_no;
-    view.blend = None;
     if let Ok(mut c) = cams.single_mut() {
-        match cam {
-            Some(Cam::Aerial { focus, dist, yaw }) => {
-                view.mode = ViewMode::Aerial;
-                c.focus = focus;
-                c.dist = dist;
-                c.yaw = yaw;
-            }
-            Some(Cam::Street(wk)) => {
-                view.mode = ViewMode::Street;
-                view.walker = wk;
-            }
-            Some(Cam::Ride(x, look)) => {
-                view.mode = ViewMode::Ride(x);
-                view.look = look;
-                view.look_pitch = -0.05;
-            }
-            None => {}
-        }
+        rr::aim(&mut view, &mut c, v.world_no, cam);
     }
     run.frames += 1;
     if run.frames == run.wait {
@@ -5546,7 +5557,9 @@ fn review_drive(
         }
         d.materials = mats.len();
         if missing.is_none() {
-            let _ = std::fs::create_dir_all(&run.out);
+            if let Err(e) = std::fs::create_dir_all(&run.out) {
+                eprintln!("Cannot make {}: {e}", run.out.display());
+            }
             commands
                 .spawn(bevy::render::view::screenshot::Screenshot::primary_window())
                 .observe(bevy::render::view::screenshot::save_to_disk(
@@ -9447,5 +9460,57 @@ mod landmark_tests {
         castle_keys(&keys(&[], KeyCode::Digit5), &mut v);
         assert!(v.castle_plan.is_some());
         assert!(v.castle_use.is_none());
+    }
+}
+
+#[cfg(test)]
+mod review_tests {
+    use super::*;
+    use bevy::ecs::system::RunSystemOnce;
+    use bevy::input::mouse::MouseScrollUnit;
+    use ec_sim::review::{self, Light};
+
+    #[test]
+    fn the_review_run_takes_no_keys_and_keeps_the_clock_out_of_its_pictures() {
+        // Review findings: Space started the clock (the train could leave
+        // before its ride shot) and the clock was left in every picture.
+        let mut world = bevy::ecs::world::World::new();
+        let mut keys = ButtonInput::<KeyCode>::default();
+        keys.press(KeyCode::Space);
+        let mut mouse = ButtonInput::<MouseButton>::default();
+        mouse.press(MouseButton::Left);
+        world.insert_resource(keys);
+        world.insert_resource(mouse);
+        world.insert_resource(AccumulatedMouseScroll {
+            unit: MouseScrollUnit::Line,
+            delta: Vec2::new(0.0, 3.0),
+        });
+        let clock = world.spawn((ClockText, Visibility::Visible)).id();
+        let panel = world.spawn((PanelText, Visibility::Visible)).id();
+        // Playing: nothing is touched.
+        world.run_system_once(review_quiet).unwrap();
+        assert!(world
+            .resource::<ButtonInput<KeyCode>>()
+            .pressed(KeyCode::Space));
+        assert_eq!(world.get::<Visibility>(clock), Some(&Visibility::Visible));
+        assert_eq!(world.get::<Visibility>(panel), Some(&Visibility::Visible));
+        // The review run: no key, click or scroll reaches the game, and
+        // neither the panels nor the clock are in the pictures.
+        let sc = review::scene();
+        let dusk = review::world_at(&sc, Light::WetDusk);
+        world.insert_resource(crate::review_run::ReviewRun::new(
+            sc.shots.clone(),
+            dusk,
+            PathBuf::from("/tmp"),
+        ));
+        world.run_system_once(review_quiet).unwrap();
+        let k = world.resource::<ButtonInput<KeyCode>>();
+        assert!(!k.pressed(KeyCode::Space) && !k.just_pressed(KeyCode::Space));
+        assert!(!world
+            .resource::<ButtonInput<MouseButton>>()
+            .pressed(MouseButton::Left));
+        assert_eq!(world.resource::<AccumulatedMouseScroll>().delta, Vec2::ZERO);
+        assert_eq!(world.get::<Visibility>(clock), Some(&Visibility::Hidden));
+        assert_eq!(world.get::<Visibility>(panel), Some(&Visibility::Hidden));
     }
 }

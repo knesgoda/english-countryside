@@ -1,6 +1,6 @@
 # Section 62: the T-12 visual review scene
 
-Build: ec_headless 0.1.0 (2cb6c60, release, linux x86_64). Wall time: 927.02ms.
+Build: ec_headless 0.1.0 (2dcb68d, release, linux x86_64). Wall time: 920.22ms.
 
 T-12 (G4): review rain and the river, a train ride and dusk at street and aerial scales; the cottage, the curved row and the bridge against COT-01, COT-05 and COT-09 in overcast daylight and wet dusk. This report checks what can be checked without eyes. The pictures come from `cargo run --release -p ec_game -- --review`; the kit is `docs/playtest/T-12_G4_kit.md`.
 
@@ -12,7 +12,7 @@ T-12 (G4): review rain and the river, a train ride and dusk at street and aerial
 - **PASS** Every home's door has a usable path: all are reached on foot from Alderfield's platform: 309 homes; not reached on foot: none; buildings without a door: 0
 - **PASS** West End's row curves and its houses meet wall to wall, door sills level: West End curved: true; neighbouring houses 45: sharing a party wall exactly (within 5 mm front and back) 44, apart where the row breaks (3 m or more) 1, near but not meeting none; ground floors raised by {0} mm (one height: level sills)
 - **PASS** Alderfield Road crosses Rye Brook on its bridge, the water passing under: ways crossing the brook's line on the bridge: 1, the deck 5.0 m above the ground there at its lowest; on the ground: none
-- **PASS** A walking route from the road to Alderfield's platform: from the nearest street corner to the station's door on foot: 5.0 m
+- **PASS** A walking route from the road to Alderfield's platform: the camera stands 0.0 m from Railway Lane; from it to the station's door on foot: 5.0 m; from Waterside to the platform on foot: 1028.2 m
 - **PASS** Two lights: overcast daylight with dry roads, and wet dusk after sunset with the roads wet: overcast daylight at Day 1 11:27: sky Overcast, daylight (sunset 17:57), the roads dry (0 µm of water); wet dusk at Day 1 18:27: sky Rain, after sunset (sunset 17:57), the roads puddles (1000 µm of water); each saved and reopened the same
 - **PASS** A train stands at Alderfield's platform at the shots' time in both lights, for the ride: overcast daylight: run 5; wet dusk: run 12
 - **PASS** Every shot's camera stands on open ground near what it shows, at street and aerial scale and on the train: 12 shots (6 at street level, 5 from above, 1 from the train), each taken in 2 lights: 24 pictures; cameras inside a building or too far off: none

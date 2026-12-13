@@ -21,7 +21,8 @@ replaces them. When it does, this kit is run again unchanged and reviewed agains
    overcast daylight and then in wet dusk (24 pictures, 1600 x 900), writes them to
    `out/review/` with `manifest.md` (each picture's game time, the meshes, triangles and
    materials in view, and a blank verdict for each), and closes. About two and a half minutes;
-   the world stays paused, only the camera moves.
+   the world stays paused, only the camera moves, and keys and the mouse do nothing until it
+   closes. It exits with an error if the manifest or any picture was not saved.
 3. Review each picture as below, filling in `manifest.md`.
 
 The last run is in `evidence/g4_review/` (the pictures reduced to 256 colours to keep the
@@ -139,8 +140,8 @@ reviewer other than the author.
   (drawn at the same height): paths now lie just under the street.
 - Junction rings, a planning mark, stood across street-level and window-seat views like hoops:
   they now show only from above (or on the junction being inspected).
-- The pointer's marks no longer appear in the review pictures, and the bridge shot no longer
-  stands beside a road sign.
+- The pointer's marks and the clock no longer appear in the review pictures, and the bridge
+  shot no longer stands beside a road sign.
 
 **Minor**
 
