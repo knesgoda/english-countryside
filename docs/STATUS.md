@@ -18,7 +18,7 @@ Design, sources, results and limits: `docs/sections/gp044_housing2.md`.
    accommodation in an empty home (£415.60 a week to the council) until the next council home, or
    to the towns if there is none; others move in with relatives or leave. `SetRentRule` (Ctrl+U):
    social or Affordable Rent on new lets.
-4. `ec_headless housing` 46 of 46 over nine stories in the Section 39 village.
+4. `ec_headless housing` 48 of 48 over ten stories in the Section 39 village.
    `crates/sim/tests/housing.rs` 14.
 
 ## Section 47: wild animals you can name and find again (T-34 G2; SYS-12/17/18/21/22/24; GP-096): merged (PR #50, d5b3a5d)

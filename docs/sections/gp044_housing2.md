@@ -8,7 +8,7 @@ homelessness duty. The PRD also says to "avoid forcing ownership/legal paperwork
 and that "affordability, displacement/rehousing and vacancy must remain explainable and
 recoverable", so all of it acts only in Management.
 
-Status: in review. Evidence: `evidence/gp044_housing2/housing_report.md` (46 of 46). Tests:
+Status: in review. Evidence: `evidence/gp044_housing2/housing_report.md` (48 of 48). Tests:
 `crates/sim/tests/housing.rs` (14) and the game's `housing_tests`. Run it:
 `cargo run --release -p ec_headless -- housing`.
 
@@ -75,9 +75,11 @@ if it is in housing need). Failing that:
 - **Priority need** (a child at home or a baby on the way): **temporary accommodation** in an empty
   home in the village, which the council pays £415.60 a week for and charges the household the LHA
   rate for (Universal Credit meets it). The next council home that fits is theirs, and while any
-  household waits, council homes that would fit it are kept for it. With no empty home at all, the
-  council places it **in the towns**: the whole household walks out together, and the council pays
-  for two years.
+  household waits, the first vacant council home that would fit it is kept for it (one home per
+  waiting household; the rest can be let to anyone). A household that comes into more than
+  £16,000 while placed is no longer in housing need: it leaves for a private let in the towns and
+  the duty ends. With no empty home at all, the council places it **in the towns**: the whole
+  household walks out together, and the council pays for two years.
 - Anyone else **moves in with relatives** in the village (a parent or grown-up child first), or
   leaves the village.
 
@@ -132,14 +134,15 @@ shows its benefits, help with rent, the cap, its case and dates, its placement a
 
 ## Results
 
-`ec_headless housing`, 46 of 46, in the Section 39 village (newcomers stopped so the stories are
+`ec_headless housing`, 48 of 48, in the Section 39 village (newcomers stopped so the stories are
 clean). Stories that would take ninety game days to reach three months' arrears start the
 household three and a half months behind (set directly), and say so.
 
 | Story | What happened |
 |---|---|
 | A single tenant out of work | Universal Credit £232.05 a week (the one-bedroom LHA of £135 toward a £385.91 cottage); savings gone on day 265; set behind on day 275; notice day 278, claim day 281, bailiffs day 295; no family: left the village |
-| A family into temporary accommodation | notice day 12, claim day 15, bailiffs day 29 (exactly the law's dates); placed in an empty terrace, the parish paying £415.60 a week and charging £167.31 (met by Universal Credit); the parish buys a new terrace on day 60 and they move in the next night at Affordable Rent (£271.75, 80% of £339.69), kept when the rule goes back to social rent |
+| A family into temporary accommodation | notice day 12, claim day 15, bailiffs day 29 (exactly the law's dates); placed in an empty terrace, the parish paying £415.60 a week and charging £167.31 (met by Universal Credit); the parish buys two new terraces on day 60: one is kept for them, the other left free for anyone; they move in the next night at Affordable Rent (£271.75, 80% of £339.69), kept when the rule goes back to social rent |
+| A placed family that inherits | £20,000 comes to them on day 33 while in temporary accommodation; the next night they leave for a private let in the towns and the duty ends |
 | A family placed in the towns | no empty home: all three walk out on the same night; 8 weekly payments of £415.60 until two years are up; the prevention service said once why it could not help (£391.37 coming in against £500.71 going out) |
 | A tenant saved by the prevention fund | in work, £5,725.79 behind: notice day 12, the fund clears it the next night |
 | A family moved before the bailiffs | the officer moves them to an empty council home the night after notice |
