@@ -1710,21 +1710,6 @@ impl World {
         self.case_check_clear(ci);
     }
 
-    /// Casualty `k` of `ci` (treated, or helped up) goes on their way, and
-    /// so does everyone waiting with them.
-    fn on_their_way(&mut self, ci: usize, k: usize) {
-        let a = self.emergency.cases[ci].casualties[k].actor;
-        self.emergency.cases[ci].casualties[k].state = CasState::OnTheirWay;
-        self.release_actor(a);
-        // People waiting with them go on too.
-        let with: Vec<usize> = self.companions(ci, a);
-        for j in with {
-            let o = self.emergency.cases[ci].casualties[j].actor;
-            self.emergency.cases[ci].casualties[j].state = CasState::OnTheirWay;
-            self.release_actor(o);
-        }
-    }
-
     /// Unhurt people in case `ci` stopped because of `a` (its walking
     /// party, or a dog's person).
     fn companions(&self, ci: usize, a: Actor) -> Vec<usize> {

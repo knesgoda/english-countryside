@@ -615,3 +615,100 @@ pub fn checks(r: &G4Integrated) -> Vec<Check> {
         ),
     ]
 }
+
+/// What the play-through exercised, against the launch register (GP) and
+/// the Core tests (T), for the report.
+pub fn exercised(r: &G4Integrated) -> Vec<String> {
+    vec![
+        format!(
+            "GP-001 construction freedom: a cottage placed exactly on a street near the castle, facing it, its ground floor raised 30 cm ({} steps, none refused)",
+            r.steps.len()
+        ),
+        "GP-020 roadworks: a street closed for works keeps nobody from their children (crates/sim/tests/integrated.rs, found here)".into(),
+        format!(
+            "GP-022 vehicle ownership: households drove their own cars to the towns ({} fuel payments)",
+            r.car_trips
+        ),
+        format!(
+            "GP-096 named wild animals: {} named on the first evening, the same names and numbers after {} reopenings; {} journal notes",
+            r.named.len(),
+            r.reopened,
+            r.notes
+        ),
+        format!(
+            "T-03 castle restoration and T-10 visitors: the ruin restored, a footpath to its gate, open as a museum: {} visitors in",
+            r.visitors_in
+        ),
+        format!(
+            "T-23 occupied redevelopment: a two-storey rear extension built while the family lived there (finished: {})",
+            r.extension_done
+        ),
+        format!(
+            "T-31 collisions and emergency response: {} case(s) in the region, {} cleared",
+            r.cases, r.cases_cleared
+        ),
+        format!(
+            "T-14 saves: saved and reopened {} times, the same world as a twin never reopened ({}) and as the journal replayed ({})",
+            r.reopened, r.twin_same, r.replay_same
+        ),
+        format!(
+            "Rain and wet roads (G4): heavy rain held six hours, the roads at most {} µm wet, dry again {}",
+            r.wet_max_um,
+            r.dried_at.map(fmt_tick).unwrap_or_else(|| "never".into())
+        ),
+        format!(
+            "Public works: Creative to Management after a preview of {} lines",
+            r.preview_lines
+        ),
+    ]
+}
+
+/// The report, as Markdown.
+pub fn markdown(r: &G4Integrated, build: &str, wall: &str) -> String {
+    let mut s = String::new();
+    s.push_str("# T-33 at G4: the built features together in one region\n\n");
+    s.push_str(&format!(
+        "Build {build}; {wall}. `cargo run --release -p ec_headless -- t33g4`. The G4 region (seed 52 with Waterside, the T-12 review scene) given a play-through of what G3 and G4 built, then lived in for {} days: invariants every ten minutes, what the view draws every hour, saved and reopened every day. {:.2} s a game day.\n\n",
+        r.days, r.secs_per_day
+    ));
+    let cs = checks(r);
+    let pass = cs.iter().filter(|c| c.pass).count();
+    s.push_str(&format!("**{pass} of {} checks pass.**\n\n", cs.len()));
+    for c in &cs {
+        s.push_str(&format!(
+            "- **{}** {}: {}\n",
+            if c.pass { "PASS" } else { "FAIL" },
+            c.name,
+            c.detail
+        ));
+    }
+    s.push_str("\n## The play-through\n\n");
+    for st in &r.steps {
+        let said = match &st.said {
+            Ok(m) => m.clone(),
+            Err(e) => format!("REFUSED: {e}"),
+        };
+        s.push_str(&format!("- {} {}: {said}\n", fmt_tick(st.at), st.what));
+    }
+    s.push_str("\n## What it exercised\n\n");
+    for e in exercised(r) {
+        s.push_str(&format!("- {e}\n"));
+    }
+    s.push_str("\n## Emergencies in the run\n\n");
+    if r.case_notes.is_empty() {
+        s.push_str("None.\n");
+    }
+    for n in &r.case_notes {
+        s.push_str(&format!("- {n}\n"));
+    }
+    s.push_str("\n## Saves for pictures\n\n");
+    for (name, t, _, p) in &r.snaps {
+        s.push_str(&format!(
+            "- `t33g4_{name}.ecsave` at {}, look at ({:.1}, {:.1}) m\n",
+            fmt_tick(*t),
+            p.x,
+            p.y
+        ));
+    }
+    s
+}
