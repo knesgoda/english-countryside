@@ -7,11 +7,15 @@ Until now the map had sheep and dogs but no wild animals at all. This section ad
 hedgehogs and roe deer as individuals living their own lives on the map, and a journal where the
 player names and follows them.
 
-Status: in review. Evidence: `evidence/t34_wildlife/wildlife_report.md` (23 of 23). Tests:
+Status: in review. Evidence: `evidence/t34_wildlife/wildlife_report.md` (23 of 23), and the
+game at night with a named fox (`named_fox.png`) and the journal (`journal.png`). Tests:
 `crates/sim/tests/wildlife.rs` (15); each was checked to fail when the rule it covers is taken
-out (deliberate faults, all caught). A game test checks picking, the name box, the journal keys
-and the panels (`builder.rs`, `wildlife_tests`). Run it: `cargo run --release -p ec_headless --
-wildlife`.
+out (17 deliberate faults, all caught). A game test checks picking, the name box, the journal keys
+and the panels (`builder.rs`, `wildlife_tests`). The animals' rules are part of the world's
+integrity checks. Run it: `cargo run --release -p ec_headless -- wildlife`.
+
+Regression: all 42 earlier reports and the scale curves give the same results; only timings
+differ (wildlife is off in every earlier fixture). Suite: 543 tests, and 11 in the game.
 
 ## Design
 
@@ -147,6 +151,21 @@ twin side by side for 44 days. The twin gets every command but the journal ones.
   the same byte for byte at the end.
 - The journal costs about 240 bytes an animal; the animals add about 4 ms a day to the hamlet.
   Older saves load with no animals, and worlds without them save no wildlife chunks.
+
+## Fixed on the way
+
+- Fox cubs never came out to play by the earth: their steps (80 m at least) were longer than the
+  40 m they keep to while young, so no outing could be planned and they stayed in until six days
+  old. Steps are now never longer than the range allows; cubs come out on their third evening and
+  keep within 40 m (found by checking the test against a deliberate fault).
+- A journal animal's last sighting missed the moment it went in or went beyond the edge; the
+  ends of each leg now count as seen.
+- Hibernation was judged by the calendar day rather than the night's, so a hedgehog could be
+  hibernating at 01:00 and not at 23:00 the night before.
+- Dens sat near the map's edge, so ranges ran off it; homes are now chosen away from the edge on
+  ground the kind likes (hedgehogs mostly in gardens).
+- Yearling roe deer "left" but stayed with their mother; a kid copies its mother's night only
+  when it is not leaving.
 
 ## Limits
 
