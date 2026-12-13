@@ -9,7 +9,7 @@ clears": puddles that never dried would be the small version of that.
 Before this section rain fell in the view (Section 15) and the brooks rose and flooded (Section
 16), but the roads were gizmo lines that never changed and the water was a still ribbon.
 
-Status: open. Evidence: `evidence/g4_wet/wet_report.md` (7 of 7) and five screenshots:
+Status: merged (PR #64, fd6add9). Evidence: `evidence/g4_wet/wet_report.md` (7 of 7) and five screenshots:
 `street_dry.png`, `street_heavy_rain.png` (the same street after hours of heavy rain: dark, glossy,
 puddles with rain rings), `street_drying_after_rain.png` (two and a half hours of sun after the
 rain: still wet, puddles shrinking), `brook_drizzle_moving.png` (the Mill Brook's water moving

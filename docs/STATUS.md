@@ -7,7 +7,7 @@ is `docs/decisions/G2_review.md`, also sent to Kevin as a Claude Doc. Kevin's an
 December): follow the recommendations and go through G3. T-11 (fresh players) and T-32 (held
 back) keep the gate open.
 
-## Section 60: flowing water and rain you can see (G4): open
+## Section 60: flowing water and rain you can see (G4): merged (PR #64, fd6add9)
 
 Rain now wets the roads: the village's paving holds up to a millimetre of water in its dips, fills
 in an hour of heavy rain, and dries by evening in daylight (slowly overnight). In the view, streets
