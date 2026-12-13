@@ -4575,16 +4575,28 @@ fn sync(
     use ec_placeholder_view::scene::Pose;
     let f = frame(&v.w, v.acc as f32);
     // Section 63: collision scenes, read from the case record.
+    // Worked out once a frame and kept for `draw`; only contacts since the
+    // last frame are looked at.
     let scenes = ec_placeholder_view::scene::scenes(&v.w);
-    let bumps: Vec<Actor> =
-        v.w.contact
-            .incidents
-            .iter()
-            .filter(|i| i.harmless)
-            .map(|i| i.actor)
-            .collect();
+    let contacts = &v.w.contact.incidents;
+    let from = anim.contacts_seen.min(contacts.len());
+    let new_bumps: Vec<Actor> = contacts[from..]
+        .iter()
+        .filter(|i| i.harmless)
+        .map(|i| i.actor)
+        .collect();
     let now = time.elapsed_secs();
-    anim.update(&scenes, &bumps, v.w.tick, v.world_no, now, v.present);
+    let (tick, world_no, present) = (v.w.tick, v.world_no, v.present);
+    anim.update(
+        scenes,
+        contacts.len(),
+        &new_bumps,
+        tick,
+        world_no,
+        now,
+        present,
+    );
+    let scenes = &anim.scenes;
     let m = looks.get_or_insert_with(|| SceneMats {
         person: None,
         cover: materials.add(StandardMaterial {
@@ -4858,7 +4870,13 @@ fn draw_junctions(v: &Village, aerial: bool, gizmos: &mut Gizmos) {
     }
 }
 
-fn draw(v: Res<Village>, view: Res<Viewer>, time: Res<Time>, mut gizmos: Gizmos) {
+fn draw(
+    v: Res<Village>,
+    view: Res<Viewer>,
+    time: Res<Time>,
+    anim: Res<crate::scene_view::SceneAnim>,
+    mut gizmos: Gizmos,
+) {
     let aerial = view.mode == ViewMode::Aerial;
     let (edges, _, _) = scenery(&v.w);
     for e in edges {
@@ -4956,11 +4974,15 @@ fn draw(v: Res<Village>, view: Res<Viewer>, time: Res<Time>, mut gizmos: Gizmos)
     }
     // Section 63: collision scenes (people and dogs hurt, crews, the
     // stretcher, the tape), from the case record.
-    let scenes = ec_placeholder_view::scene::scenes(&v.w);
-    crate::scene_view::draw(&mut gizmos, &scenes, v.present);
+    let scenes = &anim.scenes;
+    crate::scene_view::draw(&mut gizmos, scenes, v.present);
     // Dogs: a small brown marker at heel, a lighter one when loose (a dog
     // hurt is drawn by its scene).
-    for dog in f.dogs.iter().filter(|d| !d.down) {
+    for dog in f
+        .dogs
+        .iter()
+        .filter(|d| crate::scene_view::dog_marker(d.down, Actor::Dog(d.id), scenes))
+    {
         let colour = if dog.loose {
             Color::srgb(0.85, 0.65, 0.35)
         } else {
@@ -5041,7 +5063,8 @@ fn draw(v: Res<Village>, view: Res<Viewer>, time: Res<Time>, mut gizmos: Gizmos)
     // The county's emergency vehicles (placeholder boxes at their real
     // size): ambulances pale yellow, the police car white with a blue band,
     // the animal rescue van green. A blue light flashes on top on blue
-    // lights; a ring marks one at work at the scene.
+    // lights (and, for ambulances and police, while pulled up at a scene);
+    // from above, a ring marks one pulled up at a scene.
     for sv in &f.services {
         let c = to_bevy(sv.pos) + Vec3::new(0.0, 1.2, 0.0);
         let turn = Quat::from_rotation_y(sv.heading.1.atan2(sv.heading.0));
@@ -5077,13 +5100,23 @@ fn draw(v: Res<Village>, view: Res<Viewer>, time: Res<Time>, mut gizmos: Gizmos)
         }
         // Blue lights flash (in real time, twice a second) on the way and
         // while pulled up at the scene; not on the way home.
-        if crate::scene_view::lights_on(sv.blue, sv.at_scene)
+        if crate::scene_view::lights_on(sv.service, sv.blue, sv.at_scene)
             && ((time.elapsed_secs() * 4.0) as u32).is_multiple_of(2)
         {
             gizmos.sphere(
                 Isometry3d::from_translation(c + Vec3::Y * 1.5),
                 0.4,
                 Color::srgb(0.1, 0.3, 1.0),
+            );
+        }
+        if crate::scene_view::pulled_up_ring(aerial, sv.at_scene) {
+            gizmos.circle(
+                Isometry3d::new(
+                    to_bevy(sv.pos) + Vec3::Y * 0.2,
+                    Quat::from_rotation_x(std::f32::consts::FRAC_PI_2),
+                ),
+                sv.size.0 * 0.7,
+                Color::srgb(0.2, 0.4, 1.0),
             );
         }
         // An ambulance at work: its back doors open.

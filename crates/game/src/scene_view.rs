@@ -15,6 +15,7 @@
 use bevy::prelude::*;
 use ec_placeholder_view::scene::{CasualtyVisual, Pose, Role, SceneVisual};
 use ec_placeholder_view::P3;
+use ec_sim::emergency::Service;
 use ec_sim::model::Actor;
 use ec_sim_core::Tick;
 use std::collections::BTreeMap;
@@ -66,7 +67,9 @@ const WALKER: (f32, f32) = (0.8, 3.0);
 /// What the view remembers between frames (never the world).
 #[derive(Resource, Default, Debug)]
 pub struct SceneAnim {
-    pub world_no: u32,
+    /// The world this is for: None before the first frame, so that what is
+    /// there then (a save opened at the start) is shown as it is.
+    pub world_no: Option<u32>,
     /// Everyone seen at a scene, as and where they were last drawn.
     pub seen: BTreeMap<Actor, (Pose, P3)>,
     /// Real time a fall began.
@@ -76,42 +79,47 @@ pub struct SceneAnim {
     pub getups: BTreeMap<Actor, (f32, Pose, P3)>,
     /// Real time a stumble began.
     pub stumbles: BTreeMap<Actor, f32>,
-    /// Harmless bumps already seen (by incident index).
-    pub bumps_seen: usize,
+    /// Contacts (harmless or not) already looked at, in order.
+    pub contacts_seen: usize,
+    /// The scenes this frame (worked out once, then drawn).
+    pub scenes: Vec<SceneVisual>,
 }
 
 impl SceneAnim {
-    /// Brings the view's memory up to date with the scenes now. `bumps` are
-    /// who was in each harmless contact so far (in order); `now` is real
+    /// Brings the view's memory up to date with the scenes now. `contacts`
+    /// is how many contacts there have been; `new_bumps` who was in each
+    /// harmless one since [`SceneAnim::contacts_seen`]. `now` is real
     /// seconds.
+    #[allow(clippy::too_many_arguments)]
     pub fn update(
         &mut self,
-        scenes: &[SceneVisual],
-        bumps: &[Actor],
+        scenes: Vec<SceneVisual>,
+        contacts: usize,
+        new_bumps: &[Actor],
         tick: Tick,
         world_no: u32,
         now: f32,
         present: Presentation,
     ) {
         let gentle = present == Presentation::Gentle;
-        // Another world (a save opened, another region): what is there is
-        // shown as it is.
-        if world_no != self.world_no {
+        // Another world (a save opened, another region), or the first
+        // frame: what is there is shown as it is.
+        if self.world_no != Some(world_no) {
             *self = SceneAnim {
-                world_no,
-                bumps_seen: bumps.len(),
+                world_no: Some(world_no),
+                contacts_seen: contacts,
                 ..Default::default()
             };
             for x in scenes.iter().flat_map(|s| s.casualties.iter()) {
                 self.seen.insert(x.actor, (x.pose, x.pos));
             }
+            self.scenes = scenes;
             return;
         }
         let mut here: BTreeMap<Actor, (Pose, P3)> = BTreeMap::new();
         for x in scenes.iter().flat_map(|s| s.casualties.iter()) {
             here.insert(x.actor, (x.pose, x.pos));
             if !self.seen.contains_key(&x.actor)
-                && !gentle
                 && x.pose != Pose::Kneeling
                 && tick.saturating_sub(x.at) <= FRESH
             {
@@ -121,17 +129,22 @@ impl SceneAnim {
         // Gone from the scene: up and on their way from sitting or
         // kneeling (lying, they were taken away).
         for (a, (p, at)) in &self.seen {
-            if !here.contains_key(a) && matches!(p, Pose::Sitting | Pose::Kneeling) && !gentle {
+            if !here.contains_key(a) && matches!(p, Pose::Sitting | Pose::Kneeling) {
                 self.getups.insert(*a, (now, *p, *at));
             }
         }
         self.seen = here;
-        for a in bumps.iter().skip(self.bumps_seen) {
-            if !gentle {
-                self.stumbles.insert(*a, now);
-            }
+        for a in new_bumps {
+            self.stumbles.insert(*a, now);
         }
-        self.bumps_seen = bumps.len();
+        self.contacts_seen = contacts;
+        self.scenes = scenes;
+        // Gentle: no motion at all, including any already under way.
+        if gentle {
+            self.falls.clear();
+            self.getups.clear();
+            self.stumbles.clear();
+        }
         self.falls.retain(|_, t| now - *t < FALL_S);
         self.getups.retain(|_, (t, _, _)| now - *t < GETUP_S);
         self.stumbles.retain(|_, t| now - *t < STUMBLE_S);
@@ -232,8 +245,25 @@ pub fn stumble(p: f32) -> Quat {
 
 /// Blue lights show on the way under blue lights and while pulled up at a
 /// scene (as crews do at a road scene), and not otherwise.
-pub fn lights_on(blue: bool, at_scene: bool) -> bool {
-    blue || at_scene
+/// Only crews that come on blue lights (ambulance and police) leave them
+/// on at the scene; the animal rescue van and the recovery truck do not.
+pub fn lights_on(service: Service, blue: bool, at_scene: bool) -> bool {
+    blue || (at_scene && matches!(service, Service::Ambulance | Service::Police))
+}
+
+/// From above, a vehicle pulled up at a scene has a ring on the road (a
+/// mark for the map, like the incident rings: not at street level).
+pub fn pulled_up_ring(aerial: bool, at_scene: bool) -> bool {
+    aerial && at_scene
+}
+
+/// A dog's marker at heel is drawn unless a scene draws the dog (hurt, or
+/// kept there unhurt).
+pub fn dog_marker(down: bool, dog: Actor, scenes: &[SceneVisual]) -> bool {
+    !down
+        && !scenes
+            .iter()
+            .any(|s| s.casualties.iter().any(|x| x.actor == dog))
 }
 
 /// The colours of a scene: none of them red (non-graphic).
@@ -374,6 +404,28 @@ mod tests {
         Actor::Resident(ResidentId(i))
     }
 
+    /// As the game calls it: `bumps` are everyone in a harmless contact so
+    /// far, in order.
+    fn up(
+        an: &mut SceneAnim,
+        s: &[SceneVisual],
+        bumps: &[Actor],
+        tick: Tick,
+        world: u32,
+        now: f32,
+        p: Presentation,
+    ) {
+        let from = an.contacts_seen.min(bumps.len());
+        an.update(s.to_vec(), bumps.len(), &bumps[from..], tick, world, now, p);
+    }
+
+    /// A view already running (its first frame had no scene).
+    fn running() -> SceneAnim {
+        let mut an = SceneAnim::default();
+        up(&mut an, &[], &[], 0, 0, 0.0, Presentation::Standard);
+        an
+    }
+
     fn at_scene(a: Actor, pose: Pose, at: Tick) -> SceneVisual {
         SceneVisual {
             case: CaseId(0),
@@ -404,44 +456,60 @@ mod tests {
 
     #[test]
     fn a_fall_is_shown_once_for_a_fresh_collision_and_never_replayed() {
-        let mut an = SceneAnim::default();
+        let mut an = running();
         let s = [at_scene(who(1), Pose::Lying, 1000)];
-        an.update(&s, &[], 1001, 0, 5.0, Presentation::Standard);
+        up(&mut an, &s, &[], 1001, 0, 5.0, Presentation::Standard);
         assert!((an.fall(who(1), 5.35).unwrap() - 0.5).abs() < 1e-4);
         // Seen already: not again.
-        an.update(&s, &[], 1002, 0, 5.5, Presentation::Standard);
-        an.update(&s, &[], 1003, 0, 6.0, Presentation::Standard);
+        up(&mut an, &s, &[], 1002, 0, 5.5, Presentation::Standard);
+        up(&mut an, &s, &[], 1003, 0, 6.0, Presentation::Standard);
         assert_eq!(an.fall(who(1), 6.0), None);
         // Come upon later (a minute and more after): shown as it is.
-        let mut late = SceneAnim::default();
-        late.update(&s, &[], 1000 + FRESH + 1, 0, 1.0, Presentation::Standard);
+        let mut late = running();
+        up(
+            &mut late,
+            &s,
+            &[],
+            1000 + FRESH + 1,
+            0,
+            1.0,
+            Presentation::Standard,
+        );
         assert_eq!(late.fall(who(1), 1.1), None);
         // Opened from a save mid-scene (another world): nothing replayed.
-        let mut opened = SceneAnim::default();
-        opened.update(&s, &[], 1001, 1, 1.0, Presentation::Standard);
+        let mut opened = running();
+        up(&mut opened, &s, &[], 1001, 1, 1.0, Presentation::Standard);
         assert_eq!(opened.fall(who(1), 1.1), None);
         assert_eq!(opened.seen.get(&who(1)).map(|s| s.0), Some(Pose::Lying));
         // Gentle: no fall at all.
-        let mut gentle = SceneAnim::default();
-        gentle.update(&s, &[], 1001, 0, 1.0, Presentation::Gentle);
+        let mut gentle = running();
+        up(&mut gentle, &s, &[], 1001, 0, 1.0, Presentation::Gentle);
         assert_eq!(gentle.fall(who(1), 1.1), None);
     }
 
     #[test]
     fn someone_helped_up_gets_up_and_someone_taken_away_does_not() {
-        let mut an = SceneAnim::default();
+        let mut an = running();
         let s = [
             at_scene(who(1), Pose::Sitting, 0),
             at_scene(who(2), Pose::OnStretcher, 0),
         ];
-        an.update(&s, &[], 100, 0, 1.0, Presentation::Standard);
+        up(&mut an, &s, &[], 100, 0, 1.0, Presentation::Standard);
         // Both leave the scene: one walks on, one is aboard the ambulance.
-        an.update(&[], &[], 200, 0, 2.0, Presentation::Standard);
+        up(&mut an, &[], &[], 200, 0, 2.0, Presentation::Standard);
         let drawn = s[0].casualties[0].pos;
         assert_eq!(an.getups.get(&who(1)), Some(&(2.0, Pose::Sitting, drawn)));
         assert!(!an.getups.contains_key(&who(2)));
         // Over after a second, back to the walker's size.
-        an.update(&[], &[], 201, 0, 2.0 + GETUP_S, Presentation::Standard);
+        up(
+            &mut an,
+            &[],
+            &[],
+            201,
+            0,
+            2.0 + GETUP_S,
+            Presentation::Standard,
+        );
         assert!(an.getups.is_empty());
         let up = getting_up(drawn, Vec3::ZERO, Pose::Sitting, 1.0);
         assert!(up.scale.abs_diff_eq(Vec3::ONE, 1e-4));
@@ -455,14 +523,14 @@ mod tests {
 
     #[test]
     fn a_harmless_bump_is_a_stumble_unless_gentle() {
-        let mut an = SceneAnim::default();
-        an.update(&[], &[], 0, 0, 0.0, Presentation::Standard);
-        an.update(&[], &[who(3)], 1, 0, 1.0, Presentation::Standard);
+        let mut an = running();
+        up(&mut an, &[], &[], 0, 0, 0.0, Presentation::Standard);
+        up(&mut an, &[], &[who(3)], 1, 0, 1.0, Presentation::Standard);
         assert_eq!(an.stumbles.get(&who(3)), Some(&1.0));
-        an.update(&[], &[who(3)], 2, 0, 1.1, Presentation::Standard);
+        up(&mut an, &[], &[who(3)], 2, 0, 1.1, Presentation::Standard);
         assert_eq!(an.stumbles.len(), 1, "the same bump once");
-        let mut g = SceneAnim::default();
-        g.update(&[], &[who(3)], 1, 0, 1.0, Presentation::Gentle);
+        let mut g = running();
+        up(&mut g, &[], &[who(3)], 1, 0, 1.0, Presentation::Gentle);
         assert!(g.stumbles.is_empty());
         // Swaying, then upright again.
         assert!(stumble(0.25).angle_between(Quat::IDENTITY) > 0.05);
@@ -538,9 +606,17 @@ mod tests {
 
     #[test]
     fn blue_lights_on_the_way_and_at_the_scene_only() {
-        assert!(lights_on(true, false));
-        assert!(lights_on(false, true));
-        assert!(!lights_on(false, false), "on the way home, or back to base");
+        assert!(lights_on(Service::Ambulance, true, false));
+        assert!(lights_on(Service::Ambulance, false, true));
+        assert!(lights_on(Service::Police, false, true));
+        assert!(
+            !lights_on(Service::Ambulance, false, false),
+            "on the way home, or back to base"
+        );
+        // Only crews that come on blue lights leave them on at the scene:
+        // not the animal rescue van or the recovery truck.
+        assert!(!lights_on(Service::AnimalRescue, false, true));
+        assert!(!lights_on(Service::Recovery, false, true));
     }
 
     #[test]
@@ -572,5 +648,70 @@ mod tests {
         for w in ["killed", "died", "dead", "hurt", "injur", "blood"] {
             assert!(!n.to_lowercase().contains(w), "{n}");
         }
+    }
+
+    #[test]
+    fn a_save_opened_at_the_start_replays_nothing() {
+        // The first frame: whatever is there (a fresh collision, harmless
+        // bumps long past) is shown as it is.
+        let mut an = SceneAnim::default();
+        let s = [at_scene(who(1), Pose::Lying, 1000)];
+        up(
+            &mut an,
+            &s,
+            &[who(2), who(3)],
+            1001,
+            0,
+            1.0,
+            Presentation::Standard,
+        );
+        assert_eq!(an.fall(who(1), 1.1), None);
+        assert!(an.stumbles.is_empty(), "{:?}", an.stumbles);
+        // A bump after that is new.
+        up(
+            &mut an,
+            &s,
+            &[who(2), who(3), who(4)],
+            1002,
+            0,
+            1.2,
+            Presentation::Standard,
+        );
+        assert_eq!(an.stumbles.len(), 1);
+    }
+
+    #[test]
+    fn gentle_stops_a_fall_already_under_way() {
+        let mut an = SceneAnim::default();
+        up(&mut an, &[], &[], 999, 0, 0.0, Presentation::Standard);
+        let s = [at_scene(who(1), Pose::Lying, 1000)];
+        up(&mut an, &s, &[who(5)], 1001, 0, 1.0, Presentation::Standard);
+        assert!(an.fall(who(1), 1.1).is_some());
+        assert!(!an.stumbles.is_empty());
+        // Ctrl+F6 within the fall: it stops (and so do stumbles and
+        // getting up).
+        up(&mut an, &s, &[who(5)], 1001, 0, 1.2, Presentation::Gentle);
+        assert_eq!(an.fall(who(1), 1.3), None);
+        assert!(an.stumbles.is_empty() && an.getups.is_empty());
+    }
+
+    #[test]
+    fn a_vehicle_pulled_up_has_a_ring_from_above_only() {
+        assert!(pulled_up_ring(true, true));
+        assert!(!pulled_up_ring(false, true), "not across the street view");
+        assert!(!pulled_up_ring(true, false));
+    }
+
+    #[test]
+    fn a_dog_at_a_scene_is_drawn_once() {
+        let dog = Actor::Dog(DogId(4));
+        // Kept at the scene unhurt (its person taken to hospital): drawn by
+        // the scene, sitting; no marker at heel as well.
+        let s = [at_scene(dog, Pose::Kneeling, 0)];
+        assert!(!dog_marker(false, dog, &s));
+        // Hurt: drawn by the scene.
+        assert!(!dog_marker(true, dog, &s));
+        // Out on a walk: its marker.
+        assert!(dog_marker(false, dog, &[]));
     }
 }

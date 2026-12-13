@@ -397,8 +397,18 @@ pub fn scenes(w: &World) -> Vec<SceneVisual> {
                     let a = c.casualties.get(k as usize)?.actor;
                     casualties.iter().find(|x| x.actor == a)
                 }),
+                // One van sees to every dog of the case (the simulation
+                // sends one a case): its driver beside a hurt dog first.
                 Service::AnimalRescue => {
-                    casualties.iter().find(|x| matches!(x.actor, Actor::Dog(_)))
+                    let dogs = || {
+                        casualties
+                            .iter()
+                            .filter(|x| matches!(x.actor, Actor::Dog(_)))
+                            .filter(|x| x.pose != Pose::Covered)
+                    };
+                    dogs()
+                        .find(|x| x.pose == Pose::Lying)
+                        .or_else(|| dogs().next())
                 }
                 _ => None,
             }

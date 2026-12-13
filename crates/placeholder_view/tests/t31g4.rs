@@ -174,3 +174,54 @@ fn nobody_is_drawn_under_the_vehicle() {
         }
     }
 }
+
+/// One animal rescue van sees to every dog of a case (the simulation sends
+/// one per case); its driver kneels beside a dog that is hurt, before one
+/// kept there unhurt.
+#[test]
+fn the_animal_rescue_driver_kneels_by_the_hurt_dog() {
+    use ec_sim::emergency::Casualty;
+    use ec_sim::model::Actor;
+    use ec_sim::World;
+    use ec_sim_core::ids::DogId;
+    use ec_sim_core::PosMm;
+    let rep = t31g4::report(t31g4::SEED);
+    let (_, _, save) = rep
+        .snaps
+        .iter()
+        .find(|(n, _, _)| n == "dog_hurt_crew")
+        .expect("a save of the dog seen to");
+    let mut w = World::load_string(save).expect("load");
+    let hurt = scene::scenes(&w)[0]
+        .casualties
+        .iter()
+        .find(|x| matches!(x.actor, Actor::Dog(_)))
+        .map(|x| x.actor)
+        .unwrap();
+    // Another dog, unhurt, kept at the scene: listed first in the case.
+    let other = (0..w.dogs.len() as u32)
+        .map(DogId)
+        .find(|d| Actor::Dog(*d) != hurt)
+        .unwrap();
+    let c = &mut w.emergency.cases[0];
+    let at = c.casualties[0].pos;
+    c.casualties.insert(
+        0,
+        Casualty {
+            actor: Actor::Dog(other),
+            incident: None,
+            hurt: Hurt::Unhurt,
+            state: CasState::Down,
+            pos: PosMm::new(at.x + 6_000, at.y, at.z),
+            unit: None,
+            until: 0,
+        },
+    );
+    let s = scene::scenes(&w);
+    let driver = s[0]
+        .crew
+        .iter()
+        .find(|c| c.role == Role::AnimalRescue)
+        .expect("the driver out");
+    assert_eq!(driver.with, Some(hurt));
+}
