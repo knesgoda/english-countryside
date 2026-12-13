@@ -7,7 +7,7 @@ Until now the map had sheep and dogs but no wild animals at all. This section ad
 hedgehogs and roe deer as individuals living their own lives on the map, and a journal where the
 player names and follows them.
 
-Status: in review. Evidence: `evidence/t34_wildlife/wildlife_report.md` (23 of 23), and the
+Status: merged as PR #50 (d5b3a5d) after 2 Codex findings fixed (below). Evidence: `evidence/t34_wildlife/wildlife_report.md` (23 of 23), and the
 game at night with a named fox (`named_fox.png`) and the journal (`journal.png`). Tests:
 `crates/sim/tests/wildlife.rs` (16); each was checked to fail when the rule it covers is taken
 out (19 deliberate faults, all caught). A game test checks picking, the name box, the journal keys

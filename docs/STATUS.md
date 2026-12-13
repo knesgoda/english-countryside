@@ -1,6 +1,6 @@
 # Status
 
-## Section 47: wild animals you can name and find again (T-34 G2; SYS-12/17/18/21/22/24; GP-096): in review
+## Section 47: wild animals you can name and find again (T-34 G2; SYS-12/17/18/21/22/24; GP-096): merged (PR #50, d5b3a5d)
 
 Design, sources, results and limits: `docs/sections/t34_wildlife.md`.
 
@@ -17,7 +17,9 @@ Design, sources, results and limits: `docs/sections/t34_wildlife.md`.
    why and where it was last seen.
 4. `ec_headless wildlife` 23 of 23 in T-19's hamlet over 44 days, against a twin with no journal.
    `crates/sim/tests/wildlife.rs` 16, each checked against a deliberate fault. In the game: click
-   an animal, Enter names it, T follows it, Shift+T forgets it, F4 the journal.
+   an animal, Enter names it, T follows it, Shift+T forgets it, F4 the journal. Review: step
+   lengths no longer overflow in debug builds, and notes are written only while asked for (Codex
+   findings; tests added).
 
 ## Section 46: metro and tram with changes between them (T-22 G2 part 2; SYS-02/04/10/21): merged (PR #49, 9533019)
 
