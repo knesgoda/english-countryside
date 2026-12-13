@@ -684,7 +684,7 @@ pub(crate) fn tram_way(g: &Graph, a: NodeId, b: NodeId) -> Option<Vec<NodeId>> {
     g.route_through_closures(a, b, Mode::Car).map(|r| r.nodes)
 }
 
-fn plan_cross(p: PosMm, q: PosMm, r: PosMm, s: PosMm) -> bool {
+pub(crate) fn plan_cross(p: PosMm, q: PosMm, r: PosMm, s: PosMm) -> bool {
     let c = |a: PosMm, b: PosMm, c: PosMm| -> i128 {
         (b.x - a.x) as i128 * (c.y - a.y) as i128 - (b.y - a.y) as i128 * (c.x - a.x) as i128
     };
@@ -1267,7 +1267,7 @@ impl World {
     /// Adults on their own (no children, no dog) on a leg of their day,
     /// when it gets them there at least five minutes before walking would
     /// and they can pay.
-    pub(crate) fn takes_town_line(
+    pub fn takes_town_line(
         &self,
         rid: ResidentId,
         here: PlaceId,
@@ -2014,7 +2014,26 @@ impl World {
         let walk = cache
             .walk_from(here, self.place(j.dest).node)
             .map(|t| now + t);
-        let plan = self.line_plan_from(here, j.dest, now + 1);
+        let mut plan = self.line_plan_from(here, j.dest, now + 1);
+        // They can see the queue: with more ahead of them than a train or
+        // tram has places, they expect to wait for a later one.
+        let ahead = self
+            .lines
+            .waiting
+            .iter()
+            .take_while(|x| x.who != rid)
+            .filter(|x| x.at == here && x.line == w.line && x.dir == w.dir)
+            .count() as Tick;
+        let skip = ahead / Tick::from(self.line_places(w.line).max(1));
+        let same_line = |p: &LinePlan| {
+            p.legs
+                .first()
+                .is_some_and(|l| l.board == here && l.line == w.line && l.dir == w.dir)
+        };
+        if skip > 0 && plan.as_ref().is_some_and(same_line) {
+            let every = day_service(now / TICKS_PER_DAY + 1).2;
+            plan = self.line_plan_from(here, j.dest, now + 1 + skip * every);
+        }
         match (plan, walk) {
             (Some(p), wk) if wk.is_none_or(|t| p.arrive < t) => {
                 let same = p.legs.first().is_some_and(|l| l.board == here);
