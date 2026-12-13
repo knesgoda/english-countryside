@@ -7,6 +7,17 @@ is `docs/decisions/G2_review.md`, also sent to Kevin as a Claude Doc. Kevin's an
 December): follow the recommendations and go through G3. T-11 (fresh players) and T-32 (held
 back) keep the gate open.
 
+## Section 59: a restored castle reopens and draws real visitors (T-10): in review
+
+A restored castle reopens as an open ruin, a museum, a heritage attraction or a community
+venue: a way in on the network, posts the village fills, a fit-out paid as public works. Each
+day parties drive in over the county road, pay at the door if someone is on duty and there is
+room, look round, spend at the pub and drive home, every one counted in and out and every
+penny in the ledger; staff wages and upkeep are billed. Castles nobody reopens, or nobody can
+drive to, draw no one, and open castles share one region's visitors (at most twice the best
+alone). Design, sources, design calls and limits: `docs/sections/t10_landmarks.md`. Evidence:
+`evidence/t10_landmarks/` (14 of 14 checks, reopen preview and open museum screenshots).
+
 ## Section 58: a keep built from pieces, and a ruined castle restored (T-03): merged (PR #62, 70af0e2)
 
 The first G4 section. Castles from pieces (keep, tower, curtain wall, gatehouse, hall,

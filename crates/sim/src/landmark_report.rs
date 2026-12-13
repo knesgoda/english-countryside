@@ -387,7 +387,7 @@ pub fn run() -> LandmarkReport {
         "The staff are paid at payday from the parish, with no education grant for them, and the castle's upkeep is billed",
         wages > 0 && wages == b.wages_p && n_up > 0 && up == b.upkeep_p,
         format!(
-            "wages £{:.2}, upkeep £{:.2} ({n_up} paydays); since it opened: {}",
+            "wages £{:.2}, upkeep £{:.2} ({n_up} payday(s)); {}",
             wages as f64 / 100.0,
             up as f64 / 100.0,
             w.landmark_lines(0)[3]

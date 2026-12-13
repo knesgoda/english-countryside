@@ -92,6 +92,7 @@ cargo run --release -p ec_game -- --playtest management   # T-11 high-street ses
 cargo run --release -p ec_headless -- t11          # T-11 scripted rehearsal of both presets (out/t11_report.md, records, saves)
 cargo run --release -p ec_headless -- t11g3        # Section 57 T-11 at G3: both presets with the integrated tools, save and reopen, switching who pays through a preview (out/t11g3_report.md, records, saves)
 cargo run --release -p ec_headless -- castles      # Section 58 T-03: a keep from pieces with its refusals, the ruined castle surveyed, a restoration previewed, paid and worked in phases, saved halfway, undone (out/castle_report.md)
+cargo run --release -p ec_headless -- landmarks    # Section 59 T-10: a restored castle reopened as a museum, refusals, staff, a week of visitors paying at the door and spending at the pub, wages and upkeep, an unreachable castle and five castles sharing visitors, too dear, saved mid-visit, undone (out/landmark_report.md)
 cargo run --release -p ec_headless -- t28          # T-28 people crossing between districts in the paired worlds (out/t28_report.md)
 cargo run --release -p ec_headless -- gp           # SYS-11 a doctors' surgery, four weeks in four worlds (out/gp_report.md, waiting-room save)
 EC_LOAD=out/life_town.ecsave cargo run --release -p ec_game   # open the ten-year town from the life report
@@ -190,6 +191,7 @@ placement, recovery time and rejected attempts.
 - Flood water into buildings (Section 22, SYS-13 part 3): `evidence/sys13_flood_harm/t09e_report.md` (T-09 part 5, 14 checks) and its saves, `crates/sim/tests/damage.rs`, `docs/sections/sys13_flood_harm.md`, `evidence/sys13_flood_harm_water_in.png`, `sys13_flood_harm_caravans.png`, `sys13_flood_harm_shop_shut.png`.
 - High-street session at G3 and switching who pays (Section 57, T-11): `evidence/t11_g3/t11g3_report.md` (27 checks), the session records and saves, `switch_preview.png`, `docs/sections/t11_g3_session.md`, `docs/playtest/T-11_G3_kit.md`; G3 review pack `docs/decisions/G3_review.md`.
 - Castles from pieces and a ruin restored (Section 58, T-03): `evidence/t03_castle/castle_report.md` (13 checks), `ruin_plan.png`, `restored.png`, `crates/sim/tests/castle.rs`, `docs/sections/t03_castle.md`.
+- A restored castle reopened to visitors (Section 59, T-10): `evidence/t10_landmarks/landmark_report.md` (14 checks), `reopen_preview.png`, `museum_open.png`, `crates/sim/tests/landmark.rs`, `docs/sections/t10_landmarks.md`.
 - First-session playtest (T-11 G1): `evidence/t11/` (rehearsal report, 23 checks; the session records both presets would write; `playtest_start.png`, `playtest_delivery_held.png`, `playtest_follow_cart.png`), `crates/sim/tests/playtest.rs`.
 
 See `docs/STATUS.md` for what is done, what is not and the open questions.
