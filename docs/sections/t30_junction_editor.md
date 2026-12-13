@@ -14,8 +14,8 @@ Before this section every junction key (G, Z, L, K, Y, T) changed the junction a
 control at a time, with no preview, no undo and no record of what an edit did.
 
 Status: in review. Evidence: `evidence/sec53_junctions/junctions_report.md` (15 of 15), the two
-saves beside it, and `junction_draft.png`. Tests: `crates/sim/tests/jedit.rs` (12) and the
-game's `jedit_tests` (4). Run it: `cargo run --release -p ec_headless -- junctions`.
+saves beside it, and `junction_draft.png`. Tests: `crates/sim/tests/jedit.rs` (17) and the
+game's `jedit_tests` (8). Run it: `cargo run --release -p ec_headless -- junctions`.
 
 ## Design
 
@@ -68,8 +68,12 @@ zebra crossing in one quote ("traffic lights and 2 signal-controlled crossings a
 ### Undo, reset and the record
 
 The game's undo is the plan the junction had before the edit, applied as another `EditJunction`;
-redo is the plan applied. An undo after a road edit at that junction is refused (the arms are not
-the same). `T` drafts the automatic defaults; applying them makes the junction automatic again.
+redo is the plan applied. Undo and redo reach only the junction that is open. An undo after a road
+edit at that junction is refused (the arms are not the same) and kept, so it works again once the
+roads are as they were. `T` drafts the automatic defaults; `T` then `Enter` puts a junction with the
+player's controls back on automatic (a reset), even where its controls are already the defaults'.
+Changing one control on its own (the older one-at-a-time commands, still used by scripts and the
+demo village) also clears the junction's flags and rolls its watch over.
 
 Each edited junction is watched from its first edit (`jedit` save chunk): the panel shows what was
 seen since the last edit and in the window before it (through, waits, queues, people on foot,
@@ -146,6 +150,29 @@ to 72.1 s, longest wait 251 s to 93 s, longest queue 19 to 47.
    takes 4 s to clear; the next green comes 5 s later, so the next driver can be in the box a
    second after it left.
 4. **A revived junction came back with no main road.** Fixed (see above).
+
+## Independent review
+
+`/code-review medium 57` found 10 things. Nine were reproduced by a failing test and fixed:
+
+1. Shift+Enter could crash the game: estimating a plan that changes nothing at a flagged junction
+   nobody was watching (the "looked at" path started no watch on the copy). Both copies now count
+   from the same fresh window.
+2. `K` at a junction without lights left an empty draft behind; a draft that changes nothing was
+   recorded as an edit to undo.
+3. A refused undo was thrown away; it is now kept.
+4. Shift+Enter and `Ctrl+Z` reached a draft or an edit at another junction; they now stay with the
+   open one.
+5. Looking at a flagged junction whose controls happened to equal the defaults put it back on
+   automatic controls; looking now keeps the player's controls.
+6. An arm that came and went again left a stale "new arm" flag; flags now go with their arm, and an
+   arm that came and went since the player last looked leaves nothing to flag.
+7. The one-at-a-time control commands left flags and the watch window as they were.
+8. The first edit at a junction already being watched threw away what was seen before it.
+9. The panel did not show a ban the draft lifts ("Allowed again").
+
+The tenth (the preview could say "every arm can still be crossed" with fewer crossings than arms)
+cannot happen: every live arm always has a crossing record, unmarked by default.
 
 ## Limits
 

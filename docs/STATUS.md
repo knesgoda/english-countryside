@@ -26,7 +26,9 @@ Design, sources, results and limits: `docs/sections/t30_junction_editor.md`.
    keeps outcomes.
 5. The game: the junction keys make a draft (`*` in the panel, DRAFT PREVIEW below); `Enter`
    applies, `Shift+Enter` estimates, `Esc` drops it, `Ctrl+Z` / `Ctrl+Shift+Z` undo and redo.
-6. `ec_headless junctions` 15 of 15; `crates/sim/tests/jedit.rs` 12; game `jedit_tests` 4.
+6. `ec_headless junctions` 15 of 15; `crates/sim/tests/jedit.rs` 17; game `jedit_tests` 8.
+   Independent review: 10 findings, 9 reproduced by failing tests and fixed (one was a crash on
+   Shift+Enter), one not reachable.
    Findings: Stop signs leave as many tight gaps as Give Way here (88 against 80), only lights
    separate conflicting movements (1 or 2); lights cost time (mean wait 4.3 s to 17.9 s at the
    crossroads, 53 s to 72 s in the region's peak, though the longest wait falls from 251 s to 93 s).

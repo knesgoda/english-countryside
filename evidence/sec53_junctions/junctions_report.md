@@ -1,6 +1,6 @@
 # Section 53: the junction editor
 
-Build: ec_headless 0.1.0 (522ce01, release, linux x86_64). Wall time: 1.20s.
+Build: ec_headless 0.1.0 (eb700bd, release, linux x86_64). Wall time: 1.05s.
 
 T-30 G3 (edit individual approaches and crossings without rebuilding roads; invalid combinations; preview, commit, cancel, reset and undo; road edits; saved overrides, including a save during a transition) and T-31 G3 (inspect the cause; compare junction safety under fixed demand after edits; harm off keeps outcomes). Run it: `cargo run --release -p ec_headless -- junctions`.
 
