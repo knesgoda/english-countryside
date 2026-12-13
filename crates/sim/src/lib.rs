@@ -100,6 +100,7 @@ pub mod visitors;
 pub mod visitors_report;
 pub mod water;
 pub mod weather;
+pub mod wildlife;
 pub mod winter;
 pub mod winter_report;
 pub mod works;

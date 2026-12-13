@@ -243,6 +243,12 @@ fn chunks(w: &World) -> Vec<(&'static str, String)> {
     if crate::packs::wanted(w) {
         out.push(("packs", crate::packs::save_chunk(w)));
     }
+    if crate::wildlife::wanted(w) {
+        out.push(("wildlife", crate::wildlife::save_chunk(w)));
+    }
+    if crate::wildlife::journal_wanted(w) {
+        out.push(("wildjournal", crate::wildlife::save_journal(w)));
+    }
     if crate::region::wanted(w) {
         out.push(("region", crate::region::save_chunk(w)));
     }
@@ -556,6 +562,14 @@ impl World {
             Some(body) => crate::packs::load_chunk(body)?,
             None => Default::default(),
         };
+        let wildlife = match bodies.get("wildlife") {
+            Some(body) => crate::wildlife::load_chunk(body)?,
+            None => Default::default(),
+        };
+        let wild_journal = match bodies.get("wildjournal") {
+            Some(body) => crate::wildlife::load_journal(body)?,
+            None => Default::default(),
+        };
         let (partitions, district_checks) = match bodies.get("districts") {
             Some(body) => crate::partition::load_chunk(body)?,
             None => (Default::default(), vec![]),
@@ -627,6 +641,8 @@ impl World {
             lines,
             fidelity,
             packs,
+            wildlife,
+            wild_journal,
             trace: Vec::new(),
             trace_enabled: false,
             rejected_motion: 0,
@@ -642,6 +658,7 @@ impl World {
             bus_times: Default::default(),
             rail_times: Default::default(),
             lines_cache: Default::default(),
+            wild_ground: Default::default(),
             profile: None,
             incident_of_pair: None,
         };

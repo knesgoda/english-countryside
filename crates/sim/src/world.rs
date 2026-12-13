@@ -269,6 +269,11 @@ pub enum Event {
         visit: u32,
         step: u64,
     },
+    /// Noon: wild animals' births, deaths and leavings, and their next 24
+    /// hours (T-34).
+    WildDay {
+        day: u64,
+    },
 }
 
 impl Event {
@@ -328,6 +333,7 @@ impl Event {
             Event::GrainCollect { .. } => "GrainCollect",
             Event::VisitorsDraw { .. } => "VisitorsDraw",
             Event::VisitStep { .. } => "VisitStep",
+            Event::WildDay { .. } => "WildDay",
         }
     }
 }
@@ -492,6 +498,10 @@ impl Persist for Event {
                 e.tag("visit_step");
                 e.u32(*visit);
                 e.u64(*step)
+            }
+            Event::WildDay { day } => {
+                e.tag("wild_day");
+                e.u64(*day)
             }
             Event::FireStart { place } => {
                 e.tag("fire_start");
@@ -668,6 +678,7 @@ impl Persist for Event {
                 visit: d.u32()?,
                 step: d.u64()?,
             },
+            "wild_day" => Event::WildDay { day: d.u64()? },
             "fire_start" => Event::FireStart { place: d.get()? },
             "fire_step" => Event::FireStep {
                 fire: d.u32()?,
@@ -1098,6 +1109,28 @@ pub enum Command {
     DropPack {
         pack: String,
     },
+    /// Foxes, badgers, hedgehogs and roe deer live on the map (T-34).
+    SetWildlife {
+        on: bool,
+    },
+    /// Name (or rename) a wild animal, adding it to the journal.
+    NameAnimal {
+        animal: AnimalId,
+        name: String,
+    },
+    /// Follow a wild animal in the journal, or stop following it.
+    TrackAnimal {
+        animal: AnimalId,
+        on: bool,
+    },
+    /// Take a wild animal out of the journal (it lives on).
+    ForgetAnimal {
+        animal: AnimalId,
+    },
+    /// Notes on journal animals' births, deaths and comings and goings.
+    SetWildNotes {
+        on: bool,
+    },
 }
 
 impl Persist for Command {
@@ -1487,6 +1520,28 @@ impl Persist for Command {
                 e.tag("droppack");
                 e.put(pack)
             }
+            Command::SetWildlife { on } => {
+                e.tag("wildlife");
+                e.bool(*on)
+            }
+            Command::NameAnimal { animal, name } => {
+                e.tag("nameanimal");
+                e.put(animal);
+                e.put(name)
+            }
+            Command::TrackAnimal { animal, on } => {
+                e.tag("trackanimal");
+                e.put(animal);
+                e.bool(*on)
+            }
+            Command::ForgetAnimal { animal } => {
+                e.tag("forgetanimal");
+                e.put(animal)
+            }
+            Command::SetWildNotes { on } => {
+                e.tag("wildnotes");
+                e.bool(*on)
+            }
         }
     }
     fn load(d: &mut Dec) -> Result<Self, DecodeError> {
@@ -1689,6 +1744,17 @@ impl Persist for Command {
             "unwatch" => Command::Unwatch { resident: d.get()? },
             "usepack" => Command::UsePack { text: d.get()? },
             "droppack" => Command::DropPack { pack: d.get()? },
+            "wildlife" => Command::SetWildlife { on: d.bool()? },
+            "nameanimal" => Command::NameAnimal {
+                animal: d.get()?,
+                name: d.get()?,
+            },
+            "trackanimal" => Command::TrackAnimal {
+                animal: d.get()?,
+                on: d.bool()?,
+            },
+            "forgetanimal" => Command::ForgetAnimal { animal: d.get()? },
+            "wildnotes" => Command::SetWildNotes { on: d.bool()? },
             "calendar" => Command::SetCalendar {
                 start_year: d.get()?,
                 mode: d.get()?,
@@ -1852,6 +1918,11 @@ pub struct World {
     /// Content packs in use (T-13). None, with nothing recorded (no
     /// `packs` chunk), until a pack is used.
     pub packs: crate::packs::Packs,
+    /// Wild animals (T-34). None, with nothing recorded (no `wildlife`
+    /// chunk), until a world turns them on.
+    pub wildlife: crate::wildlife::Wildlife,
+    /// The player's wildlife journal (its own `wildjournal` chunk).
+    pub wild_journal: crate::wildlife::WildJournal,
     /// Transient human-readable trace. Not part of saved state or the hash.
     pub trace: Vec<String>,
     pub trace_enabled: bool,
@@ -1901,6 +1972,9 @@ pub struct World {
     /// interchanges. Cleared on every network change and when a line is
     /// built.
     pub(crate) lines_cache: std::sync::OnceLock<std::sync::Arc<crate::lines::LinesCache>>,
+    /// Transient: the ground in 20 m squares for the wild animals, worked
+    /// out again whenever the map has changed.
+    pub(crate) wild_ground: std::sync::OnceLock<std::sync::Arc<crate::wildlife::Ground>>,
     /// Transient: when set, `step` times its work by kind (T-15 scale
     /// report). Never saved or hashed; changes nothing the world does.
     pub profile: Option<Box<crate::scale::Profile>>,
@@ -2123,6 +2197,7 @@ impl World {
             Event::UtilityBreak { utility, edge } => self.on_utility_break(utility, edge),
             Event::UtilityStep { fault, step } => self.on_utility_step(fault, step),
             Event::VisitStep { visit, step } => self.on_visit_step(visit, step),
+            Event::WildDay { day } => self.on_wild_day(day),
             Event::FireStart { place } => self.on_fire_start(place),
             Event::FireStep { fire, step } => self.on_fire_step(fire, step),
             Event::FireDraw { day } => self.on_fire_draw(day),
@@ -2166,6 +2241,8 @@ impl World {
             // New buildings and roads take their village before they are
             // paid for.
             self.region_catch_up();
+            // Wild animals keep clear of new buildings.
+            self.wild_after_build();
             let note = self.works_settle(&command, quote);
             m + &note
         });
@@ -2382,6 +2459,11 @@ impl World {
             Command::Unwatch { resident } => self.cmd_unwatch(*resident),
             Command::UsePack { text } => self.cmd_use_pack(text),
             Command::DropPack { pack } => self.cmd_drop_pack(pack),
+            Command::SetWildlife { on } => self.cmd_set_wildlife(*on),
+            Command::NameAnimal { animal, name } => self.cmd_name_animal(*animal, name),
+            Command::TrackAnimal { animal, on } => self.cmd_track_animal(*animal, *on),
+            Command::ForgetAnimal { animal } => self.cmd_forget_animal(*animal),
+            Command::SetWildNotes { on } => self.cmd_set_wild_notes(*on),
         }
     }
 
@@ -2498,6 +2580,8 @@ impl World {
             utilities: Default::default(),
             fidelity: Default::default(),
             packs: Default::default(),
+            wildlife: Default::default(),
+            wild_journal: Default::default(),
             trace: Vec::new(),
             trace_enabled: false,
             rejected_motion: 0,
@@ -2514,6 +2598,7 @@ impl World {
             rail_times: Default::default(),
             lines: Default::default(),
             lines_cache: Default::default(),
+            wild_ground: Default::default(),
             profile: None,
             incident_of_pair: None,
         };
@@ -2796,5 +2881,13 @@ pub fn command_label(c: &Command) -> String {
             crate::packs::declared_id(text).unwrap_or_else(|| "(no id)".into())
         ),
         Command::DropPack { pack } => format!("stop using content pack {pack}"),
+        Command::SetWildlife { on: true } => "wild animals on the map".into(),
+        Command::SetWildlife { on: false } => "no wild animals".into(),
+        Command::NameAnimal { animal, name } => format!("name {animal} {name}"),
+        Command::TrackAnimal { animal, on: true } => format!("follow {animal}"),
+        Command::TrackAnimal { animal, on: false } => format!("stop following {animal}"),
+        Command::ForgetAnimal { animal } => format!("take {animal} out of the journal"),
+        Command::SetWildNotes { on: true } => "wildlife notes on".into(),
+        Command::SetWildNotes { on: false } => "wildlife notes off".into(),
     }
 }

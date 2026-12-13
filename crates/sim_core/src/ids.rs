@@ -59,3 +59,4 @@ id_type!(IncidentId, "INC");
 id_type!(CaseId, "CASE");
 id_type!(ResponderId, "RSP");
 id_type!(VillageId, "VIL");
+id_type!(AnimalId, "ANI");
