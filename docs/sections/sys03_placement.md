@@ -14,8 +14,8 @@ This section is T-02's first part: placing, nudging and turning freely, with und
 Raised floors (elevation), irregular frontage zoning and the crescent are Section 51.
 
 Status: in review. Evidence: `evidence/sec50_placement/placement_report.md` (10 of 10) and
-`turned_cottages.png`. Tests: `crates/sim/tests/placement.rs` (18) and the game's
-`placing_tests` (6). Run it: `cargo run --release -p ec_headless -- placement`.
+`turned_cottages.png`. Tests: `crates/sim/tests/placement.rs` (20) and the game's
+`placing_tests` (10). Run it: `cargo run --release -p ec_headless -- placement`.
 
 ## Design
 
@@ -97,11 +97,14 @@ with the same id, and the journal holds one placing of it.
 - `X` turns the ghost a quarter; `,` and `.` a degree left or right (Shift: 15 degrees). The panel
   shows the heading ("front 30.0 degrees from south").
 - `Alt`+arrows nudge the ghost 10 cm north, south, west or east (Shift: 1 m) and hold it there (a
-  ring marks it; Esc lets go). The camera ignores the arrows while Alt is held.
+  ring marks it; Esc lets go). The camera ignores the arrows while Alt is held, and they do not
+  stop it following someone. A ghost facing the street is let go of the street's line by a nudge:
+  it is held where it stood, facing the same way, and moves on from there.
 - `/` turns the ghost to face the nearest street within 40 m; `;` and `'` bring its front nearer
   or further from the street's middle (3 to 20 m, 6 m to start). Turning by hand leaves the
   street's line.
-- Backslash turns the 1 m grid off: the cursor moves in 10 cm steps.
+- Backslash turns the 1 m grid off: the cursor moves in 10 cm steps (counted in whole
+  millimetres, so a point 20 km out snaps as exactly as one at the centre).
 - Just after a click places a building while paused, until the cursor moves 3 m away,
   `Alt`+arrows and `,` `.` move and turn that building (an amend).
 - `Ctrl+Z` (or `Cmd+Z`) undoes, `Ctrl+Shift+Z` or `Ctrl+Y` redoes; roads, the railway, fields and
@@ -128,6 +131,23 @@ From `evidence/sec50_placement/placement_report.md`:
 - Nudged 10 cm: every corner moved exactly (100, 0) mm. Turned by a facing of 87 in 5,000: 1.000
   degrees.
 - One second after a build, or after a setting changed, undo says no and the world is untouched.
+
+## Independent review
+
+`/code-review medium` on the pull request found eight things; each was reproduced by a failing
+test, then fixed:
+
+1. `X` on a building just placed and turned by hand went from the ghost's heading, not the
+   building's (310 degrees became 910).
+2. A field was checked against each building's box, so a field could not reach into the empty
+   corner of a turned building's box.
+3. Flood risk and the defences' protection counted a turned building's box corners.
+4. A ghost facing the street could not be nudged towards or away from it.
+5. Alt+arrows stopped the camera following someone.
+6. The cursor's snap went through `f32` metres, so far from the centre it was off by a few
+   millimetres.
+7. The ghost could face a street shut for works, where no front door can be placed.
+8. A comment gave the largest facing as a kilometre (it is a thousand).
 
 ## Limits and design calls
 
