@@ -102,7 +102,9 @@ use crate::geo::EdgeKind;
 use crate::world::{Event, World};
 use ec_sim_core::ids::*;
 use ec_sim_core::rng::SimRng;
-use ec_sim_core::time::{at, day_of, fmt_clock, fmt_hm, time_of_day, TICKS_PER_DAY, TICKS_PER_HOUR, TICKS_PER_MINUTE};
+use ec_sim_core::time::{
+    at, day_of, fmt_clock, fmt_hm, time_of_day, TICKS_PER_DAY, TICKS_PER_HOUR, TICKS_PER_MINUTE,
+};
 use ec_sim_core::{isqrt, persist_struct, persist_unit_enum, Dec, DecodeError, Enc, PosMm, Tick};
 use ec_sim_folk::life::{day_of_year, YEAR_DAYS};
 use ec_sim_geography::graph::{bbox_overlaps, closest_on_segment, Footprint};
@@ -756,7 +758,12 @@ impl World {
             .edges
             .iter()
             .filter(|e| !e.removed && matches!(e.kind, EdgeKind::Street | EdgeKind::ServiceLane))
-            .map(|e| (flat(self.graph.node(e.a).pos), flat(self.graph.node(e.b).pos)))
+            .map(|e| {
+                (
+                    flat(self.graph.node(e.a).pos),
+                    flat(self.graph.node(e.b).pos),
+                )
+            })
             .collect();
         let fps = &self.graph.footprints;
         let mut cells = Vec::with_capacity(w * h);
@@ -1062,12 +1069,7 @@ impl Planner<'_> {
                 PosMm::new(cur.x, f.min.y - 1_000, 0),
                 PosMm::new(cur.x, f.max.y + 1_000, 0),
             ];
-            let others: Vec<Footprint> = self
-                .fps
-                .iter()
-                .filter(|o| *o != f)
-                .cloned()
-                .collect();
+            let others: Vec<Footprint> = self.fps.iter().filter(|o| *o != f).cloned().collect();
             let mut best: Option<PosMm> = None;
             for e in exits {
                 if !in_building(self.fps, e)
@@ -1123,12 +1125,7 @@ impl Planner<'_> {
 
 /// The nearest point on the ground's edge.
 pub fn exit_point(g: &Ground, p: PosMm) -> PosMm {
-    let d = [
-        p.x - g.min.x,
-        g.max.x - p.x,
-        p.y - g.min.y,
-        g.max.y - p.y,
-    ];
+    let d = [p.x - g.min.x, g.max.x - p.x, p.y - g.min.y, g.max.y - p.y];
     let k = (0..4).min_by_key(|&i| d[i]).expect("four sides");
     match k {
         0 => PosMm::new(g.min.x, p.y, 0),
@@ -1221,7 +1218,14 @@ impl World {
 
     /// Plans activity day `ad` (noon to noon) for animal `i`, from `from`.
     /// Returns its stops and, if it leaves the map, when and where.
-    fn plan_wild_day(&self, i: usize, ad: u64, from: Tick, goal: Option<Goal>, salt: u64) -> Vec<Stop> {
+    fn plan_wild_day(
+        &self,
+        i: usize,
+        ad: u64,
+        from: Tick,
+        goal: Option<Goal>,
+        salt: u64,
+    ) -> Vec<Stop> {
         let a = &self.wildlife.animals[i];
         let s = a.species;
         let w = s.ways();
@@ -1312,7 +1316,11 @@ impl World {
                 Species::Fox => {
                     let out = set + mins(&mut rng, 0, 60);
                     let back = rise + mins(&mut rng, -45, 15);
-                    let goal = if age < YEAR / 2 { night(&mut rng) / 2 } else { night(&mut rng) };
+                    let goal = if age < YEAR / 2 {
+                        night(&mut rng) / 2
+                    } else {
+                        night(&mut rng)
+                    };
                     outings.push((out, back, w.range_mm, goal));
                 }
                 Species::Badger if age < 9 => {
@@ -1493,14 +1501,27 @@ impl World {
         let mut best: Option<(i64, PosMm)> = None;
         for _ in 0..60 {
             let c = g.centre(*rng.pick(&cand));
-            let p = PosMm::new(c.x + rng.range(-6_000, 6_000), c.y + rng.range(-6_000, 6_000), 0);
-            let p = if in_building(&self.graph.footprints, p) { c } else { p };
+            let p = PosMm::new(
+                c.x + rng.range(-6_000, 6_000),
+                c.y + rng.range(-6_000, 6_000),
+                0,
+            );
+            let p = if in_building(&self.graph.footprints, p) {
+                c
+            } else {
+                p
+            };
             if in_building(&self.graph.footprints, p) {
                 continue;
             }
             // Spread out, away from the map's edge (where the range would
             // run past it), on ground its kind likes.
-            let gap = taken.iter().map(|q| dist(p, *q)).min().unwrap_or(spacing).min(spacing);
+            let gap = taken
+                .iter()
+                .map(|q| dist(p, *q))
+                .min()
+                .unwrap_or(spacing)
+                .min(spacing);
             let range = s.ways().range_mm;
             let edge = (p.x - g.min.x)
                 .min(g.max.x - p.x)
@@ -1508,7 +1529,8 @@ impl World {
                 .min(g.max.y - p.y)
                 .clamp(0, range);
             let like = s.ways().likes[g.hab(p) as usize];
-            let score = gap * 1_000 / spacing + edge * 1_000 / range + like * 300 + rng.below(100) as i64;
+            let score =
+                gap * 1_000 / spacing + edge * 1_000 / range + like * 300 + rng.below(100) as i64;
             if best.is_none_or(|(b, _)| score > b) {
                 best = Some((score, p));
             }
@@ -1609,14 +1631,38 @@ impl World {
             };
             let den = self.new_den(Species::Fox, p);
             let dog = age(&mut rng, 1, 4);
-            self.new_animal(Species::Fox, false, today as i64 - dog, Came::Settled, None, den, now);
+            self.new_animal(
+                Species::Fox,
+                false,
+                today as i64 - dog,
+                Came::Settled,
+                None,
+                den,
+                now,
+            );
             let vix = age(&mut rng, 1, 4);
-            let mum = self.new_animal(Species::Fox, true, today as i64 - vix, Came::Settled, None, den, now);
+            let mum = self.new_animal(
+                Species::Fox,
+                true,
+                today as i64 - vix,
+                Came::Settled,
+                None,
+                den,
+                now,
+            );
             made[0] += 2;
             if (1..=16).contains(&doy) {
                 for _ in 0..rng.range(2, 4) {
                     let f = rng.below(2) == 0;
-                    self.new_animal(Species::Fox, f, today as i64 - (doy - 1), Came::Settled, Some(mum), den, now);
+                    self.new_animal(
+                        Species::Fox,
+                        f,
+                        today as i64 - (doy - 1),
+                        Came::Settled,
+                        Some(mum),
+                        den,
+                        now,
+                    );
                     made[0] += 1;
                 }
             }
@@ -1633,7 +1679,15 @@ impl World {
             for k in 0..n {
                 let a = age(&mut rng, 1, 6);
                 let female = k % 2 == 0;
-                let id = self.new_animal(Species::Badger, female, today as i64 - a, Came::Settled, None, den, now);
+                let id = self.new_animal(
+                    Species::Badger,
+                    female,
+                    today as i64 - a,
+                    Came::Settled,
+                    None,
+                    den,
+                    now,
+                );
                 if female && a > oldest {
                     oldest = a;
                     sow = Some(id);
@@ -1644,7 +1698,15 @@ impl World {
             if since_birth <= 18 {
                 for _ in 0..rng.range(1, 3) {
                     let f = rng.below(2) == 0;
-                    self.new_animal(Species::Badger, f, today as i64 - since_birth, Came::Settled, sow, den, now);
+                    self.new_animal(
+                        Species::Badger,
+                        f,
+                        today as i64 - since_birth,
+                        Came::Settled,
+                        sow,
+                        den,
+                        now,
+                    );
                     made[1] += 1;
                 }
             }
@@ -1656,7 +1718,15 @@ impl World {
             };
             let den = self.new_den(Species::Hedgehog, p);
             let a = age(&mut rng, 1, 4);
-            self.new_animal(Species::Hedgehog, k % 2 == 0, today as i64 - a, Came::Settled, None, den, now);
+            self.new_animal(
+                Species::Hedgehog,
+                k % 2 == 0,
+                today as i64 - a,
+                Came::Settled,
+                None,
+                den,
+                now,
+            );
             made[2] += 1;
         }
         // Roe deer: each its own lying-up place.
@@ -1666,7 +1736,15 @@ impl World {
             };
             let den = self.new_den(Species::RoeDeer, p);
             let a = age(&mut rng, 1, 6);
-            self.new_animal(Species::RoeDeer, k % 2 == 0, today as i64 - a, Came::Settled, None, den, now);
+            self.new_animal(
+                Species::RoeDeer,
+                k % 2 == 0,
+                today as i64 - a,
+                Came::Settled,
+                None,
+                den,
+                now,
+            );
             made[3] += 1;
         }
         made
@@ -1684,8 +1762,13 @@ impl World {
             let why = if age >= w.oldest {
                 Some("died of old age")
             } else {
-                let p = if age < YEAR { w.die_young_ppm } else { w.die_adult_ppm };
-                let mut rng = SimRng::stream(self.seed, "wild_death", (day << 24) ^ u64::from(a.id.0));
+                let p = if age < YEAR {
+                    w.die_young_ppm
+                } else {
+                    w.die_adult_ppm
+                };
+                let mut rng =
+                    SimRng::stream(self.seed, "wild_death", (day << 24) ^ u64::from(a.id.0));
                 (rng.below(1_000_000) < p).then_some("died (natural causes)")
             };
             if let Some(why) = why {
@@ -1695,7 +1778,10 @@ impl World {
         // Young that cannot fend for themselves.
         for i in 0..self.wildlife.animals.len() {
             let a = &self.wildlife.animals[i];
-            if !a.here_at(now) || a.fate != Fate::Alive || a.age_days(day) >= a.species.ways().weaned {
+            if !a.here_at(now)
+                || a.fate != Fate::Alive
+                || a.age_days(day) >= a.species.ways().weaned
+            {
                 continue;
             }
             let Some(m) = a.mother else {
@@ -1705,15 +1791,16 @@ impl World {
                 continue;
             }
             let kept = match a.species {
-                Species::Fox => self
-                    .den_adults(a.home, now, day)
-                    .iter()
-                    .any(|x| !x.female),
+                Species::Fox => self.den_adults(a.home, now, day).iter().any(|x| !x.female),
                 Species::Badger => !self.den_adults(a.home, now, day).is_empty(),
                 _ => false,
             };
             if !kept {
-                self.wild_dies(i, now, "died: its mother was gone and it was too young to fend for itself");
+                self.wild_dies(
+                    i,
+                    now,
+                    "died: its mother was gone and it was too young to fend for itself",
+                );
             }
         }
     }
@@ -1737,8 +1824,16 @@ impl World {
         let doy = day_of_year(day);
         let year = ec_sim_folk::life::year_of(day);
         let mut litters: Vec<(AnimalId, u32, u64)> = Vec::new();
-        let here: Vec<&Animal> = self.wildlife.animals.iter().filter(|a| a.here_at(now)).collect();
-        let any_male = |s: Species| here.iter().any(|a| a.species == s && !a.female && a.adult(day));
+        let here: Vec<&Animal> = self
+            .wildlife
+            .animals
+            .iter()
+            .filter(|a| a.here_at(now))
+            .collect();
+        let any_male = |s: Species| {
+            here.iter()
+                .any(|a| a.species == s && !a.female && a.adult(day))
+        };
         let draw = |key: u64, n: u64| hash_draw(self.seed, "wild_breed", (year << 32) ^ key, n);
         match doy {
             1 => {
@@ -1748,7 +1843,11 @@ impl World {
                     if !adults.iter().any(|a| !a.female) {
                         continue;
                     }
-                    if let Some(m) = adults.iter().filter(|a| a.female).min_by_key(|a| (a.born_day, a.id)) {
+                    if let Some(m) = adults
+                        .iter()
+                        .filter(|a| a.female)
+                        .min_by_key(|a| (a.born_day, a.id))
+                    {
                         litters.push((m.id, d, 3 + draw(u64::from(m.id.0), 4)));
                     }
                 }
@@ -1759,7 +1858,11 @@ impl World {
                     if !adults.iter().any(|a| !a.female) {
                         continue;
                     }
-                    if let Some(m) = adults.iter().filter(|a| a.female).min_by_key(|a| (a.born_day, a.id)) {
+                    if let Some(m) = adults
+                        .iter()
+                        .filter(|a| a.female)
+                        .min_by_key(|a| (a.born_day, a.id))
+                    {
                         litters.push((m.id, d, 1 + draw(u64::from(m.id.0), 3)));
                     }
                 }
@@ -1772,7 +1875,9 @@ impl World {
             }
             match a.species {
                 Species::Hedgehog
-                    if doy == 7 + draw(u64::from(a.id.0), 5) && any_male(Species::Hedgehog) && !hibernating(a, day) =>
+                    if doy == 7 + draw(u64::from(a.id.0), 5)
+                        && any_male(Species::Hedgehog)
+                        && !hibernating(a, day) =>
                 {
                     litters.push((a.id, a.home, 3 + draw(u64::from(a.id.0) ^ 0xFF, 4)));
                 }
@@ -1782,7 +1887,17 @@ impl World {
                         && any_male(Species::RoeDeer) =>
                 {
                     let r = draw(u64::from(a.id.0) ^ 0xFF, 100);
-                    litters.push((a.id, a.home, if r < 25 { 1 } else if r < 90 { 2 } else { 3 }));
+                    litters.push((
+                        a.id,
+                        a.home,
+                        if r < 25 {
+                            1
+                        } else if r < 90 {
+                            2
+                        } else {
+                            3
+                        },
+                    ));
                 }
                 _ => {}
             }
@@ -1791,7 +1906,12 @@ impl World {
             let s = self.wildlife.animals[mum.index()].species;
             let mut ids = Vec::new();
             for k in 0..n {
-                let female = hash_draw(self.seed, "wild_sex", (u64::from(mum.0) << 32) ^ (day << 8) ^ k, 2) == 0;
+                let female = hash_draw(
+                    self.seed,
+                    "wild_sex",
+                    (u64::from(mum.0) << 32) ^ (day << 8) ^ k,
+                    2,
+                ) == 0;
                 ids.push(self.new_animal(s, female, day as i64, Came::Born, Some(mum), den, now));
             }
             let what = format!(
@@ -1799,7 +1919,10 @@ impl World {
                 s.young(),
                 if n == 1 { "" } else { "s" },
                 s.home(),
-                ids.iter().map(|i| i.to_string()).collect::<Vec<_>>().join(", ")
+                ids.iter()
+                    .map(|i| i.to_string())
+                    .collect::<Vec<_>>()
+                    .join(", ")
             );
             self.wild_happened(mum, None, what);
         }
@@ -1837,7 +1960,7 @@ impl World {
                 Species::Hedgehog if age >= HEDGEHOG.weaned && with_mother => {
                     going.push((i, "near"));
                 }
-                Species::RoeDeer if doy == 5 && age >= 20 && age < 2 * YEAR && with_mother => {
+                Species::RoeDeer if doy == 5 && (20..2 * YEAR).contains(&age) && with_mother => {
                     going.push((i, if a.female { "near" } else { "away" }));
                 }
                 _ => {}
@@ -1872,12 +1995,18 @@ impl World {
                 Species::Fox => {
                     // An earth missing one of its sex.
                     for d in self.dens_in_use(Species::Fox, now) {
-                        if d != a.home && !self.den_adults(d, now, day).iter().any(|x| x.female == a.female) {
+                        if d != a.home
+                            && !self
+                                .den_adults(d, now, day)
+                                .iter()
+                                .any(|x| x.female == a.female)
+                        {
                             to = Some(d);
                             break;
                         }
                     }
-                    if to.is_none() && (self.dens_in_use(Species::Fox, now).len() as i64) < room[0] {
+                    if to.is_none() && (self.dens_in_use(Species::Fox, now).len() as i64) < room[0]
+                    {
                         if let Some(p) = self.pick_site(&g, s, None, &mut rng, now) {
                             to = Some(self.new_den(s, p));
                         }
@@ -1890,7 +2019,9 @@ impl World {
                             break;
                         }
                     }
-                    if to.is_none() && (self.dens_in_use(Species::Badger, now).len() as i64) < room[1] {
+                    if to.is_none()
+                        && (self.dens_in_use(Species::Badger, now).len() as i64) < room[1]
+                    {
                         if let Some(p) = self.pick_site(&g, s, None, &mut rng, now) {
                             to = Some(self.new_den(s, p));
                         }
@@ -1927,7 +2058,11 @@ impl World {
                         "is leaving the map tonight by the {} edge: no room here",
                         edge_name(&g, e)
                     );
-                    self.wildlife.log.push(Happening { at: now, animal: id, what });
+                    self.wildlife.log.push(Happening {
+                        at: now,
+                        animal: id,
+                        what,
+                    });
                 }
             }
         }
@@ -1999,7 +2134,11 @@ impl World {
                 s.sex(female),
                 edge_name(&g, entry)
             );
-            self.wildlife.log.push(Happening { at: now, animal: id, what });
+            self.wildlife.log.push(Happening {
+                at: now,
+                animal: id,
+                what,
+            });
         }
     }
 
@@ -2091,7 +2230,13 @@ impl World {
             }
             let mut rng = SimRng::stream(self.seed, "wild_rehome", now ^ (u64::from(den.id) << 40));
             let site = self
-                .pick_site(&g, den.species, Some((den.pos, den.species.ways().range_mm)), &mut rng, now)
+                .pick_site(
+                    &g,
+                    den.species,
+                    Some((den.pos, den.species.ways().range_mm)),
+                    &mut rng,
+                    now,
+                )
                 .or_else(|| self.pick_site(&g, den.species, None, &mut rng, now));
             let Some(p) = site else {
                 continue;
@@ -2129,7 +2274,10 @@ impl World {
         let a = &self.wildlife.animals[i];
         // A kid with its mother goes as she does.
         let age = a.age_days(ad.max(1));
-        if a.fate == Fate::Alive && a.species == Species::RoeDeer && age >= DEER.in_home && age < YEAR {
+        if a.fate == Fate::Alive
+            && a.species == Species::RoeDeer
+            && (DEER.in_home..YEAR).contains(&age)
+        {
             if let Some(m) = a.mother {
                 let m = &self.wildlife.animals[m.index()];
                 if m.here_at(now) && m.home == a.home && !m.round.is_empty() {
@@ -2140,7 +2288,7 @@ impl World {
             }
         }
         let leaving = a.fate == Fate::Left && a.fate_at > now;
-        let goal = leaving.then(|| Goal::Leave(a.fate_pos));
+        let goal = leaving.then_some(Goal::Leave(a.fate_pos));
         let salt = 1 + (now % 1_000_003);
         if a.since > now {
             let stops = self.plan_wild_day(i, ad, now, goal, salt);
@@ -2181,9 +2329,14 @@ impl World {
         let id = self.wildlife.animals[i].id;
         for k in 0..self.wildlife.animals.len() {
             let kid = &self.wildlife.animals[k];
-            if kid.mother == Some(id) && kid.species == Species::RoeDeer && kid.here_at(now) && k != i {
+            if kid.mother == Some(id)
+                && kid.species == Species::RoeDeer
+                && kid.here_at(now)
+                && k != i
+            {
                 let age = kid.age_days(day_of(now));
-                if age >= DEER.in_home && age < YEAR && kid.home == self.wildlife.animals[i].home {
+                if (DEER.in_home..YEAR).contains(&age) && kid.home == self.wildlife.animals[i].home
+                {
                     let r = self.wildlife.animals[i].round.clone();
                     self.wildlife.animals[k].round = r;
                 }
@@ -2240,14 +2393,30 @@ pub enum Seen {
     /// No such animal on the map (yet).
     NotHere,
     /// Out in the open on the map: it can be found.
-    Out { pos: PosMm, hab: Habitat },
+    Out {
+        pos: PosMm,
+        hab: Habitat,
+    },
     /// Gone past the map's edge for now (its range runs beyond it).
-    Beyond { since: Tick },
+    Beyond {
+        since: Tick,
+    },
     /// In its home: since when, and whether hibernating or a young one not
     /// yet out.
-    Home { since: Tick, hibernating: bool, unborn_out: bool },
-    Died { at: Tick, pos: PosMm, why: String },
-    Left { at: Tick, pos: PosMm },
+    Home {
+        since: Tick,
+        hibernating: bool,
+        unborn_out: bool,
+    },
+    Died {
+        at: Tick,
+        pos: PosMm,
+        why: String,
+    },
+    Left {
+        at: Tick,
+        pos: PosMm,
+    },
 }
 
 impl World {
@@ -2297,7 +2466,10 @@ impl World {
             Some((p, _)) => {
                 let g = self.wild_ground();
                 if g.inside(p) {
-                    Seen::Out { pos: p, hab: g.hab(p) }
+                    Seen::Out {
+                        pos: p,
+                        hab: g.hab(p),
+                    }
                 } else {
                     let since = last_out(&g, &a.round, t).map_or(a.round[0].arrive, |x| x.0 + 1);
                     Seen::Beyond { since }
@@ -2319,7 +2491,9 @@ impl World {
             .iter()
             .filter(|a| a.here_at(t))
             .filter_map(|a| match pos_on(&a.round, t) {
-                Some((p, k)) if k != Some(StopKind::Home) && g.inside(p) => Some((a.id, a.species, p)),
+                Some((p, k)) if k != Some(StopKind::Home) && g.inside(p) => {
+                    Some((a.id, a.species, p))
+                }
                 _ => None,
             })
             .collect()
@@ -2366,7 +2540,15 @@ impl World {
         let today = if a.round.is_empty() {
             None
         } else {
-            last_out(&g, &a.round, t.min(a.fate_at.max(a.since).max(if a.fate == Fate::Alive { t } else { 0 })))
+            last_out(
+                &g,
+                &a.round,
+                t.min(
+                    a.fate_at
+                        .max(a.since)
+                        .max(if a.fate == Fate::Alive { t } else { 0 }),
+                ),
+            )
         };
         let kept = self
             .journal_entry(id)
@@ -2397,16 +2579,26 @@ impl World {
         // The nearest named street within 60 m.
         let mut best: Option<(i64, &str)> = None;
         for e in &self.graph.edges {
-            if e.removed || !matches!(e.kind, EdgeKind::Street | EdgeKind::Footpath) || e.label.is_empty() {
+            if e.removed
+                || !matches!(e.kind, EdgeKind::Street | EdgeKind::Footpath)
+                || e.label.is_empty()
+            {
                 continue;
             }
-            let (a, b) = (flat(self.graph.node(e.a).pos), flat(self.graph.node(e.b).pos));
+            let (a, b) = (
+                flat(self.graph.node(e.a).pos),
+                flat(self.graph.node(e.b).pos),
+            );
             let d = dist(p, closest_on_segment(p, a, b).0);
             if d <= 60_000 && best.is_none_or(|(x, _)| d < x) {
                 best = Some((d, &e.label));
             }
         }
-        let at = format!("({:.0} m, {:.0} m)", p.x as f64 / 1000.0, p.y as f64 / 1000.0);
+        let at = format!(
+            "({:.0} m, {:.0} m)",
+            p.x as f64 / 1000.0,
+            p.y as f64 / 1000.0
+        );
         match best {
             Some((d, l)) => format!("{at}, {:.0} m from {l}", d as f64 / 1000.0),
             None => at,
@@ -2421,11 +2613,16 @@ impl World {
         let s = a.species;
         let last = self.animal_last_seen(id, t);
         let seen_note = |t0: Tick| match last {
-            Some((lt, lp)) if lt <= t0 => format!("; last seen {} at {}", fmt_hm(lt), self.where_label(lp)),
+            Some((lt, lp)) if lt <= t0 => {
+                format!("; last seen {} at {}", fmt_hm(lt), self.where_label(lp))
+            }
             _ => "; no sighting on record".to_string(),
         };
         match self.animal_seen(id, t) {
-            Seen::NotHere => format!("not on the map yet (coming in from beyond it at {})", fmt_hm(a.since)),
+            Seen::NotHere => format!(
+                "not on the map yet (coming in from beyond it at {})",
+                fmt_hm(a.since)
+            ),
             Seen::Out { pos, hab } => format!("out {} at {}", hab.label(), self.where_label(pos)),
             Seen::Beyond { since } => format!(
                 "beyond the map's edge since {} (its range runs past it): cannot be seen there{}",
@@ -2452,7 +2649,11 @@ impl World {
                 } else {
                     format!("in its {}", s.home())
                 };
-                format!("{what} since {} (cannot be seen){}", fmt_hm(since), seen_note(t))
+                format!(
+                    "{what} since {} (cannot be seen){}",
+                    fmt_hm(since),
+                    seen_note(t)
+                )
             }
             Seen::Died { at, pos, why } => format!(
                 "{why} on day {} at {}, aged {}{}",
@@ -2487,13 +2688,21 @@ impl World {
             Some(e) if !e.name.is_empty() => format!("{} ({id})", e.name),
             _ => format!("Unnamed {} ({id})", a.species.name()),
         });
-        let age_at = if a.fate == Fate::Alive { day } else { day_of(a.fate_at) };
+        let age_at = if a.fate == Fate::Alive {
+            day
+        } else {
+            day_of(a.fate_at)
+        };
         v.push(format!(
             "{}: {}, {}",
             a.species.name(),
             a.species.sex(a.female),
             match a.came {
-                Came::Born => format!("born here on day {} ({} old)", a.born_day, age_words(a.age_days(age_at))),
+                Came::Born => format!(
+                    "born here on day {} ({} old)",
+                    a.born_day,
+                    age_words(a.age_days(age_at))
+                ),
                 Came::Settled => format!("about {} old", age_words(a.age_days(age_at))),
                 Came::Arrived => format!(
                     "came in from beyond the map on day {}, about {} old",
@@ -2506,13 +2715,21 @@ impl World {
         if let Some(e) = e {
             v.push(format!(
                 "Journal: {}first seen {} at {}{}",
-                if e.tracked { "followed; " } else { "not followed; " },
+                if e.tracked {
+                    "followed; "
+                } else {
+                    "not followed; "
+                },
                 fmt_hm(e.first_seen),
                 self.where_label(e.first_pos),
                 if e.renames.is_empty() {
                     String::new()
                 } else {
-                    format!(", renamed {} time{}", e.renames.len(), if e.renames.len() == 1 { "" } else { "s" })
+                    format!(
+                        ", renamed {} time{}",
+                        e.renames.len(),
+                        if e.renames.len() == 1 { "" } else { "s" }
+                    )
                 }
             ));
         } else {
@@ -2540,8 +2757,16 @@ impl World {
         let mut v = vec![format!(
             "Wildlife journal: {} animals, {} followed{}",
             self.wild_journal.entries.len(),
-            self.wild_journal.entries.iter().filter(|e| e.tracked).count(),
-            if self.wild_journal.notify { "; notes on" } else { "" }
+            self.wild_journal
+                .entries
+                .iter()
+                .filter(|e| e.tracked)
+                .count(),
+            if self.wild_journal.notify {
+                "; notes on"
+            } else {
+                ""
+            }
         )];
         for e in &self.wild_journal.entries {
             let a = &self.wildlife.animals[e.animal.index()];
@@ -2549,7 +2774,11 @@ impl World {
             v.push(format!(
                 "{}{} {} ({}): {}",
                 if archived { "[archived] " } else { "" },
-                if e.name.is_empty() { "unnamed" } else { &e.name },
+                if e.name.is_empty() {
+                    "unnamed"
+                } else {
+                    &e.name
+                },
                 a.species.name(),
                 e.animal,
                 self.animal_status(e.animal, t)
@@ -2566,7 +2795,10 @@ impl World {
             .iter()
             .filter(|e| {
                 e.name.to_lowercase().contains(&q)
-                    || self.wildlife.animals[e.animal.index()].species.name().contains(&q)
+                    || self.wildlife.animals[e.animal.index()]
+                        .species
+                        .name()
+                        .contains(&q)
             })
             .map(|e| e.animal)
             .collect()
@@ -2610,7 +2842,11 @@ impl World {
             if a.round.is_empty() {
                 continue;
             }
-            let upto = if a.fate == Fate::Alive { now } else { now.min(a.fate_at) };
+            let upto = if a.fate == Fate::Alive {
+                now
+            } else {
+                now.min(a.fate_at)
+            };
             let Some((t, p)) = last_out(&g, &a.round, upto) else {
                 continue;
             };
@@ -2625,8 +2861,15 @@ impl World {
             }
         }
         for (id, days) in notes {
-            let text = format!("{}: seen again after {days} days out of sight", self.animal_label(id));
-            self.wild_journal.notes.push(Note { at: now, animal: id, text });
+            let text = format!(
+                "{}: seen again after {days} days out of sight",
+                self.animal_label(id)
+            );
+            self.wild_journal.notes.push(Note {
+                at: now,
+                animal: id,
+                text,
+            });
         }
     }
 }
@@ -2674,7 +2917,12 @@ fn clean_name(name: &str) -> Result<String, String> {
 impl World {
     pub(crate) fn cmd_set_wildlife(&mut self, on: bool) -> Result<String, String> {
         if self.wildlife.on == on {
-            return Ok(if on { "Wildlife is already on" } else { "Wildlife is already off" }.into());
+            return Ok(if on {
+                "Wildlife is already on"
+            } else {
+                "Wildlife is already off"
+            }
+            .into());
         }
         if !on {
             if !self.wildlife.animals.is_empty() {
@@ -2725,7 +2973,12 @@ impl World {
         } else {
             String::new()
         };
-        if let Some(k) = self.wild_journal.entries.iter().position(|e| e.animal == id) {
+        if let Some(k) = self
+            .wild_journal
+            .entries
+            .iter()
+            .position(|e| e.animal == id)
+        {
             let e = &mut self.wild_journal.entries[k];
             if e.name == name {
                 return Ok(format!("{id} is already called {name}"));
@@ -2755,7 +3008,10 @@ impl World {
             renames: Vec::new(),
         });
         let s = self.wildlife.animals[id.index()].species;
-        Ok(format!("{name}: a {} ({id}), in the journal and followed{also}", s.name()))
+        Ok(format!(
+            "{name}: a {} ({id}), in the journal and followed{also}",
+            s.name()
+        ))
     }
 
     /// An animal can be added to the journal only while it can be seen.
@@ -2764,12 +3020,16 @@ impl World {
         match self.animal_seen(id, self.tick) {
             Seen::Out { pos, .. } => Ok(pos),
             Seen::NotHere => Err(format!("{id} is not on the map")),
-            Seen::Home { unborn_out: true, .. } => Err(format!(
+            Seen::Home {
+                unborn_out: true, ..
+            } => Err(format!(
                 "{id} is a {} still in its {}: nobody has seen it yet",
                 s.young(),
                 s.home()
             )),
-            Seen::Home { hibernating: true, .. } => Err(format!("{id} is hibernating out of sight")),
+            Seen::Home {
+                hibernating: true, ..
+            } => Err(format!("{id} is hibernating out of sight")),
             Seen::Home { .. } => Err(format!("{id} is in its {} out of sight", s.home())),
             Seen::Beyond { .. } => Err(format!("{id} is beyond the map's edge")),
             Seen::Died { .. } => Err(format!("{id} has died")),
@@ -2782,12 +3042,27 @@ impl World {
             return Err(format!("there is no animal numbered {id}"));
         }
         let label = self.animal_label(id);
-        if let Some(e) = self.wild_journal.entries.iter_mut().find(|e| e.animal == id) {
+        if let Some(e) = self
+            .wild_journal
+            .entries
+            .iter_mut()
+            .find(|e| e.animal == id)
+        {
             if e.tracked == on {
-                return Ok(format!("{label} is already {}", if on { "followed" } else { "not followed" }));
+                return Ok(format!(
+                    "{label} is already {}",
+                    if on { "followed" } else { "not followed" }
+                ));
             }
             e.tracked = on;
-            return Ok(format!("{label} {}", if on { "followed again" } else { "no longer followed (still in the journal)" }));
+            return Ok(format!(
+                "{label} {}",
+                if on {
+                    "followed again"
+                } else {
+                    "no longer followed (still in the journal)"
+                }
+            ));
         }
         if !on {
             return Err(format!("{label} is not in the journal"));
@@ -2809,18 +3084,30 @@ impl World {
     }
 
     pub(crate) fn cmd_forget_animal(&mut self, id: AnimalId) -> Result<String, String> {
-        let Some(k) = self.wild_journal.entries.iter().position(|e| e.animal == id) else {
+        let Some(k) = self
+            .wild_journal
+            .entries
+            .iter()
+            .position(|e| e.animal == id)
+        else {
             return Err(format!("{id} is not in the journal"));
         };
         let label = self.animal_label(id);
         self.wild_journal.entries.remove(k);
         self.wild_journal.forgotten += 1;
-        Ok(format!("{label} taken out of the journal (the animal itself is untouched)"))
+        Ok(format!(
+            "{label} taken out of the journal (the animal itself is untouched)"
+        ))
     }
 
     pub(crate) fn cmd_set_wild_notes(&mut self, on: bool) -> Result<String, String> {
         self.wild_journal.notify = on;
-        Ok(if on { "Wildlife notes on" } else { "Wildlife notes off" }.into())
+        Ok(if on {
+            "Wildlife notes on"
+        } else {
+            "Wildlife notes off"
+        }
+        .into())
     }
 
     // ----------------------------------------------------------- invariants
@@ -2854,7 +3141,11 @@ impl World {
             }
             if let Some(m) = a.mother {
                 match w.animals.get(m.index()) {
-                    Some(mm) if mm.species == a.species && mm.female && mm.born_day < a.born_day && m < a.id => {}
+                    Some(mm)
+                        if mm.species == a.species
+                            && mm.female
+                            && mm.born_day < a.born_day
+                            && m < a.id => {}
                     _ => v.push(format!("{} has an impossible mother {m}", a.id)),
                 }
             }
@@ -2867,7 +3158,10 @@ impl World {
                 v.push(format!("{} is on the map with no round", a.id));
                 continue;
             }
-            if !arriving && (r[0].arrive > now || (r[r.len() - 1].leave < now && r[r.len() - 1].kind != StopKind::Edge)) {
+            if !arriving
+                && (r[0].arrive > now
+                    || (r[r.len() - 1].leave < now && r[r.len() - 1].kind != StopKind::Edge))
+            {
                 v.push(format!("{}'s round does not cover now", a.id));
             }
             let fast = a.species.ways().speed * 11 / 10 + 1;
@@ -2905,7 +3199,11 @@ impl World {
                 if let Some((p, _)) = pos_on(r, now) {
                     let disturbed = r.iter().any(|s| s.arrive == now || s.leave == now);
                     if !disturbed && in_building(&self.graph.footprints, p) {
-                        v.push(format!("{} is inside a building at {}", a.id, fmt_clock(now)));
+                        v.push(format!(
+                            "{} is inside a building at {}",
+                            a.id,
+                            fmt_clock(now)
+                        ));
                     }
                 }
             }
@@ -2929,11 +3227,17 @@ impl World {
                 v.push(format!("{} is in the journal twice", e.animal));
             }
             if e.animal.index() >= w.animals.len() {
-                v.push(format!("the journal names {}, which never lived here", e.animal));
+                v.push(format!(
+                    "the journal names {}, which never lived here",
+                    e.animal
+                ));
             }
             if let Some(r) = e.renames.last() {
                 if r.to != e.name {
-                    v.push(format!("{}'s name {} is not its last rename {}", e.animal, e.name, r.to));
+                    v.push(format!(
+                        "{}'s name {} is not its last rename {}",
+                        e.animal, e.name, r.to
+                    ));
                 }
             }
             if e.first_seen > e.last_seen || e.last_seen > now {

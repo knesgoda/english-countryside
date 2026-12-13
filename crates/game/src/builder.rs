@@ -427,6 +427,33 @@ pub fn run(out_dir: PathBuf, start: Start) {
         // QA: open the junction panel for junction `j`.
         inspect = Inspect::Junction(j);
     }
+    // QA: EC_INSPECT_ANIMAL=n (or "out", "out:hedgehog": the first animal,
+    // or the first of a kind, out in the open) opens its panel with the
+    // camera on it; EC_NAME_ANIMAL=name
+    // names it first; EC_INSPECT_JOURNAL opens the journal.
+    let mut qa_follow = None;
+    if let Ok(a) = std::env::var("EC_INSPECT_ANIMAL") {
+        let id = match a.strip_prefix("out") {
+            // "out" or "out:hedgehog": the first of that kind out.
+            Some(kind) => w
+                .wild_visible(w.tick)
+                .into_iter()
+                .find(|x| x.1.name().contains(kind.trim_start_matches(':')))
+                .map(|x| x.0 .0),
+            None => a.parse().ok(),
+        };
+        if let Some(id) = id {
+            if let Ok(name) = std::env::var("EC_NAME_ANIMAL") {
+                let said = name_animal(&mut w, id, &name);
+                eprintln!("EC_NAME_ANIMAL: {said}");
+            }
+            inspect = Inspect::Animal(id);
+            qa_follow = Some(Follow::Animal(id));
+        }
+    }
+    if std::env::var("EC_INSPECT_JOURNAL").is_ok() {
+        inspect = Inspect::Journal;
+    }
     if std::env::var("EC_AUTOPLAY").is_ok() && !families {
         if let Some(j) = qa_village(&mut w) {
             inspect = Inspect::Junction(j.0);
@@ -482,7 +509,7 @@ pub fn run(out_dir: PathBuf, start: Start) {
             // QA: start paused for a still screenshot.
             paused: std::env::var("EC_PAUSED").is_ok(),
             tool: start_tool.unwrap_or(if families { Tool::None } else { Tool::Road(0) }),
-            follow: None,
+            follow: qa_follow,
             recording,
             rot: 0,
             road_start: None,
@@ -2367,7 +2394,8 @@ fn wild_vis(
                 perceptual_roughness: 1.0,
                 ..default()
             })),
-            Transform::from_translation(at + Vec3::Y * h * 0.5).with_rotation(Quat::from_rotation_y(yaw)),
+            Transform::from_translation(at + Vec3::Y * h * 0.5)
+                .with_rotation(Quat::from_rotation_y(yaw)),
             WildVis {
                 id: *id,
                 species: *s,
@@ -3300,7 +3328,9 @@ fn animal_text(w: &SimWorld, id: u32, naming: Option<&(u32, String)>) -> String 
     s.push('\n');
     match naming {
         Some((n, text)) if *n == id => {
-            s.push_str(&format!("Name: {text}_\n(type, Enter keeps it, Esc lets it go)\n"));
+            s.push_str(&format!(
+                "Name: {text}_\n(type, Enter keeps it, Esc lets it go)\n"
+            ));
         }
         _ => {
             let a = AnimalId(id);
@@ -4586,9 +4616,15 @@ mod wildlife_tests {
             w.run_until(t);
         };
         assert_eq!(animal_at(&w, PosMm::new(p.x + 1_500, p.y, 0)), Some(id.0));
-        assert_eq!(animal_at(&w, PosMm::new(p.x + 60_000, p.y + 60_000, 0)).filter(|a| *a == id.0), None);
+        assert_eq!(
+            animal_at(&w, PosMm::new(p.x + 60_000, p.y + 60_000, 0)).filter(|a| *a == id.0),
+            None
+        );
         let panel = animal_text(&w, id.0, None);
-        assert!(panel.contains("Not in the journal") && panel.contains("Enter name it"), "{panel}");
+        assert!(
+            panel.contains("Not in the journal") && panel.contains("Enter name it"),
+            "{panel}"
+        );
         // The name box: typed letters, no control characters, at most 40.
         let mut text = name_box(&w, id.0).expect("it can be named while it is out");
         assert_eq!(text, "");
@@ -4599,7 +4635,11 @@ mod wildlife_tests {
         assert!(boxed.contains("Name: Bramble_"), "{boxed}");
         let said = name_animal(&mut w, id.0, &text);
         assert!(said.starts_with("Bramble: a "), "{said}");
-        assert_eq!(name_box(&w, id.0).as_deref(), Ok("Bramble"), "a rename starts from its name");
+        assert_eq!(
+            name_box(&w, id.0).as_deref(),
+            Ok("Bramble"),
+            "a rename starts from its name"
+        );
         let mut long = String::new();
         name_typed(&mut long, &"x".repeat(60));
         assert_eq!(long.chars().count(), ec_sim::wildlife::NAME_MAX);
@@ -4608,8 +4648,14 @@ mod wildlife_tests {
         assert!(animal_text(&w, id.0, None).contains("T follow again"));
         assert!(animal_key(&mut w, id.0, false).contains("followed again"));
         let journal = journal_text(&w);
-        assert!(journal.contains("Bramble") && journal.contains("1 followed"), "{journal}");
-        assert!(village_text(&w).contains("Wildlife: "), "the village panel counts them");
+        assert!(
+            journal.contains("Bramble") && journal.contains("1 followed"),
+            "{journal}"
+        );
+        assert!(
+            village_text(&w).contains("Wildlife: "),
+            "the village panel counts them"
+        );
         assert!(animal_key(&mut w, id.0, true).contains("taken out of the journal"));
         assert!(w.journal_entry(id).is_none());
         assert!(animal_key(&mut w, id.0, true).starts_with("Not done:"));

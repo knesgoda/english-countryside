@@ -50,7 +50,9 @@ fn next_out(w: &mut World, s: Species, not: &[AnimalId]) -> AnimalId {
 
 /// The first day on or after `from` with this day of the villager year.
 fn next_doy(from: u64, doy: u64) -> u64 {
-    (from..from + 28).find(|d| (d - 1) % 28 == doy).expect("within a year")
+    (from..from + 28)
+        .find(|d| (d - 1) % 28 == doy)
+        .expect("within a year")
 }
 
 #[test]
@@ -72,7 +74,12 @@ fn every_kind_settles_on_ground_it_can_use() {
     let room = room(&g);
     for s in Species::ALL {
         let homes = w.wildlife.homes.iter().filter(|d| d.species == s).count() as i64;
-        assert!(homes <= room[s.ix()].max(1), "{} homes {homes} > room {}", s.name(), room[s.ix()]);
+        assert!(
+            homes <= room[s.ix()].max(1),
+            "{} homes {homes} > room {}",
+            s.name(),
+            room[s.ix()]
+        );
     }
     // Earths and setts well away from houses and roads and not under the
     // plough; hedgehogs in gardens, cover or rough ground; deer lying up
@@ -82,7 +89,11 @@ fn every_kind_settles_on_ground_it_can_use() {
         let (building, road, ground_ok) = match d.species {
             Species::Fox => (40, 20, c.hab != Habitat::Field),
             Species::Badger => (100, 30, c.hab != Habitat::Field),
-            Species::Hedgehog => (3, 10, matches!(c.hab, Habitat::Garden | Habitat::Cover | Habitat::Open)),
+            Species::Hedgehog => (
+                3,
+                10,
+                matches!(c.hab, Habitat::Garden | Habitat::Cover | Habitat::Open),
+            ),
             Species::RoeDeer => (120, 40, true),
         };
         assert!(
@@ -115,7 +126,14 @@ fn an_animal_is_named_only_once_it_has_been_seen() {
             a.species == Species::Fox
                 && !a.female
                 && a.adult(day)
-                && matches!(w.animal_seen(a.id, w.tick), Seen::Home { hibernating: false, unborn_out: false, .. })
+                && matches!(
+                    w.animal_seen(a.id, w.tick),
+                    Seen::Home {
+                        hibernating: false,
+                        unborn_out: false,
+                        ..
+                    }
+                )
         })
         .map(|a| a.id)
         .expect("a dog fox asleep in its earth by day");
@@ -123,7 +141,10 @@ fn an_animal_is_named_only_once_it_has_been_seen() {
     assert!(e.contains("out of sight"), "{e}");
     assert!(w.journal_entry(dog).is_none());
     let e = w
-        .submit(Command::TrackAnimal { animal: dog, on: true })
+        .submit(Command::TrackAnimal {
+            animal: dog,
+            on: true,
+        })
         .unwrap_err();
     assert!(e.contains("out of sight"), "{e}");
     let end = w.tick + 2 * DAY;
@@ -136,8 +157,15 @@ fn an_animal_is_named_only_once_it_has_been_seen() {
     let said = name(&mut w, dog, "  Shy  ").expect("named once seen");
     assert!(said.contains("Shy: a fox"), "{said}");
     let e = w.journal_entry(dog).expect("in the journal");
-    assert_eq!((e.name.as_str(), e.first_seen, e.first_pos, e.tracked), ("Shy", w.tick, pos, true));
-    for (bad, why) in [("", "cannot be empty"), ("a\u{7}b", "control"), (&"x".repeat(41)[..], "at most 40")] {
+    assert_eq!(
+        (e.name.as_str(), e.first_seen, e.first_pos, e.tracked),
+        ("Shy", w.tick, pos, true)
+    );
+    for (bad, why) in [
+        ("", "cannot be empty"),
+        ("a\u{7}b", "control"),
+        (&"x".repeat(41)[..], "at most 40"),
+    ] {
         let e = name(&mut w, dog, bad).unwrap_err();
         assert!(e.contains(why), "{bad:?}: {e}");
     }
@@ -152,22 +180,34 @@ fn a_rename_keeps_the_number_and_leaves_the_other_bramble_alone() {
     name(&mut w, fox, "Bramble").expect("the fox named");
     let hog = next_out(&mut w, Species::Hedgehog, &[]);
     let said = name(&mut w, hog, "Bramble").expect("the hedgehog named");
-    assert!(said.contains("another animal is called Bramble too"), "{said}");
+    assert!(
+        said.contains("another animal is called Bramble too"),
+        "{said}"
+    );
     assert_eq!(w.journal_find("bramble"), vec![fox, hog]);
     // A journal animal can be renamed whether it can be seen or not.
     w.run_until(at(day_of(w.tick) + 1, 13, 0));
     let said = name(&mut w, fox, "Ember").expect("renamed");
-    assert!(said.contains("Bramble") && said.contains("renamed Ember"), "{said}");
+    assert!(
+        said.contains("Bramble") && said.contains("renamed Ember"),
+        "{said}"
+    );
     let e = w.journal_entry(fox).expect("still in the journal");
     assert_eq!(e.animal, fox);
     assert_eq!(e.name, "Ember");
     assert_eq!(e.renames.len(), 1);
-    assert_eq!((e.renames[0].from.as_str(), e.renames[0].to.as_str()), ("Bramble", "Ember"));
+    assert_eq!(
+        (e.renames[0].from.as_str(), e.renames[0].to.as_str()),
+        ("Bramble", "Ember")
+    );
     assert_eq!(w.journal_entry(hog).expect("hedgehog").name, "Bramble");
     assert_eq!(w.journal_find("bramble"), vec![hog]);
     assert_eq!(w.journal_find("ember"), vec![fox]);
     assert!(w.animal_lines(fox)[0].starts_with(&format!("Ember ({fox})")));
-    assert!(w.animal_lines(fox).iter().any(|l| l.contains("renamed 1 time")));
+    assert!(w
+        .animal_lines(fox)
+        .iter()
+        .any(|l| l.contains("renamed 1 time")));
     let same = name(&mut w, fox, "Ember").expect("the same name again");
     assert!(same.contains("already called Ember"), "{same}");
     assert_eq!(w.journal_entry(fox).expect("fox").renames.len(), 1);
@@ -181,10 +221,17 @@ fn forgetting_takes_it_out_of_the_journal_and_nothing_else() {
     let hog = next_out(&mut w, Species::Hedgehog, &[]);
     name(&mut w, hog, "Bramble").expect("named");
     let before = w.animal(hog).cloned();
-    w.submit(Command::TrackAnimal { animal: hog, on: false })
-        .expect("not followed");
-    assert!(w.journal_entry(hog).is_some_and(|e| !e.tracked && e.name == "Bramble"));
-    let said = w.submit(Command::ForgetAnimal { animal: hog }).expect("forgotten");
+    w.submit(Command::TrackAnimal {
+        animal: hog,
+        on: false,
+    })
+    .expect("not followed");
+    assert!(w
+        .journal_entry(hog)
+        .is_some_and(|e| !e.tracked && e.name == "Bramble"));
+    let said = w
+        .submit(Command::ForgetAnimal { animal: hog })
+        .expect("forgotten");
     assert!(said.contains("the animal itself is untouched"), "{said}");
     assert!(w.journal_entry(hog).is_none());
     assert!(w.journal_find("bramble").is_empty());
@@ -201,8 +248,11 @@ fn forgetting_takes_it_out_of_the_journal_and_nothing_else() {
         let t = w.tick + 5 * MIN;
         w.run_until(t);
     }
-    w.submit(Command::TrackAnimal { animal: hog, on: true })
-        .expect("followed again once seen");
+    w.submit(Command::TrackAnimal {
+        animal: hog,
+        on: true,
+    })
+    .expect("followed again once seen");
     let e = w.journal_entry(hog).expect("back in the journal");
     assert!(e.name.is_empty() && e.renames.is_empty() && e.first_seen == w.tick);
     twin.run_until(w.tick);
@@ -225,17 +275,30 @@ fn the_journal_changes_nothing_the_animals_do() {
         name(&mut w, id, n).expect("named");
         named.push(id);
     }
-    w.submit(Command::TrackAnimal { animal: named[1], on: false })
-        .expect("untracked");
-    w.submit(Command::ForgetAnimal { animal: named[3] }).expect("forgotten");
+    w.submit(Command::TrackAnimal {
+        animal: named[1],
+        on: false,
+    })
+    .expect("untracked");
+    w.submit(Command::ForgetAnimal { animal: named[3] })
+        .expect("forgotten");
     let start = w.tick;
     for d in 0..30 {
         let t = start + d * DAY + 11 * 3600;
         w.run_until(t);
         twin.run_until(t);
-        assert_eq!(journal_free(&w), journal_free(&twin), "differ by {}", ec_sim_core::time::fmt_tick(t));
+        assert_eq!(
+            journal_free(&w),
+            journal_free(&twin),
+            "differ by {}",
+            ec_sim_core::time::fmt_tick(t)
+        );
     }
-    assert_ne!(w.state_hash(), twin.state_hash(), "the journal itself is kept");
+    assert_ne!(
+        w.state_hash(),
+        twin.state_hash(),
+        "the journal itself is kept"
+    );
     assert!(twin.wild_journal.notes.is_empty() && twin.wild_journal.entries.is_empty());
     // Notes only about animals in the journal, and only in the journal.
     assert!(w
@@ -254,7 +317,10 @@ fn a_save_in_the_night_carries_on_exactly() {
     w.run_until(at(day_of(w.tick) + 1, 23, 30));
     assert!(!w.wild_visible(w.tick).is_empty(), "some out at 23:30");
     assert!(
-        w.wildlife.animals.iter().any(|a| a.here_at(w.tick) && !w.animal_visible(a.id, w.tick)),
+        w.wildlife
+            .animals
+            .iter()
+            .any(|a| a.here_at(w.tick) && !w.animal_visible(a.id, w.tick)),
         "some out of sight at 23:30"
     );
     let text = w.save_string();
@@ -289,7 +355,12 @@ fn a_cottage_on_a_nest_moves_the_nest_and_no_way_crosses_the_cottage() {
                 for dy in (-10..=10).step_by(2) {
                     let front = PosMm::new(nest.x + dx * 1000, nest.y + dy * 1000, 0);
                     let p = w.preview_building("ec.cottage", front, rot);
-                    if p.ok && p.min.x < nest.x && nest.x < p.max.x && p.min.y < nest.y && nest.y < p.max.y {
+                    if p.ok
+                        && p.min.x < nest.x
+                        && nest.x < p.max.x
+                        && p.min.y < nest.y
+                        && nest.y < p.max.y
+                    {
                         placed = Some((an.id, an.home, front, rot));
                         break 'find;
                     }
@@ -297,7 +368,8 @@ fn a_cottage_on_a_nest_moves_the_nest_and_no_way_crosses_the_cottage() {
             }
         }
     }
-    let (hog, den, front, rot) = placed.expect("a hedgehog out with a nest a cottage could stand on");
+    let (hog, den, front, rot) =
+        placed.expect("a hedgehog out with a nest a cottage could stand on");
     let before = w.animal_pos(hog, w.tick);
     let moved0 = w.wildlife.homes[den as usize].moved;
     w.submit(Command::PlaceBuilding {
@@ -315,7 +387,11 @@ fn a_cottage_on_a_nest_moves_the_nest_and_no_way_crosses_the_cottage() {
         let mut from = pos_on(&a.round, now).map(|q| q.0);
         for s in a.round.iter().filter(|s| s.arrive > now) {
             if let Some(p) = from {
-                assert!(clear_of(&w.graph.footprints, p, s.pos), "{} would walk through a building", a.id);
+                assert!(
+                    clear_of(&w.graph.footprints, p, s.pos),
+                    "{} would walk through a building",
+                    a.id
+                );
             }
             from = Some(s.pos);
         }
@@ -363,7 +439,11 @@ fn no_animal_walks_through_a_building_or_faster_than_its_kind() {
         }
         t += 2 * MIN;
     }
-    assert!(moved > 20_000_000, "they went somewhere ({} m)", moved / 1000);
+    assert!(
+        moved > 20_000_000,
+        "they went somewhere ({} m)",
+        moved / 1000
+    );
 }
 
 #[test]
@@ -380,9 +460,19 @@ fn those_that_leave_walk_off_an_edge_and_newcomers_walk_on() {
     let mut came_in = 0;
     for d in day_of(start) + 1..=autumn_done {
         w.run_until(at(d, 12, 0) + 1);
-        for a in w.wildlife.animals.iter().filter(|a| a.came == Came::Arrived && a.since > w.tick) {
+        for a in w
+            .wildlife
+            .animals
+            .iter()
+            .filter(|a| a.came == Came::Arrived && a.since > w.tick)
+        {
             let first = a.round.first().expect("its way in");
-            assert_eq!((first.kind, first.arrive), (StopKind::Edge, a.since), "{}", a.id);
+            assert_eq!(
+                (first.kind, first.arrive),
+                (StopKind::Edge, a.since),
+                "{}",
+                a.id
+            );
             assert!(on_edge(first.pos), "{} comes in at {:?}", a.id, first.pos);
             assert_eq!(w.animal_pos(a.id, w.tick), None, "not here before it comes");
             came_in += 1;
@@ -393,7 +483,12 @@ fn those_that_leave_walk_off_an_edge_and_newcomers_walk_on() {
     for a in &w.wildlife.animals {
         if a.fate == Fate::Left {
             left[a.species.ix()] += 1;
-            assert!(on_edge(a.fate_pos), "{} left from {:?}, not an edge", a.id, a.fate_pos);
+            assert!(
+                on_edge(a.fate_pos),
+                "{} left from {:?}, not an edge",
+                a.id,
+                a.fate_pos
+            );
             // Its round is kept until the noon after it went: it ends on
             // that edge.
             if let Some(last) = a.round.last() {
@@ -409,16 +504,33 @@ fn those_that_leave_walk_off_an_edge_and_newcomers_walk_on() {
     }
     assert!(left[Species::Fox.ix()] >= 1, "foxes disperse: {left:?}");
     // No dog fox born here stays past its first autumn.
-    for a in w.wildlife.animals.iter().filter(|a| a.species == Species::Fox && a.came == Came::Born) {
+    for a in w
+        .wildlife
+        .animals
+        .iter()
+        .filter(|a| a.species == Species::Fox && a.came == Came::Born)
+    {
         if !a.female && a.born_day as u64 == litter {
-            assert_ne!(a.fate, Fate::Alive, "{} still here after its first autumn", a.id);
+            assert_ne!(
+                a.fate,
+                Fate::Alive,
+                "{} still here after its first autumn",
+                a.id
+            );
         }
         if a.fate == Fate::Left {
             let doy = (day_of(a.fate_at) - 1) % 28;
-            assert!((17..=25).contains(&doy), "{} left on day {doy} of the year", a.id);
+            assert!(
+                (17..=25).contains(&doy),
+                "{} left on day {doy} of the year",
+                a.id
+            );
         }
     }
-    assert!(left[Species::RoeDeer.ix()] >= 1, "yearling deer move on: {left:?}");
+    assert!(
+        left[Species::RoeDeer.ix()] >= 1,
+        "yearling deer move on: {left:?}"
+    );
     assert!(w.wild_violations().is_empty(), "{:?}", w.wild_violations());
 }
 
@@ -435,11 +547,20 @@ fn every_animal_is_accounted_for_and_no_number_is_used_twice() {
             assert!(v.is_empty(), "day {d} {h}:00: {v:?}");
             for s in Species::ALL {
                 let of = |f: &dyn Fn(&Animal) -> bool| {
-                    w.wildlife.animals.iter().filter(|x| x.species == s && f(x)).count() as i64
+                    w.wildlife
+                        .animals
+                        .iter()
+                        .filter(|x| x.species == s && f(x))
+                        .count() as i64
                 };
                 let came = of(&|x| x.since <= t);
                 let gone = of(&|x| x.fate != Fate::Alive && x.fate_at <= t);
-                assert_eq!(came - gone, w.wild_counts(t)[s.ix()] as i64, "{} on day {d}", s.plural());
+                assert_eq!(
+                    came - gone,
+                    w.wild_counts(t)[s.ix()] as i64,
+                    "{} on day {d}",
+                    s.plural()
+                );
             }
             // The record only grows: nobody is taken off it.
             assert!(w.wildlife.animals.len() >= last_len);
@@ -447,7 +568,10 @@ fn every_animal_is_accounted_for_and_no_number_is_used_twice() {
         }
     }
     let wl = &w.wildlife;
-    assert!(wl.born > 0 && wl.died > 0 && wl.left > 0, "a year and a half of lives");
+    assert!(
+        wl.born > 0 && wl.died > 0 && wl.left > 0,
+        "a year and a half of lives"
+    );
     for (i, a) in wl.animals.iter().enumerate() {
         assert_eq!(a.id.index(), i);
         if let Some(m) = a.mother {
@@ -456,8 +580,19 @@ fn every_animal_is_accounted_for_and_no_number_is_used_twice() {
     }
     // A death never frees a number: anything born after it is numbered past
     // everything that had lived before.
-    let first_death = wl.animals.iter().filter(|a| a.fate == Fate::Died).min_by_key(|a| a.fate_at).expect("a death");
-    let before = wl.animals.iter().filter(|a| a.since <= first_death.fate_at).map(|a| a.id).max().expect("some");
+    let first_death = wl
+        .animals
+        .iter()
+        .filter(|a| a.fate == Fate::Died)
+        .min_by_key(|a| a.fate_at)
+        .expect("a death");
+    let before = wl
+        .animals
+        .iter()
+        .filter(|a| a.since <= first_death.fate_at)
+        .map(|a| a.id)
+        .max()
+        .expect("some");
     assert!(wl
         .animals
         .iter()
@@ -481,8 +616,21 @@ fn hedgehogs_hibernate_out_of_sight_and_wake_in_spring() {
     assert!(!hogs.is_empty(), "hedgehogs through the year");
     for h in &hogs {
         assert!(!w.animal_visible(*h, t), "{h} out in winter");
-        assert!(matches!(w.animal_seen(*h, t), Seen::Home { hibernating: true, .. }), "{h}");
-        assert!(w.animal_status(*h, t).contains("hibernat"), "{}", w.animal_status(*h, t));
+        assert!(
+            matches!(
+                w.animal_seen(*h, t),
+                Seen::Home {
+                    hibernating: true,
+                    ..
+                }
+            ),
+            "{h}"
+        );
+        assert!(
+            w.animal_status(*h, t).contains("hibernat"),
+            "{}",
+            w.animal_status(*h, t)
+        );
     }
     // Foxes are about all winter.
     let mut foxes_out = false;
@@ -531,7 +679,12 @@ fn young_stay_in_until_old_enough_and_cannot_be_named_before() {
         x += 5 * MIN;
         w.run_until(x);
         for c in &cubs {
-            assert!(!w.animal_visible(c.id, x), "{} out at {} days old", c.id, day_of(x) - born_day);
+            assert!(
+                !w.animal_visible(c.id, x),
+                "{} out at {} days old",
+                c.id,
+                day_of(x) - born_day
+            );
         }
     }
     // From the third evening they come out to play by the earth (late
@@ -544,7 +697,13 @@ fn young_stay_in_until_old_enough_and_cannot_be_named_before() {
             if let Some(p) = w.animal_pos(c.id, x).filter(|_| w.animal_visible(c.id, x)) {
                 let earth = w.wildlife.homes[c.home as usize].pos;
                 let d = p.dist_mm(earth);
-                assert!(d <= 41_000, "{} {} m from its earth at {} days old", c.id, d / 1000, day_of(x) - born_day);
+                assert!(
+                    d <= 41_000,
+                    "{} {} m from its earth at {} days old",
+                    c.id,
+                    d / 1000,
+                    day_of(x) - born_day
+                );
                 if out.is_none() {
                     out = Some(x);
                     // Seen at last, it can be named.
@@ -555,7 +714,11 @@ fn young_stay_in_until_old_enough_and_cannot_be_named_before() {
         }
     }
     let when = out.expect("cubs out by the earth");
-    assert!(when < at(born_day + 4, 9, 0), "first out on day {}", day_of(when) - born_day);
+    assert!(
+        when < at(born_day + 4, 9, 0),
+        "first out on day {}",
+        day_of(when) - born_day
+    );
 }
 
 #[test]
@@ -573,15 +736,28 @@ fn the_checker_catches_a_jump_a_lost_count_and_a_den_indoors() {
     let mut bad = w.clone();
     let last = bad.wildlife.animals[i].round.len() - 1;
     bad.wildlife.animals[i].round[last].pos.x += 50_000_000;
-    assert!(bad.wild_violations().iter().any(|v| v.contains("jumps")), "{:?}", bad.wild_violations());
+    assert!(
+        bad.wild_violations().iter().any(|v| v.contains("jumps")),
+        "{:?}",
+        bad.wild_violations()
+    );
     let mut bad = w.clone();
     bad.wildlife.died += 1;
-    assert!(bad.wild_violations().iter().any(|v| v.contains("dead on record")));
+    assert!(bad
+        .wild_violations()
+        .iter()
+        .any(|v| v.contains("dead on record")));
     let mut bad = w.clone();
     bad.wildlife.animals.pop();
-    assert!(bad.wild_violations().iter().any(|v| v.contains("on record")));
+    assert!(bad
+        .wild_violations()
+        .iter()
+        .any(|v| v.contains("on record")));
     let mut bad = w.clone();
-    let other = Species::ALL.into_iter().find(|s| *s != bad.wildlife.animals[i].species).unwrap();
+    let other = Species::ALL
+        .into_iter()
+        .find(|s| *s != bad.wildlife.animals[i].species)
+        .unwrap();
     let home = bad.wildlife.animals[i].home as usize;
     bad.wildlife.homes[home].species = other;
     assert!(bad.wild_violations().iter().any(|v| v.contains("home")));
@@ -592,16 +768,28 @@ fn the_checker_catches_a_jump_a_lost_count_and_a_den_indoors() {
     for s in r.iter_mut() {
         s.pos = inside;
     }
-    assert!(bad.wild_violations().iter().any(|v| v.contains("inside a building")), "{:?}", bad.wild_violations());
+    assert!(
+        bad.wild_violations()
+            .iter()
+            .any(|v| v.contains("inside a building")),
+        "{:?}",
+        bad.wild_violations()
+    );
 }
 
 #[test]
 fn old_saves_load_with_no_animals_and_can_turn_them_on() {
-    let old = World::load_string(include_str!("fixtures/v9_s40_gateway.ecsave")).expect("the old save loads");
-    assert!(!old.wildlife.on && old.wildlife.animals.is_empty() && old.wild_journal.entries.is_empty());
+    let old = World::load_string(include_str!("fixtures/v9_s40_gateway.ecsave"))
+        .expect("the old save loads");
+    assert!(
+        !old.wildlife.on && old.wildlife.animals.is_empty() && old.wild_journal.entries.is_empty()
+    );
     assert!(!old.save_string().contains("\nwildlife "));
     let mut w = old.clone();
-    assert_eq!(w.submit(Command::SetWildlife { on: false }).expect("off"), "Wildlife is already off");
+    assert_eq!(
+        w.submit(Command::SetWildlife { on: false }).expect("off"),
+        "Wildlife is already off"
+    );
     let said = w.submit(Command::SetWildlife { on: true }).expect("on");
     assert!(said.starts_with("Wildlife on:"), "{said}");
     assert!(!w.wildlife.animals.is_empty());

@@ -90,7 +90,11 @@ fn give(a: &mut World, b: &mut World, c: Command) -> Result<String, String> {
     if !is_journal(&c) {
         let rb = b.submit(c.clone());
         let ra = a.submit(c);
-        assert_eq!(ra.is_ok(), rb.is_ok(), "story and twin disagree on a command");
+        assert_eq!(
+            ra.is_ok(),
+            rb.is_ok(),
+            "story and twin disagree on a command"
+        );
         ra
     } else {
         a.submit(c)
@@ -102,7 +106,11 @@ fn twin_same(a: &World, b: &World) -> bool {
 }
 
 fn pos_label(p: PosMm) -> String {
-    format!("({:.0} m, {:.0} m)", p.x as f64 / 1000.0, p.y as f64 / 1000.0)
+    format!(
+        "({:.0} m, {:.0} m)",
+        p.x as f64 / 1000.0,
+        p.y as f64 / 1000.0
+    )
 }
 
 #[derive(Clone, Debug, Default)]
@@ -214,7 +222,10 @@ fn follow_night(a: &mut World, b: &mut World, day: u64) -> Night {
         let total: u32 = by.values().sum();
         let here: u32 = a.wild_counts(t).iter().sum();
         if total != here {
-            n.tier_faults.push(format!("{}: {total} in districts, {here} on the map", fmt_hm(t)));
+            n.tier_faults.push(format!(
+                "{}: {total} in districts, {here} on the map",
+                fmt_hm(t)
+            ));
         }
         for id in &followed {
             let an = a.animal(*id).expect("animal").clone();
@@ -224,12 +235,17 @@ fn follow_night(a: &mut World, b: &mut World, day: u64) -> Night {
             match (&seen, micro) {
                 (Seen::Out { pos, hab }, Some(p)) => {
                     if *pos != p {
-                        n.tier_faults.push(format!("{id} at {}: status and position differ", fmt_hm(t)));
+                        n.tier_faults
+                            .push(format!("{id} at {}: status and position differ", fmt_hm(t)));
                     }
                     if !status.starts_with("out ") {
-                        n.tier_faults.push(format!("{id} out but its status says {status}"));
+                        n.tier_faults
+                            .push(format!("{id} out but its status says {status}"));
                     }
-                    n.habitats.entry(*id).or_default().insert(hab.label().to_string());
+                    n.habitats
+                        .entry(*id)
+                        .or_default()
+                        .insert(hab.label().to_string());
                     n.minutes.entry(*id).or_default().0 += 1;
                     last_vis.insert(*id, t);
                 }
@@ -246,12 +262,15 @@ fn follow_night(a: &mut World, b: &mut World, day: u64) -> Night {
                     }
                 }
                 (Seen::Died { .. } | Seen::Left { .. }, None) => {}
-                (s, m) => n.tier_faults.push(format!("{id} at {}: {s:?} with position {m:?}", fmt_hm(t))),
+                (s, m) => n
+                    .tier_faults
+                    .push(format!("{id} at {}: {s:?} with position {m:?}", fmt_hm(t))),
             }
             if let Some(p) = micro {
                 let d = crate::partition::district_at(p, cell);
                 if by.get(&(d, an.species)).copied().unwrap_or(0) == 0 {
-                    n.tier_faults.push(format!("{id} not counted in its district at {}", fmt_hm(t)));
+                    n.tier_faults
+                        .push(format!("{id} not counted in its district at {}", fmt_hm(t)));
                 }
                 n.districts.entry(*id).or_default().insert(d);
                 if crate::wildlife::in_building(&a.graph.footprints, p) {
@@ -265,7 +284,12 @@ fn follow_night(a: &mut World, b: &mut World, day: u64) -> Night {
                     e.0 = e.0.max(v);
                     *n.km.entry(*id).or_default() += mm as f64 / 1e6;
                     if mm > pace * 11 / 10 * (t - t0) as i64 + 1_000 {
-                        n.jumps.push(format!("{id} moved {} m in {} s at {}", mm / 1000, t - t0, fmt_hm(t)));
+                        n.jumps.push(format!(
+                            "{id} moved {} m in {} s at {}",
+                            mm / 1000,
+                            t - t0,
+                            fmt_hm(t)
+                        ));
                     }
                     if *d0 != d {
                         *n.crossings.entry(*id).or_default() += 1;
@@ -296,11 +320,10 @@ pub fn run() -> WildReport {
     let g = a.wild_ground();
     r.room = room(&g);
     r.counts0 = a.wild_counts(a.tick);
-    r.dens_ok = a
-        .wildlife
-        .homes
-        .iter()
-        .all(|d| g.cell_at(d.pos).is_some_and(|c| home_ok(d.species, c)) && !in_building(&a.graph.footprints, d.pos));
+    r.dens_ok = a.wildlife.homes.iter().all(|d| {
+        g.cell_at(d.pos).is_some_and(|c| home_ok(d.species, c))
+            && !in_building(&a.graph.footprints, d.pos)
+    });
     let day0 = day_of(a.tick);
     let mut journal_ever: BTreeSet<AnimalId> = BTreeSet::new();
 
@@ -322,7 +345,14 @@ pub fn run() -> WildReport {
             }
             let taken: Vec<AnimalId> = r.named.iter().map(|x| x.1).collect();
             if let Some(id) = visible_of(&a, s, true, &taken) {
-                let res = give(&mut a, &mut b, Command::NameAnimal { animal: id, name: name.into() });
+                let res = give(
+                    &mut a,
+                    &mut b,
+                    Command::NameAnimal {
+                        animal: id,
+                        name: name.into(),
+                    },
+                );
                 let msg = res.unwrap_or_else(|e| format!("REFUSED {e}"));
                 journal_ever.insert(id);
                 r.named.push((role.into(), id, name.into(), a.tick, msg));
@@ -340,11 +370,35 @@ pub fn run() -> WildReport {
     let fox1 = r.named.iter().find(|x| x.0 == "first fox").map(|x| x.1);
     let hog = r.named.iter().find(|x| x.0 == "hedgehog").map(|x| x.1);
     if let (Some(f), Some(h)) = (fox1, hog) {
-        let said = give(&mut a, &mut b, Command::NameAnimal { animal: f, name: "Ember".into() })
-            .unwrap_or_else(|e| format!("REFUSED {e}"));
-        let fid = a.wild_journal.entries.iter().find(|e| e.name == "Ember").map(|e| e.animal);
+        let said = give(
+            &mut a,
+            &mut b,
+            Command::NameAnimal {
+                animal: f,
+                name: "Ember".into(),
+            },
+        )
+        .unwrap_or_else(|e| format!("REFUSED {e}"));
+        let fid = a
+            .wild_journal
+            .entries
+            .iter()
+            .find(|e| e.name == "Ember")
+            .map(|e| e.animal);
         let hname = a.journal_entry(h).map_or(String::new(), |e| e.name.clone());
-        r.rename = (said, Some(f), fid, hname, a.journal_entry(f).map_or(String::new(), |e| e.renames.iter().map(|x| format!("{} -> {}", x.from, x.to)).collect::<Vec<_>>().join(", ")));
+        r.rename = (
+            said,
+            Some(f),
+            fid,
+            hname,
+            a.journal_entry(f).map_or(String::new(), |e| {
+                e.renames
+                    .iter()
+                    .map(|x| format!("{} -> {}", x.from, x.to))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            }),
+        );
     }
 
     // --------------------------------------------------------------- refusals
@@ -360,27 +414,104 @@ pub fn run() -> WildReport {
             };
             r.refusals.push((what.into(), ok, msg));
         };
-        try_("an animal that never lived here", Command::NameAnimal { animal: AnimalId(99_999), name: "Ghost".into() }, "no animal numbered", &mut a, &mut b);
-        let any = a.wildlife.animals.iter().find(|x| x.here_at(a.tick) && a.journal_entry(x.id).is_none()).map(|x| x.id).unwrap_or(AnimalId(0));
-        try_("an empty name", Command::NameAnimal { animal: any, name: "   ".into() }, "cannot be empty", &mut a, &mut b);
-        try_("a name of 41 letters", Command::NameAnimal { animal: any, name: "x".repeat(41) }, "at most 40", &mut a, &mut b);
+        try_(
+            "an animal that never lived here",
+            Command::NameAnimal {
+                animal: AnimalId(99_999),
+                name: "Ghost".into(),
+            },
+            "no animal numbered",
+            &mut a,
+            &mut b,
+        );
+        let any = a
+            .wildlife
+            .animals
+            .iter()
+            .find(|x| x.here_at(a.tick) && a.journal_entry(x.id).is_none())
+            .map(|x| x.id)
+            .unwrap_or(AnimalId(0));
+        try_(
+            "an empty name",
+            Command::NameAnimal {
+                animal: any,
+                name: "   ".into(),
+            },
+            "cannot be empty",
+            &mut a,
+            &mut b,
+        );
+        try_(
+            "a name of 41 letters",
+            Command::NameAnimal {
+                animal: any,
+                name: "x".repeat(41),
+            },
+            "at most 40",
+            &mut a,
+            &mut b,
+        );
         let indoors = a
             .wildlife
             .animals
             .iter()
-            .find(|x| x.here_at(a.tick) && a.journal_entry(x.id).is_none() && matches!(a.animal_seen(x.id, a.tick), Seen::Home { hibernating: false, unborn_out: false, .. }))
+            .find(|x| {
+                x.here_at(a.tick)
+                    && a.journal_entry(x.id).is_none()
+                    && matches!(
+                        a.animal_seen(x.id, a.tick),
+                        Seen::Home {
+                            hibernating: false,
+                            unborn_out: false,
+                            ..
+                        }
+                    )
+            })
             .map(|x| x.id)
             .unwrap_or(AnimalId(0));
-        try_("an animal asleep in its home at 1 pm", Command::NameAnimal { animal: indoors, name: "Shy".into() }, "out of sight", &mut a, &mut b);
-        try_("stop following one not in the journal", Command::TrackAnimal { animal: indoors, on: false }, "not in the journal", &mut a, &mut b);
-        try_("forget one not in the journal", Command::ForgetAnimal { animal: indoors }, "not in the journal", &mut a, &mut b);
-        try_("take the animals off the map", Command::SetWildlife { on: false }, "cannot be taken off the map", &mut a, &mut b);
+        try_(
+            "an animal asleep in its home at 1 pm",
+            Command::NameAnimal {
+                animal: indoors,
+                name: "Shy".into(),
+            },
+            "out of sight",
+            &mut a,
+            &mut b,
+        );
+        try_(
+            "stop following one not in the journal",
+            Command::TrackAnimal {
+                animal: indoors,
+                on: false,
+            },
+            "not in the journal",
+            &mut a,
+            &mut b,
+        );
+        try_(
+            "forget one not in the journal",
+            Command::ForgetAnimal { animal: indoors },
+            "not in the journal",
+            &mut a,
+            &mut b,
+        );
+        try_(
+            "take the animals off the map",
+            Command::SetWildlife { on: false },
+            "cannot be taken off the map",
+            &mut a,
+            &mut b,
+        );
     }
 
     // ------------------------------------------------- a night followed
     let follow_day = day_of(a.tick);
     r.night = follow_night(&mut a, &mut b, follow_day);
-    r.twin_checks.push((format!("after the followed night ({})", fmt_tick(a.tick)), twin_same(&a, &b)));
+    r.twin_checks.push((
+        format!("after the followed night ({})", fmt_tick(a.tick)),
+        twin_same(&a, &b),
+    ));
 
     // ------------------------------------------- save with animals unseen
     let sday = day_of(a.tick);
@@ -388,9 +519,16 @@ pub fn run() -> WildReport {
     let followed: Vec<AnimalId> = r.named.iter().map(|x| x.1).collect();
     loop {
         both(&mut a, &mut b, st);
-        let unseen: Vec<AnimalId> = followed.iter().copied().filter(|id| !a.animal_visible(*id, st)).collect();
+        let unseen: Vec<AnimalId> = followed
+            .iter()
+            .copied()
+            .filter(|id| !a.animal_visible(*id, st))
+            .collect();
         if (!unseen.is_empty() && unseen.len() < followed.len()) || st > at(sday + 1, 6, 0) {
-            r.offscreen = unseen.iter().map(|id| (*id, a.animal_status(*id, st))).collect();
+            r.offscreen = unseen
+                .iter()
+                .map(|id| (*id, a.animal_status(*id, st)))
+                .collect();
             break;
         }
         st += 7 * MIN;
@@ -408,31 +546,60 @@ pub fn run() -> WildReport {
         r.next_night_same &= sa == sc && a.animal_pos(*id, next) == c.animal_pos(*id, next);
         r.next_night.push((*id, sa));
     }
-    r.twin_checks.push((format!("after save and load ({})", fmt_tick(a.tick)), twin_same(&a, &b)));
+    r.twin_checks.push((
+        format!("after save and load ({})", fmt_tick(a.tick)),
+        twin_same(&a, &b),
+    ));
 
     // ---------------------------------- stop following, forget, name again
     let badger = r.named.iter().find(|x| x.0 == "badger").map(|x| x.1);
     if let Some(bd) = badger {
         let before = a.animal(bd).cloned();
-        let off = give(&mut a, &mut b, Command::TrackAnimal { animal: bd, on: false }).unwrap_or_else(|e| format!("REFUSED {e}"));
+        let off = give(
+            &mut a,
+            &mut b,
+            Command::TrackAnimal {
+                animal: bd,
+                on: false,
+            },
+        )
+        .unwrap_or_else(|e| format!("REFUSED {e}"));
         let kept = a.journal_entry(bd).map(|e| (e.tracked, e.name.clone()));
-        let on = give(&mut a, &mut b, Command::TrackAnimal { animal: bd, on: true }).unwrap_or_else(|e| format!("REFUSED {e}"));
+        let on = give(
+            &mut a,
+            &mut b,
+            Command::TrackAnimal {
+                animal: bd,
+                on: true,
+            },
+        )
+        .unwrap_or_else(|e| format!("REFUSED {e}"));
         let after = a.journal_entry(bd).map(|e| (e.tracked, e.name.clone()));
         r.untrack = vec![
             off,
             format!("in the journal while not followed: {kept:?}"),
             on,
-            format!("after: {after:?}; the badger itself unchanged: {}", before.as_ref() == a.animal(bd)),
+            format!(
+                "after: {after:?}; the badger itself unchanged: {}",
+                before.as_ref() == a.animal(bd)
+            ),
         ];
     }
     if let Some(h) = hog {
         let before = a.animal(h).cloned();
-        let said = give(&mut a, &mut b, Command::ForgetAnimal { animal: h }).unwrap_or_else(|e| format!("REFUSED {e}"));
+        let said = give(&mut a, &mut b, Command::ForgetAnimal { animal: h })
+            .unwrap_or_else(|e| format!("REFUSED {e}"));
         r.forget = vec![
             said,
             format!("in the journal: {}", a.journal_entry(h).is_some()),
-            format!("the hedgehog itself unchanged and alive: {}", before.as_ref() == a.animal(h) && a.animal(h).is_some_and(|x| x.here_at(a.tick))),
-            format!("journal search for Bramble: {:?}", a.journal_find("Bramble")),
+            format!(
+                "the hedgehog itself unchanged and alive: {}",
+                before.as_ref() == a.animal(h) && a.animal(h).is_some_and(|x| x.here_at(a.tick))
+            ),
+            format!(
+                "journal search for Bramble: {:?}",
+                a.journal_find("Bramble")
+            ),
         ];
     }
 
@@ -450,7 +617,12 @@ pub fn run() -> WildReport {
                 for dy in (-10..=10).step_by(2) {
                     let front = PosMm::new(nest.x + dx * 1000, nest.y + dy * 1000, 0);
                     let p = a.preview_building("ec.cottage", front, rot);
-                    if p.ok && p.min.x < nest.x && nest.x < p.max.x && p.min.y < nest.y && nest.y < p.max.y {
+                    if p.ok
+                        && p.min.x < nest.x
+                        && nest.x < p.max.x
+                        && p.min.y < nest.y
+                        && nest.y < p.max.y
+                    {
                         placed = Some((an.id, an.home, nest, front, rot));
                         break 'find;
                     }
@@ -460,8 +632,16 @@ pub fn run() -> WildReport {
     }
     if let Some((id, den, nest, front, rot)) = placed {
         let before = a.animal_pos(id, a.tick);
-        let said = give(&mut a, &mut b, Command::PlaceBuilding { def: "ec.cottage".into(), front, rot })
-            .unwrap_or_else(|e| format!("REFUSED {e}"));
+        let said = give(
+            &mut a,
+            &mut b,
+            Command::PlaceBuilding {
+                def: "ec.cottage".into(),
+                front,
+                rot,
+            },
+        )
+        .unwrap_or_else(|e| format!("REFUSED {e}"));
         let now = a.tick;
         let newpos = a.wildlife.homes[den as usize].pos;
         let after = a.animal_pos(id, now);
@@ -471,7 +651,18 @@ pub fn run() -> WildReport {
             .iter()
             .filter(|x| x.here_at(now))
             .filter(|x| {
-                x.round.windows(2).any(|s| s[1].arrive > now && !clear_of(&a.graph.footprints, if s[0].leave >= now { s[0].pos } else { pos_on(&x.round, now).map_or(s[0].pos, |q| q.0) }, s[1].pos))
+                x.round.windows(2).any(|s| {
+                    s[1].arrive > now
+                        && !clear_of(
+                            &a.graph.footprints,
+                            if s[0].leave >= now {
+                                s[0].pos
+                            } else {
+                                pos_on(&x.round, now).map_or(s[0].pos, |q| q.0)
+                            },
+                            s[1].pos,
+                        )
+                })
             })
             .map(|x| x.id.to_string())
             .collect();
@@ -489,15 +680,33 @@ pub fn run() -> WildReport {
             && home_at_end == Some(newpos)
             && a.wild_violations().is_empty();
         r.build = vec![
-            format!("hedgehog {id} out at 01:00; its nest at {} built over by a cottage: {said}", pos_label(nest)),
-            format!("its new nest {}; where it was at the moment of building {:?} = after {:?}", pos_label(newpos), before.map(pos_label), after.map(pos_label)),
-            format!("rounds still crossing a building: {}", if crossing.is_empty() { "none".into() } else { crossing.join(", ") }),
+            format!(
+                "hedgehog {id} out at 01:00; its nest at {} built over by a cottage: {said}",
+                pos_label(nest)
+            ),
+            format!(
+                "its new nest {}; where it was at the moment of building {:?} = after {:?}",
+                pos_label(newpos),
+                before.map(pos_label),
+                after.map(pos_label)
+            ),
+            format!(
+                "rounds still crossing a building: {}",
+                if crossing.is_empty() {
+                    "none".into()
+                } else {
+                    crossing.join(", ")
+                }
+            ),
             format!("at 11:00 it is at {ends} (its new nest)"),
         ];
     } else {
         r.build = vec!["no hedgehog out with a nest a cottage could stand on".into()];
     }
-    r.twin_checks.push((format!("after the cottage ({})", fmt_tick(a.tick)), twin_same(&a, &b)));
+    r.twin_checks.push((
+        format!("after the cottage ({})", fmt_tick(a.tick)),
+        twin_same(&a, &b),
+    ));
 
     // ------------------------------------------- young, winter, next year
     let end = at(day0 + STORY_DAYS, 12, 0) + 2 * 3600;
@@ -510,9 +719,19 @@ pub fn run() -> WildReport {
         let now = tt;
         // Young just born: refused while still in the home.
         if r.young_refused.is_none() && a.wildlife.animals.len() > seen_ids {
-            if let Some(y) = a.wildlife.animals[seen_ids..].iter().find(|x| x.came == Came::Born && x.here_at(now)) {
+            if let Some(y) = a.wildlife.animals[seen_ids..]
+                .iter()
+                .find(|x| x.came == Came::Born && x.here_at(now))
+            {
                 let id = y.id;
-                let res = give(&mut a, &mut b, Command::NameAnimal { animal: id, name: "Pip".into() });
+                let res = give(
+                    &mut a,
+                    &mut b,
+                    Command::NameAnimal {
+                        animal: id,
+                        name: "Pip".into(),
+                    },
+                );
                 if let Err(e) = res {
                     r.young_refused = Some((id, e));
                 }
@@ -523,16 +742,42 @@ pub fn run() -> WildReport {
         let young_out: Vec<AnimalId> = a
             .wild_visible(now)
             .into_iter()
-            .filter(|(id, _, _)| a.animal(*id).is_some_and(|x| x.came == Came::Born && x.young(day_of(now))))
+            .filter(|(id, _, _)| {
+                a.animal(*id)
+                    .is_some_and(|x| x.came == Came::Born && x.young(day_of(now)))
+            })
             .map(|(id, _, _)| id)
             .collect();
         for id in young_out {
             if r.young_named.is_none() {
-                if let Ok(m) = give(&mut a, &mut b, Command::NameAnimal { animal: id, name: "Pip".into() }) {
+                if let Ok(m) = give(
+                    &mut a,
+                    &mut b,
+                    Command::NameAnimal {
+                        animal: id,
+                        name: "Pip".into(),
+                    },
+                ) {
                     journal_ever.insert(id);
-                    r.young_named = Some((id, a.animal(id).map_or("", |x| x.species.name()).to_string(), now, m));
+                    r.young_named = Some((
+                        id,
+                        a.animal(id).map_or("", |x| x.species.name()).to_string(),
+                        now,
+                        m,
+                    ));
                 }
-            } else if r.young_followed.len() < 8 && a.journal_entry(id).is_none() && give(&mut a, &mut b, Command::TrackAnimal { animal: id, on: true }).is_ok() {
+            } else if r.young_followed.len() < 8
+                && a.journal_entry(id).is_none()
+                && give(
+                    &mut a,
+                    &mut b,
+                    Command::TrackAnimal {
+                        animal: id,
+                        on: true,
+                    },
+                )
+                .is_ok()
+            {
                 journal_ever.insert(id);
                 r.young_followed.push(id);
             }
@@ -541,12 +786,20 @@ pub fn run() -> WildReport {
         if !rename_done {
             if let Some(h) = hog {
                 if a.animal_visible(h, now) {
-                    if let Ok(m) = give(&mut a, &mut b, Command::NameAnimal { animal: h, name: "Prickles".into() }) {
+                    if let Ok(m) = give(
+                        &mut a,
+                        &mut b,
+                        Command::NameAnimal {
+                            animal: h,
+                            name: "Prickles".into(),
+                        },
+                    ) {
                         journal_ever.insert(h);
                         r.renamed_later = Some((h, m, now));
                         let e = a.journal_entry(h);
-                        r.old_name_gone = e.is_some_and(|e| e.renames.is_empty() && e.name == "Prickles" && e.first_seen == now)
-                            && !a.journal_find("Bramble").contains(&h);
+                        r.old_name_gone = e.is_some_and(|e| {
+                            e.renames.is_empty() && e.name == "Prickles" && e.first_seen == now
+                        }) && !a.journal_find("Bramble").contains(&h);
                     }
                     rename_done = true;
                 } else if !a.animal(h).is_some_and(|x| x.here_at(now)) {
@@ -557,7 +810,13 @@ pub fn run() -> WildReport {
         // A followed hedgehog hibernating.
         if r.hibernating.is_none() && ec_sim_core::time::time_of_day(now) == 13 * 3600 {
             for e in &a.wild_journal.entries {
-                if matches!(a.animal_seen(e.animal, now), Seen::Home { hibernating: true, .. }) {
+                if matches!(
+                    a.animal_seen(e.animal, now),
+                    Seen::Home {
+                        hibernating: true,
+                        ..
+                    }
+                ) {
                     r.hibernating = Some((e.animal, a.animal_status(e.animal, now)));
                     break;
                 }
@@ -567,14 +826,27 @@ pub fn run() -> WildReport {
     // Who in the journal has died or left.
     let now = a.tick;
     for e in &a.wild_journal.entries {
-        if matches!(a.animal_seen(e.animal, now), Seen::Died { .. } | Seen::Left { .. }) {
+        if matches!(
+            a.animal_seen(e.animal, now),
+            Seen::Died { .. } | Seen::Left { .. }
+        ) {
             r.gone.push((e.animal, a.animal_status(e.animal, now)));
         }
     }
-    r.archived_lines = a.journal_lines().into_iter().filter(|l| l.starts_with("[archived]")).collect();
+    r.archived_lines = a
+        .journal_lines()
+        .into_iter()
+        .filter(|l| l.starts_with("[archived]"))
+        .collect();
     if let Some((g0, _)) = r.gone.first() {
         let fate_at = a.animal(*g0).map_or(0, |x| x.fate_at);
-        let max_then = a.wildlife.animals.iter().filter(|x| x.since <= fate_at).map(|x| x.id).max();
+        let max_then = a
+            .wildlife
+            .animals
+            .iter()
+            .filter(|x| x.since <= fate_at)
+            .map(|x| x.id)
+            .max();
         let born_after = a
             .wildlife
             .animals
@@ -585,9 +857,20 @@ pub fn run() -> WildReport {
             r.fresh_after = Some((*g0, m, bn));
         }
     }
-    r.ids_dense = a.wildlife.animals.iter().enumerate().all(|(i, x)| x.id.index() == i);
+    r.ids_dense = a
+        .wildlife
+        .animals
+        .iter()
+        .enumerate()
+        .all(|(i, x)| x.id.index() == i);
     for s in Species::ALL {
-        let of = |f: &dyn Fn(&Animal) -> bool| a.wildlife.animals.iter().filter(|x| x.species == s && f(x)).count() as i64;
+        let of = |f: &dyn Fn(&Animal) -> bool| {
+            a.wildlife
+                .animals
+                .iter()
+                .filter(|x| x.species == s && f(x))
+                .count() as i64
+        };
         let came = of(&|x: &Animal| x.since <= now);
         let died = of(&|x: &Animal| x.fate == Fate::Died && x.fate_at <= now);
         let left = of(&|x: &Animal| x.fate == Fate::Left && x.fate_at <= now);
@@ -599,9 +882,22 @@ pub fn run() -> WildReport {
             if came - died - left == here { "" } else { " MISMATCH" }
         ));
     }
-    r.notes = a.wild_journal.notes.iter().map(|n| format!("{} {}", fmt_hm(n.at), n.text)).collect();
-    r.notes_journal_only = a.wild_journal.notes.iter().all(|n| journal_ever.contains(&n.animal)) && b.wild_journal.notes.is_empty();
-    r.twin_checks.push((format!("at the end ({})", fmt_tick(a.tick)), twin_same(&a, &b)));
+    r.notes = a
+        .wild_journal
+        .notes
+        .iter()
+        .map(|n| format!("{} {}", fmt_hm(n.at), n.text))
+        .collect();
+    r.notes_journal_only = a
+        .wild_journal
+        .notes
+        .iter()
+        .all(|n| journal_ever.contains(&n.animal))
+        && b.wild_journal.notes.is_empty();
+    r.twin_checks.push((
+        format!("at the end ({})", fmt_tick(a.tick)),
+        twin_same(&a, &b),
+    ));
     r.twin_checks.push((
         "the wildlife chunk, byte for byte, at the end".into(),
         crate::wildlife::save_chunk(&a) == crate::wildlife::save_chunk(&b),
@@ -609,11 +905,22 @@ pub fn run() -> WildReport {
     r.end_counts = a.wild_counts(now);
     let wl = &a.wildlife;
     r.totals = (wl.settled, wl.born, wl.arrived, wl.died, wl.left);
-    r.log_tail = wl.log.iter().rev().take(12).map(|h| format!("{} {} {}", fmt_hm(h.at), h.animal, h.what)).collect();
+    r.log_tail = wl
+        .log
+        .iter()
+        .rev()
+        .take(12)
+        .map(|h| format!("{} {} {}", fmt_hm(h.at), h.animal, h.what))
+        .collect();
     r.violations = a.wild_violations();
     let wj = crate::wildlife::save_journal(&a);
     let wc = crate::wildlife::save_chunk(&a);
-    r.bytes = (wj.len(), a.wild_journal.entries.len(), wc.len(), a.wildlife.animals.len());
+    r.bytes = (
+        wj.len(),
+        a.wild_journal.entries.len(),
+        wc.len(),
+        a.wildlife.animals.len(),
+    );
     // What a day of wildlife costs: the same week with and without.
     {
         let (mut on, _) = village(WILD_SEED);
@@ -631,7 +938,9 @@ pub fn run() -> WildReport {
     }
     // Old saves load with no animals; worlds without them save no chunk.
     let old = World::load_string(include_str!("../tests/fixtures/v9_s40_gateway.ecsave"));
-    r.old_save_ok = old.as_ref().is_ok_and(|w| !w.wildlife.on && w.wildlife.animals.is_empty() && w.wild_journal.entries.is_empty());
+    r.old_save_ok = old.as_ref().is_ok_and(|w| {
+        !w.wildlife.on && w.wildlife.animals.is_empty() && w.wild_journal.entries.is_empty()
+    });
     let plain = crate::t19::hamlet(WILD_SEED).w.save_string();
     r.plain_no_chunk = !plain.contains("\nwildlife ") && !plain.contains("\nwildjournal ");
     r.checks = checks(&r);
@@ -657,21 +966,39 @@ fn checks(r: &WildReport) -> Vec<Check> {
     ));
     let roles_ok = ["first fox", "second fox", "hedgehog", "badger", "roe deer"]
         .iter()
-        .all(|role| r.named.iter().any(|x| x.0 == *role && !x.4.starts_with("REFUSED")));
+        .all(|role| {
+            r.named
+                .iter()
+                .any(|x| x.0 == *role && !x.4.starts_with("REFUSED"))
+        });
     v.push(check(
         "Two foxes, a hedgehog, a badger and a roe deer are named as they are first seen out",
         roles_ok,
-        r.named.iter().map(|x| format!("{} {} \"{}\" at {}", x.0, x.1, x.2, fmt_hm(x.3))).collect::<Vec<_>>().join("; "),
+        r.named
+            .iter()
+            .map(|x| format!("{} {} \"{}\" at {}", x.0, x.1, x.2, fmt_hm(x.3)))
+            .collect::<Vec<_>>()
+            .join("; "),
     ));
     v.push(check(
         "Two animals share a name; renaming one keeps its number and leaves the other's name alone",
-        r.rename.1.is_some() && r.rename.1 == r.rename.2 && r.rename.3 == "Bramble" && r.rename.4.contains("Bramble -> Ember"),
-        format!("{}; Ember is {:?} after the rename; the hedgehog is still called {}; renames: {}", r.rename.0, r.rename.2, r.rename.3, r.rename.4),
+        r.rename.1.is_some()
+            && r.rename.1 == r.rename.2
+            && r.rename.3 == "Bramble"
+            && r.rename.4.contains("Bramble -> Ember"),
+        format!(
+            "{}; Ember is {:?} after the rename; the hedgehog is still called {}; renames: {}",
+            r.rename.0, r.rename.2, r.rename.3, r.rename.4
+        ),
     ));
     v.push(check(
         "Naming is refused with a reason where it cannot be done",
         r.refusals.len() == 7 && r.refusals.iter().all(|x| x.1),
-        r.refusals.iter().map(|x| format!("{}: {}", x.0, x.2)).collect::<Vec<_>>().join("; "),
+        r.refusals
+            .iter()
+            .map(|x| format!("{}: {}", x.0, x.2))
+            .collect::<Vec<_>>()
+            .join("; "),
     ));
     let habs: BTreeSet<String> = n.habitats.values().flatten().cloned().collect();
     let crossings: u32 = n.crossings.values().sum();
@@ -683,12 +1010,42 @@ fn checks(r: &WildReport) -> Vec<Check> {
     v.push(check(
         "Never through a building, never faster than its kind can go",
         n.in_buildings.is_empty() && n.jumps.is_empty(),
-        format!("inside a building: {}; jumps: {}; fastest each: {}", if n.in_buildings.is_empty() { "never".into() } else { n.in_buildings.join(", ") }, if n.jumps.is_empty() { "none".into() } else { n.jumps.join(", ") }, n.fastest.iter().map(|(id, (v, p))| format!("{id} {:.1} m/s (pace {:.1})", *v as f64 / 1000.0, *p as f64 / 1000.0)).collect::<Vec<_>>().join(", ")),
+        format!(
+            "inside a building: {}; jumps: {}; fastest each: {}",
+            if n.in_buildings.is_empty() {
+                "never".into()
+            } else {
+                n.in_buildings.join(", ")
+            },
+            if n.jumps.is_empty() {
+                "none".into()
+            } else {
+                n.jumps.join(", ")
+            },
+            n.fastest
+                .iter()
+                .map(|(id, (v, p))| format!(
+                    "{id} {:.1} m/s (pace {:.1})",
+                    *v as f64 / 1000.0,
+                    *p as f64 / 1000.0
+                ))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
     ));
     v.push(check(
         "The three levels of detail agree every minute (position, status, district counts)",
         n.tier_faults.is_empty(),
-        if n.tier_faults.is_empty() { format!("{} samples, no disagreement", n.samples) } else { n.tier_faults.iter().take(5).cloned().collect::<Vec<_>>().join("; ") },
+        if n.tier_faults.is_empty() {
+            format!("{} samples, no disagreement", n.samples)
+        } else {
+            n.tier_faults
+                .iter()
+                .take(5)
+                .cloned()
+                .collect::<Vec<_>>()
+                .join("; ")
+        },
     ));
     let unseen_mins: u32 = n.minutes.values().map(|m| m.1 + m.2).sum();
     v.push(check(
@@ -718,13 +1075,25 @@ fn checks(r: &WildReport) -> Vec<Check> {
     ));
     v.push(check(
         "Stop following and follow again: the name and the animal stay as they were",
-        r.untrack.len() == 4 && r.untrack[1].contains("(false,") && r.untrack[3].contains("(true,") && r.untrack[3].ends_with("true"),
+        r.untrack.len() == 4
+            && r.untrack[1].contains("(false,")
+            && r.untrack[3].contains("(true,")
+            && r.untrack[3].ends_with("true"),
         r.untrack.join("; "),
     ));
     v.push(check(
         "Forgotten, the animal lives on; named again later, no old name comes back",
-        r.forget.len() == 4 && r.forget[1].ends_with("false") && r.forget[2].ends_with("true") && r.old_name_gone,
-        format!("{}; later: {:?}", r.forget.join("; "), r.renamed_later.as_ref().map(|x| format!("{} {} at {}", x.0, x.1, fmt_hm(x.2)))),
+        r.forget.len() == 4
+            && r.forget[1].ends_with("false")
+            && r.forget[2].ends_with("true")
+            && r.old_name_gone,
+        format!(
+            "{}; later: {:?}",
+            r.forget.join("; "),
+            r.renamed_later
+                .as_ref()
+                .map(|x| format!("{} {} at {}", x.0, x.1, fmt_hm(x.2)))
+        ),
     ));
     v.push(check(
         "A cottage over a hedgehog's nest: it moves home and nobody walks through the building",
@@ -737,24 +1106,52 @@ fn checks(r: &WildReport) -> Vec<Check> {
         format!(
             "refused: {:?}; named: {:?}; young followed: {}",
             r.young_refused.as_ref().map(|x| x.1.clone()),
-            r.young_named.as_ref().map(|x| format!("{} ({}) at {}: {}", x.0, x.1, fmt_tick(x.2), x.3)),
-            r.young_followed.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(", ")
+            r.young_named.as_ref().map(|x| format!(
+                "{} ({}) at {}: {}",
+                x.0,
+                x.1,
+                fmt_tick(x.2),
+                x.3
+            )),
+            r.young_followed
+                .iter()
+                .map(|x| x.to_string())
+                .collect::<Vec<_>>()
+                .join(", ")
         ),
     ));
     v.push(check(
         "A followed hedgehog hibernates and says so",
-        r.hibernating.as_ref().is_some_and(|x| x.1.starts_with("hibernating")),
-        r.hibernating.as_ref().map_or("none hibernating in the journal".into(), |x| format!("{} {}", x.0, x.1)),
+        r.hibernating
+            .as_ref()
+            .is_some_and(|x| x.1.starts_with("hibernating")),
+        r.hibernating
+            .as_ref()
+            .map_or("none hibernating in the journal".into(), |x| {
+                format!("{} {}", x.0, x.1)
+            }),
     ));
     v.push(check(
         "A followed animal dies or leaves: archived with its true fate and last sighting",
-        !r.gone.is_empty() && r.gone.iter().all(|x| (x.1.contains("died") || x.1.starts_with("left the map")) && x.1.contains("last seen")) && r.archived_lines.len() >= r.gone.len(),
-        r.gone.iter().map(|x| format!("{} {}", x.0, x.1)).collect::<Vec<_>>().join("; "),
+        !r.gone.is_empty()
+            && r.gone.iter().all(|x| {
+                (x.1.contains("died") || x.1.starts_with("left the map"))
+                    && x.1.contains("last seen")
+            })
+            && r.archived_lines.len() >= r.gone.len(),
+        r.gone
+            .iter()
+            .map(|x| format!("{} {}", x.0, x.1))
+            .collect::<Vec<_>>()
+            .join("; "),
     ));
     v.push(check(
         "Numbers are never used twice: those born later have new ones",
         r.ids_dense && r.fresh_after.is_some_and(|(g, m, b)| b > m && b > g),
-        format!("{:?} (the animal gone, the highest number then, one born after)", r.fresh_after),
+        format!(
+            "{:?} (the animal gone, the highest number then, one born after)",
+            r.fresh_after
+        ),
     ));
     v.push(check(
         "Every animal is accounted for",
@@ -764,17 +1161,39 @@ fn checks(r: &WildReport) -> Vec<Check> {
     v.push(check(
         "Notes, when asked for, are about journal animals only (none in the twin)",
         !r.notes.is_empty() && r.notes_journal_only,
-        format!("{} notes, e.g. {}", r.notes.len(), r.notes.iter().take(4).cloned().collect::<Vec<_>>().join(" / ")),
+        format!(
+            "{} notes, e.g. {}",
+            r.notes.len(),
+            r.notes
+                .iter()
+                .take(4)
+                .cloned()
+                .collect::<Vec<_>>()
+                .join(" / ")
+        ),
     ));
     v.push(check(
         "No behaviour change: the twin with no journal agrees on everything else",
         r.twin_checks.iter().all(|x| x.1),
-        r.twin_checks.iter().map(|x| format!("{}: {}", x.0, if x.1 { "same" } else { "DIFFERENT" })).collect::<Vec<_>>().join("; "),
+        r.twin_checks
+            .iter()
+            .map(|x| format!("{}: {}", x.0, if x.1 { "same" } else { "DIFFERENT" }))
+            .collect::<Vec<_>>()
+            .join("; "),
     ));
     v.push(check(
         "No broken rules at the end",
         r.violations.is_empty() && n.violations.is_empty(),
-        if r.violations.is_empty() { "none".into() } else { r.violations.iter().take(5).cloned().collect::<Vec<_>>().join("; ") },
+        if r.violations.is_empty() {
+            "none".into()
+        } else {
+            r.violations
+                .iter()
+                .take(5)
+                .cloned()
+                .collect::<Vec<_>>()
+                .join("; ")
+        },
     ));
     let (jb, je, wb, wa) = r.bytes;
     v.push(check(
@@ -785,7 +1204,10 @@ fn checks(r: &WildReport) -> Vec<Check> {
     v.push(check(
         "Older saves load with no animals; worlds without them save no wildlife chunks",
         r.old_save_ok && r.plain_no_chunk,
-        format!("v9 save: {}; plain hamlet save has no chunk: {}", r.old_save_ok, r.plain_no_chunk),
+        format!(
+            "v9 save: {}; plain hamlet save has no chunk: {}",
+            r.old_save_ok, r.plain_no_chunk
+        ),
     ));
     v
 }
@@ -797,7 +1219,12 @@ pub fn markdown(r: &WildReport, build: &str, wall: &str) -> String {
     let pass = r.checks.iter().filter(|c| c.pass).count();
     md.push_str(&format!("{pass} of {} checks pass.\n\n", r.checks.len()));
     for c in &r.checks {
-        md.push_str(&format!("- {} {}: {}\n", if c.pass { "PASS" } else { "FAIL" }, c.name, c.detail));
+        md.push_str(&format!(
+            "- {} {}: {}\n",
+            if c.pass { "PASS" } else { "FAIL" },
+            c.name,
+            c.detail
+        ));
     }
     md.push_str(&format!(
         "\n## On the map\n\nAt the start: {} foxes, {} badgers, {} hedgehogs, {} roe deer. At the end (day {}): {} foxes, {} badgers, {} hedgehogs, {} roe deer. Over the run: {} settled, {} born, {} came in, {} died, {} left.\n\n",
@@ -811,9 +1238,15 @@ pub fn markdown(r: &WildReport, build: &str, wall: &str) -> String {
         let m = r.night.minutes.get(id).copied().unwrap_or_default();
         md.push_str(&format!(
             "| {id} | {} / {} / {} | {:.1} | {} | {} | {} |\n",
-            m.0, m.1, m.2,
+            m.0,
+            m.1,
+            m.2,
             r.night.km.get(id).copied().unwrap_or(0.0),
-            r.night.habitats.get(id).map_or(String::new(), |h| h.iter().cloned().collect::<Vec<_>>().join(", ")),
+            r.night.habitats.get(id).map_or(String::new(), |h| h
+                .iter()
+                .cloned()
+                .collect::<Vec<_>>()
+                .join(", ")),
             r.night.districts.get(id).map_or(0, |d| d.len()),
             r.night.crossings.get(id).copied().unwrap_or(0)
         ));

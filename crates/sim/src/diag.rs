@@ -356,7 +356,11 @@ impl World {
         v.extend(self.winter_violations());
         v.extend(self.lines_violations());
         // Wild animals and the journal (T-34, Section 47).
-        v.extend(self.wild_violations().into_iter().map(|x| format!("wildlife: {x}")));
+        v.extend(
+            self.wild_violations()
+                .into_iter()
+                .map(|x| format!("wildlife: {x}")),
+        );
         // Every resident in the village belongs to exactly one household,
         // which lists them and whose home is theirs. People who died or
         // moved away are listed by none, hold nothing, and are archived once.
