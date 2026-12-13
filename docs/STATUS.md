@@ -1,5 +1,26 @@
 # Status
 
+## Section 48: help with housing costs, possession and homelessness (GP-044 part 2; SYS-08/09/16): in review
+
+Design, sources, results and limits: `docs/sections/gp044_housing2.md`.
+
+1. `SetHousingSupport` (on in a new game; needs tenure; acts only in Management, so Creative keeps
+   the old state support and no paperwork): households out of work get Universal Credit or, at 67,
+   Pension Credit and Housing Benefit at 2026-27 rates, with the Local Housing Allowance, the
+   bedroom rules and the benefit cap; owners get a mortgage interest loan after three months,
+   repaid when the home is sold; council tax reduction.
+2. What a household still cannot pay builds arrears: at three months a landlord serves notice
+   (Ground 8, four weeks) and goes to court, the bailiffs coming 25.9 weeks after the claim; a
+   lender claims and repossesses after 49 weeks and never within the Mortgage Charter's year, or the
+   court suspends the order while the payments are kept up. Court time runs on the villager year.
+3. The council's homelessness duty: a prevention service (`SetPrevention`, Ctrl+Shift+U) clears
+   arrears for those who can keep up or moves them before the bailiffs; families go into temporary
+   accommodation in an empty home (£415.60 a week to the council) until the next council home, or
+   to the towns if there is none; others move in with relatives or leave. `SetRentRule` (Ctrl+U):
+   social or Affordable Rent on new lets.
+4. `ec_headless housing` 46 of 46 over nine stories in the Section 39 village.
+   `crates/sim/tests/housing.rs` 14.
+
 ## Section 47: wild animals you can name and find again (T-34 G2; SYS-12/17/18/21/22/24; GP-096): merged (PR #50, d5b3a5d)
 
 Design, sources, results and limits: `docs/sections/t34_wildlife.md`.

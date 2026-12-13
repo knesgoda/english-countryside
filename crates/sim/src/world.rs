@@ -1563,7 +1563,10 @@ impl Persist for Command {
                 e.tag("housingsupport");
                 e.bool(*on)
             }
-            Command::SetRentRule { village, affordable } => {
+            Command::SetRentRule {
+                village,
+                affordable,
+            } => {
                 e.tag("rentrule");
                 e.put(village);
                 e.bool(*affordable)
@@ -2944,7 +2947,10 @@ pub fn command_label(c: &Command) -> String {
         Command::SetRentRule {
             village,
             affordable: true,
-        } => format!("Affordable Rent on new council lets in village {}", village.0),
+        } => format!(
+            "Affordable Rent on new council lets in village {}",
+            village.0
+        ),
         Command::SetRentRule {
             village,
             affordable: false,

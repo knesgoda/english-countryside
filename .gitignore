@@ -2,3 +2,6 @@
 /out
 *.ecsave.tmp
 /target-sim
+/target-debug
+/target-clippy
+/target-main

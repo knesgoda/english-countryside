@@ -1486,9 +1486,9 @@ impl World {
         let mut members = self.households[h.index()].members.clone();
         if members.is_empty()
             || self.road_shut()
-            || members.iter().any(|m| {
-                self.resident(*m).state != ResState::At(home) || self.life.is_leaving(*m)
-            })
+            || members
+                .iter()
+                .any(|m| self.resident(*m).state != ResState::At(home) || self.life.is_leaving(*m))
             || self
                 .walk_route(self.place(home).node, self.place(gw).node)
                 .is_err()
@@ -1511,7 +1511,9 @@ impl World {
                 self.school_roll = None;
             }
             self.life.leaving.push(*m);
-            self.life.waiting.retain(|w| w.who != *m && w.with != Some(*m));
+            self.life
+                .waiting
+                .retain(|w| w.who != *m && w.with != Some(*m));
         }
         let lead = members[0];
         self.set_plan(

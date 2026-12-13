@@ -64,16 +64,15 @@
 //!   25.9 weeks after the claim (MoJ, landlord claims, July to September
 //!   2026, median).
 //! - A lender claims once three months' payments are owed (a design call;
-//!   lenders follow the pre-action protocol first). At the hearing a
-//!   household that paid in full at the last payday gets a suspended order
-//!   (courts look for about four weeks kept up, less than a payday in
-//!   villager time); so does one that gets back on the payments before the
-//!   repossession date. Missing a payday after that brings the bailiffs
-//!   eight weeks later (a design call). Otherwise an outright order: repossession
+//!   lenders follow the pre-action protocol first). The hearing makes an
+//!   outright order: repossession
 //!   49.0 weeks after the claim (MoJ, outright orders, median), and not
 //!   within a year of the first missed payment (the Mortgage Charter). The
 //!   home is sold; the mortgage, arrears and any SMI loan come out of the
-//!   price.
+//!   price. A household that pays a payday in full before the repossession
+//!   date gets the order suspended (courts look for about four weeks kept
+//!   up, less than a payday in villager time); missing a payday after that
+//!   brings the bailiffs eight weeks later (a design call).
 //! - Paid up in full before the bailiffs come, the landlord or lender
 //!   stops. Councils do not seek possession of their own homes for arrears
 //!   (a design call: secure tenancies, and the courts suspend most social
@@ -681,7 +680,9 @@ impl World {
         }
         if on {
             if !self.tenure.on {
-                return Err("benefits for rent and mortgages need homes with owners (tenure is off)".into());
+                return Err(
+                    "benefits for rent and mortgages need homes with owners (tenure is off)".into(),
+                );
             }
             self.housing.on = true;
             return Ok(if self.works.mode == WorksMode::Management {
@@ -712,7 +713,11 @@ impl World {
     }
 
     fn policy_mut(&mut self, council: Account) -> &mut Policy {
-        let i = match self.housing.policies.binary_search_by_key(&council, |p| p.council) {
+        let i = match self
+            .housing
+            .policies
+            .binary_search_by_key(&council, |p| p.council)
+        {
             Ok(i) => i,
             Err(i) => {
                 self.housing.policies.insert(
@@ -1102,10 +1107,13 @@ impl World {
         c.weeks = if on_uc { weeks_before + 1 } else { 0 };
         if let Some(x) = self.holding_of(h).filter(|x| x.kind == Hold::Owned) {
             let left = self.mortgage_left_p(x);
-            let due = (on_uc && c.weeks > SMI_WAIT_WEEKS)
-                || (pension_head && (c.pc_p > 0));
+            let due = (on_uc && c.weeks > SMI_WAIT_WEEKS) || (pension_head && (c.pc_p > 0));
             if left > 0 && due {
-                let cap = if pension_head { SMI_CAP_PC_P } else { SMI_CAP_P };
+                let cap = if pension_head {
+                    SMI_CAP_PC_P
+                } else {
+                    SMI_CAP_P
+                };
                 c.smi_p = (left.min(cap) as i128 * SMI_RATE_BP as i128 / 10_000 / 52) as i64;
                 c.smi_p = c.smi_p.min(x.pay_p);
             }
@@ -1297,7 +1305,9 @@ impl World {
         let cases = self.housing.cases.clone();
         for c in &cases {
             let gone = self.households[c.household.index()].members.is_empty()
-                || self.holding_at(c.home).is_none_or(|x| x.household != c.household);
+                || self
+                    .holding_at(c.home)
+                    .is_none_or(|x| x.household != c.household);
             if gone && c.stage != Stage::Out {
                 self.close_case(c.household);
             }
@@ -1349,7 +1359,8 @@ impl World {
                 let family = self.households[p.household.index()].name.clone();
                 let name = self.place(home).name.clone();
                 self.end_placement(p.household);
-                let nh = self.move_household(p.household, home, "moved on from temporary accommodation");
+                let nh =
+                    self.move_household(p.household, home, "moved on from temporary accommodation");
                 self.tenure_take(nh, home, offer, m, false);
                 self.housing.book.from_ta += 1;
                 self.housing_log(format!(
@@ -1424,13 +1435,6 @@ impl World {
                     self.close_case(c.household);
                     self.housing_log(format!(
                         "{family} paid off the arrears on {name}: the lender's claim was dismissed"
-                    ));
-                }
-                CaseKind::Mortgage if c.kept >= KEPT_UP_PAYDAYS => {
-                    self.housing.book.suspended += 1;
-                    self.set_case(c.household, Stage::Suspended, 0);
-                    self.housing_log(format!(
-                        "Possession of {name} suspended: {family} have kept up the payments, and may stay while they do"
                     ));
                 }
                 CaseKind::Mortgage => {
@@ -1700,7 +1704,11 @@ impl World {
                 let at = self.place(self.households[kin.index()].home).name.clone();
                 self.close_case(h);
                 let members = self.households[h.index()].members.clone();
-                self.move_unit_as(&members, kin, "moved in with family after losing their home");
+                self.move_unit_as(
+                    &members,
+                    kin,
+                    "moved in with family after losing their home",
+                );
                 self.housing.book.with_family += 1;
                 self.housing_log(format!(
                     "{family} moved in with their relatives, {with}, at {at}: no priority need, so no temporary accommodation"
@@ -1790,8 +1798,7 @@ impl World {
                     || o.household == h
                     || self.life.is_leaving(o.id)
                     || self.households[o.household.index()].members.is_empty()
-                    || self.place(self.households[o.household.index()].home).kind
-                        != PlaceKind::Home
+                    || self.place(self.households[o.household.index()].home).kind != PlaceKind::Home
                     || self.case_of(o.household).is_some()
                 {
                     continue;
@@ -1809,7 +1816,11 @@ impl World {
     }
 
     fn end_placement(&mut self, h: HouseholdId) {
-        if let Ok(i) = self.housing.placed.binary_search_by_key(&h, |p| p.household) {
+        if let Ok(i) = self
+            .housing
+            .placed
+            .binary_search_by_key(&h, |p| p.household)
+        {
             self.housing.placed.remove(i);
         }
     }
@@ -1897,7 +1908,10 @@ impl World {
         let mut councils: Vec<VillageId> = Vec::new();
         for (i, _) in self.region.villages.iter().enumerate() {
             let vid = VillageId(i as u32);
-            if !councils.iter().any(|c| self.council_of(*c) == self.council_of(vid)) {
+            if !councils
+                .iter()
+                .any(|c| self.council_of(*c) == self.council_of(vid))
+            {
                 councils.push(vid);
             }
         }
@@ -2036,9 +2050,14 @@ impl World {
                 continue;
             }
             if c.stage != Stage::Out
-                && self.holding_at(c.home).is_none_or(|x| x.household != c.household)
+                && self
+                    .holding_at(c.home)
+                    .is_none_or(|x| x.household != c.household)
             {
-                v.push(format!("{} has a case on {} it does not hold", hh.name, c.home));
+                v.push(format!(
+                    "{} has a case on {} it does not hold",
+                    hh.name, c.home
+                ));
             }
             if c.stage != Stage::Out && self.placement_of(c.household).is_some() {
                 v.push(format!("{} is both under a case and placed", hh.name));
@@ -2050,7 +2069,10 @@ impl World {
                 continue;
             }
             if hh.home != p.home {
-                v.push(format!("{} is placed at {} but lives elsewhere", hh.name, p.home));
+                v.push(format!(
+                    "{} is placed at {} but lives elsewhere",
+                    hh.name, p.home
+                ));
             }
             if self.holding_at(p.home).is_some() || self.is_council_home(p.home) {
                 v.push(format!("temporary accommodation {} is also let", p.home));

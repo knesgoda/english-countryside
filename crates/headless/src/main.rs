@@ -787,6 +787,9 @@ fn housing_cmd(out: &Path) -> ExitCode {
     let path = out.join("housing_report.md");
     fs::write(&path, &md).expect("write Section 48 report");
     println!("Wrote {}", path.display());
+    let save = out.join("housing_family.ecsave");
+    fs::write(&save, &rep.save).expect("write Section 48 save");
+    println!("Wrote {}", save.display());
     for c in &rep.checks {
         println!("{} {}", if c.pass { "PASS" } else { "FAIL" }, c.name);
     }

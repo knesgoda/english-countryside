@@ -165,12 +165,12 @@ impl Story {
         s.lines.push((
             w.tick,
             format!(
-            "{} (ages {}), {} saved; {}",
-            hh.name,
-            ages.join(", "),
-            money(hh.cash_p),
-            w.tenure_line(h).unwrap_or_default()
-        ),
+                "{} (ages {}), {} saved; {}",
+                hh.name,
+                ages.join(", "),
+                money(hh.cash_p),
+                w.tenure_line(h).unwrap_or_default()
+            ),
         ));
         s
     }
@@ -229,10 +229,8 @@ impl Story {
                 let v = w.check_invariants();
                 if !v.is_empty() {
                     self.violations = v.into_iter().take(3).collect();
-                    self.lines.push((
-                        w.tick,
-                        format!("INVARIANTS {}", self.violations.join("; ")),
-                    ));
+                    self.lines
+                        .push((w.tick, format!("INVARIANTS {}", self.violations.join("; "))));
                 }
             }
         }
@@ -262,6 +260,9 @@ pub struct HousingReport {
     pub panel: Vec<String>,
     pub sums: Vec<String>,
     pub hash: u64,
+    /// The family's village on day 40, the family in temporary
+    /// accommodation (for the game: `EC_LOAD`).
+    pub save: String,
 }
 
 impl HousingReport {
@@ -385,7 +386,10 @@ fn maths_checks(rep: &mut HousingReport) {
     rep.push(
         "Benefit cap: lifted by earnings of £881 a month",
         c2.capped_p == 0 && c2.award_p > c.award_p,
-        format!("earning £204 a week: award {}, none capped", money(c2.award_p)),
+        format!(
+            "earning £204 a week: award {}, none capped",
+            money(c2.award_p)
+        ),
     );
     // Savings: tariff income over £6,000, nothing over £16,000.
     let d = universal_credit(&UcIn {
@@ -579,7 +583,8 @@ fn single_story(rep: &mut HousingReport) {
 /// new let.
 fn family_story(rep: &mut HousingReport) {
     let mut w = village();
-    w.submit(building("ec.terrace_pair", EAST)).expect("east terrace");
+    w.submit(building("ec.terrace_pair", EAST))
+        .expect("east terrace");
     let east = w.buildings.last().map(|b| b.id).expect("terrace");
     let east_homes: Vec<PlaceId> = w
         .places
@@ -595,11 +600,13 @@ fn family_story(rep: &mut HousingReport) {
     let start = w.tick;
     let mut twin: Option<World> = None;
     let mut refuse_off = None;
+    let mut save = String::new();
     s.days(&mut w, 8, 59, |w, s, d| {
         if d == 14 {
             twin = World::load_string(&w.save_string()).ok();
         }
         if d == 40 {
+            save = w.save_string();
             s.panel(w);
             refuse_off = Some(w.submit(Command::SetHousingSupport { on: false }));
         }
@@ -620,7 +627,8 @@ fn family_story(rep: &mut HousingReport) {
     rent_timings(rep, &s, "Family: notice, court and bailiffs on time");
     rep.push(
         "Family: priority need, so temporary accommodation in an empty home here",
-        p.as_ref().is_some_and(|p| east_homes.contains(&p.home) && p.council == council)
+        p.as_ref()
+            .is_some_and(|p| east_homes.contains(&p.home) && p.council == council)
             && w.housing.book.placed == 1,
         p.as_ref().map_or("not placed".into(), |p| {
             format!("placed at {} {}", w.place(p.home).name, fmt_hm(p.since))
@@ -651,7 +659,8 @@ fn family_story(rep: &mut HousingReport) {
     // The parish builds a terrace pair and buys it: the family's.
     w.run_until(at(60, 3, 0));
     w.keep_out_of_work(&s.people);
-    w.submit(building("ec.terrace_pair", WEST)).expect("west terrace");
+    w.submit(building("ec.terrace_pair", WEST))
+        .expect("west terrace");
     let west = w.buildings.last().map(|b| b.id).expect("terrace");
     let r = w.submit(Command::BuyCouncilHomes { building: west });
     s.note(&w, said(&r));
@@ -724,6 +733,7 @@ fn family_story(rep: &mut HousingReport) {
             ),
         );
     }
+    rep.save = save;
     rep.panel = w.housing_lines();
     rep.hash = w.state_hash();
     rep.story(s);
@@ -749,7 +759,11 @@ fn away_story(rep: &mut HousingReport) {
         home_left.push(s.people.len() - s.gone(w));
     });
     let away = w.housing.away.clone();
-    let paid = entries(&w, "temporary accommodation in the towns (out of area)", start);
+    let paid = entries(
+        &w,
+        "temporary accommodation in the towns (out of area)",
+        start,
+    );
     let since = s.logged("placed in temporary accommodation in the towns");
     let together = home_left
         .windows(2)
@@ -784,7 +798,11 @@ fn away_story(rep: &mut HousingReport) {
     rep.push(
         "Prevention: says once why it could not help",
         msg.is_some()
-            && s.seen.iter().filter(|e| e.1.contains("could not save")).count() == 1,
+            && s.seen
+                .iter()
+                .filter(|e| e.1.contains("could not save"))
+                .count()
+                == 1,
         s.seen
             .iter()
             .find(|e| e.1.contains("could not save"))
@@ -834,7 +852,11 @@ fn fund_story(rep: &mut HousingReport) {
         })
         .map(|e| e.amount)
         .sum();
-    let officer = entries(&w, "homelessness prevention: housing options officer", start);
+    let officer = entries(
+        &w,
+        "homelessness prevention: housing options officer",
+        start,
+    );
     let notice = s.stage(Stage::Notice).cloned();
     rep.push(
         "Prevention fund: clears the arrears of a household that can keep up",
@@ -872,7 +894,8 @@ fn early_move_story(rep: &mut HousingReport) {
         on: true,
     })
     .expect("prevention");
-    w.submit(building("ec.terrace_pair", WEST)).expect("west terrace");
+    w.submit(building("ec.terrace_pair", WEST))
+        .expect("west terrace");
     let west = w.buildings.last().map(|b| b.id).expect("terrace");
     w.submit(Command::BuyCouncilHomes { building: west })
         .expect("council homes");
@@ -924,9 +947,9 @@ fn mortgage_story(rep: &mut HousingReport) {
     let left = w.mortgage_left_p(&x);
     rep.push(
         "Mortgage interest: a loan after thirteen paydays on Universal Credit",
-        first_smi.as_ref().is_some_and(|c| {
-            c.weeks == SMI_WAIT_WEEKS + 1 && c.smi_p > 0 && c.smi_p < x.pay_p
-        }),
+        first_smi
+            .as_ref()
+            .is_some_and(|c| c.weeks == SMI_WAIT_WEEKS + 1 && c.smi_p > 0 && c.smi_p < x.pay_p),
         first_smi.as_ref().map_or("never paid".into(), |c| {
             format!(
                 "from payday {} on Universal Credit: {} a week (3.66% on up to £200,000)",
@@ -963,8 +986,7 @@ fn mortgage_story(rep: &mut HousingReport) {
             c.kind == CaseKind::Mortgage
                 && c.owed_p >= c.threshold_p
                 && c.next == c.claimed + real_days(HEARING_DAYS)
-                && o.next
-                    == (c.claimed + real_days(OUTRIGHT_DAYS)).max(f + real_days(CHARTER_DAYS))
+                && o.next == (c.claimed + real_days(OUTRIGHT_DAYS)).max(f + real_days(CHARTER_DAYS))
         }
         _ => false,
     };
@@ -993,7 +1015,9 @@ fn mortgage_story(rep: &mut HousingReport) {
         s.seen
             .iter()
             .find(|e| e.1.contains("suspended"))
-            .map_or("not suspended".into(), |e| format!("{}: {}", fmt_hm(e.0), e.1)),
+            .map_or("not suspended".into(), |e| {
+                format!("{}: {}", fmt_hm(e.0), e.1)
+            }),
     );
     rep.story(s);
 }
@@ -1014,20 +1038,24 @@ fn sale_story(rep: &mut HousingReport) {
         if d == 121 {
             let hh = s.household(w);
             went = w.household_moves_away(hh, "moving for work");
-            s.note(w, format!("they decide to move away for work (set directly): {went}"));
+            s.note(
+                w,
+                format!("they decide to move away for work (set directly): {went}"),
+            );
         }
     });
     let sold: Vec<(Tick, i64)> = w
         .ledger
         .iter()
-        .filter(|e| e.ledger == Ledger::Money && e.reason == format!("sale of {}", w.place(home).name))
+        .filter(|e| {
+            e.ledger == Ledger::Money && e.reason == format!("sale of {}", w.place(home).name)
+        })
         .map(|e| (e.tick, e.amount))
         .collect();
     let b = &w.housing.book;
     rep.push(
         "Selling up repays the mortgage interest loan",
-        went
-            && lent > 0
+        went && lent > 0
             && b.smi_repaid_p == b.smi_lent_p
             && b.smi_repaid_p >= lent
             && w.smi_owed(home) == 0
@@ -1080,7 +1108,9 @@ fn suspended_story(rep: &mut HousingReport) {
         s.seen
             .iter()
             .find(|e| e.1.contains("suspended"))
-            .map_or("never suspended".into(), |e| format!("{}: {}", fmt_hm(e.0), e.1)),
+            .map_or("never suspended".into(), |e| {
+                format!("{}: {}", fmt_hm(e.0), e.1)
+            }),
     );
     let broke = s.logged("missed a payment under a suspended order");
     rep.push(
@@ -1089,7 +1119,8 @@ fn suspended_story(rep: &mut HousingReport) {
             .as_ref()
             .zip(broke)
             .is_some_and(|(c, t)| c.next == t + real_days(WARRANT_DAYS))
-            && s.logged("repossessed").is_some_and(|b| warrant.as_ref().is_some_and(|c| b >= c.next)),
+            && s.logged("repossessed")
+                .is_some_and(|b| warrant.as_ref().is_some_and(|c| b >= c.next)),
         format!(
             "missed {}; bailiffs booked {}; came {}",
             broke.map_or("never".into(), fmt_hm),
@@ -1123,7 +1154,11 @@ fn kin_story(rep: &mut HousingReport) {
         .copied()
         .find(|h| w.households[h.index()].members.len() > 1);
     let (Some(h), Some(f)) = (single, family) else {
-        rep.push("Family: moves in with relatives", false, "no Ashby households");
+        rep.push(
+            "Family: moves in with relatives",
+            false,
+            "no Ashby households",
+        );
         return;
     };
     let parent = w.households[h.index()].members[0];
@@ -1212,7 +1247,9 @@ fn switch_checks(rep: &mut HousingReport) {
     let full = crate::economy::COUNCIL_TAX_P;
     rep.push(
         "Council tax reduction: 80% off for working-age claimants",
-        ctr == full * CTR_WORKING_PCT / 100 && !paid.is_empty() && paid.iter().all(|p| *p == full - ctr),
+        ctr == full * CTR_WORKING_PCT / 100
+            && !paid.is_empty()
+            && paid.iter().all(|p| *p == full - ctr),
         format!(
             "council tax {} a week; reduction {}; the family paid {:?}",
             money(full),
@@ -1300,6 +1337,9 @@ pub fn markdown(rep: &HousingReport, build: &str, wall: &str) -> String {
     for l in &rep.panel {
         s.push_str(&format!("- {l}\n"));
     }
-    s.push_str(&format!("\nState hash (the family's village, day 64): {:016x}\n", rep.hash));
+    s.push_str(&format!(
+        "\nState hash (the family's village, day 64): {:016x}\n",
+        rep.hash
+    ));
     s
 }

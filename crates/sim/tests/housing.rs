@@ -4,11 +4,11 @@
 use ec_sim::housing::*;
 use ec_sim::housing_report::*;
 use ec_sim::model::*;
+use ec_sim::tenure_report::build;
 use ec_sim::tenure_report::{blank, building};
 use ec_sim::world::{Command, World};
 use ec_sim_core::ids::*;
 use ec_sim_core::time::{at, TICKS_PER_DAY};
-use ec_sim::tenure_report::build;
 
 fn after(s: &Story, text: &str) -> Option<u64> {
     s.logged(text).map(|t| t / TICKS_PER_DAY + 1)
@@ -21,7 +21,10 @@ fn universal_credit_by_hand() {
         housing_p: 9_000 * (100 - SPARE_ONE_PCT) / 100,
         ..Default::default()
     });
-    assert_eq!((a.standard_p, a.housing_p, a.award_p), (9_805, 7_740, 17_545));
+    assert_eq!(
+        (a.standard_p, a.housing_p, a.award_p),
+        (9_805, 7_740, 17_545)
+    );
     // Under 25 gets the lower rate.
     let y = universal_credit(&UcIn {
         under_25: true,
@@ -37,7 +40,10 @@ fn universal_credit_by_hand() {
         earned_p: 30_000,
         ..Default::default()
     });
-    assert_eq!(b.earnings_off_p, (30_000 - wk(WORK_ALLOWANCE_HOUSING_PM)) * 55 / 100);
+    assert_eq!(
+        b.earnings_off_p,
+        (30_000 - wk(WORK_ALLOWANCE_HOUSING_PM)) * 55 / 100
+    );
     assert_eq!(b.award_p, 35_071);
     // No children: no work allowance.
     let c = universal_credit(&UcIn {
@@ -127,7 +133,8 @@ fn housing_allowance_and_bedrooms() {
 #[test]
 fn eviction_to_temporary_accommodation_then_a_council_home() {
     let mut w = village();
-    w.submit(building("ec.terrace_pair", EAST)).expect("terrace");
+    w.submit(building("ec.terrace_pair", EAST))
+        .expect("terrace");
     let east = w.buildings.last().map(|b| b.id).expect("east");
     let h = pick(&w, Pick::Family);
     let mut s = Story::new("family", &w, h);
@@ -149,6 +156,10 @@ fn eviction_to_temporary_accommodation_then_a_council_home() {
     let ages: Vec<u32> = s.people.iter().map(|m| w.resident(*m).age).collect();
     assert_eq!(p.charge_p, lha_week(bedrooms_needed(&ages, 1), false));
     assert_eq!(w.claim_of(hh).map(|c| c.housing_p), Some(p.charge_p));
+    assert_eq!(
+        w.claim_of(hh).map(|c| c.ctr_p),
+        Some(ec_sim::economy::COUNCIL_TAX_P * 80 / 100)
+    );
     assert!(w.check_invariants().is_empty());
     // Switching off is refused while they are placed.
     assert!(w.submit(Command::SetHousingSupport { on: false }).is_err());
@@ -184,9 +195,13 @@ fn placed_in_the_towns_they_leave_together_and_the_council_pays_two_years() {
     let paid: Vec<_> = w
         .ledger
         .iter()
-        .filter(|e| e.tick > start && e.reason == "temporary accommodation in the towns (out of area)")
+        .filter(|e| {
+            e.tick > start && e.reason == "temporary accommodation in the towns (out of area)"
+        })
         .collect();
-    assert!(paid.iter().all(|e| e.amount == TA_WEEK_P && e.tick < since + real_days(AWAY_DAYS)));
+    assert!(paid
+        .iter()
+        .all(|e| e.amount == TA_WEEK_P && e.tick < since + real_days(AWAY_DAYS)));
     let last = paid.last().expect("paid").tick;
     assert!(last + 7 * TICKS_PER_DAY >= since + real_days(AWAY_DAYS));
     assert!(w.housing.away.is_empty());
@@ -292,10 +307,9 @@ fn prevention_moves_a_family_before_the_bailiffs() {
     assert_eq!(w.place(w.households[hh.index()].home).building, west);
     assert!(after(&s, "move from").is_some_and(|d| d < 15));
     // The officer is paid each week.
-    assert!(w
-        .ledger
-        .iter()
-        .any(|e| e.reason == "homelessness prevention: housing options officer" && e.amount == OFFICER_WEEK_P));
+    assert!(w.ledger.iter().any(|e| e.reason
+        == "homelessness prevention: housing options officer"
+        && e.amount == OFFICER_WEEK_P));
 }
 
 #[test]
@@ -315,7 +329,8 @@ fn mortgage_interest_after_thirteen_paydays_then_a_charter_year() {
     let x = w.holding_of(h).expect("holding").clone();
     let left = w.mortgage_left_p(&x);
     let now = w.claim_of(h).expect("claim");
-    assert_eq!(now.smi_p, left.min(SMI_CAP_P) * SMI_RATE_BP / 10_000 / 52);
+    // 3.66% a year on up to £200,000.
+    assert_eq!(now.smi_p, left.min(20_000_000) * 366 / 10_000 / 52);
     assert!(w.smi_owed(x.home) > 0);
     // Behind by three and a half months: a claim, then an outright order
     // no sooner than claim + 49 weeks and a year from the first miss.
@@ -342,11 +357,13 @@ fn suspended_order_broken_brings_the_bailiffs() {
     let mut s = Story::new("suspended", &w, h);
     fall_behind(&mut w, h);
     let mut back = false;
+    let mut back_day = 0;
     let mut again = false;
     s.days(&mut w, 8, 40, |w, s, d| {
         let stage = w.case_of(s.household(w)).map(|c| c.stage);
         if !back && stage == Some(Stage::Order) {
             back = true;
+            back_day = d;
             s.out = false;
             for m in s.people.clone() {
                 w.residents[m.index()].seeking_work = true;
@@ -359,8 +376,16 @@ fn suspended_order_broken_brings_the_bailiffs() {
         }
     });
     assert_eq!(w.housing.book.suspended, 1);
+    // Suspended at the first payday paid in full.
+    let suspended = after(&s, "suspended").expect("suspended");
+    assert!(
+        suspended > back_day && suspended <= back_day + 7,
+        "{back_day} {suspended}"
+    );
     let warrant = s.stage(Stage::Warrant).expect("warrant").clone();
-    let broke = s.logged("missed a payment under a suspended order").expect("missed");
+    let broke = s
+        .logged("missed a payment under a suspended order")
+        .expect("missed");
     assert_eq!(warrant.next, broke + real_days(WARRANT_DAYS));
     assert_eq!(w.housing.book.repossessed, 1);
     assert!(w.holding_of(s.household(&w)).is_none());
@@ -454,7 +479,8 @@ fn creative_keeps_the_old_state_support() {
         .expect("creative");
         build(&mut w);
         if on {
-            w.submit(Command::SetHousingSupport { on: true }).expect("on");
+            w.submit(Command::SetHousingSupport { on: true })
+                .expect("on");
         }
         w.run_until(at(8, 6, 0));
         let h = pick(&w, Pick::Family);
