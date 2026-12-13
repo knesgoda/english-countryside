@@ -12,7 +12,7 @@ daylight and wet dusk (T-12, which comes next).
 Before this section the only camera looked down on the village from above at 45 degrees (from 12
 m to 1.5 km out), and could follow a person, an animal or a handcart.
 
-Status: open. Evidence: `evidence/g4_street/`: `street_level_heavy_rain.png` (Main Street at eye
+Status: merged (PR #65, ed61f85). Evidence: `evidence/g4_street/`: `street_level_heavy_rain.png` (Main Street at eye
 height in heavy rain: wet road, puddles, rain), `street_level_wet_dusk.png` (the same street at
 18:50 in rain), `train_window_alderfield.png` and `train_window_brackford.png` (from a window
 seat on the 07:10 from the towns, standing at each station: the platform and the terraces

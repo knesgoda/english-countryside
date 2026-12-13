@@ -7,7 +7,7 @@ is `docs/decisions/G2_review.md`, also sent to Kevin as a Claude Doc. Kevin's an
 December): follow the recommendations and go through G3. T-11 (fresh players) and T-32 (held
 back) keep the gate open.
 
-## Section 61: walk the village at street level and ride the train (G4): open
+## Section 61: walk the village at street level and ride the train (G4): merged (PR #65, ed61f85)
 
 The camera can now drop from the aerial view to eye height (the ` key) and walk the village at
 1.65 m, sliding along walls and walking onto platforms, with the rain closing in round the
