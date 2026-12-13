@@ -252,6 +252,9 @@ fn chunks(w: &World) -> Vec<(&'static str, String)> {
     if crate::housing::wanted(w) {
         out.push(("housing", crate::housing::save_chunk(w)));
     }
+    if crate::delegation::wanted(w) {
+        out.push(("delegation", crate::delegation::save_chunk(w)));
+    }
     if crate::region::wanted(w) {
         out.push(("region", crate::region::save_chunk(w)));
     }
@@ -577,6 +580,10 @@ impl World {
             Some(body) => crate::housing::load_chunk(body)?,
             None => Default::default(),
         };
+        let delegation = match bodies.get("delegation") {
+            Some(body) => crate::delegation::load_chunk(body)?,
+            None => Default::default(),
+        };
         let (partitions, district_checks) = match bodies.get("districts") {
             Some(body) => crate::partition::load_chunk(body)?,
             None => (Default::default(), vec![]),
@@ -651,6 +658,7 @@ impl World {
             wildlife,
             wild_journal,
             housing,
+            delegation,
             trace: Vec::new(),
             trace_enabled: false,
             rejected_motion: 0,

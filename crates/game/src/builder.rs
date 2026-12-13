@@ -153,6 +153,8 @@ struct Village {
     crest_mm: u32,
     /// Line tool (F12): the stations or stops chosen so far, in order.
     line_stops: Vec<PlaceId>,
+    /// Delegation (F3): the change previewed, waiting for F3 again.
+    delegate_pending: Option<DelegatePreview>,
     /// Naming an animal (Enter on one): its number and the name so far.
     naming: Option<(u32, String)>,
     /// Set by the name box when it used this frame's keys.
@@ -524,6 +526,7 @@ pub fn run(out_dir: PathBuf, start: Start) {
             defence_points: Vec::new(),
             crest_mm: 1_000,
             line_stops: Vec::new(),
+            delegate_pending: None,
             naming: None,
             keys_eaten: false,
             hover_road: None,
@@ -1165,6 +1168,23 @@ fn input(
         };
         v.msg(m);
     }
+    if keys.just_pressed(KeyCode::F3) {
+        // Delegation (Section 49): F3 on a building previews handing its
+        // village's council to a delegate under the region's defaults, or
+        // taking it back; F3 again does it. Shift+F3 approves the oldest
+        // request waiting for you, Ctrl+F3 declines it.
+        let shift = keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight);
+        let ctrl = keys.pressed(KeyCode::ControlLeft) || keys.pressed(KeyCode::ControlRight);
+        let building = match v.inspect {
+            Inspect::Building(b) => Some(BuildingId(b)),
+            _ => None,
+        };
+        let v2 = &mut *v;
+        let lines = delegate_key(&mut v2.w, &mut v2.delegate_pending, building, shift, ctrl);
+        for m in lines.into_iter().rev() {
+            v.msg(m);
+        }
+    }
     if keys.just_pressed(KeyCode::F11) {
         // First responders (Section 34): for the village under the cursor's
         // council (again: wind up); Shift+F11 has that scheme cover the
@@ -1237,6 +1257,7 @@ fn input(
                 v.preview_key = None;
                 v.follow = None;
                 v.line_stops.clear();
+                v.delegate_pending = None;
                 let m = format!("Loaded {} (hash {h:016x})", path.display());
                 let v2 = &mut *v;
                 if let Some(rec) = v2.recording.as_mut() {
@@ -1619,6 +1640,84 @@ fn housing_key(w: &mut SimWorld, b: u32, prevention: bool) -> String {
         })
     };
     r.unwrap_or_else(|e| format!("No change: {e}"))
+}
+
+/// The most preview lines shown at once (the message list keeps 8).
+const DELEGATE_PREVIEW_LINES: usize = 7;
+
+/// A preview stays good for this long (six game hours); older, F3 shows a
+/// fresh one.
+const DELEGATE_PREVIEW_TICKS: u64 = ec_sim_core::time::TICKS_PER_DAY / 4;
+
+/// What the first F3 previewed: on which building, which way, and when.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct DelegatePreview {
+    building: BuildingId,
+    on: bool,
+    at: u64,
+}
+
+/// F3 (Section 49): on building `b`, the first press previews handing its
+/// village's council to a delegate under the region's defaults (or taking
+/// it back) and the second does it; with Shift or Ctrl, the oldest request
+/// waiting for the player is approved or declined. Lines top first.
+fn delegate_key(
+    w: &mut SimWorld,
+    pending: &mut Option<DelegatePreview>,
+    building: Option<BuildingId>,
+    shift: bool,
+    ctrl: bool,
+) -> Vec<String> {
+    let previewed = pending.take();
+    if shift || ctrl {
+        let Some(n) = w.waiting_request() else {
+            return vec!["No delegate is waiting for your decision".into()];
+        };
+        let r = w.submit(Command::DecideDelegateRequest {
+            request: n,
+            approve: !ctrl,
+        });
+        return vec![r.unwrap_or_else(|e| format!("Not decided: {e}"))];
+    }
+    let Some(b) = building else {
+        return vec![
+            "Click a building first, then F3 to hand its council to a delegate (F3 again to confirm)"
+                .into(),
+        ];
+    };
+    let village = w.village_of_building(b);
+    let on = w.delegate_of(w.council_of(village)).is_none();
+    let fresh = previewed.is_some_and(|p| {
+        p.building == b && p.on == on && w.tick.saturating_sub(p.at) <= DELEGATE_PREVIEW_TICKS
+    });
+    if fresh {
+        let r = w.submit(Command::SetDelegate {
+            village,
+            on,
+            assignment: None,
+        });
+        return vec![r.unwrap_or_else(|e| format!("No change: {e}"))];
+    }
+    match w.delegate_preview(village, on, None) {
+        Ok(mut lines) => {
+            *pending = Some(DelegatePreview {
+                building: b,
+                on,
+                at: w.tick,
+            });
+            lines.truncate(DELEGATE_PREVIEW_LINES);
+            lines.push(format!(
+                "F3 again to {}",
+                if on {
+                    "hand it to a delegate"
+                } else {
+                    "run it yourself again"
+                }
+            ));
+            lines
+        }
+        Err(e) => vec![format!("No delegate: {e}")],
+    }
 }
 
 /// Builds the defence drawn so far.
@@ -4415,7 +4514,7 @@ fn ui(
         t.0 = s;
     }
     if let Ok(mut t) = help.single_mut() {
-        t.0 = "BUILD A VILLAGE\nR road tool (again: street,\n  footpath, service lane)\nC curved road on/off\nV bridge on/off\nShift+R railway: click where the\n  line goes next (C curve, V bridge)\nB building tool (again: next type)\nShift+B use the content packs in\n  the packs folder (their buildings\n  join the B list)\nX turn building   Esc/right-click stop\nBackspace bulldozer (remove a road)\nH field: click its corners near a\n  farmyard, Enter to finish\nField: G grass/arable, K buy ewes,\n  M move the flock there\nJ flood wall (again: bank): click\n  its line, Enter; [ ] lower/raise\nU flood guards on the building\nShift+U the council buys its\n  empty homes for social rent\nCtrl+U its council: Affordable\n  Rent or social rent on new lets\n  (Ctrl+Shift+U: homelessness\n  prevention service on/off)\nN newcomers welcome / closed\nShift+N shut the county road for\n  a day (again: open it)\nClick (no tool) inspect a building,\n  person, animal, handcart or\n  junction\nP people in a building / family\nF follow the person, animal or\n  handcart\n  (a person is watched: panning\n  away keeps them on the watch list)\nShift+F watch the person only\n  (again: stop watching)\nI the delivery for a shop or yard\nJunction: Tab arm, G sign,\n  Z crossing, T automatic,\n  L lights, K plan, M turn,\n  Y ban/allow turn\nO sky preview (look only)\nShift+O hold the weather / let go\nF6 grit the road you point at\n  (again: take it off the route)\nF7 found a new village here, with\n  its own council (Shift: looked\n  after by the first village's)\nF8 on a school: share 10 places\n  with the other village; again:\n  propose 30 more (Shift+F8 its\n  council agrees, Ctrl+F8 declines)\nF8 on a fire station: cover the\n  other village (it pays 40%);\n  again: stop\nF11 first responders for the\n  village you point at (again:\n  wind up); Shift+F11 they cover\n  the other village (it pays 40%)\nF12 on a metro station or tram\n  stop: add it to a new line;\n  Ctrl+F12 opens the line;\n  Shift+F12 stops it 30 min\n  (again: restarts it)\nAnimal (out at night): Enter name\n  it, T follow in the journal,\n  Shift+T forget it\nF4 wildlife journal   Shift+F4\n  journal notes on/off\nSpace pause   1-4 speed\nWASD pan  Q/E rotate  wheel zoom\nF5 save   F9 load\n\nHow it works: the white ball in the\neast is the road to the region. New\nhouseholds arrive there on their\nown, on foot or in their own cars,\nfor an empty home they can reach.\nFront doors need a street within\n25 m. A shop's goods-in (orange)\nneeds a cart way behind it. A\nparish church holds the funerals;\nclick it to see its churchyard.".into();
+        t.0 = "BUILD A VILLAGE\nR road tool (again: street,\n  footpath, service lane)\nC curved road on/off\nV bridge on/off\nShift+R railway: click where the\n  line goes next (C curve, V bridge)\nB building tool (again: next type)\nShift+B use the content packs in\n  the packs folder (their buildings\n  join the B list)\nX turn building   Esc/right-click stop\nBackspace bulldozer (remove a road)\nH field: click its corners near a\n  farmyard, Enter to finish\nField: G grass/arable, K buy ewes,\n  M move the flock there\nJ flood wall (again: bank): click\n  its line, Enter; [ ] lower/raise\nU flood guards on the building\nShift+U the council buys its\n  empty homes for social rent\nCtrl+U its council: Affordable\n  Rent or social rent on new lets\n  (Ctrl+Shift+U: homelessness\n  prevention service on/off)\nN newcomers welcome / closed\nShift+N shut the county road for\n  a day (again: open it)\nClick (no tool) inspect a building,\n  person, animal, handcart or\n  junction\nP people in a building / family\nF follow the person, animal or\n  handcart\n  (a person is watched: panning\n  away keeps them on the watch list)\nShift+F watch the person only\n  (again: stop watching)\nI the delivery for a shop or yard\nJunction: Tab arm, G sign,\n  Z crossing, T automatic,\n  L lights, K plan, M turn,\n  Y ban/allow turn\nO sky preview (look only)\nShift+O hold the weather / let go\nF6 grit the road you point at\n  (again: take it off the route)\nF7 found a new village here, with\n  its own council (Shift: looked\n  after by the first village's)\nF8 on a school: share 10 places\n  with the other village; again:\n  propose 30 more (Shift+F8 its\n  council agrees, Ctrl+F8 declines)\nF8 on a fire station: cover the\n  other village (it pays 40%);\n  again: stop\nF11 first responders for the\n  village you point at (again:\n  wind up); Shift+F11 they cover\n  the other village (it pays 40%)\nF12 on a metro station or tram\n  stop: add it to a new line;\n  Ctrl+F12 opens the line;\n  Shift+F12 stops it 30 min\n  (again: restarts it)\nF3 on a building: what a delegate\n  would do for its council (again:\n  hand it over, or take it back);\n  Shift+F3 approve the oldest\n  request, Ctrl+F3 decline it\nAnimal (out at night): Enter name\n  it, T follow in the journal,\n  Shift+T forget it\nF4 wildlife journal   Shift+F4\n  journal notes on/off\nSpace pause   1-4 speed\nWASD pan  Q/E rotate  wheel zoom\nF5 save   F9 load\n\nHow it works: the white ball in the\neast is the road to the region. New\nhouseholds arrive there on their\nown, on foot or in their own cars,\nfor an empty home they can reach.\nFront doors need a street within\n25 m. A shop's goods-in (orange)\nneeds a cart way behind it. A\nparish church holds the funerals;\nclick it to see its churchyard.".into();
     }
 }
 
@@ -4746,5 +4845,113 @@ mod housing_tests {
         let mut plain = ec_sim::tenure_report::blank(true);
         let m = housing_key(&mut plain, b, false);
         assert!(m.starts_with("No change: "), "{m}");
+    }
+}
+
+#[cfg(test)]
+mod delegation_tests {
+    use super::*;
+    use ec_sim::delegation::ReqState;
+    use ec_sim::delegation_report::{meet, propose, school_world};
+    use ec_sim::shared_report::brookside_school;
+    use ec_sim_core::ids::VillageId;
+
+    /// Section 49: F3 previews then hands a council to a delegate, Shift+F3
+    /// approves its request, and the village panel shows who runs what.
+    #[test]
+    fn f3_previews_then_hands_over_and_shift_f3_approves() {
+        let mut w = school_world();
+        propose(&mut w).expect("propose");
+        let netherby = VillageId(1);
+        let b = w
+            .households
+            .iter()
+            .map(|h| w.place(h.home).building)
+            .find(|b| w.village_of_building(*b) == netherby)
+            .expect("a Netherby home");
+        let mut pending = None;
+        // No request yet.
+        let m = delegate_key(&mut w, &mut pending, None, true, false);
+        assert_eq!(
+            m,
+            vec!["No delegate is waiting for your decision".to_string()]
+        );
+        // Nothing clicked.
+        let m = delegate_key(&mut w, &mut pending, None, false, false);
+        assert!(m[0].starts_with("Click a building first"), "{m:?}");
+        // First press: the preview, nothing changed yet.
+        let m = delegate_key(&mut w, &mut pending, Some(b), false, false);
+        assert!(m[0].contains("now run by you"), "{m:?}");
+        assert!(m.last().unwrap().contains("F3 again"), "{m:?}");
+        assert!(m.len() <= DELEGATE_PREVIEW_LINES + 1);
+        assert!(pending.is_some_and(|p| p.building == b && p.on));
+        assert_eq!(w.delegate_of(w.council_of(netherby)), None);
+        // Second press: handed over.
+        let m = delegate_key(&mut w, &mut pending, Some(b), false, false);
+        assert!(m[0].contains("run by a delegate"), "{m:?}");
+        assert!(w.delegate_of(w.council_of(netherby)).is_some());
+        assert_eq!(pending, None);
+        meet(&mut w);
+        let text = village_text(&w);
+        assert!(text.contains("run by its delegate"), "{text}");
+        assert!(text.contains("Waiting for you, request 0"), "{text}");
+        // Shift+F3 approves the request: the places open.
+        let m = delegate_key(&mut w, &mut pending, None, true, false);
+        assert!(m[0].starts_with("You approved request 0"), "{m:?}");
+        assert_eq!(w.delegation.requests[0].state, ReqState::Approved);
+        assert_eq!(w.school_capacity(brookside_school(&w)), 150);
+        // F3 twice more takes the council back.
+        delegate_key(&mut w, &mut pending, Some(b), false, false);
+        let m = delegate_key(&mut w, &mut pending, Some(b), false, false);
+        assert!(m[0].contains("run by you again"), "{m:?}");
+        assert_eq!(w.delegate_of(w.council_of(netherby)), None);
+    }
+
+    /// Review: a preview goes stale. After Shift+F3, after a few game
+    /// hours, or on another building, F3 shows a fresh preview instead of
+    /// acting on the old one.
+    #[test]
+    fn a_stale_preview_is_shown_again_not_acted_on() {
+        let mut w = school_world();
+        let netherby = VillageId(1);
+        let homes: Vec<BuildingId> = w
+            .households
+            .iter()
+            .map(|h| w.place(h.home).building)
+            .filter(|b| w.village_of_building(*b) == netherby)
+            .collect();
+        let (b, other) = (homes[0], *homes.iter().find(|x| **x != homes[0]).unwrap());
+        let mut pending = None;
+        delegate_key(&mut w, &mut pending, Some(b), false, false);
+        delegate_key(&mut w, &mut pending, None, true, false);
+        let m = delegate_key(&mut w, &mut pending, Some(b), false, false);
+        assert!(m[0].contains("now run by you"), "{m:?}");
+        let t = w.tick;
+        w.run_until(t + ec_sim_core::time::TICKS_PER_DAY / 2);
+        let m = delegate_key(&mut w, &mut pending, Some(b), false, false);
+        assert!(m[0].contains("now run by you"), "{m:?}");
+        let m = delegate_key(&mut w, &mut pending, Some(other), false, false);
+        assert!(m[0].contains("now run by you"), "{m:?}");
+        assert_eq!(w.delegate_of(w.council_of(netherby)), None);
+        let m = delegate_key(&mut w, &mut pending, Some(other), false, false);
+        assert!(m[0].contains("run by a delegate"), "{m:?}");
+    }
+
+    /// Ctrl+F3 declines: the council says no.
+    #[test]
+    fn ctrl_f3_declines() {
+        let mut w = school_world();
+        propose(&mut w).expect("propose");
+        w.submit(Command::SetDelegate {
+            village: VillageId(1),
+            on: true,
+            assignment: None,
+        })
+        .expect("delegate");
+        meet(&mut w);
+        let mut pending = None;
+        let m = delegate_key(&mut w, &mut pending, None, false, true);
+        assert!(m[0].starts_with("You declined request 0"), "{m:?}");
+        assert_eq!(w.delegation.requests[0].state, ReqState::Declined);
     }
 }

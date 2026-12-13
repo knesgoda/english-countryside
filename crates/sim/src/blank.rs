@@ -85,6 +85,7 @@ impl World {
             wildlife: Default::default(),
             wild_journal: Default::default(),
             housing: Default::default(),
+            delegation: Default::default(),
             trace: vec![],
             trace_enabled: false,
             rejected_motion: 0,

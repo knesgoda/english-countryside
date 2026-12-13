@@ -19,6 +19,8 @@ pub mod daily;
 pub mod damage;
 pub mod defences;
 pub mod defences_report;
+pub mod delegation;
+pub mod delegation_report;
 pub mod detours;
 pub mod diag;
 pub mod dogs;
