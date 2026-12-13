@@ -1,5 +1,11 @@
 # Status
 
+## G2 review (13 December): every G2 item built; answers waiting
+
+The review pack (gate row, every G2 test with its evidence, eight questions with recommendations)
+is `docs/decisions/G2_review.md`, also sent to Kevin as a Claude Doc. Building carries on into G3
+on the recommended answers. T-11 (fresh players) and T-32 (held back) keep the gate open.
+
 ## Section 49: delegates who run a council within limits you set (SYS-16): merged (PR #52, 48d61a2)
 
 Design, sources, results and limits: `docs/sections/sys16_delegation.md`.
