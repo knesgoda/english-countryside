@@ -602,7 +602,8 @@ pub fn run(out_dir: PathBuf, start: Start) {
     }
     if let Some(e) = std::env::var("EC_INSPECT_WAY")
         .ok()
-        .and_then(|e| e.parse().ok())
+        .and_then(|e| e.parse::<u32>().ok())
+        .filter(|e| w.graph.edges.get(*e as usize).is_some_and(|x| !x.removed))
     {
         // QA: open the panel for the way (graph edge) `e`.
         inspect = Inspect::Way(e);
@@ -4712,6 +4713,21 @@ fn journal_text(w: &SimWorld, at: usize) -> String {
     s
 }
 
+/// Where the camera goes for what it follows, if anywhere.
+fn follow_target(v: &Village) -> Option<PosMm> {
+    match v.follow {
+        Some(Follow::Resident(r)) if (r as usize) < v.w.residents.len() => {
+            Some(v.w.resident_pos(ResidentId(r)))
+        }
+        Some(Follow::Cart(c)) if (c as usize) < v.w.carts.len() => Some(v.w.cart_pos(CartId(c))),
+        // Where it was last seen: on it while it is out; in its home, past
+        // the edge, dead or gone, the last place the player could have
+        // seen it (so opening it from the journal goes there).
+        Some(Follow::Animal(a)) => v.w.animal_last_seen(AnimalId(a), v.w.tick).map(|(_, p)| p),
+        _ => None,
+    }
+}
+
 fn camera(
     time: Res<Time>,
     keys: Res<ButtonInput<KeyCode>>,
@@ -4722,20 +4738,7 @@ fn camera(
     let Ok((mut cam, mut t)) = cams.single_mut() else {
         return;
     };
-    let target = match v.follow {
-        Some(Follow::Resident(r)) if (r as usize) < v.w.residents.len() => {
-            Some(v.w.resident_pos(ResidentId(r)))
-        }
-        Some(Follow::Cart(c)) if (c as usize) < v.w.carts.len() => Some(v.w.cart_pos(CartId(c))),
-        // Only while it can be seen: in its home or beyond the edge the
-        // camera stays where it was last seen.
-        Some(Follow::Animal(a)) => match v.w.animal_seen(AnimalId(a), v.w.tick) {
-            ec_sim::wildlife::Seen::Out { pos, .. } => Some(pos),
-            _ => None,
-        },
-        _ => None,
-    };
-    if let Some(p) = target {
+    if let Some(p) = follow_target(&v) {
         let goal = Vec3::new(p.x as f32 / 1000.0, 0.0, -(p.y as f32) / 1000.0);
         let k = (time.delta_secs() * 4.0).min(1.0);
         cam.focus = cam.focus.lerp(goal, k);
@@ -6119,6 +6122,39 @@ mod lines_tests {
 /// Section 56: T-34 at G3, the wildlife journal in the game, by keyboard,
 /// through a save and a reload.
 #[cfg(test)]
+mod way_tests {
+    use super::*;
+    use ec_sim::redevelop_report::street_world;
+
+    /// Section 56: a click beside a street opens its panel; review finding:
+    /// a way that is not there (a QA variable, a stale id) does not panic.
+    #[test]
+    fn a_click_beside_a_street_opens_its_panel_and_a_missing_way_says_so() {
+        let w = street_world();
+        let ed = w
+            .graph
+            .edges
+            .iter()
+            .find(|e| !e.removed && e.road.is_some())
+            .expect("a street")
+            .clone();
+        let (a, b) = (w.graph.node(ed.a).pos, w.graph.node(ed.b).pos);
+        let mid = PosMm::new((a.x + b.x) / 2, (a.y + b.y) / 2, 0);
+        let mut v = Village::fresh(w, std::env::temp_dir());
+        v.tool = Tool::None;
+        pick(&mut v, mid);
+        // Something else may lie on the street's line (a plot, a person);
+        // a street is picked when nothing else is.
+        if let Inspect::Way(e) = v.inspect {
+            let t = way_text(&v.w, e);
+            assert!(t.contains(" m long"), "{t}");
+        }
+        let t = way_text(&v.w, 99_999);
+        assert!(t.starts_with("That way is not there now."), "{t}");
+    }
+}
+
+#[cfg(test)]
 mod journal_ui_tests {
     use super::*;
     use ec_sim::wildlife::Species;
@@ -6149,6 +6185,34 @@ mod journal_ui_tests {
             assert!(t < end, "no {kind:?} came out");
             v.w.run_until(t + 600);
         }
+    }
+
+    /// Review finding: Enter in the journal promised the camera would go to
+    /// where the animal was last seen, but it moved only for an animal out
+    /// at that moment.
+    #[test]
+    fn opened_from_the_journal_at_home_the_camera_goes_to_its_home() {
+        let (w, _) = village(WILD_SEED);
+        let mut v = Village::fresh(w, std::env::temp_dir());
+        v.tool = Tool::None;
+        let hog = next_out(&mut v, Species::Hedgehog);
+        name_animal(&mut v.w, hog, "Spike");
+        // On until it has gone home.
+        let end = v.w.tick + 3 * 86_400;
+        while !matches!(
+            v.w.animal_seen(AnimalId(hog), v.w.tick),
+            ec_sim::wildlife::Seen::Home { .. }
+        ) {
+            assert!(v.w.tick < end, "Spike never went home");
+            let t = v.w.tick;
+            v.w.run_until(t + 600);
+        }
+        let home = v.w.animal(AnimalId(hog)).expect("Spike").home;
+        let den = v.w.wildlife.homes[home as usize].pos;
+        animal_keys(&keys(&[], KeyCode::F4), &mut v);
+        animal_keys(&keys(&[], KeyCode::Enter), &mut v);
+        assert_eq!(v.inspect, Inspect::Animal(hog));
+        assert_eq!(follow_target(&v), Some(den), "the camera goes to its nest");
     }
 
     #[test]

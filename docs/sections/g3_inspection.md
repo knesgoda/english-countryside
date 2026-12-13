@@ -19,7 +19,7 @@ clicked on. The wildlife journal (Section 47) was a list to read: an animal coul
 clicking it while it was out, so a named animal asleep in its earth could not be reached to rename
 or follow. No register tracked the 75 launch items.
 
-Status: in review. Evidence: `evidence/sec56_inspection/inspection_report.md` (6 of 6),
+Status: in review (findings fixed). Evidence: `evidence/sec56_inspection/inspection_report.md` (6 of 6),
 `register_report.md` and `street_panel.png`. Tests: the register checker's 7 unit tests
 (`crates/headless/src/register.rs`) and the game's `journal_ui_tests`. Run it:
 `cargo run --release -p ec_headless -- inspection` and `-- register` (from the repository's top
@@ -35,7 +35,8 @@ says so and until when, and a way under water or snow says which users it is clo
 Then:
 
 - its name (the road's name, or its label) and kind;
-- its road and piece ("ROAD-0000, piece E-0002 of 23: 33 m long");
+- its road, how many pieces it has, and this piece and its length ("ROAD-0000 has 20 pieces;
+  this one (E-0002) is 33 m long");
 - what is at each end: a junction, a dead end, another piece, or the road to the region;
 - who may use it now (on foot, handcarts, cars and vans), or "nobody now";
 - the speed limit on a street (30 mph, the village limit);
@@ -53,6 +54,10 @@ marked `>`, in words, not colour; the arrows already move the camera) and `Enter
 the camera going to where it was last seen. From its panel, whether it is out or not, `Enter`
 renames it, `T` stops or starts following it and `Shift+T` forgets it. Opening an animal from the
 journal does not also open the name box. Notes stay optional (`Shift+F4`).
+
+Following an animal now keeps the camera on the last place the player could have seen it
+(`World::animal_last_seen`): on it while it is out, and at its home, the edge it went past, or
+where it died or left otherwise. Before, the camera moved only while the animal was out.
 
 ### The launch register
 
@@ -99,6 +104,26 @@ started, none passing; no problems.
 2. **A named animal out of sight could not be reached.** The journal now opens any entry.
 3. **Streets had no panel at all,** although they carry most of what goes wrong (works, floods,
    snow).
+
+## Independent review
+
+Codex is still out of credit, so `/code-review medium 60` reviewed the PR. Four findings, each
+reproduced by a failing test before the fix:
+
+1. Enter in the journal promised the camera would go to where the animal was last seen, but it
+   moved only for an animal out at that moment. Fixed: the follow target is the animal's last seen
+   place (game test `opened_from_the_journal_at_home_the_camera_goes_to_its_home`).
+2. The panel printed the piece's id where a place in the road belongs ("piece E-0057 of 4").
+   Fixed: "ROAD-0003 has 4 pieces; this one (E-0057) is 40 m long" (test
+   `a_piece_is_named_by_its_id_and_its_road_by_how_many_pieces_it_has`).
+3. The report's 30 m click check passed if another way was picked. Shown by a mutation (a `way_at`
+   that ignores distance still passed); now it needs nothing picked, and the mutation fails it and
+   `far_from_every_way_nothing_is_picked`.
+4. `EC_INSPECT_WAY` with an unknown id panicked the game. Fixed: the panel of a way that is not
+   there says so, and the variable is ignored for an unknown or removed way (tests
+   `a_way_that_is_not_there_says_so_and_does_not_panic` and the game's `way_tests`).
+
+Suite 720 passed, game tests 68 passed, fmt and both clippies clean.
 
 ## Limits
 

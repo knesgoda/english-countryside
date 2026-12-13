@@ -105,7 +105,10 @@ impl World {
     /// its name and kind, length, ends, who may use it, the limit, the
     /// addresses along it and its surface.
     pub fn way_lines(&self, e: EdgeId) -> Vec<String> {
-        let ed = self.graph.edge(e);
+        // An id from a stale panel or a QA variable: say so, do not panic.
+        let Some(ed) = self.graph.edges.get(e.index()).filter(|x| !x.removed) else {
+            return vec!["That way is not there now.".to_string()];
+        };
         let mut v = self.way_closures(e);
         let road = ed.road.map(|r| &self.roads[r.index()]);
         let name = road
@@ -122,7 +125,10 @@ impl World {
                     .iter()
                     .filter(|x| x.road == Some(r) && !x.removed)
                     .count();
-                format!("{r}, piece {e} of {pieces}: {length} m long")
+                format!(
+                    "{r} has {pieces} piece{}; this one ({e}) is {length} m long",
+                    if pieces == 1 { "" } else { "s" }
+                )
             }
             None => format!("{e}: {length} m long"),
         });

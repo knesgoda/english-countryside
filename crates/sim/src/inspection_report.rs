@@ -187,7 +187,7 @@ pub fn run() -> InspectionReport {
     check(
         &mut r,
         "a click 3 m beside a street picks it; 30 m off, no street is picked",
-        near == Some(e) && far.is_none_or(|x| x != e),
+        near == Some(e) && far.is_none(),
         format!("3 m: {near:?}; 30 m: {far:?}"),
     );
 
