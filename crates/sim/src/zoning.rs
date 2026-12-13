@@ -435,6 +435,21 @@ impl World {
         best.map(|(_, r, pts)| (r, pts))
     }
 
+    /// The street (not raised over a bridge) nearest `at`, within 40 m of
+    /// its middle.
+    pub fn street_near(&self, at: PosMm) -> Option<RoadId> {
+        self.frontage_road(at).map(|(r, _)| r)
+    }
+
+    /// Is zone `zi`'s street still there?
+    pub fn zone_street_open(&self, zi: usize) -> bool {
+        self.zoning
+            .zones
+            .get(zi)
+            .and_then(|z| self.roads.get(z.road.index()))
+            .is_some_and(|r| !r.removed)
+    }
+
     /// The street a frontage from `a` to `b` follows: the one both ends
     /// are nearest (at a corner, either street is near the start), else
     /// the one nearest `a`.
@@ -842,9 +857,13 @@ impl World {
         let Some(p) = z.plots.get(pi) else {
             return Err(format!("zone {zone} has no plot {plot}"));
         };
-        let at = self.address(zi, pi);
         if p.removed {
-            return Err(format!("{at} is no longer zoned"));
+            return Err(format!("plot {plot} of zone {zone} is no longer zoned"));
+        }
+        let at = self.address(zi, pi);
+        if !self.zone_street_open(zi) {
+            let street = &self.roads[z.road.index()].name;
+            return Err(format!("{at}: its street, {street}, is gone"));
         }
         if p.building.is_some() {
             return Err(format!("{at} is built already"));
@@ -939,14 +958,19 @@ impl World {
         }
     }
 
-    pub(crate) fn cmd_name_street(&mut self, at: PosMm, name: &str) -> Result<String, String> {
+    pub(crate) fn cmd_name_street(&mut self, road: RoadId, name: &str) -> Result<String, String> {
         let name = name.trim();
         if name.is_empty() || name.chars().count() > NAME_MAX {
             return Err(format!("a street's name is 1 to {NAME_MAX} letters"));
         }
-        let Some((road, _)) = self.frontage_road(at) else {
-            return Err(format!("no street within {} m", REACH_MM / 1000));
-        };
+        match self.roads.get(road.index()) {
+            None => return Err(format!("no road {road}")),
+            Some(r) if r.removed => return Err(format!("{} is gone", r.name)),
+            Some(r) if r.kind != EdgeKind::Street => {
+                return Err(format!("{} is not a street", r.name))
+            }
+            Some(_) => {}
+        }
         if self
             .roads
             .iter()
@@ -1070,6 +1094,7 @@ impl World {
                 let z = &self.zoning.zones[*z];
                 z.auto && z.plots.iter().any(|p| p.free())
             })
+            .filter(|z| self.zone_street_open(*z))
             .collect();
         if open.is_empty() {
             self.zoning.ticking = false;
@@ -1104,6 +1129,7 @@ impl World {
     pub fn homes_wanted(&self, zi: usize) -> bool {
         if !self.settlement.enabled
             || self.live_households() as u32 >= self.settlement.max_households
+            || !self.zone_street_open(zi)
         {
             return false;
         }

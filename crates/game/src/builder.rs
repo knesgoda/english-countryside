@@ -3943,13 +3943,13 @@ fn name_entry(
 /// Names the street zone `zone` fronts (its houses take their new
 /// addresses): what the village says.
 fn name_street(v: &mut Village, zone: u32, name: &str) -> String {
-    let Some(at) = zoning_view::street_point(&v.w, zone as usize) else {
+    let Some(road) = v.w.zoning.zones.get(zone as usize).map(|z| z.road) else {
         return "That zone is gone".into();
     };
     let r = build(
         v,
         Command::NameStreet {
-            at,
+            road,
             name: name.to_string(),
         },
     );
@@ -6049,6 +6049,72 @@ mod zoning_tests {
         placing_keys(&k, &mut v);
         assert!(v.w.zoning.zones.is_empty());
         assert!(v.inspect == Inspect::Village);
+    }
+
+    fn street(w: &mut SimWorld, a: PosMm, b: PosMm, bend: Option<PosMm>) -> RoadId {
+        w.submit(Command::BuildRoad {
+            a,
+            b,
+            kind: EdgeKind::Street,
+            bend,
+            raised: false,
+        })
+        .expect("street");
+        w.roads.last().expect("a road").id
+    }
+
+    #[test]
+    fn f2_names_the_zone_s_own_street_even_where_another_meets_its_middle() {
+        use ec_sim::zoning_report::{CRESCENT_A, CRESCENT_B, CRESCENT_BEND};
+        let (a, b, bend) = (
+            m(CRESCENT_A.0, CRESCENT_A.1),
+            m(CRESCENT_B.0, CRESCENT_B.1),
+            m(CRESCENT_BEND.0, CRESCENT_BEND.1),
+        );
+        // A side street built first, ending where the crescent's middle
+        // will be (inside the curve).
+        let pts = road_points(a, b, Some(bend), false);
+        let k = (pts.len() - 2) / 2;
+        let mid = PosMm::new(
+            (pts[k].x + pts[k + 1].x) / 2,
+            (pts[k].y + pts[k + 1].y) / 2,
+            0,
+        );
+        let mut w = SimWorld::blank(1);
+        for c in ec_sim::scale::new_game_systems() {
+            w.submit(c).expect("systems");
+        }
+        let side = street(&mut w, m(-58, 30), mid, None);
+        let crescent = street(&mut w, a, b, Some(bend));
+        w.submit(zone_crescent()).expect("zoned");
+        let mut v = Village::fresh(w, PathBuf::from("/tmp"));
+        let said = name_street(&mut v, 0, "Royal Crescent");
+        assert!(said.ends_with("is now Royal Crescent"), "{said}");
+        assert_eq!(v.w.roads[crescent.index()].name, "Royal Crescent");
+        assert_ne!(v.w.roads[side.index()].name, "Royal Crescent");
+    }
+
+    #[test]
+    fn a_zone_whose_street_is_gone_cannot_name_another() {
+        let mut v = zoned(false);
+        // A street inside the curve, near the crescent's middle.
+        let near = street(&mut v.w, m(-40, -10), m(-80, -10), None);
+        let old = v.w.roads[near.index()].name.clone();
+        let crescent = v.w.zoning.zones[0].road;
+        v.w.submit(Command::RemoveRoad { road: crescent })
+            .expect("removed");
+        let said = name_street(&mut v, 0, "Mill Row");
+        assert!(said.starts_with("Not named"), "{said}");
+        assert_eq!(v.w.roads[near.index()].name, old);
+    }
+
+    #[test]
+    fn an_unzoned_plot_does_not_claim_its_old_number() {
+        let mut v = zoned(false);
+        zone_keys(&keys(&[KeyCode::ShiftLeft], KeyCode::Backspace), &mut v);
+        let text = zoning_view::zone_text(&v.w, 0, 3, None);
+        assert!(!text.contains("7 Road 2"), "{text}");
+        assert!(text.contains("unzoned"), "{text}");
     }
 
     #[test]

@@ -425,7 +425,7 @@ fn naming_a_street_renames_its_houses_places_and_doors() {
     let mut w = built();
     let r = w
         .submit(Command::NameStreet {
-            at: on_crescent(),
+            road: w.street_near(on_crescent()).expect("the crescent"),
             name: CRESCENT_NAME.into(),
         })
         .expect("named");
@@ -449,18 +449,47 @@ fn naming_a_street_renames_its_houses_places_and_doors() {
         .filter(|e| e.road == Some(RoadId(1)))
         .all(|e| e.label == CRESCENT_NAME));
     // Names are unique, and have a length.
-    for (at, name) in [
-        (m(150, 0), "royal crescent"),
-        (m(150, 0), " "),
-        (m(150, 300), "Far Lane"),
+    let high = w.street_near(m(150, 0)).expect("the high street");
+    for (road, name, why) in [
+        (high, "royal crescent", "there is already a royal crescent"),
+        (high, " ", "1 to 40 letters"),
+        (RoadId(99), "Far Lane", "no road"),
     ] {
-        assert!(w
-            .submit(Command::NameStreet {
-                at,
-                name: name.into()
-            })
-            .is_err());
+        let r = w.submit(Command::NameStreet {
+            road,
+            name: name.into(),
+        });
+        assert!(r.as_ref().is_err_and(|e| e.contains(why)), "{r:?}");
     }
+    // A footpath is not a street.
+    let mut path = w.clone();
+    path.submit(Command::BuildRoad {
+        a: m(150, 60),
+        b: m(150, 120),
+        kind: EdgeKind::Footpath,
+        bend: None,
+        raised: false,
+    })
+    .expect("footpath");
+    let fp_road = path.roads.last().expect("a road").id;
+    let r = path.submit(Command::NameStreet {
+        road: fp_road,
+        name: "Lovers' Walk".into(),
+    });
+    assert!(
+        r.as_ref().is_err_and(|e| e.contains("is not a street")),
+        "{r:?}"
+    );
+    // A street that is gone keeps its old name.
+    let crescent = w.zoning.zones[0].road;
+    let mut gone = w.clone();
+    gone.submit(Command::RemoveRoad { road: crescent })
+        .expect("removed");
+    let r = gone.submit(Command::NameStreet {
+        road: crescent,
+        name: "Mill Row".into(),
+    });
+    assert!(r.as_ref().is_err_and(|e| e.contains("is gone")), "{r:?}");
     assert!(w.check_invariants().is_empty());
 }
 
@@ -722,4 +751,34 @@ fn a_flood_wall_may_not_cut_through_built_gardens() {
     // Along the bottom of the gardens it may stand.
     let ok = w.submit(wall(110));
     assert!(ok.is_ok(), "{ok:?}");
+}
+
+#[test]
+fn a_zone_whose_street_is_gone_builds_no_more() {
+    let mut v = village_world();
+    v.submit(Command::SetSettlement {
+        enabled: true,
+        max_households: 500,
+    })
+    .expect("welcome");
+    v.submit(zone_lane(ZoneKind::Detached)).expect("zoned");
+    let lane = v.zoning.zones[0].road;
+    // A cross street within a door's reach of some plots' fronts.
+    v.submit(Command::BuildRoad {
+        a: m(150, 60),
+        b: m(190, 60),
+        kind: EdgeKind::Street,
+        bend: None,
+        raised: false,
+    })
+    .expect("cross street");
+    v.submit(Command::RemoveRoad { road: lane })
+        .expect("lane removed");
+    assert!(!v.homes_wanted(0));
+    let r = v.submit(Command::DevelopPlot { zone: 0, plot: 2 });
+    assert!(r.as_ref().is_err_and(|e| e.contains("is gone")), "{r:?}");
+    v.run_until(at(3, 0, 0));
+    assert!(v.zoning.zones[0].plots.iter().all(|p| p.building.is_none()));
+    // Nothing is left for the mornings to do.
+    assert!(!v.zoning.ticking);
 }

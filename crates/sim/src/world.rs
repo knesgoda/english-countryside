@@ -818,9 +818,9 @@ pub enum Command {
     Unzone {
         zone: u32,
     },
-    /// Name the street nearest `at`.
+    /// Give a street a name (its zoned houses take their new addresses).
     NameStreet {
-        at: PosMm,
+        road: RoadId,
         name: String,
     },
     /// Raise a building's ground floor `mm` above the ground, before
@@ -1311,9 +1311,9 @@ impl Persist for Command {
                 e.tag("unzone");
                 e.u32(*zone)
             }
-            Command::NameStreet { at, name } => {
+            Command::NameStreet { road, name } => {
                 e.tag("namestreet");
-                e.put(at);
+                e.put(road);
                 e.str(name)
             }
             Command::SetFloorRaise { building, mm } => {
@@ -1774,7 +1774,7 @@ impl Persist for Command {
             },
             "unzone" => Command::Unzone { zone: d.u32()? },
             "namestreet" => Command::NameStreet {
-                at: d.get()?,
+                road: d.get()?,
                 name: d.str()?,
             },
             "floorraise" => Command::SetFloorRaise {
@@ -2540,7 +2540,7 @@ impl World {
             Command::DevelopZone { zone } => self.cmd_develop_zone(*zone),
             Command::SetZoneAuto { zone, on } => self.cmd_zone_auto(*zone, *on),
             Command::Unzone { zone } => self.cmd_unzone(*zone),
-            Command::NameStreet { at, name } => self.cmd_name_street(*at, name),
+            Command::NameStreet { road, name } => self.cmd_name_street(*road, name),
             Command::SetFloorRaise { building, mm } => self.cmd_floor_raise(*building, *mm),
             Command::PlaceBuilding { .. } | Command::PlaceBuildingAt { .. } => {
                 self.cmd_place_building(command)
@@ -2989,11 +2989,7 @@ pub fn command_label(c: &Command) -> String {
             format!("leave zone {zone} to be built by hand")
         }
         Command::Unzone { zone } => format!("unzone the free plots of zone {zone}"),
-        Command::NameStreet { at, name } => format!(
-            "name the street at ({:.1}, {:.1}) {name}",
-            at.x as f64 / 1000.0,
-            at.y as f64 / 1000.0
-        ),
+        Command::NameStreet { road, name } => format!("name street {road} {name}"),
         Command::SetFloorRaise { building, mm } => {
             format!("raise {building}'s ground floor to {mm} mm")
         }

@@ -1,6 +1,6 @@
 # Section 51: zoning along a street, a crescent with its own addresses, raised floors
 
-Build: ec_headless 0.1.0 (nogit, release, linux x86_64). Wall time: 92.31ms.
+Build: ec_headless 0.1.0 (cae4341, release, linux x86_64). Wall time: 90.76ms.
 
 T-02 (G3, part 2), SYS-03 zoning and SYS-04's crescent test: plots laid along any street's frontage, a curved Georgian terrace with individually addressed houses, connected walls and widening rear gardens, and raised ground floors. Run it: `cargo run --release -p ec_headless -- zoning`.
 
@@ -14,7 +14,7 @@ T-02 (G3, part 2), SYS-03 zoning and SYS-04's crescent test: plots laid along an
 - **PASS** An irregular frontage: plots fit round what stands there, and vary: east (semi-detached, even numbers true): 26 plots, 4 left out (High Street runs through it: 1, Mill Lane runs through it: 1, Cottage 1 stands there: 2), widths 6.82 m to 8.17 m, 11 pairs sharing a wall, pairs at least 2.50 m apart; west (detached, odd true): 17 plots, widths 10.10 m to 13.30 m
 - **PASS** Left to itself, a zone builds a plot a day while homes are wanted: 12 days with newcomers welcome: 24 houses built, at most 2 in a morning, none on a morning with 2 or more empty homes; 24 lived in; invariants: clean
 - **PASS** Zoned land is kept for its houses until it is unzoned: a cottage on a free plot: refused: it is zoned for 7 Road 2; a footpath across free plots' gardens: allowed, then building one: refused: 9 Road 2: Footpath 1 runs through it; across built gardens: refused: would run through 5 Royal Crescent's garden; a field over the gardens: refused: it overlaps the plot of 15 Royal Crescent; unzoned: Unzoned 30 free plots; 0 built stay, then the cottage: built Cottage 1; levy £14,163.84 paid to the parish by the builder (parish now £14,163.84)
-- **PASS** The crescent survives a save and runs on as an unsaved twin: plots and true shapes the same after loading: true; hash 8a149ec658af5664 both: true; two days on with newcomers: loaded d36739c767c1a52a, twin d36739c767c1a52a; 30 houses lived in; invariants: clean
+- **PASS** The crescent survives a save and runs on as an unsaved twin: plots and true shapes the same after loading: true; hash 4d28bdaf3d23c302 both: true; two days on with newcomers: loaded 2afb50311e46fbfc, twin 2afb50311e46fbfc; 30 houses lived in; invariants: clean
 - **PASS** Undo takes back naming, building and zoning exactly; redo repeats: three steps undone to the hashes before each: true; redo of the zoning gives the same world: true
 - **PASS** Zoning that cannot be done is refused with the reason, and changes nothing: ends on two streets: refused: both ends of a frontage must be on the same street: the end is not on High Street; too short: refused: too short: 4.0 m of frontage, and detached houses need 12.0 m; nowhere near a street: refused: start the frontage on a street (within 40 m of its middle); the same plots again: refused: no plot fits along Road 2: it is zoned for 1 Road 2; built twice: refused: 1 Road 2 is built already; a floor raised 1.55 m: refused: a ground floor is raised 0 to 1.5 m, in 5 cm steps; a floor raised 33 mm: refused: a ground floor is raised 0 to 1.5 m, in 5 cm steps; a street named twice: refused: there is already a Road 2
 

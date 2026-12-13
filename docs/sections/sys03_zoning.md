@@ -14,7 +14,7 @@ does the rest: zoning along any street, the crescent and its addresses, and rais
 "elevation" SYS-03 lists for plopped buildings).
 
 Status: in review. Evidence: `evidence/sec51_zoning/zoning_report.md` (11 of 11) and
-`crescent.png`. Tests: `crates/sim/tests/zoning.rs` (22) and the game's `zoning_tests` (8). Run it:
+`crescent.png`. Tests: `crates/sim/tests/zoning.rs` (23) and the game's `zoning_tests` (11). Run it:
 `cargo run --release -p ec_headless -- zoning`.
 
 ## Design
@@ -63,8 +63,13 @@ rhythm. Four new houses join the catalogue (terraced house from 1700, Georgian t
 Each plot has a number on its street: odd on the left of the street's own direction (from the end
 it was first drawn from), even on the right, carrying on from the highest number on that side. A
 house built on a plot is named by its address ("7 Royal Crescent"), and so are its home, its
-places and its doors. **`NameStreet { at, name }`** (tag `namestreet`) names the street nearest
-`at` (1 to 40 letters, no two streets alike); the houses on its plots take their new addresses.
+places and its doors. **`NameStreet { road, name }`** (tag `namestreet`) names a street (1 to 40
+letters, no two streets alike; not a footpath or lane, not a street that is gone); the houses on
+its plots take their new addresses. A plot that is unzoned gives up its number, which a later
+zone on that side may use again.
+
+If a zone's street is removed, the zone builds nothing more (its panel says why) until it is
+unzoned; the houses already built keep their addresses.
 
 ### Building on the plots
 
@@ -155,7 +160,21 @@ saves and runs exactly as before: nothing changes until something is zoned or ra
 
 ## Independent review
 
-To come.
+`/code-review medium` on the pull request found four things; each was reproduced by a failing
+test, then fixed:
+
+1. Naming a street went by a point (the middle of the zone's street), so where another street
+   met that point the wrong one could be renamed. `NameStreet` now carries the street itself.
+2. A zone whose street had been removed could still name a street near where it had been (now
+   refused: the street is gone).
+3. Such a zone kept building every morning, giving houses an address on a street that was gone,
+   with their doors on any other street in reach. It now builds nothing, and the mornings stop
+   once no zone has anything left to build.
+4. An unzoned plot's panel still showed its old number, which a later zone may have given to
+   another plot. It now says only that the plot was unzoned.
+
+Before the review, the same kind of check found two gaps of my own, each shown by a failing
+test first: flood walls and the railway could still be built through built gardens.
 
 ## Limits and design calls
 

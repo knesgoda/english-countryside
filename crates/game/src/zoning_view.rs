@@ -8,7 +8,6 @@ use bevy::asset::RenderAssetUsages;
 use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
 use ec_placeholder_view::P3;
-use ec_sim::construction::road_points;
 use ec_sim::zoning::{spec, Layout, ZoneKind};
 use ec_sim::World as SimWorld;
 use ec_sim_core::ids::BuildingId;
@@ -51,16 +50,6 @@ pub fn plot_at(w: &SimWorld, c: PosMm) -> Option<(u32, u32)> {
     None
 }
 
-/// A point on the middle of the street a zone fronts (for naming it).
-pub fn street_point(w: &SimWorld, zone: usize) -> Option<PosMm> {
-    let z = w.zoning.zones.get(zone)?;
-    let r = w.roads.get(z.road.index())?;
-    let pts = road_points(r.a, r.b, r.bend, false);
-    let k = pts.len().checked_sub(2)? / 2;
-    let (p, q) = (pts[k], pts[k + 1]);
-    Some(PosMm::new((p.x + q.x) / 2, (p.y + q.y) / 2, 0))
-}
-
 /// The zone panel: the plot looked at, its zone, and the keys.
 pub fn zone_text(w: &SimWorld, zone: u32, plot: u32, naming: Option<&str>) -> String {
     let (zi, pi) = (zone as usize, plot as usize);
@@ -71,20 +60,29 @@ pub fn zone_text(w: &SimWorld, zone: u32, plot: u32, naming: Option<&str>) -> St
     let street = &w.roads[z.road.index()].name;
     let side = if z.left { "odd" } else { "even" };
     let mut s = format!("ZONE: {} along {street} ({side} numbers)\n", sp.name);
-    if let Some(p) = z.plots.get(pi) {
-        let addr = w.address(zi, pi);
-        let state = match p.building {
-            Some(b) => format!("{} stands here", w.buildings[b.index()].name),
-            None if p.removed => "unzoned".into(),
-            None => "free".into(),
-        };
-        let q = p.quad();
-        let (front, back) = (q[0].dist_mm(q[1]), q[3].dist_mm(q[2]));
+    if !w.zone_street_open(zi) {
         s.push_str(&format!(
-            "Plot {addr}: {state}\n  {:.2} m along the street, {:.2} m at the back\n",
-            front as f64 / 1000.0,
-            back as f64 / 1000.0
+            "{street} is gone: nothing more is built here (Shift+Backspace unzones)\n"
         ));
+    }
+    match z.plots.get(pi) {
+        // Its number may be another plot's now.
+        Some(p) if p.removed => s.push_str("This plot was unzoned\n"),
+        Some(p) => {
+            let addr = w.address(zi, pi);
+            let state = match p.building {
+                Some(b) => format!("{} stands here", w.buildings[b.index()].name),
+                None => "free".into(),
+            };
+            let q = p.quad();
+            let (front, back) = (q[0].dist_mm(q[1]), q[3].dist_mm(q[2]));
+            s.push_str(&format!(
+                "Plot {addr}: {state}\n  {:.2} m along the street, {:.2} m at the back\n",
+                front as f64 / 1000.0,
+                back as f64 / 1000.0
+            ));
+        }
+        None => {}
     }
     let live: Vec<_> = z.plots.iter().filter(|p| !p.removed).collect();
     let built = live.iter().filter(|p| p.building.is_some()).count();

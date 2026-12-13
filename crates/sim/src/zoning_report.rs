@@ -77,8 +77,9 @@ fn base() -> World {
     }
     w.submit(street((300, 0), CRESCENT_A, None))
         .expect("high street");
+    let high = w.street_near(m(150, 0)).expect("the high street");
     w.submit(Command::NameStreet {
-        at: m(150, 0),
+        road: high,
         name: "High Street".into(),
     })
     .expect("high street's name");
@@ -116,8 +117,9 @@ pub fn village_world() -> World {
         .expect("church lane");
     w.submit(street(MILL_A, MILL_B, None)).expect("mill lane");
     for (at, name) in [(m(222, 55), "Church Lane"), (m(300, 110), "Mill Lane")] {
+        let road = w.street_near(at).expect("a lane");
         w.submit(Command::NameStreet {
-            at,
+            road,
             name: name.into(),
         })
         .expect("lane's name");
@@ -216,8 +218,9 @@ pub fn run() -> ZoningReport {
     let r = w.submit(Command::DevelopZone { zone: 0 });
     rep.log.push(format!("Build them all: {}", fmt(&r)));
     let old = w.roads.last().map(|r| r.name.clone()).unwrap_or_default();
+    let crescent = w.street_near(on_crescent()).expect("the crescent");
     let r2 = w.submit(Command::NameStreet {
-        at: on_crescent(),
+        road: crescent,
         name: CRESCENT_NAME.into(),
     });
     rep.log.push(format!("Name it: {}", fmt(&r2)));
@@ -728,11 +731,12 @@ fn undone(before: &World) -> Check {
     let mut w = before.clone();
     let mut h = EditHistory::new();
     let h0 = w.state_hash();
+    let crescent = w.street_near(on_crescent()).expect("the crescent");
     let steps = [
         zone_crescent(),
         Command::DevelopZone { zone: 0 },
         Command::NameStreet {
-            at: on_crescent(),
+            road: crescent,
             name: CRESCENT_NAME.into(),
         },
     ];
@@ -816,7 +820,7 @@ fn refusals(before: &World) -> Check {
     tries.push((
         "a street named twice",
         w.submit(Command::NameStreet {
-            at: m(150, 0),
+            road: w.street_near(m(150, 0)).expect("the high street"),
             name: "Road 2".into(),
         }),
     ));

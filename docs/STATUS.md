@@ -24,9 +24,10 @@ Design, sources, results and limits: `docs/sections/sys03_zoning.md`.
 4. The game: Shift+Z zoning tool with a preview, plot outlines, a zone panel (build, build all,
    build as wanted, name the street, unzone), PageUp/PageDown raise a floor, tapering houses drawn
    on their own corners.
-5. `ec_headless zoning` 11 of 11. `crates/sim/tests/zoning.rs` 22: every key branch checked
+5. `ec_headless zoning` 11 of 11. `crates/sim/tests/zoning.rs` 23: every key branch checked
    against a deliberate fault (5 slipped past at first; 4 tests added, now all caught but one that
-   changes nothing). The game's `zoning_tests` 8. Suite 632.
+   changes nothing). The game's `zoning_tests` 11. Suite 633. Independent review: 4 findings,
+   each reproduced by a failing test, then fixed.
 
 ## Section 50: place a building at any angle, nudge it, undo and redo (G3, T-02 part 1): merged (PR #54, 43d5135)
 
