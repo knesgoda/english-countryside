@@ -203,20 +203,35 @@ impl Window {
     }
 }
 
-/// A recent vehicle exit or person clear of a crossing (tight gaps).
+/// A vehicle through a watched junction (tight gaps): it is over the
+/// crossing of the arm it comes from as it goes in, and over the crossing of
+/// the arm it leaves by as it comes out.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Recent {
     pub movement: MovementId,
+    pub entered: Tick,
     pub until: Tick,
 }
-persist_struct!(Recent { movement, until });
+persist_struct!(Recent {
+    movement,
+    entered,
+    until
+});
 
+/// Someone on foot over one arm's crossing, from `from` to `until`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Clear {
     pub leg: ApproachId,
+    pub from: Tick,
     pub until: Tick,
 }
-persist_struct!(Clear { leg, until });
+persist_struct!(Clear { leg, from, until });
+
+/// Is a vehicle over a crossing at `t` within a second of someone on foot
+/// over it from `from` to `until`?
+fn near(t: Tick, from: Tick, until: Tick) -> bool {
+    t + TIGHT >= from && t <= until + TIGHT
+}
 
 /// A junction watched since its first edit.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -823,14 +838,20 @@ impl World {
         });
         let mv = &self.junctions.movements[movement.index()];
         let (from, to) = (mv.from, mv.to);
-        let tight_p = w
-            .clear
-            .iter()
-            .any(|c| (c.leg == from || c.leg == to) && c.until + TIGHT >= now);
+        // Over the crossing it comes from now, the one it leaves by as it
+        // comes out: near anyone on foot there?
+        let tight_p = w.clear.iter().any(|c| {
+            (c.leg == from && near(now, c.from, c.until))
+                || (c.leg == to && near(until, c.from, c.until))
+        });
         let w = self.watched_mut(j).unwrap();
         w.exits.retain(|e| e.until + KEEP >= now);
         w.clear.retain(|c| c.until + KEEP >= now);
-        w.exits.push(Recent { movement, until });
+        w.exits.push(Recent {
+            movement,
+            entered: now,
+            until,
+        });
         let n = &mut w.now;
         n.through += 1;
         n.waited += wait;
@@ -846,14 +867,14 @@ impl World {
         }
     }
 
-    /// Someone stepped off the kerb at junction `j` over `legs`, after
-    /// waiting `wait`; they are clear at `clear`.
+    /// Someone stepped off the kerb at junction `j` after waiting `wait`;
+    /// they are over each leg's crossing in turn (`legs`: the leg, when
+    /// they reach it and when they are over it).
     pub(crate) fn watch_on_foot(
         &mut self,
         j: JunctionId,
-        legs: &[ApproachId],
+        legs: &[(ApproachId, Tick, Tick)],
         wait: Tick,
-        clear: Tick,
     ) {
         let now = self.tick;
         let Some(w) = self.watched(j) else {
@@ -861,14 +882,17 @@ impl World {
         };
         let tight = w.exits.iter().any(|e| {
             let mv = &self.junctions.movements[e.movement.index()];
-            (legs.contains(&mv.from) || legs.contains(&mv.to)) && e.until + TIGHT >= now
+            legs.iter().any(|(l, a, b)| {
+                (mv.from == *l && near(e.entered, *a, *b)) || (mv.to == *l && near(e.until, *a, *b))
+            })
         });
         let w = self.watched_mut(j).unwrap();
         w.clear.retain(|c| c.until + KEEP >= now);
-        for l in legs {
+        for (leg, from, until) in legs {
             w.clear.push(Clear {
-                leg: *l,
-                until: clear,
+                leg: *leg,
+                from: *from,
+                until: *until,
             });
         }
         let n = &mut w.now;

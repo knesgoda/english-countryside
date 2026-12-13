@@ -47,6 +47,7 @@ pub mod health;
 pub mod housing;
 pub mod housing_report;
 pub mod jedit;
+pub mod jedit_report;
 pub mod life;
 pub mod lights;
 pub mod lines;
