@@ -10,7 +10,7 @@ create jobs, "linked to ledger and actual visitation, not point multipliers".
 Before this section a restored castle (Section 58) was a finished building with nothing inside:
 nobody came, nobody worked there, it cost nothing to keep.
 
-Status: in review. Evidence: `evidence/t10_landmarks/landmark_report.md` (14 of 14),
+Status: merged (PR #63, ac378e4). Evidence: `evidence/t10_landmarks/landmark_report.md` (14 of 14),
 `reopen_preview.png` (a restored castle's panel showing what it would be as a museum) and
 `museum_open.png` (two days after it opened, staffed, 42 people looking round). Tests:
 `crates/sim/tests/landmark.rs` (15), a review test in `landmark.rs` and the game's

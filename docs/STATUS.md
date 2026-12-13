@@ -7,7 +7,7 @@ is `docs/decisions/G2_review.md`, also sent to Kevin as a Claude Doc. Kevin's an
 December): follow the recommendations and go through G3. T-11 (fresh players) and T-32 (held
 back) keep the gate open.
 
-## Section 59: a restored castle reopens and draws real visitors (T-10): in review
+## Section 59: a restored castle reopens and draws real visitors (T-10): merged (PR #63, ac378e4)
 
 A restored castle reopens as an open ruin, a museum, a heritage attraction or a community
 venue: a way in on the network, posts the village fills, a fit-out paid as public works. Each
