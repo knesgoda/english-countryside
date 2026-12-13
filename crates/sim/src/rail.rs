@@ -737,7 +737,7 @@ impl World {
         }
         let pts = self.line_points();
         pts.windows(2)
-            .any(|w| crate::geo::bbox_overlaps(w[0], w[1], &f) && f.blocks_segment(w[0], w[1]))
+            .any(|w| crate::geo::bbox_overlaps(w[0], w[1], f) && f.blocks_segment(w[0], w[1]))
             .then(|| "would stand on the railway".to_string())
     }
 

@@ -302,7 +302,9 @@ fn turned_shapes_come_back_from_a_save_and_a_bad_record_is_refused() {
     let mut t = w.clone();
     t.placement.placed[0].corners[0].x -= 3_000;
     let bad = t.save_string();
-    let err = World::load_string(&bad).err().expect("refused");
+    let Err(err) = World::load_string(&bad) else {
+        panic!("a record that does not match is refused")
+    };
     assert!(err.0.contains("does not match its footprint"), "{}", err.0);
 }
 

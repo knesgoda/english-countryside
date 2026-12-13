@@ -160,7 +160,7 @@ fn side_gap(a: &Footprint, b: &Footprint) -> i64 {
 }
 
 fn new_building(w: &World, before: usize) -> Option<BuildingId> {
-    (w.buildings.len() > before).then(|| BuildingId(before as u32))
+    (w.buildings.len() > before).then_some(BuildingId(before as u32))
 }
 
 pub fn run() -> PlacementReport {
@@ -406,7 +406,10 @@ pub fn run() -> PlacementReport {
                 .filter(|b| l.residents.iter().any(|r| l.place(r.home).building == **b))
                 .count();
             let bad = l.check_invariants();
-            rep.panel_save = l.save_string();
+            // The screenshot's world: on to midday.
+            let mut noon = l.clone();
+            noon.run_until(noon.tick + TICKS_PER_DAY / 2);
+            rep.panel_save = noon.save_string();
             (
                 shapes && h0.0 == h0.1 && h1.0 == h1.1 && lived == turned.len() && bad.is_empty(),
                 format!(
