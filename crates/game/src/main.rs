@@ -165,6 +165,15 @@ fn main() {
         builder::run(out_dir, builder::Start::Families);
         return;
     }
+    if let Some(i) = args.iter().position(|a| a == "--region") {
+        // T-01: a whole region from a seed (Section 52): --region [SEED]
+        let seed = args
+            .get(i + 1)
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(ec_sim::regiongen_report::SEED);
+        builder::run(out_dir, builder::Start::Region(seed));
+        return;
+    }
     if let Some(i) = args.iter().position(|a| a == "--playtest") {
         // T-11 first-session playtest: --playtest creative | management
         let preset = args

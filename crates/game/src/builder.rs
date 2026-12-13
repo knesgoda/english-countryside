@@ -100,6 +100,17 @@ pub enum Start {
     Families,
     /// T-11 first-session playtest: the hamlet, in one of the two presets.
     Playtest(Preset),
+    /// T-01: the region a seed makes (Section 52).
+    Region(u64),
+}
+
+/// The region the game started from, while it can still be made again
+/// from another seed: until the player changes anything (the journal is
+/// as it was made).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct RegionSeed {
+    seed: u64,
+    journal: usize,
 }
 
 /// The T-11 session being recorded, and where its record goes.
@@ -213,6 +224,9 @@ struct Village {
     defs: Vec<content::BuildingDef>,
     follow: Option<Follow>,
     recording: Option<Recording>,
+    /// Started from a seed (`--region`): Shift+F10 makes the next seed's
+    /// region while this one is unchanged.
+    region: Option<RegionSeed>,
 }
 
 impl Village {
@@ -265,6 +279,7 @@ impl Village {
             defs,
             follow: None,
             recording: None,
+            region: None,
         }
     }
 
@@ -334,7 +349,9 @@ struct PanelText;
 struct HelpText;
 
 pub fn run(out_dir: PathBuf, start: Start) {
-    let families = start != Start::Blank;
+    let families = !matches!(start, Start::Blank | Start::Region(_));
+    let mut region = None;
+    let mut region_msgs = Vec::new();
     let mut inspect = Inspect::Village;
     let mut recording = None;
     let mut w = match start {
@@ -358,6 +375,20 @@ pub fn run(out_dir: PathBuf, start: Start) {
             st.w
         }
         Start::Blank => SimWorld::blank(SEED),
+        Start::Region(seed) => match ec_sim::regiongen::generate(seed) {
+            Some(g) => {
+                region = Some(RegionSeed {
+                    seed,
+                    journal: g.built_journal,
+                });
+                region_msgs = region_words(&g);
+                g.w
+            }
+            None => {
+                eprintln!("--region {seed}: no plan for this seed passed its checks");
+                SimWorld::blank(SEED)
+            }
+        },
     };
     let loaded = std::env::var("EC_LOAD").is_ok();
     if let Ok(path) = std::env::var("EC_LOAD") {
@@ -556,7 +587,7 @@ pub fn run(out_dir: PathBuf, start: Start) {
     }
     // QA: EC_USE_PACKS=1 uses the content packs in the packs folder at
     // the start, as Shift+B does.
-    let mut start_msgs = Vec::new();
+    let mut start_msgs = region_msgs;
     if std::env::var("EC_USE_PACKS").is_ok() {
         start_msgs = use_packs(&mut w, &packs_dir());
     }
@@ -609,6 +640,7 @@ pub fn run(out_dir: PathBuf, start: Start) {
             arm: qa_index("EC_ARM"),
             turn: qa_index("EC_TURN"),
             messages: start_msgs,
+            region,
             ..Village::fresh(w, out_dir)
         })
         .add_systems(Startup, (crate::use_ui_font, setup))
@@ -849,7 +881,9 @@ fn setup(
             p.spawn((stacked(13.0, 460.0), PanelText));
         });
     commands.spawn((text(13.0, 8.0, None, Some(8.0), 340.0), HelpText));
-    if v.recording.is_some() && std::env::var("EC_LOAD").is_err() {
+    if v.region.is_some() && std::env::var("EC_LOAD").is_err() {
+        // The region's preview is already in the messages.
+    } else if v.recording.is_some() && std::env::var("EC_LOAD").is_err() {
         v.msg("Monday evening in the hamlet. The county road comes in from the east onto the village street (Road 1, then Road 2), with the carrier's yard, the pub, the school, the workshop and five households along it. There is no shop.");
     } else if v.w.residents.is_empty() {
         v.msg("A blank map. The regional road comes in from the east. Build a street off it, then homes.");
@@ -1143,7 +1177,12 @@ fn input(
             }
         }
     }
-    if keys.just_pressed(KeyCode::F10) {
+    if keys.just_pressed(KeyCode::F10)
+        && (keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight))
+    {
+        let m = next_region(&mut v);
+        v.msg(m);
+    } else if keys.just_pressed(KeyCode::F10) {
         let v = &mut *v;
         if let Some(rec) = v.recording.as_mut() {
             write_record(rec, &v.w);
@@ -1996,6 +2035,60 @@ fn build(v: &mut Village, c: Command) -> Result<String, String> {
         hist.clear();
         w.submit(c)
     }
+}
+
+/// What the game says about a region it has just made: the preview, and
+/// how to make another.
+fn region_words(g: &ec_sim::regiongen::Generated) -> Vec<String> {
+    let mut v = ec_sim::regiongen::preview(&g.plan);
+    v.push(format!(
+        "Shift+F10: the region from seed {} instead (only until you change anything here).",
+        g.plan.seed.wrapping_add(1)
+    ));
+    v
+}
+
+/// Shift+F10: the region the next seed makes, in place of this one, while
+/// nothing in this one has been changed (SYS-01: preview and regenerate,
+/// then local edits).
+fn next_region(v: &mut Village) -> String {
+    let Some(r) = v.region else {
+        return "Shift+F10 makes the region from the next seed: start a region with --region"
+            .into();
+    };
+    let changes = v.w.journal.len().saturating_sub(r.journal);
+    if v.w.journal.len() != r.journal {
+        return format!(
+            "This region has {changes} change(s) of yours, so it stays: start the game again with --region {} for the next one (F5 saves this one first)",
+            r.seed.wrapping_add(1)
+        );
+    }
+    let seed = r.seed.wrapping_add(1);
+    let Some(g) = ec_sim::regiongen::generate(seed) else {
+        return format!("Seed {seed}: no plan passed its checks; this region stays");
+    };
+    let words = region_words(&g);
+    v.region = Some(RegionSeed {
+        seed,
+        journal: g.built_journal,
+    });
+    let mut w = g.w;
+    w.trace_enabled = false;
+    // The day starts where a new game's does.
+    w.run_until(w.tick.max(at(1, 7, 0)));
+    v.w = w;
+    v.hist.clear();
+    v.inspect = Inspect::Village;
+    v.road_start = None;
+    v.road_bend = None;
+    v.follow = None;
+    v.line_stops.clear();
+    world_swapped(v);
+    let (last, rest) = words.split_last().expect("preview lines");
+    for m in rest {
+        v.msg(m.clone());
+    }
+    last.clone()
 }
 
 /// After undo, redo or a nudge the world is the one the history put back:
@@ -4155,7 +4248,8 @@ fn camera(
     if held(KeyCode::Minus) || zoom < 0.0 {
         cam.dist *= 1.03;
     }
-    cam.dist = cam.dist.clamp(12.0, 700.0);
+    // Out far enough to see a whole region of two settlements (Section 52).
+    cam.dist = cam.dist.clamp(12.0, 1_500.0);
     let (s, c) = cam.yaw.sin_cos();
     let eye = cam.focus + Vec3::new(s, 0.0, c) * cam.dist * 0.75 + Vec3::Y * cam.dist * 0.75;
     *t = Transform::from_translation(eye).looking_at(cam.focus, Vec3::Y);
@@ -5148,7 +5242,7 @@ fn ui(
         t.0 = s;
     }
     if let Ok(mut t) = help.single_mut() {
-        t.0 = "BUILD A VILLAGE\nR road tool (again: street,\n  footpath, service lane)\nC curved road on/off\nV bridge on/off\nShift+R railway: click where the\n  line goes next (C curve, V bridge)\nB building tool (again: next type)\nShift+B use the content packs in\n  the packs folder (their buildings\n  join the B list)\nX turn building a quarter; , . a\n  degree (Shift: 15); / face the\n  street, ; ' its setback\nAlt+arrows nudge 10 cm (Shift: 1 m);\n  just placed: nudges and turns\n  move it; Backslash 1 m grid\nCtrl+Z undo, Ctrl+Shift+Z redo\n  (while paused: time moving on\n  ends the undo history)\nEsc/right-click stop\nBackspace bulldozer (remove a road)\nH field: click its corners near a\n  farmyard, Enter to finish\nField: G grass/arable, K buy ewes,\n  M move the flock there\nJ flood wall (again: bank): click\n  its line, Enter; [ ] lower/raise\nU flood guards on the building\nShift+U the council buys its\n  empty homes for social rent\nCtrl+U its council: Affordable\n  Rent or social rent on new lets\n  (Ctrl+Shift+U: homelessness\n  prevention service on/off)\nN newcomers welcome / closed\nShift+N shut the county road for\n  a day (again: open it)\nClick (no tool) inspect a building,\n  person, animal, handcart or\n  junction\nP people in a building / family\nF follow the person, animal or\n  handcart\n  (a person is watched: panning\n  away keeps them on the watch list)\nShift+F watch the person only\n  (again: stop watching)\nI the delivery for a shop or yard\nJunction: Tab arm, G sign,\n  Z crossing, T automatic,\n  L lights, K plan, M turn,\n  Y ban/allow turn\nO sky preview (look only)\nShift+O hold the weather / let go\nF6 grit the road you point at\n  (again: take it off the route)\nF7 found a new village here, with\n  its own council (Shift: looked\n  after by the first village's)\nF8 on a school: share 10 places\n  with the other village; again:\n  propose 30 more (Shift+F8 its\n  council agrees, Ctrl+F8 declines)\nF8 on a fire station: cover the\n  other village (it pays 40%);\n  again: stop\nF11 first responders for the\n  village you point at (again:\n  wind up); Shift+F11 they cover\n  the other village (it pays 40%)\nF12 on a metro station or tram\n  stop: add it to a new line;\n  Ctrl+F12 opens the line;\n  Shift+F12 stops it 30 min\n  (again: restarts it)\nF3 on a building: what a delegate\n  would do for its council (again:\n  hand it over, or take it back);\n  Shift+F3 approve the oldest\n  request, Ctrl+F3 decline it\nAnimal (out at night): Enter name\n  it, T follow in the journal,\n  Shift+T forget it\nF4 wildlife journal   Shift+F4\n  journal notes on/off\nShift+Z zone a street's frontage\n  (again: terraced, Georgian, semi-\n  detached, detached): click beside\n  the street, then where it ends\nPlot: Enter build its house,\n  Shift+Enter every free plot, Tab\n  build as homes are wanted, F2\n  name the street, Shift+Backspace\n  unzone\nPageUp/PageDown raise or lower a\n  building's ground floor 15 cm\nSpace pause   1-4 speed\nWASD pan  Q/E rotate  wheel zoom\nF5 save   F9 load\n\nHow it works: the white ball in the\neast is the road to the region. New\nhouseholds arrive there on their\nown, on foot or in their own cars,\nfor an empty home they can reach.\nFront doors need a street within\n25 m. A shop's goods-in (orange)\nneeds a cart way behind it. A\nparish church holds the funerals;\nclick it to see its churchyard.".into();
+        t.0 = "BUILD A VILLAGE\nR road tool (again: street,\n  footpath, service lane)\nC curved road on/off\nV bridge on/off\nShift+R railway: click where the\n  line goes next (C curve, V bridge)\nB building tool (again: next type)\nShift+B use the content packs in\n  the packs folder (their buildings\n  join the B list)\nX turn building a quarter; , . a\n  degree (Shift: 15); / face the\n  street, ; ' its setback\nAlt+arrows nudge 10 cm (Shift: 1 m);\n  just placed: nudges and turns\n  move it; Backslash 1 m grid\nCtrl+Z undo, Ctrl+Shift+Z redo\n  (while paused: time moving on\n  ends the undo history)\nEsc/right-click stop\nBackspace bulldozer (remove a road)\nH field: click its corners near a\n  farmyard, Enter to finish\nField: G grass/arable, K buy ewes,\n  M move the flock there\nJ flood wall (again: bank): click\n  its line, Enter; [ ] lower/raise\nU flood guards on the building\nShift+U the council buys its\n  empty homes for social rent\nCtrl+U its council: Affordable\n  Rent or social rent on new lets\n  (Ctrl+Shift+U: homelessness\n  prevention service on/off)\nN newcomers welcome / closed\nShift+N shut the county road for\n  a day (again: open it)\nClick (no tool) inspect a building,\n  person, animal, handcart or\n  junction\nP people in a building / family\nF follow the person, animal or\n  handcart\n  (a person is watched: panning\n  away keeps them on the watch list)\nShift+F watch the person only\n  (again: stop watching)\nI the delivery for a shop or yard\nJunction: Tab arm, G sign,\n  Z crossing, T automatic,\n  L lights, K plan, M turn,\n  Y ban/allow turn\nO sky preview (look only)\nShift+O hold the weather / let go\nF6 grit the road you point at\n  (again: take it off the route)\nF7 found a new village here, with\n  its own council (Shift: looked\n  after by the first village's)\nF8 on a school: share 10 places\n  with the other village; again:\n  propose 30 more (Shift+F8 its\n  council agrees, Ctrl+F8 declines)\nF8 on a fire station: cover the\n  other village (it pays 40%);\n  again: stop\nF11 first responders for the\n  village you point at (again:\n  wind up); Shift+F11 they cover\n  the other village (it pays 40%)\nF12 on a metro station or tram\n  stop: add it to a new line;\n  Ctrl+F12 opens the line;\n  Shift+F12 stops it 30 min\n  (again: restarts it)\nF3 on a building: what a delegate\n  would do for its council (again:\n  hand it over, or take it back);\n  Shift+F3 approve the oldest\n  request, Ctrl+F3 decline it\nAnimal (out at night): Enter name\n  it, T follow in the journal,\n  Shift+T forget it\nF4 wildlife journal   Shift+F4\n  journal notes on/off\nShift+Z zone a street's frontage\n  (again: terraced, Georgian, semi-\n  detached, detached): click beside\n  the street, then where it ends\nPlot: Enter build its house,\n  Shift+Enter every free plot, Tab\n  build as homes are wanted, F2\n  name the street, Shift+Backspace\n  unzone\nPageUp/PageDown raise or lower a\n  building's ground floor 15 cm\nShift+F10 (a region started with\n  --region SEED): the next seed's\n  region, until you change this one\nSpace pause   1-4 speed\nWASD pan  Q/E rotate  wheel zoom\nF5 save   F9 load\n\nHow it works: the white ball in the\neast is the road to the region. New\nhouseholds arrive there on their\nown, on foot or in their own cars,\nfor an empty home they can reach.\nFront doors need a street within\n25 m. A shop's goods-in (orange)\nneeds a cart way behind it. A\nparish church holds the funerals;\nclick it to see its churchyard.".into();
     }
 }
 
@@ -5882,6 +5976,86 @@ mod placing_tests {
         // Grid off: the cursor in 10 cm steps.
         press(&mut v, &[], KeyCode::Backslash);
         assert!(!v.grid);
+    }
+}
+
+#[cfg(test)]
+mod region_tests {
+    use super::*;
+    use ec_sim::regiongen;
+
+    fn started(seed: u64) -> Village {
+        let g = regiongen::generate(seed).expect("a region");
+        let r = RegionSeed {
+            seed,
+            journal: g.built_journal,
+        };
+        let mut v = Village::fresh(g.w, PathBuf::from("/tmp"));
+        v.region = Some(r);
+        v
+    }
+
+    #[test]
+    fn shift_f10_makes_the_next_seeds_region_while_this_one_is_unchanged() {
+        let mut v = started(52);
+        let m = next_region(&mut v);
+        let g = regiongen::generate(53).unwrap();
+        assert_eq!(
+            v.region,
+            Some(RegionSeed {
+                seed: 53,
+                journal: g.built_journal
+            })
+        );
+        let mut w = g.w;
+        w.run_until(at(1, 7, 0));
+        assert_eq!(v.w.state_hash(), w.state_hash());
+        assert!(v.reload, "everything drawn from the old region goes");
+        assert!(m.contains("seed 54"), "{m}");
+        let first = regiongen::preview(&regiongen::plan(53).unwrap())[0].clone();
+        assert!(v.messages.iter().any(|x| x.ends_with(&first)), "{:?}", v.messages);
+        // And again, from there.
+        next_region(&mut v);
+        assert_eq!(v.region.map(|r| r.seed), Some(54));
+    }
+
+    #[test]
+    fn a_region_with_a_change_in_it_stays() {
+        let mut v = started(7);
+        let lane = regiongen::plan(7).unwrap().east.lanes[0].clone();
+        let b = PosMm::new(lane.b.0 * 1000, lane.b.1 * 1000, 0);
+        v.w.submit(Command::BuildRoad {
+            a: b,
+            b: PosMm::new(b.x, b.y + 40_000, 0),
+            kind: EdgeKind::Footpath,
+            bend: None,
+            raised: false,
+        })
+        .expect("a footpath off a lane");
+        let h = v.w.state_hash();
+        let m = next_region(&mut v);
+        assert!(m.starts_with("This region has 1 change(s) of yours"), "{m}");
+        assert!(m.contains("--region 8"), "{m}");
+        assert_eq!(v.w.state_hash(), h);
+        assert_eq!(v.region.map(|r| r.seed), Some(7));
+    }
+
+    #[test]
+    fn without_a_region_shift_f10_says_how_to_start_one() {
+        let mut v = Village::fresh(SimWorld::blank(1), PathBuf::from("/tmp"));
+        let h = v.w.state_hash();
+        let m = next_region(&mut v);
+        assert!(m.contains("--region"), "{m}");
+        assert_eq!(v.w.state_hash(), h);
+    }
+
+    #[test]
+    fn the_region_words_preview_it_and_say_how_to_make_another() {
+        let g = regiongen::generate(52).unwrap();
+        let words = region_words(&g);
+        assert_eq!(words.len(), 5);
+        assert!(words[0].contains("Brackford") && words[0].contains("Alderfield"));
+        assert!(words[4].starts_with("Shift+F10: the region from seed 53"));
     }
 }
 

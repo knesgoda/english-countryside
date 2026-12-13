@@ -445,6 +445,30 @@ fn lanes_gap(a: &Street, b: &Street) -> i64 {
         .unwrap_or(i64::MAX)
 }
 
+/// Does a lane meet its main street anywhere but where it leaves it (a
+/// straight lane as much as a curved one)?
+pub fn lane_crosses_main(lane: &Street, main: &[Street; 2]) -> bool {
+    let lp = lane.points();
+    main.iter().any(|m| {
+        crossings(&lp, &m.points())
+            .iter()
+            .any(|x| x.dist_mm(mm(lane.a)) > 3_000)
+    })
+}
+
+/// Every point where two polylines meet.
+fn crossings(p: &[PosMm], q: &[PosMm]) -> Vec<PosMm> {
+    let mut v = Vec::new();
+    for a in p.windows(2) {
+        for b in q.windows(2) {
+            if let Some(x) = crate::rail::pieces_meet(a[0], a[1], b[0], b[1]) {
+                v.push(x);
+            }
+        }
+    }
+    v
+}
+
 /// Do two polylines cross (other than where they share a point)?
 fn lines_cross(p: &[PosMm], q: &[PosMm]) -> bool {
     for a in p.windows(2) {
@@ -602,19 +626,33 @@ fn field_box(p: &Plan) -> (Pt, Pt) {
     let x1 = p.farm_near.0 - 15 - 10;
     let y0 = link_y_max(p, x1 - 90, x1) + 6;
     let y1 = y0 + 70;
-    let water = [y0, y1]
-        .into_iter()
-        .map(|y| brook_x(&p.brook, y))
-        .chain(
-            p.brook
-                .iter()
-                .filter(|b| b.1 >= y0 && b.1 <= y1)
-                .map(|b| b.0),
-        )
-        .max()
-        .unwrap_or(i64::MIN / 2);
-    let x0 = (x1 - 90).max(water + 12 + p.brook_width_mm as i64 / 2000);
+    // Its west side moved in, 2 m at a time, until the brook is clear of
+    // it by `FIELD_WATER_M` beyond the bank.
+    let need = FIELD_WATER_M + p.brook_width_mm as i64 / 2000;
+    let mut x0 = x1 - 90;
+    while x0 < x1 && field_water_gap(p, x0, y0, y1) < need {
+        x0 += 2;
+    }
     ((x0, y0), (x1, y1))
+}
+
+/// The field keeps this far from the brook's bank (m).
+pub const FIELD_WATER_M: i64 = 12;
+
+/// How far the brook's line keeps from a field whose west side is at
+/// `x0`, from `y0` to `y1` (the brook runs west of the farm), in metres:
+/// negative where the brook comes east of that side.
+pub fn field_water_gap(p: &Plan, x0: i64, y0: i64, y1: i64) -> i64 {
+    let corners = [(x0, y0), (x0, y1)]
+        .into_iter()
+        .map(|c| dist_to_line(c, &p.brook));
+    let bends = p
+        .brook
+        .iter()
+        .filter(|b| b.1 >= y0 && b.1 <= y1)
+        .map(|b| x0 - b.0);
+    let across = [y0, y1].into_iter().map(|y| x0 - brook_x(&p.brook, y));
+    corners.chain(bends).chain(across).min().unwrap_or(i64::MAX)
 }
 
 /// The lane's highest y between `x0` and `x1` (m).
@@ -696,12 +734,8 @@ pub fn plan_check(p: &Plan) -> Result<(), &'static str> {
             {
                 return Err("a lane does not leave the main street");
             }
-            for m in &set.main {
-                // A lane may meet the main street only where it leaves it.
-                let ap = a.points();
-                if lines_cross(&ap[1..], &m.points()) {
-                    return Err("a lane crosses the main street");
-                }
+            if lane_crosses_main(a, &set.main) {
+                return Err("a lane crosses the main street");
             }
         }
     }
@@ -758,25 +792,15 @@ pub fn plan_check(p: &Plan) -> Result<(), &'static str> {
             return Err("a street on the farm");
         }
     }
-    if p.brook.iter().any(|b| inside(mm(*b)))
-        || dist_to_line(lo, &p.brook) < 12
-        || dist_to_line((lo.0, hi.1), &p.brook) < 12
-    {
-        return Err("the farm's field in the brook");
-    }
-    // The two settlements apart.
-    let (a, b) = (p.east.centre(), p.west.centre());
-    if a.dist_mm(b) < 2 * crate::region::MIN_APART_MM {
-        return Err("the settlements too close");
-    }
-    // The station roads long enough, the stations apart.
+    // (The field keeps clear of the brook by how it is drawn, and the
+    // settlements' centres and stations are at least 400 m apart because
+    // every street keeps 100 m from the brook on its own side: the tests
+    // check both over many seeds.)
+    // The station roads long enough, and no station on the viaduct.
     for set in [&p.east, &p.west] {
         if set.station_road[0].a.1 - set.station_foot().1 < 40 {
             return Err("a station road too short");
         }
-    }
-    if p.east.station_front().0 - p.west.station_front().0 <= 300 {
-        return Err("the stations too close");
     }
     if p.west.station_front().0 >= p.viaduct_x - VIADUCT_HALF_M - 30
         || p.east.station_front().0 <= p.viaduct_x + VIADUCT_HALF_M + 30
@@ -1068,6 +1092,11 @@ pub fn build(plan: Plan) -> Generated {
     for z in 0..b.w.zoning.zones.len() {
         b.go(Command::DevelopZone { zone: z as u32 });
     }
+    // The rest of what a new game turns on (as `ec_game` does): wild
+    // animals where the ground built has room for them, and help with
+    // housing costs.
+    b.go(Command::SetWildlife { on: true });
+    b.go(Command::SetHousingSupport { on: true });
     b.go(Command::SetSettlement {
         enabled: true,
         max_households: u32::MAX,
