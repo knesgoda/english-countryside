@@ -430,6 +430,9 @@ pub fn run() -> RegionReport {
     let day0 = crate::scale::weekday_start(lw.tick);
     let (trips0, town0) = (lw.rail.stats.village_trips, lw.rail.stats.town_trips);
     let mut visits: [BTreeSet<ResidentId>; 2] = [BTreeSet::new(), BTreeSet::new()];
+    // Who was where: (direction, kind of place) -> people.
+    let mut where_: std::collections::BTreeMap<(usize, String), BTreeSet<ResidentId>> =
+        Default::default();
     let mut t: Tick = day0;
     while t < day0 + TICKS_PER_DAY {
         t += TICKS_PER_DAY / 144;
@@ -438,12 +441,39 @@ pub fn run() -> RegionReport {
             let crate::model::ResState::At(p) = r.state else {
                 continue;
             };
+            // At work in the towns, or at the county road's edge, is not
+            // in either village (those places stand at the edge of the
+            // first).
+            if matches!(lw.place(p).kind, PlaceKind::Region | PlaceKind::Gateway) {
+                continue;
+            }
             let home_v = lw.village_of_place(r.home);
             let here = lw.village_of_place(p);
             if here != home_v {
-                visits[usize::from(home_v == g.west_v)].insert(r.id);
+                let dir = usize::from(home_v == g.west_v);
+                visits[dir].insert(r.id);
+                where_
+                    .entry((dir, format!("{:?}", lw.place(p).kind)))
+                    .or_default()
+                    .insert(r.id);
             }
         }
+    }
+    for dir in 0..2 {
+        let from = if dir == 0 {
+            &g.plan.east.name
+        } else {
+            &g.plan.west.name
+        };
+        let parts: Vec<String> = where_
+            .iter()
+            .filter(|((d, _), _)| *d == dir)
+            .map(|((_, k), who)| format!("{} {}", who.len(), k.to_lowercase()))
+            .collect();
+        rep.log.push(format!(
+            "From {from} to the other village on the weekday, by kind of place (people): {}",
+            parts.join(", ")
+        ));
     }
     let rail_v = lw.rail.stats.village_trips - trips0;
     let rail_t = lw.rail.stats.town_trips - town0;
