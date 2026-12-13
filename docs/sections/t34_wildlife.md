@@ -9,8 +9,8 @@ player names and follows them.
 
 Status: in review. Evidence: `evidence/t34_wildlife/wildlife_report.md` (23 of 23), and the
 game at night with a named fox (`named_fox.png`) and the journal (`journal.png`). Tests:
-`crates/sim/tests/wildlife.rs` (15); each was checked to fail when the rule it covers is taken
-out (17 deliberate faults, all caught). A game test checks picking, the name box, the journal keys
+`crates/sim/tests/wildlife.rs` (16); each was checked to fail when the rule it covers is taken
+out (19 deliberate faults, all caught). A game test checks picking, the name box, the journal keys
 and the panels (`builder.rs`, `wildlife_tests`). The animals' rules are part of the world's
 integrity checks. Run it: `cargo run --release -p ec_headless -- wildlife`.
 
@@ -166,6 +166,18 @@ twin side by side for 44 days. The twin gets every command but the journal ones.
   ground the kind likes (hedgehogs mostly in gardens).
 - Yearling roe deer "left" but stayed with their mother; a kid copies its mother's night only
   when it is not leaving.
+
+## Review
+
+Codex found two things, each reproduced by a failing test first:
+
+1. Step lengths were squared after widening the signed offsets, so a negative offset overflowed:
+   in a debug build every wildlife test panicked (release builds wrap to the right answer). The
+   offsets' sizes are now squared instead; the wildlife tests and the report pass in a debug
+   build.
+2. The notes switch only changed the journal's heading: notes were written whether asked for or
+   not. They are now written only while notes are on (`notes_come_only_while_asked_for` names five
+   animals with notes off for 40 days, then on for 10, then off for 10).
 
 ## Limits
 

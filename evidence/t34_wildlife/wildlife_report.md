@@ -1,6 +1,6 @@
 # Wild animals named and found again (Section 47; T-34 G2, SYS-12/17/18/21/22/24, GP-096)
 
-Fixture t34-wildlife v1 (T-19's hamlet, seed 0xec340001). Build: ec_headless 0.1.0 (3cdf18c, release, linux x86_64). Wall time 677.13ms.
+Fixture t34-wildlife v1 (T-19's hamlet, seed 0xec340001). Build: ec_headless 0.1.0 (87ea14e, release, linux x86_64). Wall time 679.11ms.
 
 23 of 23 checks pass.
 
@@ -25,7 +25,7 @@ Fixture t34-wildlife v1 (T-19's hamlet, seed 0xec340001). Build: ec_headless 0.1
 - PASS Notes, when asked for, are about journal animals only (none in the twin): 18 notes, e.g. Day 8 12:00 Willow (roe deer ANI-0025): gave birth to 2 kids in its lying-up place (ANI-0033, ANI-0034) / Day 12 12:00 Ember (fox ANI-0000): died (natural causes) / Day 14 12:00 hedgehog ANI-0035: left the map by the south edge at Day 13 21:39 (left to find a territory of its own) / Day 14 12:00 hedgehog ANI-0036: left the map by the south edge at Day 13 21:02 (left to find a territory of its own)
 - PASS No behaviour change: the twin with no journal agrees on everything else: after the followed night (Day 3 12:00:01): same; after save and load (Day 4 23:00:00): same; after the cottage (Day 5 11:00:00): same; at the end (Day 46 14:00:00): same; the wildlife chunk, byte for byte, at the end: same
 - PASS No broken rules at the end: none
-- PASS The journal and the animals cost little to keep: journal 3396 bytes for 14 animals (242 bytes each); animals 53226 bytes for 97 on record; a day costs 5.5 ms with wildlife, 1.7 ms without (this machine, release build)
+- PASS The journal and the animals cost little to keep: journal 3396 bytes for 14 animals (242 bytes each); animals 53226 bytes for 97 on record; a day costs 5.0 ms with wildlife, 1.4 ms without (this machine, release build)
 - PASS Older saves load with no animals; worlds without them save no wildlife chunks: v9 save: true; plain hamlet save has no chunk: true
 
 ## On the map

@@ -16,7 +16,7 @@ Design, sources, results and limits: `docs/sections/t34_wildlife.md`.
    (`SetWildNotes`); each entry keeps its first and last sighting, and an animal out of sight says
    why and where it was last seen.
 4. `ec_headless wildlife` 23 of 23 in T-19's hamlet over 44 days, against a twin with no journal.
-   `crates/sim/tests/wildlife.rs` 15, each checked against a deliberate fault. In the game: click
+   `crates/sim/tests/wildlife.rs` 16, each checked against a deliberate fault. In the game: click
    an animal, Enter names it, T follows it, Shift+T forgets it, F4 the journal.
 
 ## Section 46: metro and tram with changes between them (T-22 G2 part 2; SYS-02/04/10/21): merged (PR #49, 9533019)

@@ -310,6 +310,49 @@ fn the_journal_changes_nothing_the_animals_do() {
 }
 
 #[test]
+fn notes_come_only_while_asked_for() {
+    let (mut w, _) = village(WILD_SEED);
+    assert!(!w.wild_journal.notify, "off unless asked for");
+    let mut named = Vec::new();
+    for s in [
+        Species::Fox,
+        Species::Hedgehog,
+        Species::Badger,
+        Species::RoeDeer,
+        Species::Fox,
+    ] {
+        let id = next_out(&mut w, s, &named);
+        name(&mut w, id, "Watched").expect("named");
+        named.push(id);
+    }
+    let start = w.tick;
+    // A villager year and more of births, deaths, hibernation and waking
+    // among them: no notes.
+    w.run_until(start + 40 * DAY);
+    let happened = w
+        .wildlife
+        .log
+        .iter()
+        .filter(|h| h.at > start && named.contains(&h.animal))
+        .count();
+    assert!(happened > 0, "something happened to them");
+    assert!(
+        w.wild_journal.notes.is_empty(),
+        "{:?}",
+        w.wild_journal.notes.first().map(|n| &n.text)
+    );
+    // Asked for: they come.
+    w.submit(Command::SetWildNotes { on: true }).expect("on");
+    w.run_until(start + 50 * DAY);
+    let n = w.wild_journal.notes.len();
+    assert!(n > 0, "notes once asked for");
+    // Off again: no more, and those written stay.
+    w.submit(Command::SetWildNotes { on: false }).expect("off");
+    w.run_until(start + 60 * DAY);
+    assert_eq!(w.wild_journal.notes.len(), n);
+}
+
+#[test]
 fn a_save_in_the_night_carries_on_exactly() {
     let (mut w, _) = village(WILD_SEED);
     let fox = next_out(&mut w, Species::Fox, &[]);

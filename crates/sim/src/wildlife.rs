@@ -606,7 +606,7 @@ impl Ground {
 fn rect_gap(p: PosMm, f: &Footprint) -> i64 {
     let dx = (f.min.x - p.x).max(p.x - f.max.x).max(0);
     let dy = (f.min.y - p.y).max(p.y - f.max.y).max(0);
-    isqrt((dx as u128) * (dx as u128) + (dy as u128) * (dy as u128)) as i64
+    isqrt(sq(dx) + sq(dy)) as i64
 }
 
 fn inside_fp(p: PosMm, f: &Footprint) -> bool {
@@ -621,6 +621,13 @@ pub fn clear_of(fps: &[Footprint], p: PosMm, q: PosMm) -> bool {
 
 pub fn in_building(fps: &[Footprint], p: PosMm) -> bool {
     fps.iter().any(|f| inside_fp(p, f))
+}
+
+/// A signed length squared (its size first, so a negative one cannot
+/// overflow when widened).
+fn sq(d: i64) -> u128 {
+    let m = d.unsigned_abs() as u128;
+    m * m
 }
 
 fn dist(a: PosMm, b: PosMm) -> i64 {
@@ -921,7 +928,7 @@ impl Planner<'_> {
         for _ in 0..48 {
             let dx = rng.range(-leg.1, leg.1);
             let dy = rng.range(-leg.1, leg.1);
-            let len = isqrt((dx as u128) * (dx as u128) + (dy as u128) * (dy as u128)) as i64;
+            let len = isqrt(sq(dx) + sq(dy)) as i64;
             if len < leg.0 || len > leg.1 {
                 continue;
             }
@@ -1600,7 +1607,8 @@ impl World {
             self.wildlife.log.drain(..cut);
         }
         let named = |x: AnimalId| self.wild_journal.entries.iter().any(|e| e.animal == x);
-        if named(id) || also.is_some_and(named) {
+        // Notes only while the player has asked for them.
+        if self.wild_journal.notify && (named(id) || also.is_some_and(named)) {
             let text = format!("{}: {what}", self.animal_label(id));
             self.wild_journal.notes.push(Note {
                 at,
@@ -2835,6 +2843,7 @@ impl World {
             return;
         }
         let g = self.wild_ground();
+        let notify = self.wild_journal.notify;
         let mut notes = Vec::new();
         for k in 0..self.wild_journal.entries.len() {
             let id = self.wild_journal.entries[k].animal;
@@ -2853,7 +2862,7 @@ impl World {
             let e = &mut self.wild_journal.entries[k];
             if t > e.last_seen {
                 let first_today = first_out(&g, &a.round).unwrap_or(t);
-                if first_today > e.last_seen + REDISCOVER_DAYS * DAY {
+                if notify && first_today > e.last_seen + REDISCOVER_DAYS * DAY {
                     notes.push((id, (first_today - e.last_seen) / DAY));
                 }
                 e.last_seen = t;
