@@ -1623,13 +1623,29 @@ impl World {
                 let who = self.actor_name(x.actor);
                 match x.hurt {
                     Hurt::Minor => {
-                        self.on_their_way(ci, k);
-                        self.case_note(
-                            ci,
-                            format!(
-                                "{name}'s crew treated {who} at the scene; they went on their way"
-                            ),
-                        );
+                        let going: Vec<usize> = std::iter::once(k)
+                            .chain(self.companions(ci, x.actor))
+                            .collect();
+                        let kids = self.left_without_grown_up(ci, &going);
+                        if kids.contains(&k) {
+                            self.case_note(ci, format!("{name}'s crew treated {who} at the scene"));
+                        } else {
+                            self.case_note(
+                                ci,
+                                format!(
+                                    "{name}'s crew treated {who} at the scene; they went on their way"
+                                ),
+                            );
+                        }
+                        for j in going {
+                            if kids.contains(&j) {
+                                self.take_to_family(ci, j, u);
+                            } else {
+                                let o = self.emergency.cases[ci].casualties[j].actor;
+                                self.emergency.cases[ci].casualties[j].state = CasState::OnTheirWay;
+                                self.release_actor(o);
+                            }
+                        }
                     }
                     Hurt::Serious => {
                         self.board_responder(ci, k, u);
@@ -1736,6 +1752,140 @@ impl World {
             .collect()
     }
 
+    /// Of casualties `going` of case `ci` (about to go on their way), the
+    /// young children with no grown-up of theirs going with them whose
+    /// grown-up is held at the scene, taken away or dead (Section 65: Ivy
+    /// Ellery, 8, treated at the scene, walked on to the shop alone while
+    /// her father was taken to hospital).
+    fn left_without_grown_up(&self, ci: usize, going: &[usize]) -> Vec<usize> {
+        let c = &self.emergency.cases[ci];
+        let mine = |child: &Resident, r: ResidentId| {
+            let o = self.resident(r);
+            r != child.id
+                && is_adult(o.age)
+                && (o.household == child.household || child.kin.iter().any(|k| k.who == r))
+        };
+        going
+            .iter()
+            .copied()
+            .filter(|j| {
+                let Actor::Resident(r) = c.casualties[*j].actor else {
+                    return false;
+                };
+                let child = self.resident(r);
+                if !needs_escort(child.age) {
+                    return false;
+                }
+                let with = going.iter().any(
+                    |g| matches!(c.casualties[*g].actor, Actor::Resident(o) if mine(child, o)),
+                );
+                let left = c.casualties.iter().any(|x| {
+                    matches!(x.actor, Actor::Resident(o) if mine(child, o))
+                        && matches!(
+                            x.state,
+                            CasState::Down | CasState::Aboard | CasState::Away | CasState::Died
+                        )
+                });
+                !with && left
+            })
+            .collect()
+    }
+
+    /// Who takes a child left at the scene of case `ci` to their family:
+    /// the police there if they are, else `u`.
+    fn crew_for_child(&self, ci: usize, u: ResponderId) -> ResponderId {
+        let case = self.emergency.cases[ci].id;
+        self.emergency
+            .responders
+            .iter()
+            .find(|r| {
+                r.service == Service::Police
+                    && r.phase == Stage::OnScene
+                    && r.job.as_ref().is_some_and(|j| j.case == case)
+            })
+            .map(|r| r.id)
+            .unwrap_or(u)
+    }
+
+    /// Where a child's family is: home if a grown-up of theirs is there,
+    /// else wherever in the villages one of them is, else home (where the
+    /// crew wait with them until one comes).
+    pub(crate) fn family_place(&self, child: ResidentId) -> PlaceId {
+        let c = self.resident(child);
+        let hh = &self.households[c.household.index()];
+        let mut mine: Vec<ResidentId> = hh
+            .members
+            .iter()
+            .copied()
+            .chain(c.kin.iter().map(|k| k.who))
+            .filter(|r| *r != child && is_adult(self.resident(*r).age))
+            .collect();
+        mine.sort();
+        mine.dedup();
+        let at = |r: &ResidentId| match self.resident(*r).state {
+            ResState::At(p) if !self.is_region(p) => Some(p),
+            _ => None,
+        };
+        if mine.iter().any(|r| at(r) == Some(c.home)) {
+            return c.home;
+        }
+        mine.iter().find_map(at).unwrap_or(c.home)
+    }
+
+    /// The crew of `u` take young child `k` of case `ci` to their family
+    /// rather than let them go on alone (Section 65).
+    fn take_to_family(&mut self, ci: usize, k: usize, u: ResponderId) {
+        let a = self.emergency.cases[ci].casualties[k].actor;
+        let Actor::Resident(r) = a else {
+            return;
+        };
+        let place = self.family_place(r);
+        let case = self.emergency.cases[ci].id;
+        let x = &mut self.emergency.cases[ci].casualties[k];
+        x.state = CasState::Aboard;
+        x.unit = Some(u);
+        let resp = &mut self.emergency.responders[u.index()];
+        resp.carrying.push(a);
+        resp.drops.push((a, place));
+        let name = resp.name.clone();
+        self.contact.faults.retain(|f| f.actor != a);
+        self.contact.exposures.retain(|e| e.actor != a);
+        self.walk_ended(r);
+        let to = self.place(place).name.clone();
+        let res = &mut self.residents[r.index()];
+        res.trip_seq += 1;
+        res.plan.clear();
+        res.plan_idx = 0;
+        res.plan_gen += 1;
+        res.itinerary.clear();
+        res.state = ResState::Care { case };
+        res.last_note = format!("with the crew of {name}, going to their family at {to}");
+        self.part_touch(r);
+        let who = self.actor_name(a);
+        self.case_note(ci, format!("{name} took {who} to their family at {to}"));
+    }
+
+    /// Is a crew bringing a young child of `rid`'s to `here`? (They wait
+    /// for them there.)
+    pub(crate) fn child_coming(&self, rid: ResidentId, here: PlaceId) -> Option<ResidentId> {
+        let me = self.resident(rid);
+        if !is_adult(me.age) || self.emergency.responders.is_empty() {
+            return None;
+        }
+        self.emergency
+            .responders
+            .iter()
+            .flat_map(|u| u.drops.iter())
+            .find_map(|(a, p)| match a {
+                Actor::Resident(c) if *p == here => {
+                    let child = self.resident(*c);
+                    (child.household == me.household || child.kin.iter().any(|k| k.who == rid))
+                        .then_some(*c)
+                }
+                _ => None,
+            })
+    }
+
     /// `a` stops being held in the road.
     fn release_actor(&mut self, a: Actor) {
         self.fault_up(a);
@@ -1757,7 +1907,20 @@ impl World {
             }
         }
         let with = self.companions(ci, a);
+        // The one taken away goes first, so their children waiting with
+        // them are seen to be left (Section 65).
+        {
+            let x = &mut self.emergency.cases[ci].casualties[k];
+            x.state = CasState::Aboard;
+            x.unit = Some(u);
+        }
+        let kids = self.left_without_grown_up(ci, &with);
         for j in with {
+            if kids.contains(&j) {
+                let by = self.crew_for_child(ci, u);
+                self.take_to_family(ci, j, by);
+                continue;
+            }
             let o = self.emergency.cases[ci].casualties[j].actor;
             self.emergency.cases[ci].casualties[j].state = CasState::OnTheirWay;
             self.release_actor(o);
@@ -1948,8 +2111,14 @@ impl World {
         let drops = self.emergency.responders[u.index()].drops.clone();
         let mut left = Vec::new();
         for a in carrying {
+            let dropped = drops.iter().any(|(d, p)| *d == a && *p == home);
             let mine = match a {
-                Actor::Resident(r) => self.resident(r).home == home,
+                // A child brought to their family is handed over only to a
+                // grown-up of theirs; until one is there the crew wait.
+                Actor::Resident(r) if dropped => self.carers_present(r, home, None),
+                Actor::Resident(r) => {
+                    self.resident(r).home == home && !self.dropping_elsewhere(&drops, a)
+                }
                 Actor::Dog(_) => {
                     drops.iter().any(|(d, p)| *d == a && *p == home)
                         || self.dog_home(a) == Some(home)
@@ -1974,6 +2143,19 @@ impl World {
             x.unit = None;
             let who = self.actor_name(a);
             match a {
+                Actor::Resident(r) if dropped => {
+                    let now = self.tick;
+                    let res = &mut self.residents[r.index()];
+                    res.state = ResState::At(home);
+                    res.last_note = "brought to their family by the crew".into();
+                    res.exception(now, "brought to their family by the crew");
+                    let h = res.household;
+                    self.part_touch(r);
+                    self.schedule(now, crate::world::Event::Replan { household: h });
+                    let place = self.place(home).name.clone();
+                    self.case_note(ci, format!("{who} handed to their family at {place}"));
+                    continue;
+                }
                 Actor::Resident(r) => {
                     let now = self.tick;
                     let custody = self.arrested_in(self.emergency.cases[ci].id, a);
@@ -1998,8 +2180,14 @@ impl World {
             self.case_note(ci, format!("{who} brought home"));
         }
         let r = &mut self.emergency.responders[u.index()];
+        r.drops
+            .retain(|(a, p)| *p != home || (matches!(a, Actor::Resident(_)) && left.contains(a)));
         r.carrying = left;
-        r.drops.retain(|(_, p)| *p != home);
+    }
+
+    /// Is `a` aboard to be dropped somewhere other than its home?
+    fn dropping_elsewhere(&self, drops: &[(Actor, PlaceId)], a: Actor) -> bool {
+        drops.iter().any(|(d, _)| *d == a)
     }
 
     fn dog_home(&self, a: Actor) -> Option<PlaceId> {

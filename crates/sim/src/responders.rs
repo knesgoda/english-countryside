@@ -21,6 +21,9 @@ use ec_sim_core::ids::*;
 use ec_sim_core::time::TICKS_PER_MINUTE;
 use ec_sim_core::{PosMm, Route, Tick};
 
+/// How long a crew wait at the door with a child before looking again
+/// for a grown-up of theirs.
+const WAIT_FOR_FAMILY: Tick = 10 * TICKS_PER_MINUTE;
 const MIN: Tick = TICKS_PER_MINUTE;
 
 /// On the county road under blue lights (15 km in about 13 minutes).
@@ -517,12 +520,12 @@ impl World {
             .job
             .as_ref()
             .map(|j| j.case);
-        let serious_aboard = self.emergency.responders[u.index()]
-            .carrying
-            .iter()
-            .any(|a| {
-                matches!(a, Actor::Resident(_)) && !case.is_some_and(|c| self.arrested_in(c, *a))
-            });
+        let r = &self.emergency.responders[u.index()];
+        let serious_aboard = r.carrying.iter().any(|a| {
+            matches!(a, Actor::Resident(_))
+                && !case.is_some_and(|c| self.arrested_in(c, *a))
+                && !r.drops.iter().any(|d| d.0 == *a)
+        });
         let r = &mut self.emergency.responders[u.index()];
         r.blue = serious_aboard;
         r.phase = Stage::Driving;
@@ -631,6 +634,20 @@ impl World {
         };
         self.hand_over_at_home(u, home);
         self.car_returned(u, home);
+        // A child brought to their family with no grown-up of theirs in
+        // yet: the crew wait there with them (Section 65).
+        if self.emergency.responders[u.index()]
+            .drops
+            .iter()
+            .any(|(a, p)| *p == home && matches!(a, Actor::Resident(_)))
+        {
+            let now = self.tick;
+            let r = &mut self.emergency.responders[u.index()];
+            r.phase = Stage::AtHome;
+            r.until = now + WAIT_FOR_FAMILY;
+            self.responder_wake(u, now + WAIT_FOR_FAMILY);
+            return;
+        }
         let at = self.emergency.responders[u.index()].at;
         match at {
             Some(n) => self.responder_next(u, n),

@@ -16,6 +16,14 @@ pub const WALK_MM_PER_TICK: i64 = 1_300;
 
 const MIN: Tick = TICKS_PER_MINUTE;
 
+/// What someone kept where they are by a way shut for now says, while
+/// they wait to try again.
+pub const HELD_UP: [&str; 3] = [
+    "waiting for the water to go down",
+    "waiting for the way to open",
+    "waiting in the towns",
+];
+
 impl World {
     /// The young child who would be left with no responsible adult if `rid`
     /// walked away from `here` taking only `carry`.
@@ -89,6 +97,32 @@ impl World {
                     .filter(|h| h.home == p)
                     .flat_map(|h| h.members.iter())
                     .any(ok))
+    }
+
+    /// Is a grown-up of `child`'s still to fetch them from `p`, having been
+    /// held up today by a way shut for now (works, flood water, deep snow,
+    /// the road from the towns)? Until they come, on their way or still
+    /// waiting, the school keeps the child past its hours, as a school does
+    /// with a child not yet collected (Section 65).
+    pub fn fetcher_held_up(&self, child: ResidentId, p: PlaceId) -> bool {
+        let c = self.resident(child);
+        let hh = &self.households[c.household.index()];
+        let now = self.tick;
+        hh.members
+            .iter()
+            .chain(c.kin.iter().map(|k| &k.who))
+            .any(|a| {
+                let a = self.resident(*a);
+                is_adult(a.age)
+                    && a.plan
+                        .iter()
+                        .skip(a.plan_idx as usize)
+                        .any(|x| x.purpose == Purpose::Collect && x.dest == p)
+                    && a.exceptions.iter().any(|(t, note)| {
+                        now.saturating_sub(*t) < TICKS_PER_DAY
+                            && HELD_UP.iter().any(|w| note.starts_with(w))
+                    })
+            })
     }
 
     /// Is `rid` walking on a school run: taking or fetching children, being
@@ -186,6 +220,23 @@ impl World {
             self.schedule_next(rid);
             return;
         }
+        // A crew are bringing a child of theirs here (Section 65): they wait
+        // for them.
+        if let Some(kid) = self.child_coming(rid, here) {
+            let kid_name = self.resident(kid).name.clone();
+            self.residents[rid.index()].last_note =
+                format!("waiting for {kid_name}, whom the crew are bringing");
+            let t = self.tick + 10 * MIN;
+            self.schedule(
+                t,
+                Event::Depart {
+                    resident: rid,
+                    stamp,
+                    idx,
+                },
+            );
+            return;
+        }
         // Never walk away from a young child with nobody to look after them.
         if let Some(kid) = self.left_alone_if_leaves(rid, here, &act.carry) {
             let kid_name = self.resident(kid).name.clone();
@@ -262,7 +313,7 @@ impl World {
                 if self.is_region(here) {
                     // Nobody is left in the towns: they wait there until
                     // the road home reopens.
-                    let note = format!("waiting in the towns: {why}");
+                    let note = format!("{}: {why}", HELD_UP[2]);
                     if self.residents[rid.index()].last_note != note {
                         self.transport.failed_drives += 1;
                         self.log(format!("{rid} {note}"));
@@ -302,19 +353,27 @@ impl World {
         match self.start_walk(rid, here, act.dest, act.purpose, &act.carry) {
             Ok(()) => {}
             Err(f) => {
-                let flooded = match &f {
-                    RouteFail::Closed { closed_edges } => {
-                        self.flooded_reason(closed_edges, crate::geo::Mode::Walk)
-                    }
+                // Shut only for now (works, flood water, deep snow): the
+                // way is built, and opens again.
+                let for_now = match &f {
+                    RouteFail::Closed { closed_edges } => Some(
+                        match self.flooded_reason(closed_edges, crate::geo::Mode::Walk) {
+                            Some(why) => (HELD_UP[0], why),
+                            None => (HELD_UP[1], self.closed_reason(closed_edges)),
+                        },
+                    ),
                     RouteFail::NoConnection => None,
                 };
-                // Kept from home by flood water (SYS-13): wait where they are
-                // (with any children) until it goes down, trying again every
-                // quarter hour, rather than staying out overnight.
-                if let Some(why) = flooded.as_ref().filter(|_| act.purpose == Purpose::Home) {
-                    const WAITING: &str = "waiting for the water to go down";
-                    if !self.residents[rid.index()].last_note.starts_with(WAITING) {
-                        let note = format!("{WAITING}: {why}");
+                // Kept from home by flood water (SYS-13), or from home or the
+                // children they are fetching by works (Section 65: a water
+                // main dug up in Pump Lane kept parents from the school, and
+                // the children were left there overnight): wait where they
+                // are (with any children) until the way opens, trying again
+                // every quarter hour, rather than giving up.
+                let waits = matches!(act.purpose, Purpose::Home | Purpose::Collect);
+                if let Some((waiting, why)) = for_now.as_ref().filter(|_| waits) {
+                    if !self.residents[rid.index()].last_note.starts_with(waiting) {
+                        let note = format!("{waiting}: {why}");
                         self.log(format!("{rid} {note}"));
                         let tick = self.tick;
                         let r = &mut self.residents[rid.index()];

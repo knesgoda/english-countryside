@@ -663,7 +663,11 @@ impl World {
                     true
                 }
                 ResState::At(p) => {
-                    self.school_cares(*p) || self.carers_present(c.id, *p, None) || fetching(*p)
+                    self.school_cares(*p)
+                        || self.carers_present(c.id, *p, None)
+                        || fetching(*p)
+                        || (self.place(*p).kind == PlaceKind::School
+                            && self.fetcher_held_up(c.id, *p))
                 }
                 ResState::Walking(t) => {
                     let hh = &self.households[c.household.index()];
@@ -783,7 +787,7 @@ impl World {
                 if self.is_regional_job(j)
                     && r.state != ResState::Gone
                     && self.commuter_car(r.id).is_none()
-                    && !self.transit_near(r.home)
+                    && !self.transit_near_built(r.home)
                 {
                     v.push(format!(
                         "{} works in the region with no car, bus or train",
