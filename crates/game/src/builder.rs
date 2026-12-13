@@ -83,6 +83,8 @@ enum Inspect {
     Plot(u32, u32),
     /// A street, footpath or lane: one piece of it (Section 56).
     Way(u32),
+    /// Who pays for public works: the switch previewed (F1, Section 57).
+    Switch,
 }
 
 /// What the camera follows (F).
@@ -204,6 +206,9 @@ struct Village {
     naming: Option<(u32, String)>,
     /// The journal entry chosen with PageUp/PageDown (Section 56).
     journal_at: usize,
+    /// Who pays for public works: the switch previewed, waiting for F1
+    /// again (Section 57).
+    mode_preview: Option<ec_sim::modeswitch::ModePreview>,
     /// Naming a zoned street (F2 on a plot): its zone and the name so far.
     street_naming: Option<(u32, String)>,
     /// Zoning tool: the plots the frontage would get.
@@ -285,6 +290,7 @@ impl Village {
             delegate_pending: None,
             naming: None,
             journal_at: 0,
+            mode_preview: None,
             street_naming: None,
             zone_layout: None,
             keys_eaten: false,
@@ -406,7 +412,9 @@ pub fn run(out_dir: PathBuf, start: Start) {
             w
         }
         Start::Playtest(preset) => {
-            let st = playtest::start(preset);
+            // The session at G3: the hamlet, and who pays set by the
+            // preset (Section 57).
+            let st = ec_sim::t11g3::start(preset).0;
             let stamp = crate::stamp();
             recording = Some(Recording {
                 session: Session::new(&st),
@@ -1201,6 +1209,7 @@ fn input(
     works_keys(&keys, &mut v);
     field_keys(&keys, &mut v);
     animal_keys(&keys, &mut v);
+    switch_keys(&keys, &mut v);
     if keys.just_pressed(KeyCode::KeyP) {
         next_person(&mut v);
     }
@@ -2760,6 +2769,78 @@ fn pick(v: &mut Village, c: PosMm) {
 
 /// The panel for a street, footpath or lane (Section 56): why it is
 /// closed first, then what it is, what it joins and who may use it.
+/// The switch of who pays for public works, as previewed.
+fn switch_text(p: Option<&ec_sim::modeswitch::ModePreview>) -> String {
+    let Some(p) = p else {
+        return "F1 who pays for public works\n".into();
+    };
+    let mut s = p.lines.join("\n");
+    s.push_str("\n\nF1 again to switch   Esc keep it as it is\n");
+    s
+}
+
+/// F1: who pays for public works, Creative or Management (SYS-16; T-11 at
+/// G3: switching uses a preview and leaves the state consistent). The
+/// first press shows what the switch would do; F1 again switches, if the
+/// figures still hold (else the new figures are shown); Esc keeps things as
+/// they are.
+fn switch_keys(keys: &ButtonInput<KeyCode>, v: &mut Village) {
+    if v.inspect == Inspect::Switch && keys.just_pressed(KeyCode::Escape) {
+        v.inspect = Inspect::Village;
+        v.mode_preview = None;
+        v.msg("Who pays for public works: kept as it is");
+        return;
+    }
+    if !keys.just_pressed(KeyCode::F1) || v.typing() {
+        return;
+    }
+    use ec_sim::works::{WorksMode, START_GRANT_P};
+    let (mode, grant_p) = if v.w.works.mode == WorksMode::Management {
+        (WorksMode::Creative, 0)
+    } else {
+        (WorksMode::Management, START_GRANT_P)
+    };
+    let fresh = match v.w.preview_public_works(mode, grant_p) {
+        Ok(p) => p,
+        Err(e) => {
+            v.msg(format!("Who pays for public works cannot change: {e}"));
+            return;
+        }
+    };
+    let shown = v.mode_preview.take();
+    match shown {
+        Some(p) if v.inspect == Inspect::Switch && p.same_as(&fresh) => {
+            v.inspect = Inspect::Village;
+            let m = match v.w.submit(Command::SetPublicWorks { mode, grant_p }) {
+                Ok(m) if v.w.state_hash() == fresh.after_hash => format!("Switched: {m}"),
+                Ok(m) => format!("Switched, but not as the preview showed: {m}"),
+                Err(e) => format!("Not switched: {e}"),
+            };
+            let v2 = &mut *v;
+            if let Some(rec) = v2.recording.as_mut() {
+                let wall = rec.wall();
+                rec.session.note(
+                    &v2.w,
+                    wall,
+                    format!(
+                        "switched who pays for public works to {} after its preview (F1)",
+                        mode.label()
+                    ),
+                );
+            }
+            v.msg(m);
+        }
+        Some(_) if v.inspect == Inspect::Switch => {
+            v.mode_preview = Some(fresh);
+            v.msg("The figures changed since the preview: here it is again (F1 to switch)");
+        }
+        _ => {
+            v.mode_preview = Some(fresh);
+            v.inspect = Inspect::Switch;
+        }
+    }
+}
+
 fn way_text(w: &SimWorld, e: u32) -> String {
     let mut s = w.way_lines(ec_sim_core::ids::EdgeId(e)).join("\n");
     s.push_str("\nClick elsewhere to inspect something else\n");
@@ -5881,6 +5962,7 @@ fn ui(
             Inspect::Animal(a) => animal_text(w, a, v.naming.as_ref()),
             Inspect::Journal => journal_text(w, v.journal_at),
             Inspect::Way(e) => way_text(w, e),
+            Inspect::Switch => switch_text(v.mode_preview.as_ref()),
             Inspect::Plot(z, p) => {
                 let naming = v
                     .street_naming
@@ -5906,7 +5988,7 @@ fn ui(
         t.0 = s;
     }
     if let Ok(mut t) = help.single_mut() {
-        t.0 = "BUILD A VILLAGE\nR road tool (again: street,\n  footpath, service lane)\nC curved road on/off\nV bridge on/off\nShift+R railway: click where the\n  line goes next (C curve, V bridge)\nB building tool (again: next type)\nShift+B use the content packs in\n  the packs folder (their buildings\n  join the B list)\nX turn building a quarter; , . a\n  degree (Shift: 15); / face the\n  street, ; ' its setback\nAlt+arrows nudge 10 cm (Shift: 1 m);\n  just placed: nudges and turns\n  move it; Backslash 1 m grid\nCtrl+Z undo, Ctrl+Shift+Z redo\n  (while paused: time moving on\n  ends the undo history)\nEsc/right-click stop\nBackspace bulldozer (remove a road)\nH field: click its corners near a\n  farmyard, Enter to finish\nField: G grass/arable, K buy ewes,\n  M move the flock there\nJ flood wall (again: bank): click\n  its line, Enter; [ ] lower/raise\nU flood guards on the building\nShift+U the council buys its\n  empty homes for social rent\nCtrl+U its council: Affordable\n  Rent or social rent on new lets\n  (Ctrl+Shift+U: homelessness\n  prevention service on/off)\nN newcomers welcome / closed\nShift+N shut the county road for\n  a day (again: open it)\nClick (no tool) inspect a building,\n  person, animal, handcart,\n  junction or street\nP people in a building / family\nF follow the person, animal or\n  handcart\n  (a person is watched: panning\n  away keeps them on the watch list)\nShift+F watch the person only\n  (again: stop watching)\nI the delivery for a shop or yard\nJunction: Tab arm, G sign,\n  Z crossing, T automatic,\n  L lights, K plan, M turn,\n  Y ban/allow turn: a draft;\n  Enter applies it, Shift+Enter\n  estimates it, Esc drops it;\n  Ctrl+Z undoes a junction edit\nO sky preview (look only)\nShift+O hold the weather / let go\nF6 grit the road you point at\n  (again: take it off the route)\nF7 found a new village here, with\n  its own council (Shift: looked\n  after by the first village's)\nF8 on a school: share 10 places\n  with the other village; again:\n  propose 30 more (Shift+F8 its\n  council agrees, Ctrl+F8 declines)\nF8 on a fire station: cover the\n  other village (it pays 40%);\n  again: stop\nF11 first responders for the\n  village you point at (again:\n  wind up); Shift+F11 they cover\n  the other village (it pays 40%)\nF12 on a metro station or tram\n  stop: add it to a new line;\n  Ctrl+F12 opens the line;\n  Shift+F12 stops it 30 min\n  (again: restarts it)\nF3 on a building: what a delegate\n  would do for its council (again:\n  hand it over, or take it back);\n  Shift+F3 approve the oldest\n  request, Ctrl+F3 decline it\nAnimal (out at night): Enter name\n  it, T follow in the journal,\n  Shift+T forget it\nF4 wildlife journal (PageUp/\n  PageDown choose, Enter open)\n  Shift+F4 journal notes on/off\nShift+Z zone a street's frontage\n  (again: terraced, Georgian, semi-\n  detached, detached): click beside\n  the street, then where it ends\nPlot: Enter build its house,\n  Shift+Enter every free plot, Tab\n  build as homes are wanted, F2\n  name the street, Shift+Backspace\n  unzone\nHouse on a plot: 6 draft a rear\n  extension (again: deeper), 7 a\n  shop below (again: move them out\n  instead), 8 begin the works\n  (Ctrl+8: the delegate decides;\n  Alt+8 gives it that power),\n  9 pause/resume, Shift+9 cancel\n0 divide a plot in half, Shift+0\n  join it with one beside it\nPageUp/PageDown raise or lower a\n  building's ground floor 15 cm\nShift+F10 (a region started with\n  --region SEED): the next seed's\n  region, until you change this one\nSpace pause   1-4 speed\nWASD pan  Q/E rotate  wheel zoom\nF5 save   F9 load (a damaged save\n  is recovered)   Shift+F9 the\n  newest autosave (one a day, 03:00)\n\nHow it works: the white ball in the\neast is the road to the region. New\nhouseholds arrive there on their\nown, on foot or in their own cars,\nfor an empty home they can reach.\nFront doors need a street within\n25 m. A shop's goods-in (orange)\nneeds a cart way behind it. A\nparish church holds the funerals;\nclick it to see its churchyard.".into();
+        t.0 = "BUILD A VILLAGE\nR road tool (again: street,\n  footpath, service lane)\nC curved road on/off\nV bridge on/off\nShift+R railway: click where the\n  line goes next (C curve, V bridge)\nB building tool (again: next type)\nShift+B use the content packs in\n  the packs folder (their buildings\n  join the B list)\nX turn building a quarter; , . a\n  degree (Shift: 15); / face the\n  street, ; ' its setback\nAlt+arrows nudge 10 cm (Shift: 1 m);\n  just placed: nudges and turns\n  move it; Backslash 1 m grid\nCtrl+Z undo, Ctrl+Shift+Z redo\n  (while paused: time moving on\n  ends the undo history)\nEsc/right-click stop\nBackspace bulldozer (remove a road)\nH field: click its corners near a\n  farmyard, Enter to finish\nField: G grass/arable, K buy ewes,\n  M move the flock there\nJ flood wall (again: bank): click\n  its line, Enter; [ ] lower/raise\nU flood guards on the building\nShift+U the council buys its\n  empty homes for social rent\nCtrl+U its council: Affordable\n  Rent or social rent on new lets\n  (Ctrl+Shift+U: homelessness\n  prevention service on/off)\nN newcomers welcome / closed\nShift+N shut the county road for\n  a day (again: open it)\nClick (no tool) inspect a building,\n  person, animal, handcart,\n  junction or street\nP people in a building / family\nF follow the person, animal or\n  handcart\n  (a person is watched: panning\n  away keeps them on the watch list)\nShift+F watch the person only\n  (again: stop watching)\nI the delivery for a shop or yard\nJunction: Tab arm, G sign,\n  Z crossing, T automatic,\n  L lights, K plan, M turn,\n  Y ban/allow turn: a draft;\n  Enter applies it, Shift+Enter\n  estimates it, Esc drops it;\n  Ctrl+Z undoes a junction edit\nO sky preview (look only)\nShift+O hold the weather / let go\nF6 grit the road you point at\n  (again: take it off the route)\nF7 found a new village here, with\n  its own council (Shift: looked\n  after by the first village's)\nF8 on a school: share 10 places\n  with the other village; again:\n  propose 30 more (Shift+F8 its\n  council agrees, Ctrl+F8 declines)\nF8 on a fire station: cover the\n  other village (it pays 40%);\n  again: stop\nF11 first responders for the\n  village you point at (again:\n  wind up); Shift+F11 they cover\n  the other village (it pays 40%)\nF12 on a metro station or tram\n  stop: add it to a new line;\n  Ctrl+F12 opens the line;\n  Shift+F12 stops it 30 min\n  (again: restarts it)\nF3 on a building: what a delegate\n  would do for its council (again:\n  hand it over, or take it back);\n  Shift+F3 approve the oldest\n  request, Ctrl+F3 decline it\nAnimal (out at night): Enter name\n  it, T follow in the journal,\n  Shift+T forget it\nF4 wildlife journal (PageUp/\n  PageDown choose, Enter open)\n  Shift+F4 journal notes on/off\nF1 who pays for public works:\n  Creative or Management (a preview\n  first; F1 again to switch)\nShift+Z zone a street's frontage\n  (again: terraced, Georgian, semi-\n  detached, detached): click beside\n  the street, then where it ends\nPlot: Enter build its house,\n  Shift+Enter every free plot, Tab\n  build as homes are wanted, F2\n  name the street, Shift+Backspace\n  unzone\nHouse on a plot: 6 draft a rear\n  extension (again: deeper), 7 a\n  shop below (again: move them out\n  instead), 8 begin the works\n  (Ctrl+8: the delegate decides;\n  Alt+8 gives it that power),\n  9 pause/resume, Shift+9 cancel\n0 divide a plot in half, Shift+0\n  join it with one beside it\nPageUp/PageDown raise or lower a\n  building's ground floor 15 cm\nShift+F10 (a region started with\n  --region SEED): the next seed's\n  region, until you change this one\nSpace pause   1-4 speed\nWASD pan  Q/E rotate  wheel zoom\nF5 save   F9 load (a damaged save\n  is recovered)   Shift+F9 the\n  newest autosave (one a day, 03:00)\n\nHow it works: the white ball in the\neast is the road to the region. New\nhouseholds arrive there on their\nown, on foot or in their own cars,\nfor an empty home they can reach.\nFront doors need a street within\n25 m. A shop's goods-in (orange)\nneeds a cart way behind it. A\nparish church holds the funerals;\nclick it to see its churchyard.".into();
     }
 }
 
@@ -6121,6 +6203,64 @@ mod lines_tests {
 
 /// Section 56: T-34 at G3, the wildlife journal in the game, by keyboard,
 /// through a save and a reload.
+#[cfg(test)]
+mod switch_tests {
+    use super::*;
+    use ec_sim::playtest::Preset;
+    use ec_sim::works::WorksMode;
+
+    fn press(key: KeyCode) -> ButtonInput<KeyCode> {
+        let mut k = ButtonInput::<KeyCode>::default();
+        k.press(key);
+        k
+    }
+
+    /// Section 57 (T-11 G3): F1 previews the switch to Management, Esc keeps
+    /// Creative, F1 twice switches exactly as previewed; if the figures
+    /// change in between, the new preview is shown instead of switching.
+    #[test]
+    fn switching_who_pays_shows_a_preview_first_and_does_what_it_showed() {
+        let w = ec_sim::t11g3::start(Preset::Creative).0.w;
+        let mut v = Village::fresh(w, std::env::temp_dir());
+        v.tool = Tool::None;
+        switch_keys(&press(KeyCode::F1), &mut v);
+        assert_eq!(v.inspect, Inspect::Switch);
+        let p = v.mode_preview.clone().expect("a preview");
+        assert_eq!(v.w.works.mode, WorksMode::Creative, "nothing switched yet");
+        let text = switch_text(v.mode_preview.as_ref());
+        assert!(text.contains("Once only:"), "{text}");
+        assert!(text.contains("F1 again to switch"), "{text}");
+        switch_keys(&press(KeyCode::Escape), &mut v);
+        assert_eq!(v.inspect, Inspect::Village);
+        assert_eq!(v.w.works.mode, WorksMode::Creative, "Esc keeps Creative");
+        // The figures change between the preview and F1 again: shown anew.
+        switch_keys(&press(KeyCode::F1), &mut v);
+        v.w.submit(Command::PlaceBuilding {
+            def: "ec.cottage".into(),
+            front: PosMm::new(140_000, 6_000, 0),
+            rot: 0,
+        })
+        .expect("a cottage (its builder pays the parish a levy)");
+        switch_keys(&press(KeyCode::F1), &mut v);
+        assert_eq!(v.w.works.mode, WorksMode::Creative, "not switched");
+        assert_eq!(v.inspect, Inspect::Switch);
+        assert!(v.messages.iter().any(|m| m.contains("figures changed")));
+        let p2 = v.mode_preview.clone().expect("the new preview");
+        assert!(!p2.same_as(&p));
+        // F1 again: switched, exactly as previewed.
+        switch_keys(&press(KeyCode::F1), &mut v);
+        assert_eq!(v.w.works.mode, WorksMode::Management);
+        assert_eq!(v.w.state_hash(), p2.after_hash);
+        assert_eq!(v.inspect, Inspect::Village);
+        assert!(
+            v.messages.iter().any(|m| m.contains("  Switched: ")),
+            "{:?}",
+            v.messages
+        );
+        assert!(v.w.check_invariants().is_empty());
+    }
+}
+
 #[cfg(test)]
 mod way_tests {
     use super::*;

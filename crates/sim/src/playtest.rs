@@ -69,6 +69,19 @@ impl Preset {
             }
         }
     }
+
+    /// The task at a gate: at G3 the player also saves and opens the save
+    /// again (T-11 G3).
+    pub fn task_at(self, gate: &str) -> String {
+        if gate == "G3" {
+            format!(
+                "{} When you are done, save the game (F5) and open your save again (F9).",
+                self.task()
+            )
+        } else {
+            self.task().to_string()
+        }
+    }
 }
 
 /// What existed before the player touched anything: everything at or past
@@ -256,13 +269,21 @@ pub struct Start {
     pub w: World,
     pub preset: Preset,
     pub base: Baseline,
+    /// The gate the session is for: "G1", or "G3" (with the integrated
+    /// tools and who pays set by the preset).
+    pub gate: &'static str,
 }
 
 pub fn start(preset: Preset) -> Start {
     let mut w = hamlet(PLAYTEST_SEED);
     w.run_until(at(SESSION_START.0, SESSION_START.1, SESSION_START.2));
     let base = Baseline::of(&w);
-    Start { w, preset, base }
+    Start {
+        w,
+        preset,
+        base,
+        gate: "G1",
+    }
 }
 
 /// The street to dig up under a crate on its way to the shop: a street or
@@ -319,6 +340,7 @@ pub struct Moment {
 #[derive(Clone, Debug)]
 pub struct Session {
     pub preset: Preset,
+    pub gate: &'static str,
     pub base: Baseline,
     pub start_tick: Tick,
     seen_journal: usize,
@@ -362,6 +384,7 @@ impl Session {
     pub fn new(s: &Start) -> Session {
         Session {
             preset: s.preset,
+            gate: s.gate,
             base: s.base,
             start_tick: s.w.tick,
             seen_journal: s.base.journal,
@@ -765,12 +788,13 @@ pub fn clock(secs: f64) -> String {
 pub fn record_markdown(s: &Session, w: &World, build: &str, ended_wall: f64) -> String {
     let mut o = String::new();
     o.push_str(&format!(
-        "# Playtest record (T-11 G1, {} preset)\n\n- Fixture: {PLAYTEST_NAME} v{PLAYTEST_VERSION}, seed 0x{PLAYTEST_SEED:X}\n- Build: {build}\n- Session started at {} game time; this record written at {} real time, {} game time\n- Task read to the player: \"{}\"\n\n",
+        "# Playtest record (T-11 {}, {} preset)\n\n- Fixture: {PLAYTEST_NAME} v{PLAYTEST_VERSION}, seed 0x{PLAYTEST_SEED:X}\n- Build: {build}\n- Session started at {} game time; this record written at {} real time, {} game time\n- Task read to the player: \"{}\"\n\n",
+        s.gate,
         s.preset.label(),
         fmt_tick(s.start_tick),
         clock(ended_wall),
         fmt_tick(w.tick),
-        s.preset.task()
+        s.preset.task_at(s.gate)
     ));
     o.push_str(
         "## What the game saw\n\n| Task | Real time | Game time | Detail |\n|---|---|---|---|\n",
