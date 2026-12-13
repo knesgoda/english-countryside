@@ -7,7 +7,7 @@ is `docs/decisions/G2_review.md`, also sent to Kevin as a Claude Doc. Kevin's an
 December): follow the recommendations and go through G3. T-11 (fresh players) and T-32 (held
 back) keep the gate open.
 
-## Section 50: place a building at any angle, nudge it, undo and redo (G3, T-02 part 1): in review
+## Section 50: place a building at any angle, nudge it, undo and redo (G3, T-02 part 1): merged (PR #54, 43d5135)
 
 Design, results and limits: `docs/sections/sys03_placement.md`. Kevin accepted all eight G2
 recommendations (13 December): G3 goes on.

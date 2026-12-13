@@ -13,7 +13,7 @@ curved Georgian residential crescent with separate addresses."
 This section is T-02's first part: placing, nudging and turning freely, with undo and redo.
 Raised floors (elevation), irregular frontage zoning and the crescent are Section 51.
 
-Status: in review. Evidence: `evidence/sec50_placement/placement_report.md` (10 of 10) and
+Status: merged (PR #54, 43d5135). Evidence: `evidence/sec50_placement/placement_report.md` (10 of 10) and
 `turned_cottages.png`. Tests: `crates/sim/tests/placement.rs` (20) and the game's
 `placing_tests` (10). Run it: `cargo run --release -p ec_headless -- placement`.
 
