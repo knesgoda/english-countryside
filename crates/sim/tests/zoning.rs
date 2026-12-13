@@ -54,6 +54,15 @@ fn plots_and_houses_on_a_curve_share_their_lines_exactly() {
         assert!(!fa.overlaps(&fb), "{} and {} overlap", a.number, b.number);
         assert_eq!(fa.corners(), a.house_quad());
     }
+    // An even rhythm along the front.
+    let fronts: Vec<i64> = plots
+        .iter()
+        .map(|p| p.corners[0].dist_mm(p.corners[1]))
+        .collect();
+    assert!(
+        fronts.iter().max().unwrap() - fronts.iter().min().unwrap() <= 20,
+        "{fronts:?}"
+    );
     // Behind the outside of the curve the plots widen.
     for p in plots {
         assert!(p.corners[2].dist_mm(p.corners[3]) > p.corners[0].dist_mm(p.corners[1]));
@@ -241,6 +250,30 @@ fn zoned_land_is_kept_and_unzoning_frees_it() {
 }
 
 #[test]
+fn a_field_may_not_cover_zoned_land() {
+    let mut w = zoned();
+    w.submit(Command::PlaceBuilding {
+        def: "ec.farmyard".into(),
+        front: m(150, -8),
+        rot: 2,
+    })
+    .expect("farmyard");
+    let farm = w
+        .places
+        .iter()
+        .rev()
+        .find(|p| p.kind == ec_sim::model::PlaceKind::Farm)
+        .map(|p| p.id)
+        .expect("farm");
+    let over = [m(-100, -110), m(-20, -110), m(-20, -30), m(-100, -30)];
+    let r = w.preview_field("Crescent Field", &over, farm);
+    assert!(r.as_ref().is_err_and(|e| e.contains("plot of")), "{r:?}");
+    w.submit(Command::Unzone { zone: 0 }).expect("unzoned");
+    let r = w.preview_field("Crescent Field", &over, farm);
+    assert!(!r.as_ref().is_err_and(|e| e.contains("plot of")), "{r:?}");
+}
+
+#[test]
 fn a_road_may_cross_a_free_plot_but_not_a_built_garden() {
     let mut free = zoned();
     let mut done = built();
@@ -343,6 +376,33 @@ fn a_raised_floor_keeps_water_out_and_is_set_before_anyone_moves_in() {
     assert!(r.contains("7 steps"), "{r}");
     assert!(!l.w.at_flood_risk(b));
     assert_eq!(l.w.floor_raise(b), 1_200);
+    // Through the storm the water comes over the floor at ground level,
+    // and not over the raised one.
+    let worst = |mut x: World, b: BuildingId| -> i64 {
+        let place = x.ground_places(b)[0];
+        x.submit(Command::HoldWeather {
+            sky: Some(ec_sim::weather::Sky::HeavyRain),
+        })
+        .expect("storm");
+        let stop = at(STORM_DAY, 0, 0) + STORM_HOURS * ec_sim_core::time::TICKS_PER_HOUR;
+        let mut most = i64::MIN;
+        let mut held = true;
+        while x.tick < at(STORM_DAY + 2, 12, 0) {
+            let t = x.tick + ec_sim_core::time::TICKS_PER_HOUR;
+            x.run_until(t);
+            if held && x.tick >= stop {
+                x.submit(Command::HoldWeather { sky: None }).expect("go");
+                held = false;
+            }
+            most = most.max(x.water_over_floor(place));
+        }
+        most
+    };
+    let mut low = l.w.clone();
+    low.submit(Command::SetFloorRaise { building: b, mm: 0 })
+        .expect("ground level");
+    assert!(worst(low, b) > 0);
+    assert!(worst(l.w.clone(), b) <= 0);
     // Back to the ground: no record kept.
     let mut g = l.w.clone();
     g.submit(Command::SetFloorRaise { building: b, mm: 0 })

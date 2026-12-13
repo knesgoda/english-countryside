@@ -596,7 +596,7 @@ impl World {
     }
 
     /// The ground-floor places of `b` that water could get into.
-    pub(crate) fn ground_places(&self, b: BuildingId) -> Vec<PlaceId> {
+    pub fn ground_places(&self, b: BuildingId) -> Vec<PlaceId> {
         self.places
             .iter()
             .filter(|p| {
