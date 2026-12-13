@@ -5,7 +5,7 @@ use ec_sim::construction::{footprint_of, rotate, street_pose, Pose};
 use ec_sim::content::{self, BuildingDef};
 use ec_sim::geo::{Footprint, Mode, TOUCH_MM};
 use ec_sim::placement::{nudged, EditHistory, UNDO_STEPS};
-use ec_sim::placement_report::{along_by, at, first_pose, streets, COTTAGE, SETBACK_MM};
+use ec_sim::placement_report::{along_by, at, first_pose, streets, COTTAGE, SETBACK_MM, SIDE_END};
 use ec_sim::world::{Command, World};
 use ec_sim_core::ids::*;
 use ec_sim_core::PosMm;
@@ -516,4 +516,75 @@ fn nudging_moves_the_building_just_placed_and_a_refused_nudge_changes_nothing() 
     assert_eq!(h.undo_len(), 2);
     h.undo(&mut w).expect("undo");
     assert_eq!(w.buildings.len() as u32, b.0);
+}
+
+#[test]
+fn a_field_may_reach_into_the_empty_corner_of_a_turned_building_s_box() {
+    let fw = ec_sim::t09c::farm_world();
+    let mut w = fw.w;
+    // A cottage turned 45 degrees, its box's south-west corner at (0, -75) m
+    // just north of the road.
+    let def = cottage();
+    let face = (1, -1);
+    let probe = Pose {
+        front: m(0, 0),
+        face,
+    }
+    .footprint(&def, BuildingId(0));
+    let front = PosMm::new(-probe.min.x, -75_000 - probe.min.y, 0);
+    w.submit(Command::PlaceBuildingAt {
+        def: COTTAGE.into(),
+        front,
+        face_x: face.0,
+        face_y: face.1,
+    })
+    .expect("cottage");
+    let f = fp(&w, last(&w));
+    assert!(f.turn.is_some());
+    // A field to its north-west, its south-east corner 1 m into the box's
+    // empty north-west corner (and `into` further, into the cottage).
+    let field = |into: i64| {
+        let (ex, sy) = (f.min.x + into, f.max.y - into);
+        vec![
+            PosMm::new(ex - 160_000, sy, 0),
+            PosMm::new(ex, sy, 0),
+            PosMm::new(ex, -32_500, 0),
+            PosMm::new(ex - 160_000, -32_500, 0),
+        ]
+    };
+    let clear = w.preview_field("Corner Piece", &field(1_000), fw.farm);
+    assert!(clear.is_ok(), "{clear:?}");
+    let into = w.preview_field("Corner Piece", &field(4_000), fw.farm);
+    assert!(
+        into.as_ref().is_err_and(|e| e.ends_with("stands there")),
+        "{into:?}"
+    );
+}
+
+#[test]
+fn street_pose_does_not_face_a_street_shut_for_works() {
+    let mut w = streets();
+    assert!(street_pose(&w.graph, first_pose(&w).front, SETBACK_MM, 30_000).is_some());
+    let side = w
+        .graph
+        .edges
+        .iter()
+        .find(|e| {
+            !e.removed
+                && [e.a, e.b]
+                    .iter()
+                    .any(|n| w.graph.node(*n).pos == PosMm::new(SIDE_END.0, SIDE_END.1, 0))
+        })
+        .map(|e| e.id)
+        .expect("the side street");
+    w.submit(Command::ScheduleWorks {
+        edge: side,
+        minutes: 600,
+        label: "Resurfacing".into(),
+    })
+    .expect("works");
+    assert!(w.graph.edge(side).closed_by.is_some());
+    let near = first_pose(&streets()).front;
+    let p = street_pose(&w.graph, near, SETBACK_MM, 30_000);
+    assert!(p.is_none(), "{p:?}");
 }

@@ -857,8 +857,27 @@ fn setup(
     }
 }
 
+/// Did the player just press a key that moves the camera (which stops it
+/// following someone)?
+/// Alt+arrows nudge a building instead.
+fn camera_keys_pressed(keys: &ButtonInput<KeyCode>) -> bool {
+    let alt = keys.pressed(KeyCode::AltLeft) || keys.pressed(KeyCode::AltRight);
+    let wasd = [KeyCode::KeyW, KeyCode::KeyA, KeyCode::KeyS, KeyCode::KeyD];
+    let arrows = [
+        KeyCode::ArrowUp,
+        KeyCode::ArrowDown,
+        KeyCode::ArrowLeft,
+        KeyCode::ArrowRight,
+    ];
+    wasd.iter().any(|k| keys.just_pressed(*k))
+        || (!alt && arrows.iter().any(|k| keys.just_pressed(*k)))
+}
+
+/// The ground point `p` (m) snapped to the grid (`grid_m` metres): the
+/// grid step counted in whole millimetres so no float rounding creeps in.
 fn to_mm(p: Vec2, grid_m: f32) -> PosMm {
-    let s = |x: f32| ((x / grid_m).round() * grid_m * 1000.0) as i64;
+    let step_mm = (grid_m * 1000.0).round() as i64;
+    let s = |x: f32| (x / grid_m).round() as i64 * step_mm;
     PosMm::new(s(p.x), s(p.y), 0)
 }
 
@@ -1090,19 +1109,7 @@ fn input(
             v.msg("Click a person, an animal or a handcart first, then F to follow them");
         }
     }
-    if [
-        KeyCode::KeyW,
-        KeyCode::KeyA,
-        KeyCode::KeyS,
-        KeyCode::KeyD,
-        KeyCode::ArrowUp,
-        KeyCode::ArrowDown,
-        KeyCode::ArrowLeft,
-        KeyCode::ArrowRight,
-    ]
-    .iter()
-    .any(|k| keys.just_pressed(*k))
-    {
+    if camera_keys_pressed(&keys) {
         v.follow = None;
     }
     if keys.just_pressed(KeyCode::KeyI) {
@@ -1962,8 +1969,14 @@ fn placing_keys(keys: &ButtonInput<KeyCode>, v: &mut Village) {
     };
     let quarter = keys.just_pressed(KeyCode::KeyX);
     if by != 0 || quarter {
-        // From the way the ghost faces now (the street's, if it faces one).
-        let now = v.ghost.map_or(v.heading, |p| placing::heading_of(p.face));
+        // From the way the building just placed faces, or else the ghost
+        // (the street's way, if it faces one).
+        let now = if held {
+            v.hist.last().and_then(placing::pose_of)
+        } else {
+            v.ghost
+        }
+        .map_or(v.heading, |p| placing::heading_of(p.face));
         let next = if quarter {
             (now.div_euclid(placing::QUARTER) + 1) * placing::QUARTER
         } else {
@@ -1997,6 +2010,13 @@ fn placing_keys(keys: &ButtonInput<KeyCode>, v: &mut Village) {
         if d != (0, 0) {
             if held {
                 amend_last(v, |c| ec_sim::placement::nudged(c, d.0, d.1), "Nudged");
+            } else if let (true, Some(g)) = (v.face_street, v.ghost) {
+                // Off the street's line: held where it stood, facing the
+                // same way, and moved from there.
+                v.face_street = false;
+                v.heading = placing::heading_of(g.face);
+                v.pin = Some(PosMm::new(g.front.x + d.0, g.front.y + d.1, 0));
+                v.msg("Held off the street's line (/ to face the street again)");
             } else if let Some(at) = v.pin.or(v.cursor) {
                 v.pin = Some(PosMm::new(at.x + d.0, at.y + d.1, 0));
             }
@@ -5488,6 +5508,99 @@ mod placing_tests {
         press(&mut v, &[KeyCode::ControlLeft], KeyCode::KeyZ);
         assert_eq!(v.w.buildings.len(), n + 1);
         assert!(v.messages[0].contains("pause (Space)"), "{:?}", v.messages);
+    }
+
+    #[test]
+    fn x_turns_the_building_just_placed_to_the_next_quarter_exactly() {
+        let mut v = village();
+        v.paused = true;
+        v.cursor = Some(PosMm::new(200_000, 12_000, 0));
+        v.heading = 300;
+        refresh_ghost(&mut v);
+        click(&mut v);
+        assert!(v.just_placed.is_some(), "{:?}", v.messages);
+        press(&mut v, &[], KeyCode::Comma);
+        let heading = |v: &Village| {
+            v.hist
+                .last()
+                .and_then(placing::pose_of)
+                .map(|p| placing::heading_of(p.face))
+        };
+        assert_eq!(heading(&v), Some(310));
+        press(&mut v, &[], KeyCode::KeyX);
+        assert_eq!(heading(&v), Some(900), "{:?}", v.messages);
+    }
+
+    #[test]
+    fn alt_arrows_move_a_ghost_facing_the_street_off_its_line() {
+        let mut v = village();
+        let pose = first_pose(&v.w);
+        v.cursor = Some(PosMm::new(
+            pose.front.x - pose.face.0 * 6_000 / 200_000,
+            pose.front.y - pose.face.1 * 6_000 / 200_000,
+            0,
+        ));
+        press(&mut v, &[], KeyCode::Slash);
+        let before = v.ghost.expect("ghost");
+        // Up: north, partly away from the street to its south-west.
+        press(&mut v, &[KeyCode::AltLeft], KeyCode::ArrowUp);
+        let after = v.ghost.expect("ghost");
+        assert_eq!(
+            (
+                after.front.x - before.front.x,
+                after.front.y - before.front.y
+            ),
+            (0, 100),
+            "{:?}",
+            v.messages
+        );
+        assert!(!v.face_street);
+        assert_eq!(
+            placing::heading_of(after.face),
+            placing::heading_of(before.face),
+            "it keeps facing the street's way (to a tenth of a degree)"
+        );
+        // Released from the street, it moves on from where it was held.
+        press(&mut v, &[KeyCode::AltLeft], KeyCode::ArrowRight);
+        assert_eq!(
+            v.ghost
+                .map(|g| (g.front.x - before.front.x, g.front.y - before.front.y)),
+            Some((100, 100))
+        );
+    }
+
+    #[test]
+    fn alt_arrows_do_not_stop_following() {
+        let mut k = ButtonInput::<KeyCode>::default();
+        k.press(KeyCode::ArrowUp);
+        assert!(camera_keys_pressed(&k));
+        k.press(KeyCode::AltLeft);
+        assert!(!camera_keys_pressed(&k), "Alt+arrows nudge a building");
+        let mut k = ButtonInput::<KeyCode>::default();
+        k.press(KeyCode::AltRight);
+        k.press(KeyCode::KeyW);
+        assert!(camera_keys_pressed(&k));
+    }
+
+    #[test]
+    fn the_cursor_snaps_to_exact_millimetres() {
+        assert_eq!(
+            to_mm(Vec2::new(7_000.1, -3.3), 0.1),
+            PosMm::new(7_000_100, -3_300, 0)
+        );
+        assert_eq!(
+            to_mm(Vec2::new(-1_234.56, 2_500.04), 0.1),
+            PosMm::new(-1_234_600, 2_500_000, 0)
+        );
+        // Far out, where an f32 metre holds only a few millimetres.
+        assert_eq!(
+            to_mm(Vec2::new(-19_997.2, 19_983.2), 0.1),
+            PosMm::new(-19_997_200, 19_983_200, 0)
+        );
+        assert_eq!(
+            to_mm(Vec2::new(12.4, -12.6), 1.0),
+            PosMm::new(12_000, -13_000, 0)
+        );
     }
 
     #[test]

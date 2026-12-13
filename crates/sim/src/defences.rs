@@ -281,14 +281,9 @@ fn crossings(a: PosMm, c: PosMm, line: &[PosMm]) -> u32 {
     n
 }
 
-/// A footprint's four corners.
+/// A footprint's four corners: its own, turned or not (not its box's).
 fn corners_of(f: &crate::geo::Footprint) -> [PosMm; 4] {
-    [
-        f.min,
-        PosMm::new(f.max.x, f.min.y, 0),
-        f.max,
-        PosMm::new(f.min.x, f.max.y, 0),
-    ]
+    f.corners()
 }
 
 /// Is `p` behind the line, from brook `b`?
@@ -959,6 +954,16 @@ mod tests {
 
     fn m(x: i64, y: i64) -> PosMm {
         PosMm::new(x * 1000, y * 1000, 0)
+    }
+
+    #[test]
+    fn a_turned_building_s_corners_are_its_own_not_its_box_s() {
+        // A square turned 45 degrees: its corners are mid-way along its
+        // box's sides, and the box's corners are open ground.
+        let c = [m(10, 0), m(20, 10), m(10, 20), m(0, 10)];
+        let f = crate::geo::Footprint::from_corners(BuildingId(0), c);
+        assert!(f.turn.is_some());
+        assert_eq!(corners_of(&f), c);
     }
 
     #[test]

@@ -865,12 +865,8 @@ impl World {
             return Err(why);
         }
         for fp in &self.graph.footprints {
-            let r = [
-                PosMm::new(fp.min.x, fp.min.y, 0),
-                PosMm::new(fp.max.x, fp.min.y, 0),
-                PosMm::new(fp.max.x, fp.max.y, 0),
-                PosMm::new(fp.min.x, fp.max.y, 0),
-            ];
+            // Its true shape, turned or not (Section 50).
+            let r = fp.corners();
             if polys_meet(&r, &c) {
                 return Err(format!(
                     "{} stands there",

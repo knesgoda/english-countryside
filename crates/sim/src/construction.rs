@@ -234,7 +234,8 @@ pub fn access_pos(a: &content::AccessDef, front: PosMm, rot: u32) -> PosMm {
     PosMm::new(front.x + x, front.y + y, 0)
 }
 
-/// The largest facing component a command may give (a kilometre in mm).
+/// The largest facing component a command may give (a thousand kilometres
+/// in mm).
 pub const MAX_FACE: i64 = 1_000_000_000;
 
 /// Where a building stands (SYS-03): its front centre, and the way its front
@@ -338,7 +339,8 @@ fn div_round(n: i128, d: i128) -> i128 {
 pub fn street_pose(g: &Graph, near: PosMm, setback: i64, reach: i64) -> Option<Pose> {
     let mut best: Option<(i64, EdgeId, PosMm)> = None;
     for e in &g.edges {
-        if e.removed || e.kind != EdgeKind::Street {
+        // A street shut for works cannot take a front door (as when placing).
+        if e.removed || e.closed_by.is_some() || e.kind != EdgeKind::Street {
             continue;
         }
         let (a, b) = (g.node(e.a).pos, g.node(e.b).pos);
