@@ -5,7 +5,9 @@
 //! nothing in the simulation depends on it. Motion shown through this adapter is
 //! the deterministic stand-in, not authored animation.
 
+pub mod scene;
 pub mod seam;
+pub mod t31g4;
 
 use ec_sim::geo::{EdgeKind, Mode};
 use ec_sim::model::*;
@@ -114,14 +116,12 @@ pub enum ResidentLook {
 }
 
 impl ResidentLook {
-    /// Is the person drawn on the map as a figure?
+    /// Is the person drawn on the map as a standing figure? (Someone down
+    /// at a collision is drawn by their scene, `scene::scenes`.)
     pub fn shown(self) -> bool {
         matches!(
             self,
-            ResidentLook::Walking
-                | ResidentLook::Working
-                | ResidentLook::Waiting
-                | ResidentLook::Down
+            ResidentLook::Walking | ResidentLook::Working | ResidentLook::Waiting
         )
     }
 }
