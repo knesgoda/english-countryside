@@ -377,6 +377,7 @@ impl World {
                 let n = ahead as u32 + 1;
                 let s = self.traffic.stats_mut(c.approach);
                 s.most_queued = s.most_queued.max(n);
+                self.watch_queue(c.junction, n);
                 let why = format!(
                     "queueing at {} behind {ahead} {}",
                     c.junction,
@@ -391,6 +392,7 @@ impl World {
                 .push(id);
             let s = self.traffic.stats_mut(c.approach);
             s.most_queued = s.most_queued.max(1);
+            self.watch_queue(c.junction, 1);
         } else if self
             .traffic
             .at(c.junction)
@@ -587,6 +589,7 @@ impl World {
         s.through += 1;
         s.waited += w;
         s.longest = s.longest.max(w);
+        self.watch_in(c.junction, c.movement, w, now + cross_ticks(turn));
         self.mover_go_on(id);
         if let Some(h) = next_head {
             self.traffic_step_at(h, now + HEADWAY);

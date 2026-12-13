@@ -866,6 +866,12 @@ pub enum Command {
         min_green: u32,
         max_green: u32,
     },
+    /// Junction editor (Section 53): every control at one junction at once,
+    /// or nothing. A plan that is the automatic defaults puts the junction
+    /// back on automatic controls.
+    EditJunction {
+        plan: crate::jedit::JunctionPlan,
+    },
     /// A chosen household arrives from the region and walks to `home`
     /// (create your own household, GP-064).
     InviteHousehold {
@@ -1359,6 +1365,10 @@ impl Persist for Command {
                 e.u32(*min_green);
                 e.u32(*max_green)
             }
+            Command::EditJunction { plan } => {
+                e.tag("jedit");
+                e.put(plan)
+            }
             Command::SetSettlement {
                 enabled,
                 max_households,
@@ -1804,6 +1814,7 @@ impl Persist for Command {
                 min_green: d.u32()?,
                 max_green: d.u32()?,
             },
+            "jedit" => Command::EditJunction { plan: d.get()? },
             "settlement" => Command::SetSettlement {
                 enabled: d.bool()?,
                 max_households: d.u32()?,
@@ -2158,6 +2169,9 @@ pub struct World {
     pub placement: crate::placement::Placement,
     /// Plots zoned along streets, and raised floors (Section 51).
     pub zoning: crate::zoning::Zoning,
+    /// Junctions edited as a whole, what needs a look after road edits, and
+    /// what was seen before and after each edit (Section 53).
+    pub jedits: crate::jedit::JEdits,
     /// Transient human-readable trace. Not part of saved state or the hash.
     pub trace: Vec<String>,
     pub trace_enabled: bool,
@@ -2563,9 +2577,11 @@ impl World {
                     self.lights_off(*junction);
                     self.sync_turn_bans();
                     self.crossings_changed(*junction);
+                    self.jedit_reset(*junction);
                 }
                 r
             }
+            Command::EditJunction { plan } => self.cmd_edit_junction(plan),
             Command::SetJunctionLights { junction, on } => {
                 let r = self.cmd_set_lights(*junction, *on);
                 if r.is_ok() {
@@ -2855,6 +2871,7 @@ impl World {
             delegation: Default::default(),
             placement: Default::default(),
             zoning: Default::default(),
+            jedits: Default::default(),
             trace: Vec::new(),
             trace_enabled: false,
             rejected_motion: 0,
@@ -3007,6 +3024,7 @@ pub fn command_label(c: &Command) -> String {
             min_green,
             max_green,
         } => format!("signal plan at {junction}: green {min_green} to {max_green}s"),
+        Command::EditJunction { plan } => format!("edit {}", plan.junction),
         Command::SetJunctionLights { junction, on } => format!(
             "traffic lights {} at {junction}",
             if *on { "on" } else { "off" }

@@ -680,6 +680,11 @@ impl World {
                 s.longest = s.longest.max(wait);
             }
         }
+        if let Some(j) = k.junction {
+            let w = self.walkers.walker(m).unwrap();
+            let clear = w.time_to(k.off_mm);
+            self.watch_on_foot(j, &k.legs, wait, clear);
+        }
         if k.junction.is_none() {
             let s = &mut self.contact.stats;
             s.street_crossings += 1;

@@ -681,6 +681,12 @@ impl World {
     /// Why a command cannot run in this era, if it cannot.
     pub(crate) fn era_refusal(&self, c: &Command) -> Option<String> {
         let year = self.era_year()?;
+        if let Command::EditJunction { plan } = c {
+            return self
+                .plan_definitions(plan)
+                .iter()
+                .find_map(|id| self.available_in_year(id, year).err());
+        }
         let id = command_definition(c)?;
         self.available_in_year(&id, year).err()
     }

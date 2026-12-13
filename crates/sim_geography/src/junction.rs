@@ -389,6 +389,12 @@ impl Junctions {
             }
             let jid = match existing {
                 Some(ji) => {
+                    // Back after being retired: its old arms are gone, so
+                    // the new ones get the automatic defaults (it used to
+                    // keep `manual`, leaving every new arm on Give Way).
+                    if self.junctions[ji].removed {
+                        self.junctions[ji].manual = false;
+                    }
                     self.junctions[ji].removed = false;
                     JunctionId(ji as u32)
                 }

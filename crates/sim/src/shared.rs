@@ -602,7 +602,7 @@ impl World {
                     what: format!("{name}: {} more places{whose}", x.seats),
                     p: share,
                     lights: None,
-                    crossing: None,
+                    crossings: vec![],
                     payer: c,
                     grant,
                 }));
