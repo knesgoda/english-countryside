@@ -214,6 +214,15 @@ struct Village {
     /// Junction inspector: the selected arm, and the selected turn out of it.
     arm: usize,
     turn: usize,
+    /// The junction editor (Section 53): the draft being edited, its
+    /// preview (and when it was made), and the edits that can be undone and
+    /// redone.
+    jdraft: Option<ec_sim::jedit::JunctionPlan>,
+    jpreview: Option<(ec_sim_core::Tick, ec_sim::jedit::JunctionPreview)>,
+    jundo: Vec<JEditStep>,
+    jredo: Vec<JEditStep>,
+    /// The draft is "back to the automatic controls" (T).
+    jauto: bool,
     /// P key: the building whose people are being stepped through.
     people_of: Option<BuildingId>,
     messages: VecDeque<String>,
@@ -271,6 +280,11 @@ impl Village {
             inspect: Inspect::Village,
             arm: 0,
             turn: 0,
+            jdraft: None,
+            jpreview: None,
+            jundo: Vec::new(),
+            jredo: Vec::new(),
+            jauto: false,
             people_of: None,
             messages: VecDeque::new(),
             out_dir,
@@ -283,6 +297,16 @@ impl Village {
             recording: None,
             region: None,
         }
+    }
+
+    /// Nothing drafted, previewed or undoable from another world carries
+    /// over.
+    fn forget_junction_edits(&mut self) {
+        self.jdraft = None;
+        self.jpreview = None;
+        self.jundo.clear();
+        self.jredo.clear();
+        self.jauto = false;
     }
 
     /// A name box is open: the keys are its letters.
@@ -589,6 +613,25 @@ pub fn run(out_dir: PathBuf, start: Start) {
             inspect = Inspect::Junction(j.0);
         }
     }
+    // QA: EC_JUNCTION_DRAFT=lights (or stop: Stop on every Give Way arm)
+    // drafts that at the open junction and estimates it, as Shift+Enter
+    // does.
+    let mut qa_draft = None;
+    if let (Ok(kind), Inspect::Junction(j)) = (std::env::var("EC_JUNCTION_DRAFT"), inspect) {
+        if let Some(mut p) = w.junction_plan(JunctionId(j)) {
+            match kind.as_str() {
+                "lights" => p.set_lights(!p.lights),
+                "stop" => {
+                    for x in p.signs.iter_mut().filter(|x| x.sign == Sign::GiveWay) {
+                        x.sign = Sign::Stop;
+                    }
+                }
+                _ => {}
+            }
+            let pv = w.preview_junction(&p, true);
+            qa_draft = Some((p, (w.tick, pv)));
+        }
+    }
     // QA: EC_USE_PACKS=1 uses the content packs in the packs folder at
     // the start, as Shift+B does.
     let mut start_msgs = region_msgs;
@@ -645,6 +688,8 @@ pub fn run(out_dir: PathBuf, start: Start) {
             turn: qa_index("EC_TURN"),
             messages: start_msgs,
             region,
+            jdraft: qa_draft.as_ref().map(|x| x.0.clone()),
+            jpreview: qa_draft.map(|x| x.1),
             ..Village::fresh(w, out_dir)
         })
         .add_systems(Startup, (crate::use_ui_font, setup))
@@ -1078,7 +1123,9 @@ fn input(
         v.road_bend = None;
     }
     if keys.just_pressed(KeyCode::Escape) || mouse.just_pressed(MouseButton::Right) {
-        if v.pin.is_some() || v.just_placed.is_some() {
+        if cancel_junction_draft(&mut v) {
+            // The junction draft is gone: nothing was changed.
+        } else if v.pin.is_some() || v.just_placed.is_some() {
             // Let go of the nudged ghost (or the building just placed).
             v.pin = None;
             v.just_placed = None;
@@ -2107,6 +2154,7 @@ fn load_save(v: &mut Village, path: &std::path::Path) -> String {
             // A save is not the region made from the seed: Shift+F10 no
             // longer makes the next one in its place.
             v.region = None;
+            v.forget_junction_edits();
             let m = format!("Loaded {} (hash {h:016x})", path.display());
             if let Some(rec) = v.recording.as_mut() {
                 let wall = rec.wall();
@@ -2182,6 +2230,7 @@ fn next_region(v: &mut Village) -> String {
     v.naming = None;
     v.street_naming = None;
     v.people_of = None;
+    v.forget_junction_edits();
     world_swapped(v);
     let (last, rest) = words.split_last().expect("preview lines");
     for m in rest {
@@ -2299,11 +2348,15 @@ fn placing_keys(keys: &ButtonInput<KeyCode>, v: &mut Village) {
     .iter()
     .any(|k| keys.pressed(*k));
     if ctrl && keys.just_pressed(KeyCode::KeyZ) {
-        undo_redo(v, shift);
+        if !junction_undo(v, shift) {
+            undo_redo(v, shift);
+        }
         return;
     }
     if ctrl && keys.just_pressed(KeyCode::KeyY) {
-        undo_redo(v, true);
+        if !junction_undo(v, true) {
+            undo_redo(v, true);
+        }
         return;
     }
     if keys.just_pressed(KeyCode::Backslash) {
@@ -2819,10 +2872,74 @@ fn turns_from(
     v
 }
 
-/// Junction inspector keys: Tab picks an arm, G changes its sign, Z its
-/// crossing, T puts the junction back on automatic controls, L traffic
-/// lights on or off, K the next signal plan, M picks a turn out of the arm
-/// and Y bans or allows it.
+/// One junction edit that can be undone or redone (both are whole plans).
+#[derive(Clone, Debug)]
+struct JEditStep {
+    junction: JunctionId,
+    undo: Command,
+    redo: Command,
+}
+
+/// Ctrl+Z (Ctrl+Shift+Z, Ctrl+Y) with a junction open: undo (redo) the
+/// last junction edit. False if there is none, so the keys go to placing.
+fn junction_undo(v: &mut Village, redo: bool) -> bool {
+    if !matches!(v.inspect, Inspect::Junction(_)) {
+        return false;
+    }
+    let Inspect::Junction(j) = v.inspect else {
+        return false;
+    };
+    // Only this junction's edits, newest first.
+    let stack = if redo { &mut v.jredo } else { &mut v.jundo };
+    let Some(at) = stack.iter().rposition(|s| s.junction.0 == j) else {
+        return false;
+    };
+    let step = stack.remove(at);
+    let c = if redo { &step.redo } else { &step.undo };
+    match v.w.submit(c.clone()) {
+        Ok(m) => {
+            v.msg(format!(
+                "{} {}: {}",
+                if redo { "Redone at" } else { "Undone at" },
+                step.junction,
+                m.split_once(": ").map_or(m.as_str(), |x| x.1)
+            ));
+            if redo {
+                v.jundo.push(step);
+            } else {
+                v.jredo.push(step);
+            }
+            v.jdraft = None;
+            v.jpreview = None;
+            v.jauto = false;
+        }
+        Err(e) => {
+            v.msg(format!(
+                "Can't {} that junction edit: {e}",
+                if redo { "redo" } else { "undo" }
+            ));
+            // Kept: it may work again once the roads are as they were.
+            let stack = if redo { &mut v.jredo } else { &mut v.jundo };
+            stack.insert(at, step);
+        }
+    }
+    true
+}
+
+/// The draft for junction `j`, started from its controls now.
+fn draft_of(v: &mut Village, j: JunctionId) -> Option<&mut ec_sim::jedit::JunctionPlan> {
+    if v.jdraft.as_ref().is_none_or(|d| d.junction != j) {
+        v.jdraft = Some(v.w.junction_plan(j)?);
+    }
+    v.jdraft.as_mut()
+}
+
+/// Junction inspector keys (Section 53: they edit a draft; nothing changes
+/// until Enter). Tab picks an arm, G changes its sign, Z its crossing, T
+/// puts the draft back to the automatic controls, L traffic lights on or
+/// off, K the next signal plan, M picks a turn out of the arm and Y bans or
+/// allows it. Enter applies the draft (or, with none, marks the junction
+/// looked at after a road edit flagged it); Esc cancels it.
 fn junction_keys(keys: &ButtonInput<KeyCode>, v: &mut Village) {
     let Inspect::Junction(j) = v.inspect else {
         return;
@@ -2848,84 +2965,67 @@ fn junction_keys(keys: &ButtonInput<KeyCode>, v: &mut Village) {
     ]
     .iter()
     .any(|k| keys.pressed(*k));
+    let shift = keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight);
     if keys.just_pressed(KeyCode::Tab) {
         v.arm = (v.arm + 1) % jn.approaches.len();
         v.turn = 0;
     }
     let a = jn.approaches[v.arm.min(jn.approaches.len() - 1)];
     let arm = arm_name(&v.w, a);
+    let mut changed: Option<String> = None;
     if keys.just_pressed(KeyCode::KeyG) {
-        let sign = match v.w.junctions.approach(a).sign {
-            Sign::None => Sign::GiveWay,
-            Sign::GiveWay => Sign::Stop,
-            Sign::Stop => Sign::None,
-        };
-        let r = v.w.submit(Command::SetApproachSign { approach: a, sign });
-        let m = match r {
-            Ok(_) => format!("{arm}: {}", sign.label()),
-            Err(e) => format!("Not changed: {e}"),
-        };
-        v.msg(m);
+        if let Some(d) = draft_of(v, jn.id) {
+            let sign = match d.sign(a).unwrap_or(Sign::GiveWay) {
+                Sign::None => Sign::GiveWay,
+                Sign::GiveWay => Sign::Stop,
+                Sign::Stop => Sign::None,
+            };
+            d.set_sign(a, sign);
+            changed = Some(format!("{arm}: {}", sign.label()));
+        }
     }
-    let shift = keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight);
     if keys.just_pressed(KeyCode::KeyZ) && !ctrl && !shift {
-        let x =
-            v.w.junctions
-                .crossings
-                .iter()
-                .find(|x| !x.removed && x.approach == a)
-                .map(|x| (x.id, x.kind));
-        if let Some((crossing, kind)) = x {
-            let kind = match kind {
+        let x = v.w.junctions.crossing_on(a).map(|x| x.id);
+        if let (Some(c), Some(d)) = (x, draft_of(v, jn.id)) {
+            let kind = match d.crossing(c).unwrap_or(CrossingKind::Unmarked) {
                 CrossingKind::Unmarked => CrossingKind::Zebra,
                 CrossingKind::Zebra => CrossingKind::Signal,
                 CrossingKind::Signal => CrossingKind::Unmarked,
             };
-            let r = v.w.submit(Command::SetCrossing { crossing, kind });
-            let m = match r {
-                Ok(m) => format!(
-                    "{arm}: {} crossing{}",
-                    crossing_label(kind),
-                    ec_sim::works::tail(&m)
-                ),
-                Err(e) => format!("Not changed: {e}"),
-            };
-            v.msg(m);
+            d.set_crossing(c, kind);
+            changed = Some(format!("{arm}: {} crossing", crossing_label(kind)));
         }
     }
     if keys.just_pressed(KeyCode::KeyL) {
-        let on = v.w.traffic.lights(jn.id).is_none();
-        let r = v.w.submit(Command::SetJunctionLights {
-            junction: jn.id,
-            on,
-        });
-        let m = match r {
-            Ok(m) if on => format!(
-                "Traffic lights on: each arm has green in turn{}",
-                ec_sim::works::tail(&m)
-            ),
-            Ok(_) => "Traffic lights off: the signs apply".to_string(),
-            Err(e) => format!("Not changed: {e}"),
-        };
-        v.msg(m);
+        if let Some(d) = draft_of(v, jn.id) {
+            let on = !d.lights;
+            d.set_lights(on);
+            changed = Some(if on {
+                "Traffic lights on: each arm has green in turn".into()
+            } else {
+                "Traffic lights off: the signs apply".into()
+            });
+        }
     }
     if keys.just_pressed(KeyCode::KeyK) {
-        if let Some(l) = v.w.traffic.lights(jn.id) {
-            let now = (l.min_green as u32, l.max_green as u32);
-            let i = PLANS.iter().position(|p| *p == now).map_or(0, |i| i + 1);
-            let (min_green, max_green) = PLANS[i % PLANS.len()];
-            let r = v.w.submit(Command::SetSignalPlan {
-                junction: jn.id,
-                min_green,
-                max_green,
-            });
-            let m = match r {
-                Ok(_) => format!("Signal plan: green {min_green} to {max_green} seconds"),
-                Err(e) => format!("Not changed: {e}"),
-            };
-            v.msg(m);
-        } else {
-            v.msg("No traffic lights here (L to put them in)".to_string());
+        // Lights in the draft, or now if there is no draft here.
+        let lit = match v.jdraft.as_ref().filter(|d| d.junction == jn.id) {
+            Some(d) => d.lights,
+            None => v.w.traffic.lights(jn.id).is_some(),
+        };
+        if !lit {
+            v.msg("No traffic lights in the draft (L to put them in)");
+        } else if let Some(d) = draft_of(v, jn.id) {
+            {
+                let now = (d.min_green, d.max_green);
+                let i = PLANS.iter().position(|p| *p == now).map_or(0, |i| i + 1);
+                let (min_green, max_green) = PLANS[i % PLANS.len()];
+                d.min_green = min_green;
+                d.max_green = max_green;
+                changed = Some(format!(
+                    "Signal plan: green {min_green} to {max_green} seconds"
+                ));
+            }
         }
     }
     let turns = turns_from(&v.w, jn.id, a);
@@ -2933,28 +3033,149 @@ fn junction_keys(keys: &ButtonInput<KeyCode>, v: &mut Village) {
         v.turn = (v.turn + 1) % turns.len();
     }
     if keys.just_pressed(KeyCode::KeyY) && !ctrl && !turns.is_empty() {
-        let mv = &turns[v.turn.min(turns.len() - 1)];
+        let mv = turns[v.turn.min(turns.len() - 1)].clone();
         let to = arm_name(&v.w, mv.to);
-        let r = v.w.submit(Command::SetTurnAllowed {
-            movement: mv.id,
-            allowed: !mv.allowed,
-        });
-        let m = match r {
-            Ok(_) if mv.allowed => {
+        if let Some(d) = draft_of(v, jn.id) {
+            let ban = !d.is_banned(mv.id);
+            d.set_banned(mv.id, ban);
+            changed = Some(if ban {
                 format!("No {} turn from the {arm} into the {to}", mv.turn.label())
-            }
-            Ok(_) => format!("{} turn into the {to} allowed again", mv.turn.label()),
-            Err(e) => format!("Not changed: {e}"),
-        };
-        v.msg(m);
+            } else {
+                format!("{} turn into the {to} allowed again", mv.turn.label())
+            });
+        }
     }
-    if keys.just_pressed(KeyCode::KeyT) {
-        let r = v.w.submit(Command::ResetJunction { junction: jn.id });
-        let m = match r {
-            Ok(_) => "Junction back on automatic controls".to_string(),
-            Err(e) => format!("Not changed: {e}"),
-        };
-        v.msg(m);
+    let auto = keys.just_pressed(KeyCode::KeyT);
+    if auto {
+        if let Some(p) = v.w.default_plan(jn.id) {
+            v.jdraft = Some(p);
+            changed = Some("Back to the automatic controls".into());
+        }
+    }
+    if changed.is_some() {
+        v.jauto = auto;
+    }
+    if let Some(what) = changed {
+        // The quick preview: no traffic is run (that is Shift+Enter).
+        let d = v.jdraft.clone().expect("drafted");
+        let p = v.w.preview_junction(&d, false);
+        v.jpreview = Some((v.w.tick, p));
+        v.msg(format!(
+            "Draft: {what} (Enter applies, Shift+Enter estimates, Esc cancels)"
+        ));
+    }
+    // Enter finishes a field or a flood defence while those tools are out.
+    let enter = !matches!(v.tool, Tool::Field | Tool::Defence(_))
+        && (keys.just_pressed(KeyCode::Enter) || keys.just_pressed(KeyCode::NumpadEnter));
+    if enter && shift {
+        estimate_junction_draft(v, jn.id);
+    } else if enter {
+        apply_junction_draft(v, jn.id);
+    }
+}
+
+/// Shift+Enter with a draft: run the next half hour of the village's own
+/// traffic as it is and with the draft (on copies) and show both. It can
+/// take a moment in a big place, so it only runs when asked.
+fn estimate_junction_draft(v: &mut Village, j: JunctionId) {
+    let Some(d) = v.jdraft.clone().filter(|d| d.junction == j) else {
+        v.msg("Nothing drafted to estimate: change a control first");
+        return;
+    };
+    let p = v.w.preview_junction(&d, true);
+    let said = match (&p.refused, &p.estimate) {
+        (Some(r), _) => format!("No estimate: the draft would be refused ({r})"),
+        (None, Some(e)) => format!(
+            "Estimate for the next {} min: mean wait {}.{} s as it is, {}.{} s with the draft (see the panel)",
+            e.minutes,
+            e.as_is.mean_wait_tenths() / 10,
+            e.as_is.mean_wait_tenths() % 10,
+            e.changed.mean_wait_tenths() / 10,
+            e.changed.mean_wait_tenths() % 10
+        ),
+        (None, None) => "No estimate".into(),
+    };
+    v.jpreview = Some((v.w.tick, p));
+    v.msg(said);
+}
+
+/// Esc (or a right-click) with a junction drafted: drop the draft. False
+/// if there was none.
+fn cancel_junction_draft(v: &mut Village) -> bool {
+    let Some(d) = v.jdraft.take() else {
+        return false;
+    };
+    v.jpreview = None;
+    v.jauto = false;
+    if v.inspect != Inspect::Junction(d.junction.0) {
+        // A draft left behind on another junction goes quietly, and Esc
+        // does what it would have done.
+        return false;
+    }
+    v.msg("Junction draft cancelled: nothing changed");
+    true
+}
+
+/// Enter in the junction panel: apply the draft as one change (or, with no
+/// draft, mark the junction looked at after a road edit flagged it).
+fn apply_junction_draft(v: &mut Village, j: JunctionId) {
+    let plan = match v.jdraft.clone() {
+        Some(d) if d.junction == j => d,
+        _ if !v.w.junction_reviews(j).is_empty() => match v.w.junction_plan(j) {
+            Some(p) => p,
+            None => return,
+        },
+        _ => {
+            v.msg("Nothing drafted: change a control first (G, Z, L, K, Y or T)");
+            return;
+        }
+    };
+    // With no draft, or one that changes nothing, Enter only marks the
+    // junction looked at: there is nothing to undo.
+    let now = v.w.junction_plan(j);
+    let looked = v.jdraft.as_ref().is_none_or(|d| d.junction != j) || now.as_ref() == Some(&plan);
+    // T then Enter at a junction with the player's controls: back on the
+    // automatic controls, even where they are the same as the defaults.
+    let manual =
+        v.w.junctions
+            .junctions
+            .get(j.index())
+            .is_some_and(|x| x.manual);
+    let reset = v.jauto && manual;
+    // A reset that changes no control (only whose controls they are) has
+    // nothing a plan could put back.
+    let same = now.is_some() && now == v.w.default_plan(j);
+    let undo =
+        v.w.junction_restore(j)
+            .filter(|_| (reset && !same) || !looked);
+    let redo = if reset {
+        Command::ResetJunction { junction: j }
+    } else {
+        Command::EditJunction { plan }
+    };
+    let looked = looked && !reset;
+    match v.w.submit(redo.clone()) {
+        Ok(m) if looked => {
+            v.msg(m);
+        }
+        Ok(m) => {
+            if let Some(undo) = undo {
+                v.jundo.push(JEditStep {
+                    junction: j,
+                    undo,
+                    redo,
+                });
+                v.jredo.retain(|s| s.junction != j);
+            }
+            v.jdraft = None;
+            v.jpreview = None;
+            v.jauto = false;
+            v.msg(format!(
+                "Applied: {}",
+                m.split_once(": ").map_or(m.as_str(), |x| x.1)
+            ));
+        }
+        Err(e) => v.msg(format!("Not applied: {e}")),
     }
 }
 
@@ -5046,38 +5267,77 @@ fn building_text(w: &SimWorld, b: u32) -> String {
     s
 }
 
-fn junction_text(w: &SimWorld, j: u32, arm: usize, turn: usize) -> String {
+fn junction_text(
+    w: &SimWorld,
+    j: u32,
+    arm: usize,
+    turn: usize,
+    draft: Option<&ec_sim::jedit::JunctionPlan>,
+    preview: Option<&(ec_sim_core::Tick, ec_sim::jedit::JunctionPreview)>,
+) -> String {
     let Some(jn) = w.junctions.junctions.get(j as usize).filter(|x| !x.removed) else {
         return format!("That junction is gone.\n{}", village_text(w));
     };
     let js = &w.junctions;
+    // The draft only shows on its own junction.
+    let draft = draft.filter(|d| d.junction == jn.id);
     let mut s = format!(
-        "JUNCTION {}  {} arms, {}\n",
+        "JUNCTION {}  {} arms, {}{}\n",
         jn.id,
         jn.approaches.len(),
         if jn.manual {
             "your controls"
         } else {
             "automatic controls"
+        },
+        if draft.is_some() {
+            "  (DRAFT: * not applied yet)"
+        } else {
+            ""
         }
     );
     for (i, a) in jn.approaches.iter().enumerate() {
         let ap = js.approach(*a);
-        let xing = js
-            .crossings
-            .iter()
-            .find(|x| !x.removed && x.approach == *a)
-            .map(|x| crossing_label(x.kind))
-            .unwrap_or("no");
+        let sign = draft.and_then(|d| d.sign(*a)).unwrap_or(ap.sign);
+        let x = js.crossings.iter().find(|x| !x.removed && x.approach == *a);
+        let (xing, xdraft) = match x {
+            Some(x) => {
+                let k = draft.and_then(|d| d.crossing(x.id)).unwrap_or(x.kind);
+                (crossing_label(k), k != x.kind)
+            }
+            None => ("no", false),
+        };
         s.push_str(&format!(
-            "{} {}: {}, {xing} crossing\n",
+            "{} {}: {}{}, {xing} crossing{}\n",
             if i == arm.min(jn.approaches.len() - 1) {
                 ">"
             } else {
                 " "
             },
             arm_name(w, *a),
-            ap.sign.label()
+            sign.label(),
+            if sign != ap.sign { "*" } else { "" },
+            if xdraft { "*" } else { "" }
+        ));
+    }
+    if let Some(d) = draft {
+        let lit = w.traffic.lights(jn.id).is_some();
+        let now = w.junction_plan(jn.id);
+        let plan_changed = now
+            .as_ref()
+            .is_some_and(|p| (p.min_green, p.max_green) != (d.min_green, d.max_green));
+        s.push_str(&format!(
+            "Traffic lights: {}{}\n",
+            if d.lights {
+                format!("on, green {} to {} s", d.min_green, d.max_green)
+            } else {
+                "off".into()
+            },
+            if d.lights != lit || (d.lights && plan_changed) {
+                "*"
+            } else {
+                ""
+            }
         ));
     }
     let mv: Vec<_> = js.live_movements(jn.id).collect();
@@ -5094,20 +5354,37 @@ fn junction_text(w: &SimWorld, j: u32, arm: usize, turn: usize) -> String {
         turns(Turn::Straight),
         turns(Turn::Right),
     ));
+    let is_banned = |m: &ec_sim::geo::Movement| draft.map_or(!m.allowed, |d| d.is_banned(m.id));
     let banned: Vec<String> = mv
         .iter()
-        .filter(|m| !m.allowed)
+        .filter(|m| is_banned(m))
         .map(|m| {
             format!(
-                "{} from the {} into the {}",
+                "{} from the {} into the {}{}",
+                m.turn.label(),
+                compass(js.approach(m.from).dir),
+                compass(js.approach(m.to).dir),
+                if m.allowed { "*" } else { "" }
+            )
+        })
+        .collect();
+    if !banned.is_empty() {
+        s.push_str(&format!("Banned turns: {}\n", banned.join(", ")));
+    }
+    let lifted: Vec<String> = mv
+        .iter()
+        .filter(|m| !m.allowed && !is_banned(m))
+        .map(|m| {
+            format!(
+                "{} from the {} into the {}*",
                 m.turn.label(),
                 compass(js.approach(m.from).dir),
                 compass(js.approach(m.to).dir)
             )
         })
         .collect();
-    if !banned.is_empty() {
-        s.push_str(&format!("Banned turns: {}\n", banned.join(", ")));
+    if !lifted.is_empty() {
+        s.push_str(&format!("Allowed again: {}\n", lifted.join(", ")));
     }
     let sel = jn.approaches[arm.min(jn.approaches.len() - 1)];
     let turns = turns_from(w, jn.id, sel);
@@ -5125,13 +5402,28 @@ fn junction_text(w: &SimWorld, j: u32, arm: usize, turn: usize) -> String {
                     },
                     m.turn.label(),
                     compass(js.approach(m.to).dir),
-                    if m.allowed { "" } else { " (BANNED)" }
+                    if is_banned(m) { " (BANNED)" } else { "" }
                 )
             })
             .collect();
         s.push_str(&format!("Turns from this arm: {}\n", list.join(", ")));
     }
-    let traffic = w.junction_traffic_lines(jn.id);
+    // The keys before the long sections, so they stay on screen.
+    s.push_str("Tab next arm   G sign   Z crossing   T automatic   L lights   K signal plan\nM pick a turn   Y ban/allow it   Enter apply   Shift+Enter estimate   Esc cancel\nCtrl+Z / Ctrl+Shift+Z undo/redo a junction edit\n");
+    if let (Some(_), Some((at, p))) = (draft, preview) {
+        s.push_str(&draft_lines(p, *at));
+    }
+    let edits = w.junction_edit_lines(jn.id);
+    for l in edits {
+        s.push_str(&l);
+        s.push('\n');
+    }
+    // With a draft open the preview takes the room of the all-time counts.
+    let traffic = if draft.is_some() {
+        vec![]
+    } else {
+        w.junction_traffic_lines(jn.id)
+    };
     if !traffic.is_empty() {
         s.push_str("Traffic (since the junction was made):\n");
         for l in traffic {
@@ -5139,10 +5431,22 @@ fn junction_text(w: &SimWorld, j: u32, arm: usize, turn: usize) -> String {
             s.push('\n');
         }
     }
-    let foot = w.crossing_lines(jn.id);
+    let foot = if draft.is_some() {
+        vec![]
+    } else {
+        w.crossing_lines(jn.id)
+    };
     if !foot.is_empty() {
         s.push_str("People on foot:\n");
         for l in foot {
+            s.push_str(&l);
+            s.push('\n');
+        }
+    }
+    let crashes = w.junction_incident_lines(jn.id);
+    if !crashes.is_empty() {
+        s.push_str("Collisions here:\n");
+        for l in crashes {
             s.push_str(&l);
             s.push('\n');
         }
@@ -5151,7 +5455,39 @@ fn junction_text(w: &SimWorld, j: u32, arm: usize, turn: usize) -> String {
         s.push_str(&l);
         s.push('\n');
     }
-    s.push_str("Tab next arm   G sign   Z crossing   T automatic\nL lights on/off   K signal plan   M pick a turn   Y ban/allow it\n");
+    s
+}
+
+/// The draft's preview in the junction panel.
+fn draft_lines(p: &ec_sim::jedit::JunctionPreview, at: ec_sim_core::Tick) -> String {
+    let mut s = String::from("DRAFT PREVIEW\n");
+    if let Some(r) = &p.refused {
+        s.push_str(&format!("Would be refused: {r}\n"));
+    }
+    let mut section = |head: &str, lines: &[String]| {
+        if !lines.is_empty() {
+            s.push_str(head);
+            s.push_str(&lines.join("; "));
+            s.push('\n');
+        }
+    };
+    section("Changes: ", &p.changes);
+    section("Movements: ", &p.movements);
+    section("On foot: ", &p.crossings);
+    section("Drives: ", &p.routes);
+    section("Note: ", &p.warnings);
+    if let Some(c) = &p.cost {
+        s.push_str(&format!("Cost: {c}\n"));
+    }
+    if let Some(e) = &p.estimate {
+        s.push_str(&format!(
+            "ESTIMATE, the next {} min of traffic run both ways from {} (people's plans can change):\n  as it is: {}\n  with the draft: {}\n",
+            e.minutes,
+            ec_sim_core::time::fmt_tick(at),
+            e.as_is.line(),
+            e.changed.line()
+        ));
+    }
     s
 }
 
@@ -5314,7 +5650,9 @@ fn ui(
                 });
                 s
             }
-            Inspect::Junction(j) => junction_text(w, j, v.arm, v.turn),
+            Inspect::Junction(j) => {
+                junction_text(w, j, v.arm, v.turn, v.jdraft.as_ref(), v.jpreview.as_ref())
+            }
             Inspect::Delivery(sid) => delivery_text(w, sid),
             Inspect::Field(i) => {
                 field_view::field_text(w, i as usize) + &sheep_view::flock_text(w, i as usize)
@@ -5341,7 +5679,7 @@ fn ui(
         t.0 = s;
     }
     if let Ok(mut t) = help.single_mut() {
-        t.0 = "BUILD A VILLAGE\nR road tool (again: street,\n  footpath, service lane)\nC curved road on/off\nV bridge on/off\nShift+R railway: click where the\n  line goes next (C curve, V bridge)\nB building tool (again: next type)\nShift+B use the content packs in\n  the packs folder (their buildings\n  join the B list)\nX turn building a quarter; , . a\n  degree (Shift: 15); / face the\n  street, ; ' its setback\nAlt+arrows nudge 10 cm (Shift: 1 m);\n  just placed: nudges and turns\n  move it; Backslash 1 m grid\nCtrl+Z undo, Ctrl+Shift+Z redo\n  (while paused: time moving on\n  ends the undo history)\nEsc/right-click stop\nBackspace bulldozer (remove a road)\nH field: click its corners near a\n  farmyard, Enter to finish\nField: G grass/arable, K buy ewes,\n  M move the flock there\nJ flood wall (again: bank): click\n  its line, Enter; [ ] lower/raise\nU flood guards on the building\nShift+U the council buys its\n  empty homes for social rent\nCtrl+U its council: Affordable\n  Rent or social rent on new lets\n  (Ctrl+Shift+U: homelessness\n  prevention service on/off)\nN newcomers welcome / closed\nShift+N shut the county road for\n  a day (again: open it)\nClick (no tool) inspect a building,\n  person, animal, handcart or\n  junction\nP people in a building / family\nF follow the person, animal or\n  handcart\n  (a person is watched: panning\n  away keeps them on the watch list)\nShift+F watch the person only\n  (again: stop watching)\nI the delivery for a shop or yard\nJunction: Tab arm, G sign,\n  Z crossing, T automatic,\n  L lights, K plan, M turn,\n  Y ban/allow turn\nO sky preview (look only)\nShift+O hold the weather / let go\nF6 grit the road you point at\n  (again: take it off the route)\nF7 found a new village here, with\n  its own council (Shift: looked\n  after by the first village's)\nF8 on a school: share 10 places\n  with the other village; again:\n  propose 30 more (Shift+F8 its\n  council agrees, Ctrl+F8 declines)\nF8 on a fire station: cover the\n  other village (it pays 40%);\n  again: stop\nF11 first responders for the\n  village you point at (again:\n  wind up); Shift+F11 they cover\n  the other village (it pays 40%)\nF12 on a metro station or tram\n  stop: add it to a new line;\n  Ctrl+F12 opens the line;\n  Shift+F12 stops it 30 min\n  (again: restarts it)\nF3 on a building: what a delegate\n  would do for its council (again:\n  hand it over, or take it back);\n  Shift+F3 approve the oldest\n  request, Ctrl+F3 decline it\nAnimal (out at night): Enter name\n  it, T follow in the journal,\n  Shift+T forget it\nF4 wildlife journal   Shift+F4\n  journal notes on/off\nShift+Z zone a street's frontage\n  (again: terraced, Georgian, semi-\n  detached, detached): click beside\n  the street, then where it ends\nPlot: Enter build its house,\n  Shift+Enter every free plot, Tab\n  build as homes are wanted, F2\n  name the street, Shift+Backspace\n  unzone\nPageUp/PageDown raise or lower a\n  building's ground floor 15 cm\nShift+F10 (a region started with\n  --region SEED): the next seed's\n  region, until you change this one\nSpace pause   1-4 speed\nWASD pan  Q/E rotate  wheel zoom\nF5 save   F9 load\n\nHow it works: the white ball in the\neast is the road to the region. New\nhouseholds arrive there on their\nown, on foot or in their own cars,\nfor an empty home they can reach.\nFront doors need a street within\n25 m. A shop's goods-in (orange)\nneeds a cart way behind it. A\nparish church holds the funerals;\nclick it to see its churchyard.".into();
+        t.0 = "BUILD A VILLAGE\nR road tool (again: street,\n  footpath, service lane)\nC curved road on/off\nV bridge on/off\nShift+R railway: click where the\n  line goes next (C curve, V bridge)\nB building tool (again: next type)\nShift+B use the content packs in\n  the packs folder (their buildings\n  join the B list)\nX turn building a quarter; , . a\n  degree (Shift: 15); / face the\n  street, ; ' its setback\nAlt+arrows nudge 10 cm (Shift: 1 m);\n  just placed: nudges and turns\n  move it; Backslash 1 m grid\nCtrl+Z undo, Ctrl+Shift+Z redo\n  (while paused: time moving on\n  ends the undo history)\nEsc/right-click stop\nBackspace bulldozer (remove a road)\nH field: click its corners near a\n  farmyard, Enter to finish\nField: G grass/arable, K buy ewes,\n  M move the flock there\nJ flood wall (again: bank): click\n  its line, Enter; [ ] lower/raise\nU flood guards on the building\nShift+U the council buys its\n  empty homes for social rent\nCtrl+U its council: Affordable\n  Rent or social rent on new lets\n  (Ctrl+Shift+U: homelessness\n  prevention service on/off)\nN newcomers welcome / closed\nShift+N shut the county road for\n  a day (again: open it)\nClick (no tool) inspect a building,\n  person, animal, handcart or\n  junction\nP people in a building / family\nF follow the person, animal or\n  handcart\n  (a person is watched: panning\n  away keeps them on the watch list)\nShift+F watch the person only\n  (again: stop watching)\nI the delivery for a shop or yard\nJunction: Tab arm, G sign,\n  Z crossing, T automatic,\n  L lights, K plan, M turn,\n  Y ban/allow turn: a draft;\n  Enter applies it, Shift+Enter\n  estimates it, Esc drops it;\n  Ctrl+Z undoes a junction edit\nO sky preview (look only)\nShift+O hold the weather / let go\nF6 grit the road you point at\n  (again: take it off the route)\nF7 found a new village here, with\n  its own council (Shift: looked\n  after by the first village's)\nF8 on a school: share 10 places\n  with the other village; again:\n  propose 30 more (Shift+F8 its\n  council agrees, Ctrl+F8 declines)\nF8 on a fire station: cover the\n  other village (it pays 40%);\n  again: stop\nF11 first responders for the\n  village you point at (again:\n  wind up); Shift+F11 they cover\n  the other village (it pays 40%)\nF12 on a metro station or tram\n  stop: add it to a new line;\n  Ctrl+F12 opens the line;\n  Shift+F12 stops it 30 min\n  (again: restarts it)\nF3 on a building: what a delegate\n  would do for its council (again:\n  hand it over, or take it back);\n  Shift+F3 approve the oldest\n  request, Ctrl+F3 decline it\nAnimal (out at night): Enter name\n  it, T follow in the journal,\n  Shift+T forget it\nF4 wildlife journal   Shift+F4\n  journal notes on/off\nShift+Z zone a street's frontage\n  (again: terraced, Georgian, semi-\n  detached, detached): click beside\n  the street, then where it ends\nPlot: Enter build its house,\n  Shift+Enter every free plot, Tab\n  build as homes are wanted, F2\n  name the street, Shift+Backspace\n  unzone\nPageUp/PageDown raise or lower a\n  building's ground floor 15 cm\nShift+F10 (a region started with\n  --region SEED): the next seed's\n  region, until you change this one\nSpace pause   1-4 speed\nWASD pan  Q/E rotate  wheel zoom\nF5 save   F9 load\n\nHow it works: the white ball in the\neast is the road to the region. New\nhouseholds arrive there on their\nown, on foot or in their own cars,\nfor an empty home they can reach.\nFront doors need a street within\n25 m. A shop's goods-in (orange)\nneeds a cart way behind it. A\nparish church holds the funerals;\nclick it to see its churchyard.".into();
     }
 }
 
@@ -6540,5 +6878,331 @@ mod zoning_tests {
             let out = Vec2::new(p[0] - centre.x, p[2] + centre.y);
             assert!(out.dot(Vec2::new(nn[0], nn[2])) > 0.0, "wall {wall}");
         }
+    }
+}
+
+#[cfg(test)]
+mod jedit_tests {
+    use super::*;
+    use ec_sim::t30;
+    use ec_sim_core::time::at;
+
+    fn keys(held: &[KeyCode], key: KeyCode) -> ButtonInput<KeyCode> {
+        let mut k = ButtonInput::<KeyCode>::default();
+        for h in held {
+            k.press(*h);
+        }
+        k.press(key);
+        k
+    }
+
+    /// Both key handlers, in the order the game runs them.
+    fn press(v: &mut Village, held: &[KeyCode], key: KeyCode) {
+        let k = keys(held, key);
+        placing_keys(&k, v);
+        junction_keys(&k, v);
+    }
+
+    /// The crossroads fixture at 03:30 with its junction open.
+    fn open() -> (Village, JunctionId) {
+        let f = t30::crossroads(t30::T30_SEED);
+        let mut w = f.w.clone();
+        w.run_until(at(1, 3, 30));
+        let mut v = Village::fresh(w, PathBuf::from("/tmp"));
+        v.inspect = Inspect::Junction(f.j.0);
+        (v, f.j)
+    }
+
+    fn panel(v: &Village, j: JunctionId) -> String {
+        junction_text(
+            &v.w,
+            j.0,
+            v.arm,
+            v.turn,
+            v.jdraft.as_ref(),
+            v.jpreview.as_ref(),
+        )
+    }
+
+    #[test]
+    fn a_draft_changes_nothing_until_enter_and_esc_drops_it() {
+        let (mut v, j) = open();
+        let before = v.w.state_hash();
+        press(&mut v, &[], KeyCode::KeyL);
+        press(&mut v, &[], KeyCode::KeyK);
+        assert!(v.jdraft.as_ref().is_some_and(|d| d.lights));
+        assert_eq!(v.w.state_hash(), before, "a draft is not applied");
+        assert!(v.w.traffic.lights(j).is_none());
+        let p = panel(&v, j);
+        assert!(p.contains("DRAFT: * not applied yet"), "{p}");
+        assert!(p.contains("Traffic lights: on, green"), "{p}");
+        assert!(p.contains("DRAFT PREVIEW"), "{p}");
+        assert!(!p.contains("ESTIMATE"), "only on Shift+Enter: {p}");
+        press(&mut v, &[KeyCode::ShiftLeft], KeyCode::Enter);
+        assert_eq!(v.w.state_hash(), before, "the estimate runs on copies");
+        assert!(
+            v.messages[0].contains("Estimate for the next 30 min"),
+            "{:?}",
+            v.messages
+        );
+        let p = panel(&v, j);
+        assert!(p.contains("ESTIMATE, the next 30 min"), "{p}");
+        assert!(p.contains("with the draft:"), "{p}");
+        assert!(cancel_junction_draft(&mut v));
+        assert!(v.jdraft.is_none() && v.jpreview.is_none());
+        assert!(!cancel_junction_draft(&mut v), "nothing left to cancel");
+        // A draft left on a junction no longer open goes quietly: Esc then
+        // does what it otherwise would.
+        press(&mut v, &[], KeyCode::KeyL);
+        v.inspect = Inspect::Village;
+        assert!(!cancel_junction_draft(&mut v));
+        assert!(v.jdraft.is_none());
+        v.inspect = Inspect::Junction(j.0);
+        assert_eq!(v.w.state_hash(), before);
+        assert!(!panel(&v, j).contains("DRAFT"));
+        // Enter with nothing drafted changes nothing.
+        press(&mut v, &[], KeyCode::Enter);
+        assert_eq!(v.w.state_hash(), before);
+        assert!(
+            v.messages[0].contains("Nothing drafted"),
+            "{:?}",
+            v.messages
+        );
+    }
+
+    #[test]
+    fn enter_applies_the_whole_draft_and_ctrl_z_takes_it_back() {
+        let (mut v, j) = open();
+        let was = v.w.junction_plan(j).unwrap();
+        // Arm 0's sign, then lights, applied as one change.
+        press(&mut v, &[], KeyCode::KeyG);
+        press(&mut v, &[], KeyCode::KeyL);
+        let drafted = v.jdraft.clone().unwrap();
+        press(&mut v, &[], KeyCode::Enter);
+        assert!(v.messages[0].starts_with(&format!("{}  Applied:", fmt_hm(v.w.tick))));
+        assert!(v.jdraft.is_none());
+        assert_eq!(v.w.junction_plan(j).unwrap(), drafted);
+        assert!(v.w.traffic.lights(j).is_some());
+        assert!(v.w.junctions.junctions[j.index()].manual);
+        // Ctrl+Z (not Z: the crossing is not touched) puts it all back.
+        press(&mut v, &[KeyCode::ControlLeft], KeyCode::KeyZ);
+        assert!(v.jdraft.is_none(), "Ctrl+Z is not the crossing key");
+        assert_eq!(v.w.junction_plan(j).unwrap(), was);
+        assert!(v.w.traffic.lights(j).is_none());
+        assert!(!v.w.junctions.junctions[j.index()].manual);
+        // Ctrl+Shift+Z puts it back again.
+        press(
+            &mut v,
+            &[KeyCode::ControlLeft, KeyCode::ShiftLeft],
+            KeyCode::KeyZ,
+        );
+        assert_eq!(v.w.junction_plan(j).unwrap(), drafted);
+        // The panel shows what was seen since the edit.
+        let p = panel(&v, j);
+        assert!(p.contains("Last edit (3 so far)"), "{p}");
+        assert!(p.contains("Seen since the last edit"), "{p}");
+    }
+
+    #[test]
+    fn a_refused_draft_says_why_and_enter_leaves_the_junction_alone() {
+        let (mut v, j) = open();
+        // Give every arm priority: only the main road's two arms can have it.
+        let n = v.w.junctions.junctions[j.index()].approaches.len();
+        for _ in 0..n {
+            while v
+                .jdraft
+                .as_ref()
+                .and_then(|d| {
+                    let a = v.w.junctions.junctions[j.index()].approaches[v.arm];
+                    d.sign(a)
+                })
+                .is_none_or(|s| s != Sign::None)
+            {
+                press(&mut v, &[], KeyCode::KeyG);
+            }
+            press(&mut v, &[], KeyCode::Tab);
+        }
+        let p = panel(&v, j);
+        assert!(
+            p.contains("Would be refused: 4 arms would have priority"),
+            "{p}"
+        );
+        press(&mut v, &[], KeyCode::Enter);
+        assert!(
+            v.messages[0].contains("Not applied: 4 arms"),
+            "{:?}",
+            v.messages
+        );
+        assert!(v.jdraft.is_some(), "the draft stays to be fixed");
+        assert_eq!(v.w.junction_plan(j).unwrap(), v.w.default_plan(j).unwrap());
+    }
+
+    #[test]
+    fn enter_with_nothing_drafted_marks_a_flagged_junction_looked_at() {
+        let (mut v, j) = open();
+        press(&mut v, &[], KeyCode::KeyG);
+        press(&mut v, &[], KeyCode::Enter);
+        // A new arm to the north-east is flagged.
+        v.w.submit(Command::BuildRoad {
+            a: PosMm::new(0, 0, 0),
+            b: PosMm::new(150_000, 150_000, 0),
+            kind: EdgeKind::Street,
+            bend: None,
+            raised: false,
+        })
+        .unwrap();
+        assert_eq!(v.w.junction_reviews(j).len(), 1);
+        let p = panel(&v, j);
+        assert!(p.contains("Needs a look (since"), "{p}");
+        assert!(p.contains("a new arm"), "{p}");
+        // Undo is refused now that the arms are not the same.
+        press(&mut v, &[KeyCode::ControlLeft], KeyCode::KeyZ);
+        assert!(
+            v.messages[0].contains("Can't undo that junction edit")
+                && v.messages[0].contains("has changed since this plan was made"),
+            "{:?}",
+            v.messages
+        );
+        press(&mut v, &[], KeyCode::Enter);
+        assert!(v.w.junction_reviews(j).is_empty());
+        assert!(v.messages[0].contains("looked at"), "{:?}", v.messages);
+    }
+
+    // Review of PR 57, finding 2: K at a junction without lights leaves no
+    // draft behind; a draft that changes nothing is not an edit to undo.
+    #[test]
+    fn k_without_lights_drafts_nothing_and_an_unchanged_draft_is_no_edit() {
+        let (mut v, j) = open();
+        press(&mut v, &[], KeyCode::KeyK);
+        assert!(v.jdraft.is_none(), "no draft from K without lights");
+        assert!(
+            v.messages[0].contains("No traffic lights"),
+            "{:?}",
+            v.messages
+        );
+        // Set it up, flag it, then draft a sign round and back to where it was.
+        press(&mut v, &[], KeyCode::KeyG);
+        press(&mut v, &[], KeyCode::Enter);
+        v.w.submit(Command::BuildRoad {
+            a: PosMm::new(0, 0, 0),
+            b: PosMm::new(150_000, 150_000, 0),
+            kind: EdgeKind::Street,
+            bend: None,
+            raised: false,
+        })
+        .unwrap();
+        let steps = v.jundo.len();
+        for _ in 0..3 {
+            press(&mut v, &[], KeyCode::KeyG);
+        }
+        assert_eq!(v.jdraft, v.w.junction_plan(j));
+        press(&mut v, &[], KeyCode::Enter);
+        assert!(v.messages[0].contains("looked at"), "{:?}", v.messages);
+        assert_eq!(v.jundo.len(), steps, "nothing to undo");
+    }
+
+    // Findings 3 and 4: a refused undo is kept; undo and the estimate only
+    // reach the junction that is open.
+    #[test]
+    fn undo_and_estimate_stay_with_the_open_junction_and_a_refused_undo_is_kept() {
+        let (mut v, a) = open();
+        // A side road off the east arm makes a second junction.
+        v.w.submit(Command::BuildRoad {
+            a: PosMm::new(120_000, 0, 0),
+            b: PosMm::new(120_000, 80_000, 0),
+            kind: EdgeKind::Street,
+            bend: None,
+            raised: false,
+        })
+        .unwrap();
+        let b =
+            v.w.junctions
+                .junctions
+                .iter()
+                .find(|x| !x.removed && x.id != a)
+                .map(|x| x.id)
+                .expect("a second junction");
+        press(&mut v, &[], KeyCode::KeyL);
+        press(&mut v, &[], KeyCode::Enter);
+        assert!(v.w.traffic.lights(a).is_some());
+        press(&mut v, &[], KeyCode::KeyL);
+        // At the other junction: no estimate of A's draft, no undo of A.
+        v.inspect = Inspect::Junction(b.0);
+        let p = v.jpreview.clone();
+        press(&mut v, &[KeyCode::ShiftLeft], KeyCode::Enter);
+        assert!(
+            v.messages[0].contains("Nothing drafted to estimate"),
+            "{:?}",
+            v.messages
+        );
+        assert_eq!(v.jpreview, p, "A's preview is left alone");
+        press(&mut v, &[KeyCode::ControlLeft], KeyCode::KeyZ);
+        assert!(v.w.traffic.lights(a).is_some(), "A's edit not undone at B");
+        assert_eq!(v.jundo.len(), 1);
+        // Back at A, after a road edit there: refused, and kept.
+        v.inspect = Inspect::Junction(a.0);
+        cancel_junction_draft(&mut v);
+        v.w.submit(Command::BuildRoad {
+            a: PosMm::new(0, 0, 0),
+            b: PosMm::new(150_000, 150_000, 0),
+            kind: EdgeKind::Street,
+            bend: None,
+            raised: false,
+        })
+        .unwrap();
+        press(&mut v, &[KeyCode::ControlLeft], KeyCode::KeyZ);
+        assert!(v.messages[0].contains("Can't undo"), "{:?}", v.messages);
+        assert_eq!(v.jundo.len(), 1, "kept for when the roads are back");
+    }
+
+    // Finding 10: a ban the draft lifts is shown.
+    #[test]
+    fn the_panel_shows_a_turn_the_draft_allows_again() {
+        let (mut v, j) = open();
+        let m = v.w.junctions.live_movements(j).next().unwrap().id;
+        let mut p = v.w.junction_plan(j).unwrap();
+        p.set_banned(m, true);
+        v.w.submit(Command::EditJunction { plan: p.clone() })
+            .unwrap();
+        p.set_banned(m, false);
+        v.jdraft = Some(p);
+        let t = panel(&v, j);
+        assert!(t.contains("Allowed again: "), "{t}");
+    }
+
+    // After finding 5: T then Enter at a flagged junction set up by hand,
+    // with the defaults' controls, still puts it back on automatic.
+    #[test]
+    fn t_then_enter_puts_a_flagged_junction_back_on_automatic() {
+        let (mut v, j) = open();
+        let a = v.w.junctions.junctions[j.index()].approaches[1];
+        for sign in [Sign::Stop, Sign::GiveWay, Sign::None] {
+            let _ = v.w.submit(Command::SetApproachSign { approach: a, sign });
+        }
+        v.w.submit(Command::SetApproachSign {
+            approach: a,
+            sign: v.w.default_plan(j).unwrap().sign(a).unwrap(),
+        })
+        .unwrap();
+        assert!(v.w.junctions.junctions[j.index()].manual);
+        v.w.submit(Command::BuildRoad {
+            a: PosMm::new(0, 0, 0),
+            b: PosMm::new(150_000, 150_000, 0),
+            kind: EdgeKind::Street,
+            bend: None,
+            raised: false,
+        })
+        .unwrap();
+        assert_eq!(v.w.junction_reviews(j).len(), 1);
+        press(&mut v, &[], KeyCode::KeyT);
+        press(&mut v, &[], KeyCode::Enter);
+        assert!(
+            !v.w.junctions.junctions[j.index()].manual,
+            "{:?}",
+            v.messages
+        );
+        assert!(v.w.junction_reviews(j).is_empty());
+        // No control changed, so there is no plan to put back.
+        assert!(v.jundo.is_empty());
     }
 }

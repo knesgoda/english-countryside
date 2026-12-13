@@ -205,7 +205,7 @@ pub struct Quote {
     pub p: i64,
     /// Hardware fitted by it, to remember.
     pub lights: Option<JunctionId>,
-    pub crossing: Option<(CrossingId, u32)>,
+    pub crossings: Vec<(CrossingId, u32)>,
     /// The council that pays: the one for the village where it is built.
     pub payer: Account,
     /// A government grant toward it (GP-040), in Management.
@@ -421,7 +421,7 @@ impl World {
                     what,
                     p,
                     lights: None,
-                    crossing: None,
+                    crossings: vec![],
                     payer: self.council_at(mid),
                     grant: None,
                 })
@@ -436,7 +436,7 @@ impl World {
                     what: d.name.to_string(),
                     p,
                     lights: None,
-                    crossing: None,
+                    crossings: vec![],
                     payer: self.council_at(mid),
                     grant: None,
                 })
@@ -466,7 +466,7 @@ impl World {
                     what: format!("{word} at {}", self.junction_name(x.junction)),
                     p,
                     lights: None,
-                    crossing: Some((*crossing, bit)),
+                    crossings: vec![(*crossing, bit)],
                     payer: self.council_at_junction(x.junction),
                     grant: None,
                 })
@@ -481,7 +481,7 @@ impl World {
                     what: World::defence_what(&d),
                     p: d.price_p,
                     lights: None,
-                    crossing: None,
+                    crossings: vec![],
                     payer: self.council_at(points[0]),
                     grant: None,
                 })
@@ -496,7 +496,7 @@ impl World {
                     what: format!("flood guards for {name}"),
                     p: n * crate::defences::guards_price_p(),
                     lights: None,
-                    crossing: None,
+                    crossings: vec![],
                     payer: self.council_of_building(*building),
                     grant: None,
                 })
@@ -511,7 +511,7 @@ impl World {
                     ),
                     p,
                     lights: None,
-                    crossing: None,
+                    crossings: vec![],
                     payer: self.council_of_building(*building),
                     grant: None,
                 })
@@ -529,13 +529,80 @@ impl World {
                     what: format!("traffic lights at {}", self.junction_name(*junction)),
                     p: JUNCTION_LIGHTS_P,
                     lights: Some(*junction),
-                    crossing: None,
+                    crossings: vec![],
                     payer: self.council_at_junction(*junction),
                     grant: None,
                 })
             }
+            Command::EditJunction { plan } => self.plan_quote(plan),
             _ => None,
         }
+    }
+
+    /// The price of a junction plan: the lights and crossings it newly puts
+    /// in that were never fitted there (fitted stays fitted).
+    fn plan_quote(&self, plan: &crate::jedit::JunctionPlan) -> Option<Quote> {
+        let j = plan.junction;
+        let cur = self.junction_plan(j)?;
+        let mut p = 0;
+        let mut what: Vec<String> = Vec::new();
+        let mut lights = None;
+        if plan.lights
+            && !cur.lights
+            && !self.works.lit.contains(&j)
+            && self.traffic.lights(j).is_none()
+        {
+            p += JUNCTION_LIGHTS_P;
+            lights = Some(j);
+            what.push("traffic lights".into());
+        }
+        let mut crossings = Vec::new();
+        let (mut zebras, mut signals) = (0, 0);
+        for (a, b) in cur.crossings.iter().zip(&plan.crossings) {
+            if a.crossing != b.crossing || a.kind == b.kind {
+                continue;
+            }
+            let bit = kind_bit(b.kind);
+            let had = self
+                .works
+                .fitted
+                .iter()
+                .find(|f| f.crossing == b.crossing)
+                .map_or(0, |f| f.kinds);
+            if bit == 0 || had & bit != 0 {
+                continue;
+            }
+            if b.kind == CrossingKind::Zebra {
+                p += ZEBRA_P;
+                zebras += 1;
+            } else {
+                p += SIGNAL_CROSSING_P;
+                signals += 1;
+            }
+            crossings.push((b.crossing, bit));
+        }
+        let count = |n: u32, one: &str, many: &str| match n {
+            0 => None,
+            1 => Some(format!("a {one}")),
+            n => Some(format!("{n} {many}")),
+        };
+        what.extend(count(zebras, "zebra crossing", "zebra crossings"));
+        what.extend(count(
+            signals,
+            "signal-controlled crossing",
+            "signal-controlled crossings",
+        ));
+        if p == 0 {
+            return None;
+        }
+        Some(Quote {
+            what: format!("{} at {}", what.join(" and "), self.junction_name(j)),
+            p,
+            lights,
+            crossings,
+            payer: self.council_at_junction(j),
+            grant: None,
+        })
     }
 
     /// "the junction of Road 1 and Road 2"
@@ -745,7 +812,7 @@ impl World {
         if let Some(j) = q.lights {
             self.works.fit_lights(j);
         }
-        if let Some((x, bit)) = q.crossing {
+        for (x, bit) in q.crossings {
             self.works.fit_crossing(x, bit);
         }
         self.works.projects.push(Project {
@@ -852,6 +919,16 @@ impl World {
                 Command::SetJunctionLights { junction, on: true } => lit.push(*junction),
                 Command::SetCrossing { crossing, kind } if kind_bit(*kind) != 0 => {
                     fitted.push((*crossing, kind_bit(*kind)))
+                }
+                Command::EditJunction { plan } => {
+                    if plan.lights {
+                        lit.push(plan.junction);
+                    }
+                    for x in &plan.crossings {
+                        if kind_bit(x.kind) != 0 {
+                            fitted.push((x.crossing, kind_bit(x.kind)));
+                        }
+                    }
                 }
                 _ => {}
             }

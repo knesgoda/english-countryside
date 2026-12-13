@@ -624,7 +624,7 @@ impl World {
         self.water_exposures();
         self.water_update_closed();
         self.winter_update_closed();
-        self.refresh_junctions();
+        self.refresh_junctions_reviewed();
         self.traffic_network_changed();
         self.walkers_network_changed();
         self.emergency_network_changed();

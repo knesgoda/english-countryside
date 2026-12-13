@@ -680,6 +680,27 @@ impl World {
                 s.longest = s.longest.max(wait);
             }
         }
+        if let Some(j) = k.junction {
+            if self.watched(j).is_some() {
+                // Over each road in turn, evenly from kerb to far kerb.
+                let w = self.walkers.walker(m).unwrap();
+                let (n, d) = (k.legs.len() as i64, k.off_mm - k.kerb_mm);
+                let legs: Vec<(ApproachId, Tick, Tick)> = k
+                    .legs
+                    .iter()
+                    .enumerate()
+                    .map(|(i, l)| {
+                        let i = i as i64;
+                        (
+                            *l,
+                            w.time_to(k.kerb_mm + d * i / n),
+                            w.time_to(k.kerb_mm + d * (i + 1) / n),
+                        )
+                    })
+                    .collect();
+                self.watch_on_foot(j, &legs, wait);
+            }
+        }
         if k.junction.is_none() {
             let s = &mut self.contact.stats;
             s.street_crossings += 1;

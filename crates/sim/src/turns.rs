@@ -147,7 +147,7 @@ impl World {
     }
 
     /// The route a vehicle on the road is following now.
-    fn mover_route_now(&self, id: MoverId) -> Option<Route> {
+    pub(crate) fn mover_route_now(&self, id: MoverId) -> Option<Route> {
         match id {
             MoverId::Car(v) => {
                 let VehicleState::Driven(rid) = self.transport.vehicles[v.index()].state else {

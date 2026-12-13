@@ -11,7 +11,7 @@ the same map, and "Core proves contiguous growth and preserved IDs with two sett
 Before this section a region came from the player's own building, or from fixtures written by
 hand. This section makes one from a number.
 
-Status: in review (PR #56). Evidence: `evidence/sec52_region/region_report.md` (13 of 13) and `region.png`.
+Status: merged (PR #56, daeaf0b). Evidence: `evidence/sec52_region/region_report.md` (13 of 13) and `region.png`.
 Tests: `crates/sim/tests/regiongen.rs` (17), the game's `region_tests` (10) and its `--region` argument test. Run it:
 `cargo run --release -p ec_headless -- region`; play one: `cargo run --release -p ec_game --
 --region 52`.

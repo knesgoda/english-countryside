@@ -88,6 +88,7 @@ impl World {
             delegation: Default::default(),
             placement: Default::default(),
             zoning: Default::default(),
+            jedits: Default::default(),
             trace: vec![],
             trace_enabled: false,
             rejected_motion: 0,
