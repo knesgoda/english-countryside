@@ -15,7 +15,7 @@ checksum, and a damaged part was refused by name. What was missing: the game wro
 in place, kept no backups and no autosaves, could not recover anything, and a part written by a
 newer build was silently dropped on load (found here, see Findings).
 
-Status: in review (PR #59). Evidence: `evidence/sec55_recovery/recovery_report.md` (19 of 19),
+Status: merged (PR #59, 12e3484). Evidence: `evidence/sec55_recovery/recovery_report.md` (19 of 19),
 `recovery_diagnostics.md`, `recovered_load.png` and `game_recovered_diagnostics.md`. Tests:
 `crates/sim/tests/recovery.rs` (22) and the game's `saves_tests` (4). Run it:
 `cargo run --release -p ec_headless -- recovery`.

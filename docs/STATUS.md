@@ -7,7 +7,7 @@ is `docs/decisions/G2_review.md`, also sent to Kevin as a Claude Doc. Kevin's an
 December): follow the recommendations and go through G3. T-11 (fresh players) and T-32 (held
 back) keep the gate open.
 
-## Section 55: damaged saves recovered, older saves migrated (G3, T-14): in review (PR #59)
+## Section 55: damaged saves recovered, older saves migrated (G3, T-14): merged (PR #59, 12e3484)
 
 Design, sources, results and limits: `docs/sections/t14_recovery.md`.
 
