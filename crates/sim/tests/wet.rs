@@ -74,3 +74,61 @@ fn the_brooks_speed_is_given_for_the_panel() {
     assert!(l[0].ends_with(" m/s"), "{l:?}");
     assert!(l[0].contains(" runs at 0."), "{l:?}");
 }
+
+/// Whether a save has the named part (its manifest line, "name size hash").
+fn has_part(save: &str, name: &str) -> bool {
+    let mut lines = save.lines();
+    let n: usize = lines
+        .next()
+        .and_then(|h| h.split(' ').nth(2))
+        .and_then(|n| n.parse().ok())
+        .expect("a save header");
+    lines.take(n).any(|l| l.split(' ').next() == Some(name))
+}
+
+#[test]
+fn falling_snow_keeps_the_roads_wet_but_does_not_fill_the_dips() {
+    // Review finding: snow was counted as rain, so the roads read "puddles"
+    // after a few hours of snow.
+    let mut w = wet_world(1, 2);
+    w.submit(Command::HoldWeather {
+        sky: Some(Sky::Clear),
+    })
+    .expect("hold");
+    hours(&mut w, 30);
+    assert_eq!(w.surface.paving_um, 0, "dry to start");
+    w.submit(Command::HoldWeather {
+        sky: Some(Sky::Snow),
+    })
+    .expect("hold");
+    hours(&mut w, 3);
+    assert!(w.weather.snow_um > 0, "snow lying");
+    assert_eq!(w.surface.paving_um, WET_UM, "wet under the snow, no more");
+    assert_eq!(w.paving_label(), Some("wet"));
+    // Rain on top of the snow does fill them.
+    w.submit(Command::HoldWeather {
+        sky: Some(Sky::HeavyRain),
+    })
+    .expect("hold");
+    hours(&mut w, 2);
+    assert_eq!(w.paving_label(), Some("puddles"));
+}
+
+#[test]
+fn the_roads_part_is_saved_only_while_wet() {
+    let mut w = wet_world(1, 9);
+    w.submit(Command::HoldWeather {
+        sky: Some(Sky::Rain),
+    })
+    .expect("hold");
+    hours(&mut w, 2);
+    assert!(has_part(&w.save_string(), "surface"));
+    assert!(has_part(&w.save_string(), "weather"), "the helper reads parts");
+    let mut d = wet_world(1, 9);
+    d.submit(Command::HoldWeather {
+        sky: Some(Sky::Clear),
+    })
+    .expect("hold");
+    hours(&mut d, 30);
+    assert!(!has_part(&d.save_string(), "surface"));
+}

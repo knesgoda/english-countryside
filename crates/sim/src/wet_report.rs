@@ -41,6 +41,18 @@ pub fn wet_world(day: u64, hour: u64) -> World {
     w
 }
 
+/// Whether a save lists the named part in its manifest ("name size hash"
+/// lines after the header).
+pub fn has_part(save: &str, name: &str) -> bool {
+    let mut lines = save.lines();
+    let n: usize = lines
+        .next()
+        .and_then(|h| h.split(' ').nth(2))
+        .and_then(|n| n.parse().ok())
+        .unwrap_or(0);
+    lines.take(n).any(|l| l.split(' ').next() == Some(name))
+}
+
 fn hold(w: &mut World, sky: Option<Sky>) {
     w.submit(Command::HoldWeather { sky }).expect("hold");
 }
@@ -140,9 +152,10 @@ pub fn run() -> WetReport {
         check(
             &mut r,
             "Snow falling or lying keeps the roads wet underneath",
-            snowing >= WET_UM && (s.weather.snow_um == 0 || s.surface.paving_um >= WET_UM),
+            (WET_UM..PAVING_STORE_UM).contains(&snowing)
+                && (s.weather.snow_um == 0 || s.surface.paving_um >= WET_UM),
             format!(
-                "after 2 h of snow {snowing} µm; an hour later {} µm with {} mm of snow lying",
+                "after 2 h of snow {snowing} µm (wet, not puddles: snow lies, it does not fill the dips); an hour later {} µm with {} mm of snow lying",
                 s.surface.paving_um,
                 s.weather.snow_um / 100
             ),
@@ -155,17 +168,17 @@ pub fn run() -> WetReport {
         let mut a = heavy.clone();
         hold(&mut a, None);
         let saved = a.save_string();
-        let in_save = saved.contains("\nsurface ") || saved.contains("surface");
+        let in_save = has_part(&saved, "surface");
         let mut b = World::load_string(&saved).expect("reloads");
         let t = a.tick + TICKS_PER_DAY;
         a.run_until(t);
         b.run_until(t);
-        let dry_save = !w.save_string().contains("surface");
+        let dry_save = !has_part(&w.save_string(), "surface");
         let mut off = heavy.clone();
         off.submit(Command::SetWeather { on: false }).expect("off");
         let off_ok = off.paving_label().is_none()
             && off.surface == Default::default()
-            && !off.save_string().contains("surface");
+            && !has_part(&off.save_string(), "surface");
         check(
             &mut r,
             "Saved wet and reopened, the day that follows is the same; nothing is saved for dry roads or with the weather off",

@@ -98,8 +98,11 @@ impl World {
         let mut um = self.surface.paving_um;
         if now.sky.wet() || self.weather.snow_um > 0 {
             // Rain fills the dips; the rest runs off to the gullies. Snow
-            // falling or lying keeps the road wet underneath.
-            um += part(now.fall_um);
+            // lies instead of filling them (the weather keeps it as snow),
+            // but falling or lying it keeps the road wet underneath.
+            if now.sky != Sky::Snow {
+                um += part(now.fall_um);
+            }
             if now.sky == Sky::Snow || self.weather.snow_um > 0 {
                 um = um.max(WET_UM);
             }

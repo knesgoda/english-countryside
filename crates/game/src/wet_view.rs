@@ -259,6 +259,32 @@ pub fn puddle_fill(wet_pm: i64) -> f32 {
     (0.35 + 0.65 * (wet_pm - wet) as f32 / (1000 - wet) as f32).clamp(0.0, 1.0)
 }
 
+/// The dips found along the streets and how full they look now.
+#[derive(Default, Clone, Debug)]
+pub struct Puddles {
+    pub sig: u64,
+    pub dips: Vec<Dip>,
+    pub fill: f32,
+}
+
+impl Puddles {
+    /// Finds the dips again if the streets changed (true if it did) and
+    /// sets how full they look for `wet_pm`.
+    pub fn refresh(&mut self, edges: &[EdgeVisual], wet_pm: i64) -> bool {
+        let sig = network_sig(edges, Paving::Tarmac);
+        let again = sig != self.sig || self.dips.is_empty() && !edges.is_empty();
+        if again {
+            self.dips = dips(edges);
+            self.sig = sig;
+        }
+        self.fill = puddle_fill(wet_pm);
+        again
+    }
+}
+
+/// Most rings drawn in a frame.
+pub const MAX_RINGS: usize = 1_500;
+
 /// The puddles at `fill` as one mesh.
 pub fn puddle_mesh(dips: &[Dip], fill: f32) -> Mesh {
     let mut pos = Vec::new();
@@ -362,11 +388,18 @@ fn ring_at(i: u32, secs: f32, period: f32, place: impl Fn(u32) -> Vec3) -> (Vec3
     (c, 0.04 + 0.32 * p, (1.0 - p) * 0.7)
 }
 
+/// A ring of rain on water now: its middle, radius and how faint.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Ring {
+    pub at: Vec3,
+    pub r: f32,
+    pub alpha: f32,
+}
+
 /// Rings where rain lands on the brooks and the puddles near the camera's
 /// focus (decoration only).
 #[allow(clippy::too_many_arguments)]
-pub fn draw_rings(
-    gizmos: &mut Gizmos,
+pub fn ring_spots(
     w: &SimWorld,
     dips: &[Dip],
     fill: f32,
@@ -374,14 +407,13 @@ pub fn draw_rings(
     dist: f32,
     secs: f32,
     sky: Sky,
-) {
+) -> Vec<Ring> {
+    let mut out = Vec::new();
     let rate = rings_per_m2(sky);
     if rate <= 0.0 || dist > RING_DIST_M {
-        return;
+        return out;
     }
     let near = (dist * 0.9).clamp(30.0, 200.0);
-    let flat = Quat::from_rotation_x(std::f32::consts::FRAC_PI_2);
-    let colour = |a: f32| Color::srgba(0.85, 0.9, 0.95, a);
     // Rings last 0.6 s; so many are showing at once on an area.
     const LIFE: f32 = 0.6;
     for (bi, b) in w.water.brooks.iter().enumerate() {
@@ -418,12 +450,12 @@ pub fn draw_rings(
                         + across * ((h(k, 23) - 0.5) * 1.7 * half)
                         + Vec3::Y * (y + 0.01)
                 });
-                gizmos.circle(Isometry3d::new(p, flat), r, colour(alpha));
+                out.push(Ring { at: p, r, alpha });
             }
         }
     }
     if fill <= 0.0 {
-        return;
+        return out;
     }
     for (di, d) in dips.iter().enumerate() {
         if d.centre.distance(focus.with_y(d.centre.y)) > near {
@@ -442,8 +474,35 @@ pub fn draw_rings(
                     + across * (ang.sin() * rad * d.rz)
                     + Vec3::Y * 0.01
             });
-            gizmos.circle(Isometry3d::new(p, flat), r.min(d.rz * fill), colour(alpha));
+            out.push(Ring {
+                at: p,
+                r: r.min(d.rz * fill),
+                alpha,
+            });
         }
+    }
+    out
+}
+
+/// Draws the rings (see [`ring_spots`]).
+#[allow(clippy::too_many_arguments)]
+pub fn draw_rings(
+    gizmos: &mut Gizmos,
+    w: &SimWorld,
+    dips: &[Dip],
+    fill: f32,
+    focus: Vec3,
+    dist: f32,
+    secs: f32,
+    sky: Sky,
+) {
+    let flat = Quat::from_rotation_x(std::f32::consts::FRAC_PI_2);
+    for r in ring_spots(w, dips, fill, focus, dist, secs, sky) {
+        gizmos.circle(
+            Isometry3d::new(r.at, flat),
+            r.r,
+            Color::srgba(0.85, 0.9, 0.95, r.alpha),
+        );
     }
 }
 
@@ -590,6 +649,98 @@ mod tests {
         let lo = px.chunks(4).map(|c| c[0]).min().unwrap();
         let hi = px.chunks(4).map(|c| c[0]).max().unwrap();
         assert!(lo >= 195 && hi >= 240, "{lo}..{hi}");
+    }
+
+    #[test]
+    fn the_water_pattern_does_not_jump_on_the_hour() {
+        // Review finding: wrapping the seconds at an hour made every brook's
+        // pattern jump back once an hour.
+        for speed in [437, 600, 1187] {
+            for edge in [600.0, 3600.0, 7200.0] {
+                let a = flow_offset(speed, edge - 0.1);
+                let b = flow_offset(speed, edge);
+                let step = (a - b).rem_euclid(1.0);
+                let want = speed as f32 / 1000.0 * 0.1 / FLOW_TILE_M;
+                assert!((step - want).abs() < 1e-3, "{speed} at {edge}: {step} vs {want}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_road_mesh_is_quick_for_a_big_town() {
+        // Review finding: joining the ends compared each end with every other.
+        let mut edges = Vec::new();
+        let mut id = 0;
+        for i in 0..200 {
+            for j in 0..100 {
+                let (x, y) = (i as f32 * 20.0, j as f32 * 20.0);
+                edges.push(edge(id, (x, y), (x + 20.0, y), EdgeLook::Street));
+                edges.push(edge(id + 1, (x, y), (x, y + 20.0), EdgeLook::Street));
+                id += 2;
+            }
+        }
+        let t = std::time::Instant::now();
+        let m = road_mesh(&edges, Paving::Tarmac);
+        let took = t.elapsed();
+        assert!(m.count_vertices() > 40_000 * 4);
+        assert!(took.as_secs_f32() < 1.0, "{took:?} for 40,000 streets");
+    }
+
+    #[test]
+    fn puddles_in_a_yard_stay_in_the_yard() {
+        // Review finding: a puddle in the wheel tracks could reach past a
+        // yard's edge (only the kerb ones were kept inside).
+        let edges: Vec<EdgeVisual> = (0..400)
+            .map(|i| edge(i, (0.0, i as f32 * 5.0), (30.0, i as f32 * 5.0), EdgeLook::Yard))
+            .collect();
+        let d = dips(&edges);
+        assert!(d.len() > 1000);
+        for p in &d {
+            let y = -p.centre.z;
+            let off = y - (y / 5.0).round() * 5.0;
+            assert!(off.abs() + p.rz <= 1.5 + 1e-3, "{p:?} off {off}");
+        }
+    }
+
+    #[test]
+    fn dips_are_found_once_until_the_streets_change() {
+        // Review finding: with no street long enough for a dip the dips were
+        // looked for again every frame.
+        let paths = vec![edge(1, (0.0, 0.0), (30.0, 0.0), EdgeLook::Footpath)];
+        let mut p = Puddles::default();
+        assert!(p.refresh(&paths, 0));
+        assert!(!p.refresh(&paths, 0), "nothing changed");
+        assert!(p.dips.is_empty());
+        let streets = vec![edge(2, (0.0, 0.0), (30.0, 0.0), EdgeLook::Street)];
+        assert!(p.refresh(&streets, 1000));
+        assert_eq!(p.dips.len(), 3);
+        assert_eq!(p.fill, 1.0);
+        assert!(!p.refresh(&streets, 1000));
+    }
+
+    #[test]
+    fn rings_on_a_flood_fall_only_on_water_and_are_capped() {
+        // Review finding: on a flood the rings were spread the full reach both
+        // sides, over ground a bank keeps dry, up to 400 for each stretch.
+        let (mut w, _) = ec_sim::defences_report::field_world(true);
+        let b = &mut w.water.brooks[0];
+        b.depth_mm = b.bank_mm + 300;
+        let focus = Vec3::new(123.0, 0.0, 146.0);
+        let rings = ring_spots(&w, &[], 0.0, focus, 120.0, 12.3, Sky::HeavyRain);
+        assert!(!rings.is_empty());
+        assert!(rings.len() <= MAX_RINGS, "{}", rings.len());
+        let dry: Vec<&Ring> = rings
+            .iter()
+            .filter(|r| {
+                let p = ec_sim_core::PosMm::new(
+                    (r.at.x * 1000.0) as i64,
+                    (-r.at.z * 1000.0) as i64,
+                    0,
+                );
+                w.water_at(p) == 0
+            })
+            .collect();
+        assert!(dry.is_empty(), "{} of {} rings on dry ground", dry.len(), rings.len());
     }
 
     #[test]
