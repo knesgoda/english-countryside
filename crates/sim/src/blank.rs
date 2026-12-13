@@ -79,6 +79,7 @@ impl World {
             gateway: Default::default(),
             visitors: Default::default(),
             utilities: Default::default(),
+            lines: Default::default(),
             fidelity: Default::default(),
             packs: Default::default(),
             trace: vec![],
@@ -95,6 +96,7 @@ impl World {
             jobs_at: Default::default(),
             bus_times: Default::default(),
             rail_times: Default::default(),
+            lines_cache: Default::default(),
             profile: None,
             incident_of_pair: None,
         }

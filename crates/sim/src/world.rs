@@ -178,6 +178,27 @@ pub enum Event {
         resident: ResidentId,
         since: Tick,
     },
+    /// A metro train or tram is due to leave a line's end (Section 46).
+    LineLeave {
+        line: u32,
+        dir: u8,
+        leaves: Tick,
+    },
+    /// A line run's clock: into a stop, away from it.
+    LineStep {
+        run: u32,
+        step: u64,
+    },
+    /// Someone has waited a long time on a platform.
+    LineWait {
+        resident: ResidentId,
+        since: Tick,
+    },
+    /// A suspended line restarts (if `at` is still when it is due to).
+    LineResume {
+        line: u32,
+        at: Tick,
+    },
     /// A collision case's clock: the 999 call, calls waiting for a vehicle,
     /// someone ready to leave hospital (SYS-27 COL-03).
     CaseStep {
@@ -292,6 +313,10 @@ impl Event {
             Event::TrainLeave { .. } => "TrainLeave",
             Event::TrainStep { .. } => "TrainStep",
             Event::RailWait { .. } => "RailWait",
+            Event::LineLeave { .. } => "LineLeave",
+            Event::LineStep { .. } => "LineStep",
+            Event::LineWait { .. } => "LineWait",
+            Event::LineResume { .. } => "LineResume",
             Event::CaseStep { .. } => "CaseStep",
             Event::ResponderStep { .. } => "ResponderStep",
             Event::WeatherStep { .. } => "WeatherStep",
@@ -508,6 +533,27 @@ impl Persist for Event {
                 e.put(resident);
                 e.u64(*since)
             }
+            Event::LineLeave { line, dir, leaves } => {
+                e.tag("line_leave");
+                e.u32(*line);
+                e.u32(*dir as u32);
+                e.u64(*leaves)
+            }
+            Event::LineStep { run, step } => {
+                e.tag("line_step");
+                e.u32(*run);
+                e.u64(*step)
+            }
+            Event::LineWait { resident, since } => {
+                e.tag("line_wait");
+                e.put(resident);
+                e.u64(*since)
+            }
+            Event::LineResume { line, at } => {
+                e.tag("line_resume");
+                e.u32(*line);
+                e.u64(*at)
+            }
             Event::Funeral { id } => {
                 e.tag("funeral");
                 e.u32(*id)
@@ -642,6 +688,23 @@ impl Persist for Event {
             "rail_wait" => Event::RailWait {
                 resident: d.get()?,
                 since: d.u64()?,
+            },
+            "line_leave" => Event::LineLeave {
+                line: d.u32()?,
+                dir: d.u32()? as u8,
+                leaves: d.u64()?,
+            },
+            "line_step" => Event::LineStep {
+                run: d.u32()?,
+                step: d.u64()?,
+            },
+            "line_wait" => Event::LineWait {
+                resident: d.get()?,
+                since: d.u64()?,
+            },
+            "line_resume" => Event::LineResume {
+                line: d.u32()?,
+                at: d.u64()?,
             },
             "case_step" => Event::CaseStep {
                 case: d.get()?,
@@ -968,6 +1031,17 @@ pub enum Command {
     DisruptTrain {
         leaves: Tick,
         cancel: bool,
+    },
+    /// A metro or tram line through `stops` in order (Section 46).
+    BuildLine {
+        mode: crate::lines::LineMode,
+        name: String,
+        stops: Vec<PlaceId>,
+    },
+    /// Stop a line for `minutes` from now (0: restart it now).
+    SuspendLine {
+        line: u32,
+        minutes: u32,
     },
     /// Government grants toward public works (GP-040): school places,
     /// flood defences, flood guards and bus shelters, with conditions.
@@ -1353,6 +1427,17 @@ impl Persist for Command {
                 e.u64(*leaves);
                 e.bool(*cancel)
             }
+            Command::BuildLine { mode, name, stops } => {
+                e.tag("line");
+                e.put(mode);
+                e.str(name);
+                e.put(stops)
+            }
+            Command::SuspendLine { line, minutes } => {
+                e.tag("suspendline");
+                e.u32(*line);
+                e.u32(*minutes)
+            }
             Command::SetGrants { on } => {
                 e.tag("grants");
                 e.bool(*on)
@@ -1580,6 +1665,15 @@ impl Persist for Command {
                 leaves: d.u64()?,
                 cancel: d.bool()?,
             },
+            "line" => Command::BuildLine {
+                mode: d.get()?,
+                name: d.str()?,
+                stops: d.get()?,
+            },
+            "suspendline" => Command::SuspendLine {
+                line: d.u32()?,
+                minutes: d.u32()?,
+            },
             "grants" => Command::SetGrants { on: d.bool()? },
             "tenure" => Command::SetTenure { on: d.bool()? },
             "councilhomes" => Command::BuyCouncilHomes { building: d.get()? },
@@ -1800,6 +1894,13 @@ pub struct World {
     /// Transient: the railway laid out and its timetable's shape. Cleared
     /// on every network change and when the line is extended.
     pub(crate) rail_times: std::sync::OnceLock<std::sync::Arc<crate::rail::RailTimes>>,
+    /// Metro and tram lines, their trains and trams, and those using them
+    /// (Section 46). Nothing recorded (no `lines` chunk) until one is built.
+    pub lines: crate::lines::Lines,
+    /// Transient: the lines laid out, walks to their stops and the
+    /// interchanges. Cleared on every network change and when a line is
+    /// built.
+    pub(crate) lines_cache: std::sync::OnceLock<std::sync::Arc<crate::lines::LinesCache>>,
     /// Transient: when set, `step` times its work by kind (T-15 scale
     /// report). Never saved or hashed; changes nothing the world does.
     pub profile: Option<Box<crate::scale::Profile>>,
@@ -2031,6 +2132,10 @@ impl World {
             Event::TrainLeave { leaves } => self.on_train_leave(leaves),
             Event::TrainStep { run, step } => self.on_train_step(run, step),
             Event::RailWait { resident, since } => self.on_rail_wait(resident, since),
+            Event::LineLeave { line, dir, leaves } => self.on_line_leave(line, dir, leaves),
+            Event::LineStep { run, step } => self.on_line_step(run, step),
+            Event::LineWait { resident, since } => self.on_line_wait(resident, since),
+            Event::LineResume { line, at } => self.on_line_resume(line, at),
             Event::CaseStep { case, step } => self.on_case_step(case, step),
             Event::ResponderStep { unit, step } => self.on_responder_step(unit, step),
             Event::WeatherStep { step } => self.on_weather_step(step),
@@ -2263,6 +2368,8 @@ impl World {
                 self.cmd_build_railway(*to, *bend, *raised)
             }
             Command::DisruptTrain { leaves, cancel } => self.cmd_disrupt_train(*leaves, *cancel),
+            Command::BuildLine { mode, name, stops } => self.cmd_build_line(*mode, name, stops),
+            Command::SuspendLine { line, minutes } => self.cmd_suspend_line(*line, *minutes),
             Command::SetGrants { on } => self.cmd_set_grants(*on),
             Command::SetTenure { on } => self.cmd_set_tenure(*on),
             Command::BuyCouncilHomes { building } => self.cmd_buy_council_homes(*building),
@@ -2405,6 +2512,8 @@ impl World {
             jobs_at: Default::default(),
             bus_times: Default::default(),
             rail_times: Default::default(),
+            lines: Default::default(),
+            lines_cache: Default::default(),
             profile: None,
             incident_of_pair: None,
         };
@@ -2657,6 +2766,13 @@ pub fn command_label(c: &Command) -> String {
             "run the {} train with one car",
             ec_sim_core::time::fmt_clock(*leaves)
         ),
+        Command::BuildLine { mode, name, stops } => {
+            format!("the {name} {} line, {} stops", mode.word(), stops.len())
+        }
+        Command::SuspendLine { line, minutes: 0 } => format!("restart line {line}"),
+        Command::SuspendLine { line, minutes } => {
+            format!("suspend line {line} for {minutes} minutes")
+        }
         Command::SetGrants { on: true } => "grants on".into(),
         Command::SetGrants { on: false } => "grants off".into(),
         Command::SetTenure { on: true } => "homes have owners".into(),

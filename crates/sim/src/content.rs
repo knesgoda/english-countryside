@@ -622,6 +622,74 @@ pub fn catalogue() -> Vec<BuildingDef> {
             from_year: 1830,
             era_note: "the first passenger railway, the Liverpool and Manchester, opened in 1830",
         },
+        // Section 46: an underground station's street entrance, with the
+        // platform 20 m below reached by escalators (`lines`). The first
+        // access is the platform (the place), the second the entrance; both
+        // stand at the front, and the build lays the escalators between
+        // them. Built with the line by the transport authority, not the
+        // parish.
+        BuildingDef {
+            id: "ec.metro_station",
+            name: "Metro station",
+            width_mm: 10_000,
+            depth_mm: 8_000,
+            units: vec![UnitDef {
+                floor: 0,
+                usage: UnitUse::Shelter,
+                label: "Platform",
+                place: PlaceKind::MetroStation,
+                capacity: 0,
+            }],
+            accesses: vec![
+                AccessDef {
+                    kind: AccessKind::Public,
+                    unit: 0,
+                    x: 0,
+                    y: 0,
+                    floor: 0,
+                    label: "platform",
+                },
+                AccessDef {
+                    kind: AccessKind::Public,
+                    unit: 0,
+                    x: 0,
+                    y: 0,
+                    floor: 0,
+                    label: "station entrance",
+                },
+            ],
+            jobs: vec![],
+            opening_stock: 0,
+            from_year: 1863,
+            era_note: "the first underground railway, the Metropolitan, opened in London in 1863",
+        },
+        // Section 46: a tram stop, a raised platform with a shelter beside
+        // a street the trams run along (`lines`).
+        BuildingDef {
+            id: "ec.tram_stop",
+            name: "Tram stop",
+            width_mm: 12_000,
+            depth_mm: 3_000,
+            units: vec![UnitDef {
+                floor: 0,
+                usage: UnitUse::Shelter,
+                label: "Tram stop",
+                place: PlaceKind::TramStop,
+                capacity: 0,
+            }],
+            accesses: vec![AccessDef {
+                kind: AccessKind::Public,
+                unit: 0,
+                x: 0,
+                y: 0,
+                floor: 0,
+                label: "platform edge",
+            }],
+            jobs: vec![],
+            opening_stock: 0,
+            from_year: 1860,
+            era_note: "Britain's first street tramway opened in Birkenhead in 1860",
+        },
         // Heritage (G1 decision 6): a parish church, built and paid for by
         // the diocese, with a churchyard beside it (`funerals`).
         BuildingDef {

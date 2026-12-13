@@ -139,6 +139,7 @@ fn state_word(s: &ResState) -> &'static str {
         ResState::Driving(_) => "driving",
         ResState::Riding { .. } => "on the bus",
         ResState::Train { .. } => "on the train",
+        ResState::Line { .. } => "on the metro or a tram",
         ResState::Care { .. } => "in an ambulance or hospital",
         ResState::Crew { .. } => "out with the fire engine",
         ResState::Patient { .. } => "in the ambulance service's care",

@@ -31,7 +31,7 @@ use ec_sim::geo::{closest_on_segment, CrossingKind, EdgeKind, Sign, Turn};
 use ec_sim::model::{AccessKind, Aspect, Phase, PlaceKind, ResState, Support};
 use ec_sim::playtest::{self, Preset, Session};
 use ec_sim::{Command, World as SimWorld};
-use ec_sim_core::ids::{BuildingId, CartId, JunctionId, ResidentId, RoadId, ShipmentId};
+use ec_sim_core::ids::{BuildingId, CartId, JunctionId, PlaceId, ResidentId, RoadId, ShipmentId};
 use ec_sim_core::time::{at, day_of, fmt_hm, fmt_tick};
 use ec_sim_core::{PosMm, Tick};
 use std::collections::VecDeque;
@@ -143,6 +143,8 @@ struct Village {
     /// Flood defence tool: the points clicked so far, and its height.
     defence_points: Vec<PosMm>,
     crest_mm: u32,
+    /// Line tool (F12): the stations or stops chosen so far, in order.
+    line_stops: Vec<PlaceId>,
     /// Road under the cursor for the bulldozer.
     hover_road: Option<RoadId>,
     cursor: Option<PosMm>,
@@ -468,6 +470,7 @@ pub fn run(out_dir: PathBuf, start: Start) {
             field_gen: 0,
             defence_points: Vec::new(),
             crest_mm: 1_000,
+            line_stops: Vec::new(),
             hover_road: None,
             cursor: None,
             preview: None,
@@ -1107,6 +1110,28 @@ fn input(
         };
         v.msg(m);
     }
+    if keys.just_pressed(KeyCode::F12) {
+        // Metro and tram lines (Section 46): F12 on a station or stop adds
+        // it to a new line, Ctrl+F12 opens the line; Shift+F12 stops the
+        // line through the stop for 30 minutes (again: restarts it).
+        let stop = match v.inspect {
+            Inspect::Building(b) => {
+                v.w.places
+                    .iter()
+                    .find(|p| {
+                        p.building.0 == b
+                            && matches!(p.kind, PlaceKind::MetroStation | PlaceKind::TramStop)
+                    })
+                    .map(|p| p.id)
+            }
+            _ => None,
+        };
+        let shift = keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight);
+        let ctrl = keys.pressed(KeyCode::ControlLeft) || keys.pressed(KeyCode::ControlRight);
+        let v2 = &mut *v;
+        let m = line_key(&mut v2.w, &mut v2.line_stops, stop, shift, ctrl);
+        v.msg(m);
+    }
     if keys.just_pressed(KeyCode::F5) {
         let path = v.out_dir.join("village.ecsave");
         let m = match v.w.save_to_path(&path) {
@@ -1145,6 +1170,7 @@ fn input(
                 v.hover_road = None;
                 v.preview_key = None;
                 v.follow = None;
+                v.line_stops.clear();
                 let m = format!("Loaded {} (hash {h:016x})", path.display());
                 let v2 = &mut *v;
                 if let Some(rec) = v2.recording.as_mut() {
@@ -1337,6 +1363,84 @@ fn input(
         }
         Tool::None => pick(&mut v, c),
     }
+}
+
+/// The line keys (F12): add the stop looked at to the line being made,
+/// open it (Ctrl), or stop and restart the line through it (Shift).
+fn line_key(
+    w: &mut SimWorld,
+    pending: &mut Vec<PlaceId>,
+    stop: Option<PlaceId>,
+    shift: bool,
+    ctrl: bool,
+) -> String {
+    use ec_sim::lines::LineMode;
+    // Only stations and stops of this world (a load replaces the world).
+    pending.retain(|p| {
+        p.index() < w.places.len()
+            && matches!(
+                w.place(*p).kind,
+                PlaceKind::MetroStation | PlaceKind::TramStop
+            )
+    });
+    if ctrl {
+        if pending.len() < 2 {
+            return "Choose at least two stations or stops with F12, then Ctrl+F12 opens the line"
+                .into();
+        }
+        let mode = if w.place(pending[0]).kind == PlaceKind::MetroStation {
+            LineMode::Metro
+        } else {
+            LineMode::Tram
+        };
+        let first = w.place(pending[0]).name.clone();
+        let mut name = first.clone();
+        let mut n = 1;
+        while w.lines.lines.iter().any(|l| l.name == name) {
+            n += 1;
+            name = format!("{first} {n}");
+        }
+        let r = w.submit(Command::BuildLine {
+            mode,
+            name,
+            stops: pending.clone(),
+        });
+        pending.clear();
+        return match r {
+            Ok(m) => format!("Opened {m}"),
+            Err(e) => format!("Not opened: {e}"),
+        };
+    }
+    let Some(s) = stop else {
+        pending.clear();
+        return "Click a metro station or tram stop, then F12 adds it to a new line".into();
+    };
+    if shift {
+        let Some(l) = w.lines.lines.iter().find(|l| l.stops.contains(&s)) else {
+            return format!("{} is not on a line yet", w.place(s).name);
+        };
+        let (id, stopped) = (l.id, l.suspended_at(w.tick));
+        let minutes = if stopped { 0 } else { 30 };
+        return w
+            .submit(Command::SuspendLine { line: id, minutes })
+            .unwrap_or_else(|e| format!("Not done: {e}"));
+    }
+    if pending
+        .first()
+        .is_some_and(|p| w.place(*p).kind != w.place(s).kind)
+    {
+        pending.clear();
+    }
+    if !pending.contains(&s) {
+        pending.push(s);
+    }
+    let names: Vec<String> = pending.iter().map(|p| w.place(*p).name.clone()).collect();
+    format!(
+        "New line: {} ({} stop{}); F12 on the next, Ctrl+F12 to open it",
+        names.join(", "),
+        names.len(),
+        if names.len() == 1 { "" } else { "s" }
+    )
 }
 
 /// A click this close to the first point closes a defence into a ring.
@@ -3346,6 +3450,7 @@ fn village_text(w: &SimWorld) -> String {
         .chain(w.fire_lines())
         .chain(w.medical_lines())
         .chain(w.utility_lines())
+        .chain(w.line_summary_lines())
     {
         s.push_str(&l);
         s.push('\n');
@@ -3560,6 +3665,9 @@ fn building_text(w: &SimWorld, b: u32) -> String {
                 (PlaceKind::BusStop, _) => format!("\n  {}", w.stop_lines(p.id).join("\n  ")),
                 (PlaceKind::Station, _) => {
                     format!("\n  {}", w.rail_station_lines(p.id).join("\n  "))
+                }
+                (PlaceKind::MetroStation | PlaceKind::TramStop, _) => {
+                    format!("\n  {}", w.line_stop_lines(p.id).join("\n  "))
                 }
                 (PlaceKind::Surgery, _) => {
                     format!("\n  {}", w.surgery_lines(p.id).join("\n  "))
@@ -3903,7 +4011,7 @@ fn ui(
         t.0 = s;
     }
     if let Ok(mut t) = help.single_mut() {
-        t.0 = "BUILD A VILLAGE\nR road tool (again: street,\n  footpath, service lane)\nC curved road on/off\nV bridge on/off\nShift+R railway: click where the\n  line goes next (C curve, V bridge)\nB building tool (again: next type)\nShift+B use the content packs in\n  the packs folder (their buildings\n  join the B list)\nX turn building   Esc/right-click stop\nBackspace bulldozer (remove a road)\nH field: click its corners near a\n  farmyard, Enter to finish\nField: G grass/arable, K buy ewes,\n  M move the flock there\nJ flood wall (again: bank): click\n  its line, Enter; [ ] lower/raise\nU flood guards on the building\nShift+U the council buys its\n  empty homes for social rent\nN newcomers welcome / closed\nShift+N shut the county road for\n  a day (again: open it)\nClick (no tool) inspect a building,\n  person, handcart or junction\nP people in a building / family\nF follow the person or handcart\n  (a person is watched: panning\n  away keeps them on the watch list)\nShift+F watch the person only\n  (again: stop watching)\nI the delivery for a shop or yard\nJunction: Tab arm, G sign,\n  Z crossing, T automatic,\n  L lights, K plan, M turn,\n  Y ban/allow turn\nO sky preview (look only)\nShift+O hold the weather / let go\nF6 grit the road you point at\n  (again: take it off the route)\nF7 found a new village here, with\n  its own council (Shift: looked\n  after by the first village's)\nF8 on a school: share 10 places\n  with the other village; again:\n  propose 30 more (Shift+F8 its\n  council agrees, Ctrl+F8 declines)\nF8 on a fire station: cover the\n  other village (it pays 40%);\n  again: stop\nF11 first responders for the\n  village you point at (again:\n  wind up); Shift+F11 they cover\n  the other village (it pays 40%)\nSpace pause   1-4 speed\nWASD pan  Q/E rotate  wheel zoom\nF5 save   F9 load\n\nHow it works: the white ball in the\neast is the road to the region. New\nhouseholds arrive there on their\nown, on foot or in their own cars,\nfor an empty home they can reach.\nFront doors need a street within\n25 m. A shop's goods-in (orange)\nneeds a cart way behind it. A\nparish church holds the funerals;\nclick it to see its churchyard.".into();
+        t.0 = "BUILD A VILLAGE\nR road tool (again: street,\n  footpath, service lane)\nC curved road on/off\nV bridge on/off\nShift+R railway: click where the\n  line goes next (C curve, V bridge)\nB building tool (again: next type)\nShift+B use the content packs in\n  the packs folder (their buildings\n  join the B list)\nX turn building   Esc/right-click stop\nBackspace bulldozer (remove a road)\nH field: click its corners near a\n  farmyard, Enter to finish\nField: G grass/arable, K buy ewes,\n  M move the flock there\nJ flood wall (again: bank): click\n  its line, Enter; [ ] lower/raise\nU flood guards on the building\nShift+U the council buys its\n  empty homes for social rent\nN newcomers welcome / closed\nShift+N shut the county road for\n  a day (again: open it)\nClick (no tool) inspect a building,\n  person, handcart or junction\nP people in a building / family\nF follow the person or handcart\n  (a person is watched: panning\n  away keeps them on the watch list)\nShift+F watch the person only\n  (again: stop watching)\nI the delivery for a shop or yard\nJunction: Tab arm, G sign,\n  Z crossing, T automatic,\n  L lights, K plan, M turn,\n  Y ban/allow turn\nO sky preview (look only)\nShift+O hold the weather / let go\nF6 grit the road you point at\n  (again: take it off the route)\nF7 found a new village here, with\n  its own council (Shift: looked\n  after by the first village's)\nF8 on a school: share 10 places\n  with the other village; again:\n  propose 30 more (Shift+F8 its\n  council agrees, Ctrl+F8 declines)\nF8 on a fire station: cover the\n  other village (it pays 40%);\n  again: stop\nF11 first responders for the\n  village you point at (again:\n  wind up); Shift+F11 they cover\n  the other village (it pays 40%)\nF12 on a metro station or tram\n  stop: add it to a new line;\n  Ctrl+F12 opens the line;\n  Shift+F12 stops it 30 min\n  (again: restarts it)\nSpace pause   1-4 speed\nWASD pan  Q/E rotate  wheel zoom\nF5 save   F9 load\n\nHow it works: the white ball in the\neast is the road to the region. New\nhouseholds arrive there on their\nown, on foot or in their own cars,\nfor an empty home they can reach.\nFront doors need a street within\n25 m. A shop's goods-in (orange)\nneeds a cart way behind it. A\nparish church holds the funerals;\nclick it to see its churchyard.".into();
     }
 }
 
@@ -4073,5 +4181,45 @@ mod utilities_tests {
         assert!(text.contains("No water since"), "{text}");
         assert!(text.contains("not told yet"), "{text}");
         assert!(village_text(&w).contains("burst water main on"));
+    }
+}
+
+#[cfg(test)]
+mod lines_tests {
+    use super::*;
+    use ec_sim::lines_report::transit_city;
+
+    /// Section 46: a station's panel gives its line, departures and
+    /// changes; F12 makes a line stop by stop; Shift+F12 stops and
+    /// restarts the line through a stop.
+    #[test]
+    fn stops_show_their_lines_and_the_line_keys_work() {
+        let t = transit_city();
+        let mut w = t.p.w.clone();
+        let b = w.place(t.spine_north).building;
+        let text = building_text(&w, b.0);
+        assert!(text.contains("Westworks line (metro)"), "{text}");
+        assert!(text.contains("Change for the Northfield line"), "{text}");
+        assert!(village_text(&w).contains("Northfield line (tram)"));
+        // Stops chosen in another world (before a load) are not used.
+        let mut pending = vec![PlaceId(u32::MAX - 1), t.westworks];
+        let m = line_key(&mut w, &mut pending, None, false, true);
+        assert!(m.starts_with("Choose at least two"), "{m}");
+        let mut pending = Vec::new();
+        let m = line_key(&mut w, &mut pending, Some(t.market), false, false);
+        assert!(m.starts_with("New line: Market station (1 stop)"), "{m}");
+        let m = line_key(&mut w, &mut pending, Some(t.spine_north), false, false);
+        assert!(m.contains("(2 stops)"), "{m}");
+        // Both are on the Westworks line already.
+        let m = line_key(&mut w, &mut pending, None, false, true);
+        assert!(
+            m.starts_with("Not opened:") && m.contains("already serves"),
+            "{m}"
+        );
+        assert!(pending.is_empty());
+        let m = line_key(&mut w, &mut pending, Some(t.market), true, false);
+        assert!(m.contains("suspended for 30 minutes"), "{m}");
+        let m = line_key(&mut w, &mut pending, Some(t.market), true, false);
+        assert!(m.contains("running again"), "{m}");
     }
 }

@@ -250,6 +250,7 @@ impl World {
             ResState::Driving(_) => self.drive_pos(r, tick).0,
             ResState::Riding { bus, .. } => self.rider_pos_at(*bus, tick),
             ResState::Train { run, .. } => self.train_rider_pos_at(*run, tick),
+            ResState::Line { run, .. } => self.line_rider_pos_at(*run, tick),
             // In an ambulance, or (in hospital in the towns) at the edge of
             // the map where the road goes to the towns.
             ResState::Care { .. } => self.care_pos_at(r, tick).unwrap_or_else(|| {
@@ -353,6 +354,7 @@ impl World {
         v.extend(self.visitor_violations());
         v.extend(self.fidelity_violations());
         v.extend(self.winter_violations());
+        v.extend(self.lines_violations());
         // Every resident in the village belongs to exactly one household,
         // which lists them and whose home is theirs. People who died or
         // moved away are listed by none, hold nothing, and are archived once.
@@ -656,6 +658,8 @@ impl World {
                                 && matches!(&a.state, ResState::Riding { bus: b, .. } if b == bus)
                         })
                 }
+                // Children do not ride the lines (adults on their own only).
+                ResState::Line { .. } => false,
                 // Children are not driven anywhere yet.
                 ResState::WithCart { .. } | ResState::Driving(_) => false,
                 // In an ambulance or in hospital: looked after there.

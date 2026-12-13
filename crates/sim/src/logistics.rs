@@ -616,6 +616,7 @@ impl World {
         self.walk_routes.clear();
         self.places_by_kind = Default::default();
         self.utility_net = Default::default();
+        self.lines_cache = Default::default();
         self.jobs_at = Default::default();
         self.bus_times = Default::default();
         // Ways near the brooks, and which the water closes (SYS-13); and

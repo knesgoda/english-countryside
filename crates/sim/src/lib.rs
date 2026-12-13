@@ -44,6 +44,8 @@ pub mod grants_report;
 pub mod health;
 pub mod life;
 pub mod lights;
+pub mod lines;
+pub mod lines_report;
 pub mod logistics;
 pub mod medical;
 pub mod medical_report;

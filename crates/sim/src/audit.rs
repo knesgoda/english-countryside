@@ -37,6 +37,8 @@ pub struct VerticalAudit {
     /// Units above the ground floor with a door of their own.
     pub upper_units: usize,
     pub stairs: usize,
+    /// Escalators down to underground platforms (Section 46).
+    pub escalators: usize,
     pub highest_floor: u32,
     pub problems: Vec<String>,
 }
@@ -230,8 +232,30 @@ impl World {
             .iter()
             .filter(|e| !e.removed && e.kind == EdgeKind::Stair)
         {
-            out.stairs += 1;
             let (p, q) = (g.node(e.a).pos, g.node(e.b).pos);
+            // Down to an underground platform: escalators and passages,
+            // straight down, timed (Section 46).
+            if p.z.min(q.z) < 0 {
+                out.escalators += 1;
+                if p.x != q.x || p.y != q.y || (p.z - q.z).abs() != crate::lines::METRO_DEPTH_MM {
+                    out.problems.push(format!(
+                        "{} does not go straight down to the platform ({} to {})",
+                        e.label,
+                        metres(p),
+                        metres(q)
+                    ));
+                }
+                if e.length_mm != crate::lines::access_walk_mm() {
+                    out.problems.push(format!(
+                        "{} takes {} s, not {} s",
+                        e.label,
+                        crate::lines::walk_ticks(e.length_mm),
+                        crate::lines::walk_ticks(crate::lines::access_walk_mm())
+                    ));
+                }
+                continue;
+            }
+            out.stairs += 1;
             if p.x != q.x || p.y != q.y || (p.z - q.z).abs() != STOREY_MM {
                 out.problems.push(format!(
                     "{} is not one storey straight up ({} to {})",
@@ -250,7 +274,22 @@ impl World {
             }
         }
         for n in &g.nodes {
-            if n.pos.z <= 0 {
+            if n.pos.z < 0 {
+                // An underground platform joins nothing but its escalators.
+                let other = g.adjacency[n.id.index()]
+                    .iter()
+                    .map(|e| g.edge(*e))
+                    .any(|e| !e.removed && e.kind != EdgeKind::Stair);
+                if other {
+                    out.problems.push(format!(
+                        "{} at {} is underground and joined to something other than escalators",
+                        n.label,
+                        metres(n.pos)
+                    ));
+                }
+                continue;
+            }
+            if n.pos.z == 0 {
                 continue;
             }
             // A landing is any raised node a stair reaches, whatever order

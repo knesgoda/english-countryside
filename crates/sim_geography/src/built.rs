@@ -111,12 +111,17 @@ pub enum PlaceKind {
     FireStation,
     /// A railway station's platform, where trains call (SYS-10 rail).
     Station,
+    /// An underground station's platform, below its street entrance
+    /// (T-22 G2 transit).
+    MetroStation,
+    /// A tram stop beside a street the trams run along (T-22 G2 transit).
+    TramStop,
 }
-persist_unit_enum!(PlaceKind { Home = 0, Shop = 1, Depot = 2, Pub = 3, PostOffice = 4, School = 5, Farm = 6, Church = 7, Gateway = 8, Workshop = 9, Region = 10, BusStop = 11, Surgery = 12, Field = 13, FireStation = 14, Station = 15 });
+persist_unit_enum!(PlaceKind { Home = 0, Shop = 1, Depot = 2, Pub = 3, PostOffice = 4, School = 5, Farm = 6, Church = 7, Gateway = 8, Workshop = 9, Region = 10, BusStop = 11, Surgery = 12, Field = 13, FireStation = 14, Station = 15, MetroStation = 16, TramStop = 17 });
 
 impl PlaceKind {
     /// How many kinds there are (for tables indexed by kind).
-    pub const COUNT: usize = PlaceKind::Station as usize + 1;
+    pub const COUNT: usize = PlaceKind::TramStop as usize + 1;
 }
 
 /// A destination residents can travel to: one unit entered through one access.

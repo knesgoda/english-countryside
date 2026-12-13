@@ -67,6 +67,7 @@ cargo run --release -p ec_headless -- packs        # Section 43 content packs: t
 cargo run --release -p ec_headless -- checkpack packs/almshouses.ecpack   # check a content pack the way the game reads it
 cargo run --release -p ec_headless -- scale        # Section 44 scaling curves (T-15 G2): a town and a village at 100, 300, 1k, 3k and 10k people, one weekday each, timed, watched, saved and edited (out/scale_report.md, out/scale_rungs/; --sizes 100,1000 for a quick look)
 cargo run --release -p ec_headless -- utilities    # Section 45 water, sewers, power, gas and broadband: bursts and cable faults mended, the county road shut, a cold evening, a school shut for the day, bills, ten villager years (out/utilities_report.md)
+cargo run --release -p ec_headless -- transit      # Section 46 metro and tram with changes: a test city on the dense district, a clean weekday, the metro stopped in the rush, crowded trams, save and reload (out/transit_report.md)
 cargo run --release -p ec_headless -- condition    # Section 28 building history and condition: the Section 25 village built new, kept up, and left without parish repairs, ten years each (out/condition_report.md)
 cargo run --release -p ec_headless -- life         # ten villager years in a 150-home village (out/life_report.md, out/life_town.ecsave)
 cargo run --release -p ec_game -- --blank          # build a village from a blank map (Management: the parish pays for public works)
@@ -154,6 +155,7 @@ placement, recovery time and rejected attempts.
 - Content packs (Section 43, T-13): `evidence/t13_packs/packs_report.md` (9 checks), `crates/sim/tests/packs.rs`, `docs/sections/t13_packs.md`, `evidence/t13_packs/pack_buildings.png`.
 - Scaling curves (Section 44, T-15 G2): `evidence/t15_scale/scale_report.md` (8 checks, proposed budgets), `evidence/t15_scale/scale_rungs/`, `crates/sim/tests/scale.rs`, `crates/sim/src/scale_tests.rs`, `docs/sections/t15_scale.md`.
 - Water, sewers, power, gas and broadband (Section 45, T-22 G2 part 1): `evidence/t22_utilities/utilities_report.md` (17 checks), `crates/sim/tests/utilities.rs`, `docs/sections/t22_utilities.md`.
+- Metro and tram with changes between them (Section 46, T-22 G2 part 2): `evidence/t22_transit/transit_report.md` (22 checks), `crates/sim/tests/lines.rs`, `docs/sections/t22_transit.md`.
 - Building history and condition (Section 28, SYS-14 part 1): `evidence/sys14_condition/condition_report.md` (17 checks), `crates/sim/tests/condition.rs`, `docs/sections/sys14_condition.md`, `evidence/sys14_condition_damp_cottage_panel.png`.
 - Flood water into buildings (Section 22, SYS-13 part 3): `evidence/sys13_flood_harm/t09e_report.md` (T-09 part 5, 14 checks) and its saves, `crates/sim/tests/damage.rs`, `docs/sections/sys13_flood_harm.md`, `evidence/sys13_flood_harm_water_in.png`, `sys13_flood_harm_caravans.png`, `sys13_flood_harm_shop_shut.png`.
 - First-session playtest (T-11 G1): `evidence/t11/` (rehearsal report, 23 checks; the session records both presets would write; `playtest_start.png`, `playtest_delivery_held.png`, `playtest_follow_cart.png`), `crates/sim/tests/playtest.rs`.
