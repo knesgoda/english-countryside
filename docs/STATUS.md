@@ -7,7 +7,7 @@ is `docs/decisions/G2_review.md`, also sent to Kevin as a Claude Doc. Kevin's an
 December): follow the recommendations and go through G3. T-11 (fresh players) and T-32 (held
 back) keep the gate open.
 
-## Section 52: a seeded region of two settlements, linked by road and rail (G3, T-01): in review (PR #56)
+## Section 52: a seeded region of two settlements, linked by road and rail (G3, T-01): merged (PR #56, daeaf0b)
 
 Design, sources, results and limits: `docs/sections/t01_region.md`.
 
