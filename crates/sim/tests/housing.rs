@@ -491,3 +491,215 @@ fn creative_keeps_the_old_state_support() {
     };
     assert_eq!(run(false), run(true));
 }
+
+// ---------------------------------------------------------------- review
+// Findings from the independent review of PR #51, each shown failing
+// before the fix.
+
+#[test]
+fn prevention_leaves_alone_a_household_that_has_paid_up() {
+    let mut w = village();
+    w.submit(Command::SetPrevention {
+        village: VillageId(0),
+        on: true,
+    })
+    .expect("prevention");
+    w.submit(building("ec.terrace_pair", WEST)).expect("west");
+    let west = w.buildings.last().map(|b| b.id).expect("west");
+    w.submit(Command::BuyCouncilHomes { building: west })
+        .expect("buy");
+    let h = pick(&w, Pick::Family);
+    let home = w.households[h.index()].home;
+    let mut s = Story::new("paid up", &w, h);
+    fall_behind(&mut w, h);
+    s.days(&mut w, 8, 12, |_, _, _| {});
+    assert_eq!(w.case_of(h).map(|c| c.stage), Some(Stage::Notice));
+    // Paid up in full the evening the notice came.
+    w.tenure
+        .holdings
+        .iter_mut()
+        .find(|x| x.household == h)
+        .expect("let")
+        .owed_p = 0;
+    s.days(&mut w, 13, 16, |_, _, _| {});
+    assert_eq!(w.housing.book.moved_early, 0);
+    assert_eq!(w.households[s.household(&w).index()].home, home);
+    assert_eq!(w.housing.book.dropped, 1);
+    assert!(s.violations.is_empty(), "{:?}", s.violations);
+}
+
+#[test]
+fn a_suspended_order_ends_when_the_arrears_are_cleared() {
+    let mut w = village();
+    let h = pick(&w, Pick::Owner);
+    let mut s = Story::new("cleared", &w, h);
+    fall_behind(&mut w, h);
+    let mut back = false;
+    let mut cleared = false;
+    s.days(&mut w, 8, 30, |w, s, _| {
+        let hh = s.household(w);
+        let stage = w.case_of(hh).map(|c| c.stage);
+        if !back && stage == Some(Stage::Order) {
+            back = true;
+            s.out = false;
+            for m in s.people.clone() {
+                w.residents[m.index()].seeking_work = true;
+            }
+            w.submit(building("ec.workshop", EAST)).expect("workshop");
+        }
+        if back && !cleared && stage == Some(Stage::Suspended) {
+            cleared = true;
+            w.tenure
+                .holdings
+                .iter_mut()
+                .find(|x| x.household == hh)
+                .expect("owned")
+                .owed_p = 0;
+        }
+    });
+    assert!(cleared);
+    assert!(w.case_of(s.household(&w)).is_none());
+    assert_eq!(w.housing.book.dropped, 1);
+    assert_eq!(w.housing.book.repossessed, 0);
+    assert!(s.violations.is_empty(), "{:?}", s.violations);
+}
+
+#[test]
+fn temporary_accommodation_only_in_the_councils_own_area() {
+    let mut w = village();
+    w.submit(Command::FoundVillage {
+        name: "Eastbury".into(),
+        centre: ec_sim_core::PosMm::new(236_000, 156_000, 0),
+        own_council: true,
+    })
+    .expect("found");
+    w.submit(building("ec.terrace_pair", EAST))
+        .expect("terrace");
+    let east = w.buildings.last().map(|b| b.id).expect("east");
+    assert_eq!(w.region.building_of[east.index()], VillageId(1));
+    let h = pick(&w, Pick::Family);
+    let mut s = Story::new("area", &w, h);
+    fall_behind(&mut w, h);
+    s.days(&mut w, 8, 35, |_, _, _| {});
+    // The empty terrace is the other council's: placed in the towns.
+    assert_eq!(w.housing.book.placed, 0);
+    assert_eq!(w.housing.book.away, 1);
+    assert!(s.violations.is_empty(), "{:?}", s.violations);
+}
+
+#[test]
+fn mortgage_interest_at_pension_age_needs_the_owners_own_pension_credit() {
+    let mut w = village();
+    let h = pick(&w, Pick::Owner);
+    // The owners reach pension age with two pensions (no Pension Credit);
+    // a lone pensioner who gets Pension Credit lives with them.
+    let units = w.benefit_units(h);
+    for a in &units[0].adults {
+        w.residents[a.index()].age = 70;
+    }
+    let lodger = w
+        .households
+        .iter()
+        .find(|o| o.id != h && o.members.len() == 1)
+        .map(|o| o.members[0])
+        .expect("someone alone");
+    let from = w.resident(lodger).household;
+    w.households[from.index()].members.clear();
+    w.households[h.index()].members.push(lodger);
+    w.residents[lodger.index()].household = h;
+    w.residents[lodger.index()].age = 70;
+    w.residents[lodger.index()].kin.clear();
+    w.keep_out_of_work(&[lodger]);
+    w.run_until(at(13, 6, 0));
+    let c = w.claim_of(h).expect("claim").clone();
+    assert!(c.pc_p > 0, "{c:?}");
+    assert_eq!(c.smi_p, 0, "{c:?}");
+}
+
+#[test]
+fn relatives_take_someone_in_only_with_room() {
+    let mut w = village();
+    let h = pick(&w, Pick::Single);
+    let lone = w.households[h.index()].members[0];
+    let full = w
+        .households
+        .iter()
+        .find(|o| {
+            o.id != h
+                && !o.members.is_empty()
+                && o.members.len() >= w.dwelling_capacity(o.home) as usize
+                && o.members.iter().any(|m| is_adult(w.resident(*m).age))
+        })
+        .map(|o| o.id)
+        .expect("a full home");
+    let other = w.households[full.index()]
+        .members
+        .iter()
+        .copied()
+        .find(|m| is_adult(w.resident(*m).age))
+        .expect("adult");
+    w.residents[lone.index()].kin.push(Kin {
+        who: other,
+        rel: Rel::Sibling,
+    });
+    let mut s = Story::new("no room", &w, h);
+    fall_behind(&mut w, h);
+    s.days(&mut w, 8, 31, |_, _, _| {});
+    assert_eq!(w.housing.book.with_family, 0);
+    assert_eq!(w.housing.book.left, 1);
+    assert!(s.violations.is_empty(), "{:?}", s.violations);
+}
+
+#[test]
+fn creative_charges_nothing_for_temporary_accommodation() {
+    let mut w = village();
+    w.submit(building("ec.terrace_pair", EAST))
+        .expect("terrace");
+    let h = pick(&w, Pick::Family);
+    let mut s = Story::new("creative", &w, h);
+    fall_behind(&mut w, h);
+    s.days(&mut w, 8, 35, |_, _, _| {});
+    assert!(w.placement_of(s.household(&w)).is_some());
+    w.submit(Command::SetPublicWorks {
+        mode: ec_sim::works::WorksMode::Creative,
+        grant_p: 0,
+    })
+    .expect("creative");
+    let switched = w.tick;
+    s.days(&mut w, 36, 44, |_, _, _| {});
+    assert!(!w
+        .ledger
+        .iter()
+        .any(|e| e.tick > switched && e.reason == "temporary accommodation charge"));
+}
+
+#[test]
+fn support_can_be_switched_off_with_interest_loans_still_owed() {
+    let mut w = village();
+    let h = pick(&w, Pick::Owner);
+    let mut s = Story::new("loan", &w, h);
+    s.days(&mut w, 8, 106, |_, _, _| {});
+    let home = w.holding_of(h).expect("holding").home;
+    let owed = w.smi_owed(home);
+    assert!(owed > 0);
+    assert!(w.case_of(h).is_none());
+    let r = w.submit(Command::SetHousingSupport { on: false });
+    assert!(r.is_ok(), "{r:?}");
+    // The loan stays on the home until it is sold.
+    assert_eq!(w.smi_owed(home), owed);
+    assert!(
+        w.check_invariants().is_empty(),
+        "{:?}",
+        w.check_invariants()
+    );
+    let saved = w.save_string();
+    let back = World::load_string(&saved).expect("load");
+    assert_eq!(back.state_hash(), w.state_hash());
+    w.run_until(w.tick + 8 * TICKS_PER_DAY);
+    assert_eq!(w.smi_owed(home), owed);
+    assert!(
+        w.check_invariants().is_empty(),
+        "{:?}",
+        w.check_invariants()
+    );
+}

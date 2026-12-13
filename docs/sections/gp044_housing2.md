@@ -8,8 +8,8 @@ homelessness duty. The PRD also says to "avoid forcing ownership/legal paperwork
 and that "affordability, displacement/rehousing and vacancy must remain explainable and
 recoverable", so all of it acts only in Management.
 
-Status: in review. Evidence: `evidence/gp044_housing2/housing_report.md` (48 of 48). Tests:
-`crates/sim/tests/housing.rs` (14) and the game's `housing_tests`. Run it:
+Status: in review. Evidence: `evidence/gp044_housing2/housing_report.md` (49 of 49). Tests:
+`crates/sim/tests/housing.rs` (21) and the game's `housing_tests`. Run it:
 `cargo run --release -p ec_headless -- housing`.
 
 ## Design
@@ -20,7 +20,8 @@ Three new journaled commands:
   every world made before this section, so nothing in them changes and no `housing` chunk is saved;
   a new game turns it on. It acts only in Management: in Creative the old state support still meets
   housing costs in full and nobody is taken to court. It cannot be switched off while a possession
-  case, a temporary accommodation placement or a mortgage interest loan is running.
+  case or a temporary accommodation placement is running; mortgage interest loans stay on their
+  homes, on or off, and are repaid when the home is sold.
 - **`SetRentRule { village, affordable }`** (tag `rentrule`; Ctrl+U on a building in the game). The
   village's council lets its homes at social rent (the game's figure, as before) or at Affordable
   Rent, 80% of the home's market rent, on new lets only: a tenancy keeps the rent it started on.
@@ -60,8 +61,9 @@ weeks' notice is 2 days 3 hours.
 - A **lender** claims once three months' payments are owed, and the hearing 8 weeks later makes an
   outright order: repossession 49 weeks after the claim and never within a year of the first missed
   payment (the Mortgage Charter). A household that pays a payday in full before then gets the order
-  **suspended**; missing a payday after that brings the bailiffs 8 weeks later. Repossessed, the
-  home is sold; the mortgage, arrears and any interest loan come out of the price.
+  **suspended**; missing a payday after that brings the bailiffs 8 weeks later, and clearing the
+  arrears ends the case. Repossessed, the home is sold; the mortgage, arrears and any interest loan
+  come out of the price.
 - Paid up in full before the bailiffs come, the landlord or lender stops. Councils do not seek
   possession of their own homes (a design call).
 
@@ -69,19 +71,22 @@ weeks' notice is 2 days 3 hours.
 a prevention service, each night the officer clears arrears of up to £6,000 from the fund if the
 household can now keep up (pay, pensions and benefits against rent, council tax, food and bills), or
 else moves it to a home it can take before the bailiffs come, or says once why neither is possible.
+A household that has paid up, or is keeping to a suspended order, is left alone.
 On the day the bailiffs come, the council looks for a home the household can take (a council home
 if it is in housing need). Failing that:
 
 - **Priority need** (a child at home or a baby on the way): **temporary accommodation** in an empty
-  home in the village, which the council pays £415.60 a week for and charges the household the LHA
+  home in the village (in the council's own area; anywhere else is out of area), which the council
+  pays £415.60 a week for and charges the household the LHA
   rate for (Universal Credit meets it). The next council home that fits is theirs, and while any
   household waits, the first vacant council home that would fit it is kept for it (one home per
   waiting household; the rest can be let to anyone). A household that comes into more than
   £16,000 while placed is no longer in housing need: it leaves for a private let in the towns and
   the duty ends. With no empty home at all, the council places it **in the towns**: the whole
   household walks out together, and the council pays for two years.
-- Anyone else **moves in with relatives** in the village (a parent or grown-up child first), or
-  leaves the village.
+- Anyone else **moves in with relatives** in the village (a parent or grown-up child first) whose
+  home has room for them and who are not themselves in temporary accommodation, or leaves the
+  village.
 
 Arrears only ever come from what a household could not pay, so nobody is found intentionally
 homeless.
@@ -134,7 +139,7 @@ shows its benefits, help with rent, the cap, its case and dates, its placement a
 
 ## Results
 
-`ec_headless housing`, 48 of 48, in the Section 39 village (newcomers stopped so the stories are
+`ec_headless housing`, 49 of 49, in the Section 39 village (newcomers stopped so the stories are
 clean). Stories that would take ninety game days to reach three months' arrears start the
 household three and a half months behind (set directly), and say so.
 
@@ -149,7 +154,7 @@ household three and a half months behind (set directly), and say so.
 | An owner kept in their home | mortgage interest support from the fourteenth payday (£140.76 a week); set behind on day 120: claim day 124, repossession booked on the Charter's date (day 152, after claim + 49 weeks); with the interest met they keep up and the order is suspended |
 | An owner who sells up | an interest loan of £351.69 repaid in full from the sale |
 | An owner on a suspended order | back in work after the order: suspended; out of work again: a missed payment on day 26, the bailiffs day 31, repossessed, placed in the towns |
-| A tenant who moves in with family | evicted with no priority need: moves in with their grown-up child's family |
+| A tenant who moves in with family | evicted with no priority need: moves in with their grown-up child's household, which has room; with the relatives' home full (four in a home for four) they leave the village instead |
 
 Also: a world saved with a case open and reloaded runs the same to the hash; Creative worlds with
 housing support on are identical to those without; council tax reduction takes £22.40 off £28.

@@ -1179,28 +1179,41 @@ fn suspended_story(rep: &mut HousingReport) {
 /// A single tenant evicted with relatives in the village: with no
 /// priority need, they move in with them.
 fn kin_story(rep: &mut HousingReport) {
+    // The Ashby tenant of 57 alone in a flat is made the parent of an adult
+    // in another household (set directly: the village's founders came
+    // unrelated). First the other Ashby household, a family of four in a
+    // home for four: no room. Then a family with room.
+    let alone = |w: &World| {
+        (0..w.households.len())
+            .map(|i| HouseholdId(i as u32))
+            .find(|h| {
+                w.households[h.index()].name == "The Ashby household"
+                    && w.households[h.index()].members.len() == 1
+            })
+    };
+    let relate = |w: &mut World, parent: ResidentId, child: ResidentId| {
+        w.residents[parent.index()].kin.push(Kin {
+            who: child,
+            rel: Rel::Parent,
+        });
+        w.residents[child.index()].kin.push(Kin {
+            who: parent,
+            rel: Rel::Child,
+        });
+    };
+    // No room.
     let mut w = village();
-    // The two Ashby households: a tenant of 57 alone in a flat, and a
-    // couple of about 40 with children in Terrace pair 2. Made parent and
-    // child (set directly: the village's founders came unrelated).
-    let ashby: Vec<HouseholdId> = (0..w.households.len())
+    let full = (0..w.households.len())
         .map(|i| HouseholdId(i as u32))
-        .filter(|h| {
-            w.households[h.index()].name == "The Ashby household"
-                && !w.households[h.index()].members.is_empty()
-        })
-        .collect();
-    let single = ashby
-        .iter()
-        .copied()
-        .find(|h| w.households[h.index()].members.len() == 1);
-    let family = ashby
-        .iter()
-        .copied()
-        .find(|h| w.households[h.index()].members.len() > 1);
-    let (Some(h), Some(f)) = (single, family) else {
+        .find(|f| {
+            let hh = &w.households[f.index()];
+            hh.name == "The Ashby household"
+                && hh.members.len() > 1
+                && hh.members.len() >= w.dwelling_capacity(hh.home) as usize
+        });
+    let (Some(h), Some(f)) = (alone(&w), full) else {
         rep.push(
-            "Family: moves in with relatives",
+            "Family: relatives take them in only with room",
             false,
             "no Ashby households",
         );
@@ -1208,21 +1221,58 @@ fn kin_story(rep: &mut HousingReport) {
     };
     let parent = w.households[h.index()].members[0];
     let child = w.households[f.index()].members[0];
-    w.residents[parent.index()].kin.push(Kin {
-        who: child,
-        rel: Rel::Parent,
-    });
-    w.residents[child.index()].kin.push(Kin {
-        who: parent,
-        rel: Rel::Child,
-    });
+    relate(&mut w, parent, child);
+    fall_behind(&mut w, h);
+    let mut s = Story::new("no room", &w, h);
+    s.days(&mut w, 8, 40, |_, _, _| {});
+    let hh = &w.households[f.index()];
+    rep.push(
+        "Family: relatives take them in only with room",
+        w.housing.book.with_family == 0 && w.housing.book.left == 1 && w.is_gone(parent),
+        format!(
+            "the other Ashby household is {} in a home for {}: {}",
+            hh.members.len(),
+            w.dwelling_capacity(hh.home),
+            s.seen
+                .iter()
+                .find(|e| e.1.contains("left the village"))
+                .map_or("did not leave".into(), |e| e.1.clone())
+        ),
+    );
+    // Room.
+    let mut w = village();
+    let Some(h) = alone(&w) else {
+        return;
+    };
+    let room = (0..w.households.len())
+        .map(|i| HouseholdId(i as u32))
+        .find(|f| {
+            let hh = &w.households[f.index()];
+            *f != h
+                && hh.members.len() > 1
+                && is_adult(w.resident(hh.members[0]).age)
+                && hh.members.len() < w.dwelling_capacity(hh.home) as usize
+        });
+    let Some(f) = room else {
+        rep.push(
+            "Family: a single person with nowhere else moves in with relatives",
+            false,
+            "no family with room",
+        );
+        return;
+    };
+    let parent = w.households[h.index()].members[0];
+    let child = w.households[f.index()].members[0];
+    relate(&mut w, parent, child);
     let mut s = Story::new("A tenant who moves in with family", &w, h);
     s.note(
         &w,
         format!(
-            "parent of the {}-year-old at {} (set directly)",
+            "parent of the {}-year-old at {}, {} in a home for {} (set directly)",
             w.resident(child).age,
-            w.place(w.households[f.index()].home).name
+            w.place(w.households[f.index()].home).name,
+            w.households[f.index()].members.len(),
+            w.dwelling_capacity(w.households[f.index()].home)
         ),
     );
     let owed = fall_behind(&mut w, h);

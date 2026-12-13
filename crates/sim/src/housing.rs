@@ -692,18 +692,20 @@ impl World {
                 "housing support on; it acts in Management (in Creative state support meets housing costs in full)".into()
             });
         }
-        let open = self.housing.cases.len()
-            + self.housing.placed.len()
-            + self.housing.away.len()
-            + self.housing.smi.len();
+        let open = self.housing.cases.len() + self.housing.placed.len() + self.housing.away.len();
         if open > 0 {
             return Err(format!(
-                "{open} possession case(s), placements or mortgage interest loans are still running"
+                "{open} possession case(s) or temporary accommodation placement(s) are still running"
             ));
         }
         self.housing.on = false;
         self.housing.claims.clear();
-        Ok("housing support off: state support meets housing costs in full".into())
+        let loans = self.housing.smi.len();
+        Ok(if loans > 0 {
+            format!("housing support off: state support meets housing costs in full; {loans} mortgage interest loan(s) stay on their homes until sold")
+        } else {
+            "housing support off: state support meets housing costs in full".into()
+        })
     }
 
     fn village_council(&self, v: VillageId) -> Result<(Account, String), String> {
@@ -816,6 +818,9 @@ impl World {
     /// A household in temporary accommodation: what it is charged a week,
     /// and by which council.
     pub(crate) fn ta_charge(&self, h: HouseholdId) -> Option<(i64, Account)> {
+        if !self.housing_active() {
+            return None;
+        }
         let i = self
             .housing
             .placed
@@ -1050,6 +1055,7 @@ impl World {
             .count() as i64;
         let mut on_uc = false;
         let mut pension_head = false;
+        let mut head_pc = 0;
         for (k, u) in units.iter().enumerate() {
             let head = k == 0;
             let capital = if head { cash } else { 0 };
@@ -1065,6 +1071,7 @@ impl World {
                 c.pc_p += pc;
                 if head {
                     pension_head = true;
+                    head_pc = pc;
                     c.housing_p = eligible_pension;
                     c.hb_p = housing_benefit(couple, eligible_pension, income, pc, deemed, capital);
                     let g = if couple { PC_COUPLE_P } else { PC_SINGLE_P };
@@ -1108,7 +1115,7 @@ impl World {
         c.weeks = if on_uc { weeks_before + 1 } else { 0 };
         if let Some(x) = self.holding_of(h).filter(|x| x.kind == Hold::Owned) {
             let left = self.mortgage_left_p(x);
-            let due = (on_uc && c.weeks > SMI_WAIT_WEEKS) || (pension_head && (c.pc_p > 0));
+            let due = (on_uc && c.weeks > SMI_WAIT_WEEKS) || (pension_head && head_pc > 0);
             if left > 0 && due {
                 let cap = if pension_head {
                     SMI_CAP_PC_P
@@ -1147,7 +1154,8 @@ impl World {
                 }
             }
         }
-        // Cases already open: kept up, or broken.
+        // Cases already open: kept up, cleared, or broken.
+        let mut cleared = Vec::new();
         for i in 0..self.housing.cases.len() {
             let c = self.housing.cases[i].clone();
             let owed = self.holding_at(c.home).map_or(0, |x| x.owed_p);
@@ -1173,6 +1181,18 @@ impl World {
                 self.housing_log(line);
                 continue;
             }
+            if c.stage == Stage::Suspended && owed <= 0 {
+                // Arrears cleared: the order has nothing left to enforce.
+                self.housing.book.dropped += 1;
+                let line = format!(
+                    "{} cleared the arrears on {}: the suspended order has nothing left to enforce, and the case is closed",
+                    self.households[c.household.index()].name,
+                    self.place(c.home).name
+                );
+                self.housing_log(line);
+                cleared.push(c.household);
+                continue;
+            }
             if c.stage == Stage::Suspended && !kept_up {
                 k.stage = Stage::Warrant;
                 k.next = now + real_days(WARRANT_DAYS);
@@ -1183,6 +1203,9 @@ impl World {
                 );
                 self.housing_log(line);
             }
+        }
+        for h in cleared {
+            self.close_case(h);
         }
         // New cases: three months owed.
         let holdings = self.tenure.holdings.clone();
@@ -1573,6 +1596,11 @@ impl World {
         let Some(owed) = self.holding_at(c.home).map(|x| x.owed_p) else {
             return;
         };
+        // Paid up: nothing to clear, and the court or the notice will end
+        // the case; no reason to move them.
+        if owed <= 0 {
+            return;
+        }
         let family = self.households[c.household.index()].name.clone();
         let name = self.place(c.home).name.clone();
         // Clear the arrears where the household can keep up from now on.
@@ -1605,8 +1633,9 @@ impl World {
             ));
             return;
         }
-        // Otherwise a move, before the bailiffs come.
-        if !self.all_home(c.household) {
+        // Otherwise a move, before the bailiffs come (none are coming
+        // while a suspended order is kept).
+        if c.stage == Stage::Suspended || !self.all_home(c.household) {
             return;
         }
         if let Some((home, offer, m)) = self.home_to_take(c.household) {
@@ -1791,10 +1820,13 @@ impl World {
         let old = self.households[h.index()].home;
         let reach = self.walk_reach(self.place(old).node);
         if self.priority_need(h) {
+            // In the council's own area: anywhere else is out of area.
+            let council = self.council_of_place(old);
             let held = self.homes_kept(None);
             let empty = self.vacant_homes().into_iter().find(|p| {
                 *p != old
                     && reach[self.place(*p).node.index()]
+                    && self.council_of_place(*p) == council
                     && self.dwelling_capacity(*p) as usize >= n
                     && !held.contains(p)
                     && !self.is_council_home(*p)
@@ -1813,16 +1845,22 @@ impl World {
     /// Relatives' household in the village for `h` to stay with: a parent's
     /// or grown-up child's first, then any other relative's.
     fn family_of(&self, h: HouseholdId) -> Option<HouseholdId> {
+        let n = self.households[h.index()].members.len();
         let mut found: Vec<(u8, HouseholdId)> = Vec::new();
         for m in &self.households[h.index()].members {
             for k in &self.resident(*m).kin {
                 let o = self.resident(k.who);
+                let kin = &self.households[o.household.index()];
                 if o.state == ResState::Gone
                     || o.household == h
                     || self.life.is_leaving(o.id)
-                    || self.households[o.household.index()].members.is_empty()
-                    || self.place(self.households[o.household.index()].home).kind != PlaceKind::Home
+                    || kin.members.is_empty()
+                    || self.place(kin.home).kind != PlaceKind::Home
                     || self.case_of(o.household).is_some()
+                    || self.placement_of(o.household).is_some()
+                    // Only with room for them (as when relatives take
+                    // anyone else in).
+                    || kin.members.len() + n > self.dwelling_capacity(kin.home) as usize
                 {
                     continue;
                 }
@@ -2056,8 +2094,18 @@ impl World {
     pub(crate) fn housing_violations(&self) -> Vec<String> {
         let mut v = Vec::new();
         let hs = &self.housing;
+        // Mortgage interest loans stay on their homes, with support on or
+        // off, until the home is sold.
+        for (home, owed) in &hs.smi {
+            if *owed <= 0 {
+                v.push(format!("an SMI loan on {home} owes nothing"));
+            }
+            if self.holding_at(*home).is_none_or(|x| x.kind != Hold::Owned) {
+                v.push(format!("an SMI loan on {home}, which nobody owns"));
+            }
+        }
         if !hs.on {
-            if hs.cases.len() + hs.placed.len() + hs.away.len() + hs.smi.len() > 0 {
+            if hs.cases.len() + hs.placed.len() + hs.away.len() > 0 {
                 v.push("records open with housing support off".into());
             }
             return v;
@@ -2111,14 +2159,6 @@ impl World {
                     "{} is placed in the towns but still lives here",
                     self.households[a.household.index()].name
                 ));
-            }
-        }
-        for (home, owed) in &hs.smi {
-            if *owed <= 0 {
-                v.push(format!("an SMI loan on {home} owes nothing"));
-            }
-            if self.holding_at(*home).is_none_or(|x| x.kind != Hold::Owned) {
-                v.push(format!("an SMI loan on {home}, which nobody owns"));
             }
         }
         for c in &hs.claims {
