@@ -635,7 +635,24 @@ impl World {
         self.hand_over_at_home(u, home);
         self.car_returned(u, home);
         // A child brought to their family with no grown-up of theirs in
-        // yet: the crew wait there with them (Section 65).
+        // yet: the crew wait there with them (Section 65), or take them on
+        // to wherever in the villages a grown-up of theirs now is (Section
+        // 65 review).
+        let waiting: Vec<(usize, ResidentId)> = self.emergency.responders[u.index()]
+            .drops
+            .iter()
+            .enumerate()
+            .filter_map(|(i, (a, p))| match a {
+                Actor::Resident(r) if *p == home => Some((i, *r)),
+                _ => None,
+            })
+            .collect();
+        for (i, r) in waiting {
+            let to = self.family_place(r);
+            if to != home {
+                self.emergency.responders[u.index()].drops[i].1 = to;
+            }
+        }
         if self.emergency.responders[u.index()]
             .drops
             .iter()

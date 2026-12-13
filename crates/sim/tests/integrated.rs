@@ -85,3 +85,58 @@ fn a_lane_dug_up_on_a_school_afternoon_leaves_no_child_behind() {
         }
     }
 }
+
+/// Section 65 review: a young child at home with no school place goes out
+/// with one grown-up at a time. When two grown-ups of the household each
+/// have an outing from home, the child is not on both plans (where the two
+/// overlap, one would set off expecting to lead a child who is with the
+/// other).
+#[test]
+fn a_child_at_home_is_led_by_one_grown_up_at_a_time() {
+    use ec_sim::model::{is_adult, needs_escort, ResState};
+    let mut w = review::scene().w;
+    let end = 8 * 86_400;
+    let mut checked = 0;
+    while w.tick < end {
+        let t = w.tick;
+        w.run_until(t + 3_600);
+        for k in &w.residents {
+            if !needs_escort(k.age) || k.school.is_some() || k.state == ResState::Gone {
+                continue;
+            }
+            let hh = &w.households[k.household.index()];
+            let leaders: Vec<_> = hh
+                .members
+                .iter()
+                .filter(|m| is_adult(w.resident(**m).age))
+                // In hospital or gone: their plan waits (and is made again).
+                .filter(|m| {
+                    !matches!(
+                        w.resident(**m).state,
+                        ResState::Gone | ResState::Patient { .. } | ResState::Care { .. }
+                    )
+                })
+                .filter(|m| {
+                    let r = w.resident(**m);
+                    r.plan
+                        .iter()
+                        .skip(r.plan_idx as usize)
+                        .any(|a| a.carry.contains(&k.id))
+                })
+                .collect();
+            checked += 1;
+            assert!(
+                leaders.len() <= 1,
+                "{} at {}: {} is on the plans of {:?}",
+                w.tick,
+                fmt_hm(w.tick),
+                k.name,
+                leaders
+                    .iter()
+                    .map(|m| w.resident(**m).name.clone())
+                    .collect::<Vec<_>>()
+            );
+        }
+    }
+    assert!(checked > 0);
+}

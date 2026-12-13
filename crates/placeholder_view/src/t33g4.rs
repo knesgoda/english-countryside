@@ -396,10 +396,25 @@ pub fn run(days: u64) -> G4Integrated {
                     rep.preview_lines = p.lines.len();
                 }
             }
-            if matches!(c, Command::HoldWeather { sky: None }) {
+            let let_go = matches!(c, Command::HoldWeather { sky: None });
+            if let_go {
                 rep.rain_let_go = Some(at);
             }
             rep.step(&mut w, what, c.clone());
+            // A picture for the review: the castle open, as the rain stops
+            // (the streets still wet).
+            if let_go {
+                rep.snaps.push((
+                    "castle_after_rain".into(),
+                    w.tick,
+                    w.save_string(),
+                    P3 {
+                        x: RUIN_AT.x as f32 / 1000.0,
+                        y: RUIN_AT.y as f32 / 1000.0,
+                        z: 0.0,
+                    },
+                ));
+            }
             let _ = twin.submit(c);
             todo.pop();
         }
@@ -419,20 +434,6 @@ pub fn run(days: u64) -> G4Integrated {
                 .push(format!("{}: did not open: {e:?}", fmt_tick(t))),
         }
         rep.reopened += 1;
-        // A picture for the review: the castle open, the evening after the
-        // rain.
-        if d == 2 {
-            rep.snaps.push((
-                "castle_after_rain".into(),
-                w.tick,
-                w.save_string(),
-                P3 {
-                    x: RUIN_AT.x as f32 / 1000.0,
-                    y: RUIN_AT.y as f32 / 1000.0,
-                    z: 0.0,
-                },
-            ));
-        }
     }
     rep.secs_per_day = lived_from.elapsed().as_secs_f64() / days.max(1) as f64;
     rep.wet_max_um = wet;
@@ -640,7 +641,7 @@ pub fn exercised(r: &G4Integrated) -> Vec<String> {
             r.visitors_in
         ),
         format!(
-            "T-23 occupied redevelopment: a two-storey rear extension built while the family lived there (finished: {})",
+            "T-23 occupied redevelopment: a two-storey rear extension, 3 m deep, built while the family lived there (finished: {})",
             r.extension_done
         ),
         format!(

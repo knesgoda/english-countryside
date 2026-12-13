@@ -1609,11 +1609,33 @@ impl World {
                 tl.rider = true;
             }
             // Children at home with no school place come along to the
-            // doctor rather than be left alone.
+            // doctor rather than be left alone: with one grown-up of the
+            // household, the one at home in the day (no work, or a day off),
+            // else the first; never on two plans at once (Section 65 review).
+            let at_home = |a: &ResidentId| {
+                !work.contains_key(a)
+                    || duties
+                        .get(a)
+                        .is_some_and(|d| d.iter().any(|x| matches!(x, Duty::DayOff)))
+            };
+            let keeper = self.households[r.household.index()]
+                .members
+                .iter()
+                .copied()
+                .filter(|a| {
+                    let ar = self.resident(*a);
+                    is_adult(ar.age)
+                        && !matches!(
+                            ar.state,
+                            ResState::Gone | ResState::Care { .. } | ResState::Patient { .. }
+                        )
+                })
+                .min_by_key(|a| (!at_home(a), *a));
             let homebound: Vec<ResidentId> = self.households[r.household.index()]
                 .members
                 .iter()
                 .copied()
+                .filter(|_| keeper == Some(m))
                 .filter(|k| {
                     let kr = self.resident(*k);
                     needs_escort(kr.age)

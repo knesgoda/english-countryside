@@ -1184,14 +1184,25 @@ impl World {
             .any(|s| s.0 == place || reach[self.place(s.0).node.index()])
     }
 
-    /// Why the walk from the nearest station to `place` is shut for now.
+    /// Why the walk from the nearest station to `place` is shut for now
+    /// (the nearest as the crow flies of those reached over ways built:
+    /// Section 65 review, not the first in the timetable).
     fn station_cut_reason(&mut self, place: PlaceId) -> String {
         let times = self.rail_times();
         let to = self.place(place).node;
-        for s in &times.stations {
+        let reach = self.walk_reach_built(to);
+        let at = self.graph.node(to).pos;
+        let mut near: Vec<PlaceId> = times
+            .stations
+            .iter()
+            .map(|s| s.0)
+            .filter(|s| reach[self.place(*s).node.index()])
+            .collect();
+        near.sort_by_key(|s| (self.graph.node(self.place(*s).node).pos.dist_mm(at), *s));
+        for s in near {
             if let Err(crate::geo::RouteFail::Closed { closed_edges }) =
                 self.graph
-                    .route(self.place(s.0).node, to, crate::geo::Mode::Walk)
+                    .route(self.place(s).node, to, crate::geo::Mode::Walk)
             {
                 return self
                     .flooded_reason(&closed_edges, crate::geo::Mode::Walk)
