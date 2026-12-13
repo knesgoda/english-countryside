@@ -226,7 +226,10 @@ impl Settlement {
 
     /// The foot of the station road.
     pub fn station_foot(&self) -> Pt {
-        self.station_road.last().map(|s| s.b).unwrap_or(self.main[0].b)
+        self.station_road
+            .last()
+            .map(|s| s.b)
+            .unwrap_or(self.main[0].b)
     }
 }
 
@@ -360,7 +363,11 @@ fn settlement(r: &mut Rng, start: Pt, d: Pt, names: &mut Vec<String>, east: bool
         let l = ec_sim_core::isqrt((dir.0 * dir.0 + dir.1 * dir.1) as u128) as i64;
         let unit = (dir.0 * 1000 / l.max(1), dir.1 * 1000 / l.max(1));
         let side = if k == 2 { r.coin() } else { k == 0 };
-        let out = if side { left(unit) } else { (-left(unit).0, -left(unit).1) };
+        let out = if side {
+            left(unit)
+        } else {
+            (-left(unit).0, -left(unit).1)
+        };
         let ld = rotate(out, turn(r, 20));
         let len = r.range(110, 170);
         let mut lane = curving(r, from, ld, len, 22);
@@ -684,7 +691,12 @@ fn draw(seed: u64, attempt: u32) -> Option<Plan> {
 /// The checks a plan must pass before it is built: `Err` names the first
 /// it fails.
 pub fn plan_check(p: &Plan) -> Result<(), &'static str> {
-    let streets: Vec<&Street> = p.east.streets().into_iter().chain(p.west.streets()).collect();
+    let streets: Vec<&Street> = p
+        .east
+        .streets()
+        .into_iter()
+        .chain(p.west.streets())
+        .collect();
     // Clear of the brook's valley.
     for s in &streets {
         if s.points()
@@ -903,7 +915,9 @@ impl Builder {
                 let i = (pts.len() - 1) * k / 8;
                 let (p, q) = (pts[i.saturating_sub(1)], pts[(i + 1).min(pts.len() - 1)]);
                 let (dx, dy) = (q.x - p.x, q.y - p.y);
-                let l = ec_sim_core::isqrt((dx as i128 * dx as i128 + dy as i128 * dy as i128) as u128) as i64;
+                let l =
+                    ec_sim_core::isqrt((dx as i128 * dx as i128 + dy as i128 * dy as i128) as u128)
+                        as i64;
                 let l = l.max(1);
                 PosMm::new(
                     pts[i].x - dy * 14_000 / l * side,
@@ -932,7 +946,11 @@ impl Builder {
             let c = Command::ZoneFrontage { a, b, left, kind };
             self.n += 1;
             if let Err(e) = self.w.submit(c) {
-                self.skipped.push(format!("{} ({}): {e}", s.name, if left { "left" } else { "right" }));
+                self.skipped.push(format!(
+                    "{} ({}): {e}",
+                    s.name,
+                    if left { "left" } else { "right" }
+                ));
             }
         }
     }
@@ -1020,12 +1038,11 @@ pub fn build(plan: Plan) -> Generated {
     }
     // The farm on the lane, its field behind.
     if let Some(yard) = b.beside("ec.farmyard", &[mm(plan.farm_near)], 8_000) {
-        let farm = b
-            .w
-            .places
-            .iter()
-            .find(|p| p.building == yard && p.kind == crate::model::PlaceKind::Farm)
-            .map(|p| p.id);
+        let farm =
+            b.w.places
+                .iter()
+                .find(|p| p.building == yard && p.kind == crate::model::PlaceKind::Farm)
+                .map(|p| p.id);
         if let Some(farm) = farm {
             let ((x0, y0), (x1, y1)) = field_box(&plan);
             let corners = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)];

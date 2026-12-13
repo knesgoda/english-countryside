@@ -12,7 +12,7 @@ Before this section a region came from the player's own building, or from fixtur
 hand. This section makes one from a number.
 
 Status: in review. Evidence: `evidence/sec52_region/region_report.md` (13 of 13) and `region.png`.
-Tests: `crates/sim/tests/regiongen.rs` (12) and the game's `region_tests` (4). Run it:
+Tests: `crates/sim/tests/regiongen.rs` (16) and the game's `region_tests` (4). Run it:
 `cargo run --release -p ec_headless -- region`; play one: `cargo run --release -p ec_game --
 --region 52`.
 
@@ -58,13 +58,19 @@ whole numbers only (no floating point, so a seed makes the same region on every 
 - two lanes come within 55 m of each other beyond their first 40 m (room for houses back to back
   between them);
 - the lane between them or the railway crosses a street;
-- a street runs over the farm, the field has under 40 m of width, or the field reaches the brook;
-- the settlements' centres are under 300 m apart, a station road is under 40 m, the stations are
-  under 300 m apart, or a station stands on the viaduct.
+- a street runs over the farm, or the field would be under 40 m wide;
+- a station road is under 40 m, or a station stands on the viaduct.
+
+The field is drawn clear of the brook: its west side moves in, 2 m at a time, until the brook's
+line is at least 12 m beyond the bank (`field_water_gap`), however the brook bends. Two rules a
+plan might be expected to have are not checks but consequences, and the tests check them over 60
+seeds: the settlements' centres and their stations are at least 400 m apart (each street keeps
+100 m from the brook on its own side; `FoundVillage` needs 150 m).
 
 A plan that fails is drawn again from the same seed (attempt 2, 3, up to 12), so a seed always
 makes the same region. Over 40 seeds and 12 attempts each, about two plans in three pass at the
-first attempt; every seed from 1 to 60 has a plan.
+first attempt (the commonest reason for drawing again is two lanes too close); every seed from
+1 to 60 has a plan.
 
 ### Built through the ordinary commands
 
@@ -72,7 +78,8 @@ first attempt; every seed from 1 to 60 has a plan.
 issues: the systems a new game turns on, the brook, the streets and their names, the buildings
 placed facing their streets (Section 50's `PlaceBuildingAt`), the second village founded, the
 lane and its bridge, the farm and its field, the stations, the railway, the zones and their
-houses; newcomers held back until it is all built, then welcome. So the region is an ordinary
+houses; then wild animals where the ground has room for them and help with housing costs (as a new
+game in `ec_game` turns on), and newcomers, held back until it is all built, welcome. So the region is an ordinary
 world: its journal rebuilds it on a blank map, it saves and loads, and every edit after it is
 made works and undoes as anywhere else. Commands refused while building are kept and reported;
 none are refused for any seed tested (a zone may leave plots out, which is not a failure).
@@ -97,7 +104,8 @@ how far apart, each one's streets and houses, and the brook and how it is crosse
 ## Results
 
 `ec_headless region` on seed 52 (Brackford and Alderfield, 1.0 km apart; plan 2, the first had two
-lanes too close): 99 commands, 316 buildings, 307 homes, nothing refused. See the report for the
+lanes too close): 101 commands, 316 buildings, 307 homes, nothing refused, about 4 s for the whole
+report. See the report for the
 whole table; in short:
 
 - Same seed, same region; its journal rebuilds it exactly; twelve other seeds make twelve
@@ -107,12 +115,41 @@ whole table; in short:
 - Two villages, 180 and 127 homes, the second with its own council.
 - Every home reached from the county road and from the other settlement's pub; pub to pub 1.04
   km by road over the bridge.
-- 307 of 307 homes taken in a day (824 residents). On the weekday after, 195 people from
-  Brackford and 263 from Alderfield were seen at a place in the other village (children at
-  Brackford's school, shoppers, workers); 370 train journeys to or from the towns, none between
-  the two villages (the walk is shorter than the wait).
+- 307 of 307 homes taken in a day (824 residents). On the weekday after, sampled every 10
+  minutes, 195 people from Brackford and 165 from Alderfield were seen at a place in the other
+  village: from Brackford 187 at Alderfield's shop, 9 at homes there and 1 at its pub; from
+  Alderfield 146 at Brackford's shop, 16 at its pub, 13 at homes and 9 children at its school (the
+  only school). Work in the towns is not counted, though those places stand at the first
+  village's edge. 370 train journeys to or from the towns that day, none between the two
+  villages.
 - Saved and reloaded it is the same and carries on the same; a street and a cottage added
   afterwards keep every earlier id and name, and two undos put the region back exactly.
+
+## Checking the tests
+
+Each rule of `plan_check`, the field's drawing, the station road's split, the naming, the
+spots tried for the shop, pub and church, the railway's first leg, the seeded numbers and the
+zones' ends were each broken on purpose and the tests run. The first round showed real gaps:
+
+- **A straight lane could cross a curved main street again** without being caught: the check only
+  looked at a lane's curve after its first point, and a straight lane has none. Now any meeting
+  more than 3 m from where the lane leaves counts (`lane_crosses_main`), with a test of a straight
+  chord under an arching street.
+- **The field's check could pass a brook bending in diagonally**; the field is now drawn clear of
+  it instead, and a test bends the brook under the field.
+- The checks that the settlements and the stations are far enough apart could never fail (the
+  brook's valley sees to it); they became tests over 60 seeds instead.
+- Tests were added for a lane across the brook from the second settlement, a lane across the lane
+  between, and a field without room.
+
+The second round found three more: the railway's first leg (south from the main line) was never
+crossed in a test, nor was a brook slanting past the field's corner, and nothing noticed if the
+zones ran the full length of each street (seed 52's buildings and homes are now pinned, with every
+frontage zoned). Tests were added for each, and each of those faults is now caught.
+
+One is not caught: dropping one group of the spots tried for the shop, pub and church (the other
+section of the main street, same side). No seed tried needs that group, so the region built is
+the same.
 
 ## Limits
 

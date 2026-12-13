@@ -11,7 +11,10 @@ fn plan(seed: u64) -> Plan {
 }
 
 fn homes(w: &World) -> usize {
-    w.places.iter().filter(|p| p.kind == PlaceKind::Home).count()
+    w.places
+        .iter()
+        .filter(|p| p.kind == PlaceKind::Home)
+        .count()
 }
 
 #[test]
@@ -30,13 +33,23 @@ fn seed_52s_plan_is_pinned() {
     assert_eq!(regiongen::GEN_VERSION, 1);
     let p = plan(52);
     assert_eq!(p.attempt, 2);
-    assert_eq!((p.east.name.as_str(), p.west.name.as_str()), ("Brackford", "Alderfield"));
+    assert_eq!(
+        (p.east.name.as_str(), p.west.name.as_str()),
+        ("Brackford", "Alderfield")
+    );
     assert_eq!(p.east.main[0].name, "Fore Street");
     assert_eq!(p.east.main[0].b, (166, 0));
     assert_eq!(p.brook_name, "Rye Brook");
     assert_eq!(p.link_name, "Alderfield Road");
     assert_eq!((p.line_y, p.viaduct_x), (-300, -218));
     assert_eq!(p.link.len(), 6);
+    // And what it builds: every main street and lane zoned on both sides,
+    // from a twelfth of the way along to a twelfth from the end. If this
+    // changes, the same seed builds a different region: say why.
+    let g = regiongen::build(p.clone());
+    assert!(g.frontages_skipped.is_empty(), "{:?}", g.frontages_skipped);
+    assert_eq!(g.w.zoning.zones.len(), 2 * (2 + 2) * 2);
+    assert_eq!((g.w.buildings.len(), homes(&g.w)), (316, 307));
 }
 
 #[test]
@@ -120,9 +133,50 @@ fn the_field_is_drawn_clear_of_a_brook_that_bends_towards_it() {
     p.brook.insert(4, (x0 + 4, (y0 + y1) / 2));
     p.brook.sort_by_key(|b| -b.1);
     let ((nx0, _), _) = regiongen::farm_land(&p);
-    assert!(nx0 > x0 + 4, "the field moved east of the bend: {x0} -> {nx0}");
+    assert!(
+        nx0 > x0 + 4,
+        "the field moved east of the bend: {x0} -> {nx0}"
+    );
     let need = regiongen::FIELD_WATER_M + p.brook_width_mm as i64 / 2000;
     assert!(regiongen::field_water_gap(&p, nx0, y0, y1) >= need);
+}
+
+/// Distance from a point to a polyline, worked here independently (m).
+fn dist_to_brook(c: (i64, i64), brook: &[(i64, i64)]) -> f64 {
+    let (px, py) = (c.0 as f64, c.1 as f64);
+    brook
+        .windows(2)
+        .map(|s| {
+            let (ax, ay, bx, by) = (s[0].0 as f64, s[0].1 as f64, s[1].0 as f64, s[1].1 as f64);
+            let (dx, dy) = (bx - ax, by - ay);
+            let t = (((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy)).clamp(0.0, 1.0);
+            ((ax + t * dx - px).powi(2) + (ay + t * dy - py).powi(2)).sqrt()
+        })
+        .fold(f64::MAX, f64::min)
+}
+
+#[test]
+fn the_field_keeps_clear_of_a_brook_slanting_past_its_corner() {
+    let base = plan(52);
+    let ((x0, y0), (_, y1)) = regiongen::farm_land(&base);
+    // The brook comes in from the north-east above the field and turns
+    // south just west of its corner: no bend within the field's length,
+    // and 16 m off its side on the level, but nearer at a slant.
+    let mut p = base.clone();
+    p.brook = vec![
+        (x0 + 40, y1 + 400),
+        (x0 + 40, y1 + 40),
+        (x0 - 16, y1 + 1),
+        (x0 - 60, y0 - 50),
+        (x0 - 60, y0 - 800),
+    ];
+    assert!(dist_to_brook((x0, y1), &p.brook) < 12.0);
+    let ((nx0, ny0), (_, ny1)) = regiongen::farm_land(&p);
+    let need = (regiongen::FIELD_WATER_M + p.brook_width_mm as i64 / 2000) as f64;
+    for c in [(nx0, ny0), (nx0, ny1)] {
+        let d = dist_to_brook(c, &p.brook);
+        assert!(d >= need - 1.0, "corner {c:?} {d:.1} m from the brook");
+    }
 }
 
 #[test]
@@ -171,7 +225,11 @@ fn the_second_settlement_is_its_own_village_with_its_own_council() {
 fn the_lane_between_them_crosses_the_brook_on_its_bridge() {
     let g = regiongen::generate(9).unwrap();
     let w = &g.w;
-    let pubs: Vec<_> = w.places.iter().filter(|p| p.kind == PlaceKind::Pub).collect();
+    let pubs: Vec<_> = w
+        .places
+        .iter()
+        .filter(|p| p.kind == PlaceKind::Pub)
+        .collect();
     assert_eq!(pubs.len(), 2);
     let r = w
         .graph
@@ -207,18 +265,27 @@ fn a_plan_that_breaks_a_rule_is_refused() {
     let mut p = base.clone();
     p.east.lanes[1].b = (bx + 60, p.east.lanes[1].b.1);
     p.east.lanes[1].bend = None;
-    assert_eq!(regiongen::plan_check(&p), Err("a street in the brook's valley"));
+    assert_eq!(
+        regiongen::plan_check(&p),
+        Err("a street in the brook's valley")
+    );
 
     // A lane right across the brook (and out of the valley beyond), from
     // either settlement.
     let mut p = base.clone();
     p.east.lanes[1].b = (bx - 400, p.east.lanes[1].b.1 + 400);
     p.east.lanes[1].bend = None;
-    assert_eq!(regiongen::plan_check(&p), Err("a settlement across the brook"));
+    assert_eq!(
+        regiongen::plan_check(&p),
+        Err("a settlement across the brook")
+    );
     let mut p = base.clone();
     p.west.lanes[1].b = (bx + 400, p.west.lanes[1].b.1 + 400);
     p.west.lanes[1].bend = None;
-    assert_eq!(regiongen::plan_check(&p), Err("a settlement across the brook"));
+    assert_eq!(
+        regiongen::plan_check(&p),
+        Err("a settlement across the brook")
+    );
 
     // Two lanes crossing.
     let mut p = base.clone();
@@ -268,7 +335,10 @@ fn a_plan_that_breaks_a_rule_is_refused() {
     let mut p = base.clone();
     p.east.lanes[0].bend = Some((150, 80));
     p.east.lanes[0].b = (120, -60);
-    assert_eq!(regiongen::plan_check(&p), Err("a lane crosses the main street"));
+    assert_eq!(
+        regiongen::plan_check(&p),
+        Err("a lane crosses the main street")
+    );
 
     // A lane across the lane between the settlements.
     let mut p = base.clone();
@@ -284,7 +354,10 @@ fn a_plan_that_breaks_a_rule_is_refused() {
     for b in p.brook.iter_mut() {
         b.0 += 110;
     }
-    assert_eq!(regiongen::plan_check(&p), Err("no room for the farm's field"));
+    assert_eq!(
+        regiongen::plan_check(&p),
+        Err("no room for the farm's field")
+    );
     let mut p = base.clone();
     for b in p.brook.iter_mut() {
         b.0 += 90;
@@ -294,7 +367,20 @@ fn a_plan_that_breaks_a_rule_is_refused() {
     // The railway through a street.
     let mut p = base.clone();
     p.line_y = p.east.main[0].a.1 - 5;
-    assert_eq!(regiongen::plan_check(&p), Err("the railway crosses a street"));
+    assert_eq!(
+        regiongen::plan_check(&p),
+        Err("the railway crosses a street")
+    );
+
+    // A lane curling round into the railway's first leg, south from the
+    // main line (and clear of the rest of the line).
+    let mut p = base.clone();
+    p.east.lanes[0].bend = Some((520, -100));
+    p.east.lanes[0].b = (380, -262);
+    assert_eq!(
+        regiongen::plan_check(&p),
+        Err("the railway crosses a street")
+    );
 
     // A station on the viaduct.
     let mut p = base.clone();

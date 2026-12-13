@@ -6013,7 +6013,11 @@ mod region_tests {
         assert!(v.reload, "everything drawn from the old region goes");
         assert!(m.contains("seed 54"), "{m}");
         let first = regiongen::preview(&regiongen::plan(53).unwrap())[0].clone();
-        assert!(v.messages.iter().any(|x| x.ends_with(&first)), "{:?}", v.messages);
+        assert!(
+            v.messages.iter().any(|x| x.ends_with(&first)),
+            "{:?}",
+            v.messages
+        );
         // And again, from there.
         next_region(&mut v);
         assert_eq!(v.region.map(|r| r.seed), Some(54));

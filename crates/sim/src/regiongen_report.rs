@@ -338,9 +338,9 @@ pub fn run() -> RegionReport {
         let from_w = unreachable(w, wp, Mode::Walk).len();
         let from_e = unreachable(w, ep, Mode::Car).len();
         let between = route(w, ep, wp, Mode::Car);
-        let over_bridge = between.as_ref().is_some_and(|r| {
-            r.nodes.iter().any(|n| w.graph.node(*n).pos.z > 0)
-        });
+        let over_bridge = between
+            .as_ref()
+            .is_some_and(|r| r.nodes.iter().any(|n| w.graph.node(*n).pos.z > 0));
         let km = between.as_ref().map(|r| r.length_mm).unwrap_or(0);
         route_ok = car == 0 && walk == 0 && from_w == 0 && from_e == 0 && over_bridge;
         detail = format!(
