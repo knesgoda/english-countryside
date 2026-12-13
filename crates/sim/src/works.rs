@@ -654,7 +654,15 @@ impl World {
         if let Some(q) = q {
             return self.works_pay(q);
         }
-        if let Some(def) = c.placed_def() {
+        let plot_def = match c {
+            Command::DevelopPlot { zone, .. } => self
+                .zoning
+                .zones
+                .get(*zone as usize)
+                .map(|z| crate::zoning::spec(z.kind).def),
+            _ => None,
+        };
+        if let Some(def) = c.placed_def().or(plot_def) {
             let Some(d) = self.find_def(def) else {
                 return String::new();
             };

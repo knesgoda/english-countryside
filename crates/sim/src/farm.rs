@@ -864,6 +864,14 @@ impl World {
         if let Some(why) = self.rail_through_field(&c) {
             return Err(why);
         }
+        // Not on land zoned for houses (Section 51).
+        for (zi, z) in self.zoning.zones.iter().enumerate() {
+            for (pi, p) in z.plots.iter().enumerate() {
+                if !p.removed && polys_meet(&p.quad(), &c) {
+                    return Err(format!("it overlaps the plot of {}", self.address(zi, pi)));
+                }
+            }
+        }
         for fp in &self.graph.footprints {
             // Its true shape, turned or not (Section 50).
             let r = fp.corners();

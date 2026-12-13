@@ -453,6 +453,13 @@ impl World {
         if let Some(f) = self.field_by_line(&points, half) {
             return Err(format!("would run through {f}"));
         }
+        // Nor through a house's garden (Section 51).
+        if let Some(why) = points
+            .windows(2)
+            .find_map(|s| self.garden_in_way(s[0], s[1]))
+        {
+            return Err(why);
+        }
         let n = self.defences.list.iter().filter(|d| d.kind == kind).count();
         let name = match kind {
             DefenceKind::Wall => format!("Flood wall {}", n + 1),
@@ -596,7 +603,7 @@ impl World {
     }
 
     /// The ground-floor places of `b` that water could get into.
-    pub(crate) fn ground_places(&self, b: BuildingId) -> Vec<PlaceId> {
+    pub fn ground_places(&self, b: BuildingId) -> Vec<PlaceId> {
         self.places
             .iter()
             .filter(|p| {
@@ -620,12 +627,13 @@ impl World {
                 continue;
             }
             let corners = corners_of(f);
+            let raise = self.floor_raise(f.building);
             let saved = d.reaches.iter().any(|r| {
                 let bi = r.brook as usize;
                 let b = &self.water.brooks[bi];
                 corners.iter().any(|c| {
                     b.ground_at(to_line(b, *c)).is_some_and(|g| {
-                        g + crate::damage::FLOOR_MM < r.level_mm
+                        g + crate::damage::FLOOR_MM + raise < r.level_mm
                             && self.guard_level(bi, *c) < r.level_mm
                             && behind(&d.points, b, *c)
                     })
@@ -650,10 +658,11 @@ impl World {
             return false;
         };
         let corners = corners_of(f);
+        let raise = self.floor_raise(b);
         self.water.brooks.iter().enumerate().any(|(bi, br)| {
             corners.iter().any(|c| {
                 br.ground_at(to_line(br, *c)).is_some_and(|g| {
-                    let floor = g + crate::damage::FLOOR_MM;
+                    let floor = g + crate::damage::FLOOR_MM + raise;
                     floor < br.plain_mm() && self.guard_level(bi, *c) <= floor
                 })
             })

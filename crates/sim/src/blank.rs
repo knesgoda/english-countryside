@@ -87,6 +87,7 @@ impl World {
             housing: Default::default(),
             delegation: Default::default(),
             placement: Default::default(),
+            zoning: Default::default(),
             trace: vec![],
             trace_enabled: false,
             rejected_motion: 0,

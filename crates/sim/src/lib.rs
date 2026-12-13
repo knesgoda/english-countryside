@@ -113,6 +113,8 @@ pub mod winter_report;
 pub mod works;
 pub mod works_report;
 pub mod world;
+pub mod zoning;
+pub mod zoning_report;
 
 pub use diag::{DeliveryState, Diagnosis};
 pub use fixture::{build as build_fixture, FixtureRefs, ACCEPTANCE_SEED};

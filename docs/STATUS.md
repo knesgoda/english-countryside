@@ -7,7 +7,29 @@ is `docs/decisions/G2_review.md`, also sent to Kevin as a Claude Doc. Kevin's an
 December): follow the recommendations and go through G3. T-11 (fresh players) and T-32 (held
 back) keep the gate open.
 
-## Section 50: place a building at any angle, nudge it, undo and redo (G3, T-02 part 1): in review
+## Section 51: zone a street's frontage, a curved Georgian crescent with its own addresses, raised floors (G3, T-02 part 2): in review
+
+Design, sources, results and limits: `docs/sections/sys03_zoning.md`.
+
+1. `ZoneFrontage` lays plots along one side of any street, straight or curved: terraced houses, a
+   Georgian terrace, semi-detached pairs or detached houses. Neighbouring plots and houses share
+   each party wall exactly; behind a curve the gardens widen. Plots where something stands are
+   left out, with the reason.
+2. Each plot has its own number (odd on the left, even on the right) and its house is called by
+   its address; `NameStreet` names the street and the houses follow. `DevelopPlot` and
+   `DevelopZone` build houses fitted to their plots; a zone left to itself builds a plot a day
+   while homes are wanted. Zoned land is kept from other building until unzoned.
+3. `SetFloorRaise` lifts a ground floor up to 1.5 m before anyone moves in; flood damage, flood
+   risk and defences use it. Georgian houses stand 0.9 m up.
+4. The game: Shift+Z zoning tool with a preview, plot outlines, a zone panel (build, build all,
+   build as wanted, name the street, unzone), PageUp/PageDown raise a floor, tapering houses drawn
+   on their own corners.
+5. `ec_headless zoning` 11 of 11. `crates/sim/tests/zoning.rs` 23: every key branch checked
+   against a deliberate fault (5 slipped past at first; 4 tests added, now all caught but one that
+   changes nothing). The game's `zoning_tests` 11. Suite 633. Independent review: 4 findings,
+   each reproduced by a failing test, then fixed.
+
+## Section 50: place a building at any angle, nudge it, undo and redo (G3, T-02 part 1): merged (PR #54, 43d5135)
 
 Design, results and limits: `docs/sections/sys03_placement.md`. Kevin accepted all eight G2
 recommendations (13 December): G3 goes on.

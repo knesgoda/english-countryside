@@ -619,6 +619,13 @@ pub fn style_of(def_id: &str) -> (&'static str, &'static str) {
             "limestone, lead and stone slate roofs",
         ),
         "ec.bus_stop" => ("a bus shelter", "timber"),
+        "ec.terrace_house" => ("a terraced house", "brick walls, Welsh slate roof"),
+        "ec.georgian_house" => (
+            "a Georgian town house over a basement",
+            "Bath stone ashlar, slate roof behind a parapet",
+        ),
+        "ec.semi_house" => ("a semi-detached house", "brick and render, clay tile roof"),
+        "ec.detached_house" => ("a detached house", "brick walls, clay tile roof"),
         _ => ("a building of its time", "as found"),
     }
 }

@@ -274,6 +274,11 @@ pub enum Event {
     WildDay {
         day: u64,
     },
+    /// 07:00: zones left to themselves build a plot if homes are wanted
+    /// (Section 51).
+    ZoneDay {
+        day: u64,
+    },
 }
 
 impl Event {
@@ -334,6 +339,7 @@ impl Event {
             Event::VisitorsDraw { .. } => "VisitorsDraw",
             Event::VisitStep { .. } => "VisitStep",
             Event::WildDay { .. } => "WildDay",
+            Event::ZoneDay { .. } => "ZoneDay",
         }
     }
 }
@@ -501,6 +507,10 @@ impl Persist for Event {
             }
             Event::WildDay { day } => {
                 e.tag("wild_day");
+                e.u64(*day)
+            }
+            Event::ZoneDay { day } => {
+                e.tag("zone_day");
                 e.u64(*day)
             }
             Event::FireStart { place } => {
@@ -679,6 +689,7 @@ impl Persist for Event {
                 step: d.u64()?,
             },
             "wild_day" => Event::WildDay { day: d.u64()? },
+            "zone_day" => Event::ZoneDay { day: d.u64()? },
             "fire_start" => Event::FireStart { place: d.get()? },
             "fire_step" => Event::FireStep {
                 fire: d.u32()?,
@@ -780,6 +791,43 @@ pub enum Command {
         front: PosMm,
         face_x: i64,
         face_y: i64,
+    },
+    /// Zone plots of `kind` along the street from `a` to `b`, on the
+    /// left of that way or its right (Section 51).
+    ZoneFrontage {
+        a: PosMm,
+        b: PosMm,
+        left: bool,
+        kind: crate::zoning::ZoneKind,
+    },
+    /// Build the house on one zoned plot.
+    DevelopPlot {
+        zone: u32,
+        plot: u32,
+    },
+    /// Build every free plot in a zone now.
+    DevelopZone {
+        zone: u32,
+    },
+    /// Let a zone build a plot at a time as homes are wanted (or not).
+    SetZoneAuto {
+        zone: u32,
+        on: bool,
+    },
+    /// Unzone a zone's free plots (built ones stay).
+    Unzone {
+        zone: u32,
+    },
+    /// Give a street a name (its zoned houses take their new addresses).
+    NameStreet {
+        road: RoadId,
+        name: String,
+    },
+    /// Raise a building's ground floor `mm` above the ground, before
+    /// anyone moves in.
+    SetFloorRaise {
+        building: BuildingId,
+        mm: i64,
     },
     /// Remove a road the player built. Junctions it formed are updated.
     RemoveRoad {
@@ -1238,6 +1286,41 @@ impl Persist for Command {
                 e.i64(*face_x);
                 e.i64(*face_y)
             }
+            Command::ZoneFrontage { a, b, left, kind } => {
+                e.tag("zone");
+                e.put(a);
+                e.put(b);
+                e.bool(*left);
+                e.put(kind)
+            }
+            Command::DevelopPlot { zone, plot } => {
+                e.tag("developplot");
+                e.u32(*zone);
+                e.u32(*plot)
+            }
+            Command::DevelopZone { zone } => {
+                e.tag("developzone");
+                e.u32(*zone)
+            }
+            Command::SetZoneAuto { zone, on } => {
+                e.tag("zoneauto");
+                e.u32(*zone);
+                e.bool(*on)
+            }
+            Command::Unzone { zone } => {
+                e.tag("unzone");
+                e.u32(*zone)
+            }
+            Command::NameStreet { road, name } => {
+                e.tag("namestreet");
+                e.put(road);
+                e.str(name)
+            }
+            Command::SetFloorRaise { building, mm } => {
+                e.tag("floorraise");
+                e.put(building);
+                e.i64(*mm)
+            }
             Command::RemoveRoad { road } => {
                 e.tag("unroad");
                 e.put(road)
@@ -1674,6 +1757,30 @@ impl Persist for Command {
                 face_x: d.i64()?,
                 face_y: d.i64()?,
             },
+            "zone" => Command::ZoneFrontage {
+                a: d.get()?,
+                b: d.get()?,
+                left: d.bool()?,
+                kind: d.get()?,
+            },
+            "developplot" => Command::DevelopPlot {
+                zone: d.u32()?,
+                plot: d.u32()?,
+            },
+            "developzone" => Command::DevelopZone { zone: d.u32()? },
+            "zoneauto" => Command::SetZoneAuto {
+                zone: d.u32()?,
+                on: d.bool()?,
+            },
+            "unzone" => Command::Unzone { zone: d.u32()? },
+            "namestreet" => Command::NameStreet {
+                road: d.get()?,
+                name: d.str()?,
+            },
+            "floorraise" => Command::SetFloorRaise {
+                building: d.get()?,
+                mm: d.i64()?,
+            },
             "unroad" => Command::RemoveRoad { road: d.get()? },
             "sign" => Command::SetApproachSign {
                 approach: d.get()?,
@@ -2049,6 +2156,8 @@ pub struct World {
     pub delegation: crate::delegation::Delegation,
     /// Where buildings placed at any angle stand (SYS-03).
     pub placement: crate::placement::Placement,
+    /// Plots zoned along streets, and raised floors (Section 51).
+    pub zoning: crate::zoning::Zoning,
     /// Transient human-readable trace. Not part of saved state or the hash.
     pub trace: Vec<String>,
     pub trace_enabled: bool,
@@ -2324,6 +2433,7 @@ impl World {
             Event::UtilityStep { fault, step } => self.on_utility_step(fault, step),
             Event::VisitStep { visit, step } => self.on_visit_step(visit, step),
             Event::WildDay { day } => self.on_wild_day(day),
+            Event::ZoneDay { day } => self.on_zone_day(day),
             Event::FireStart { place } => self.on_fire_start(place),
             Event::FireStep { fire, step } => self.on_fire_step(fire, step),
             Event::FireDraw { day } => self.on_fire_draw(day),
@@ -2423,6 +2533,15 @@ impl World {
                 bend,
                 raised,
             } => self.cmd_build_road(*a, *b, *kind, *bend, *raised),
+            Command::ZoneFrontage { a, b, left, kind } => {
+                self.cmd_zone_frontage(*a, *b, *left, *kind)
+            }
+            Command::DevelopPlot { zone, plot } => self.cmd_develop_plot(*zone, *plot),
+            Command::DevelopZone { zone } => self.cmd_develop_zone(*zone),
+            Command::SetZoneAuto { zone, on } => self.cmd_zone_auto(*zone, *on),
+            Command::Unzone { zone } => self.cmd_unzone(*zone),
+            Command::NameStreet { road, name } => self.cmd_name_street(*road, name),
+            Command::SetFloorRaise { building, mm } => self.cmd_floor_raise(*building, *mm),
             Command::PlaceBuilding { .. } | Command::PlaceBuildingAt { .. } => {
                 self.cmd_place_building(command)
             }
@@ -2735,6 +2854,7 @@ impl World {
             housing: Default::default(),
             delegation: Default::default(),
             placement: Default::default(),
+            zoning: Default::default(),
             trace: Vec::new(),
             trace_enabled: false,
             rejected_motion: 0,
@@ -2851,6 +2971,28 @@ pub fn command_label(c: &Command) -> String {
             front.x as f64 / 1000.0,
             front.y as f64 / 1000.0
         ),
+        Command::ZoneFrontage { a, b, left, kind } => format!(
+            "zone {} along the street from ({:.1}, {:.1}) to ({:.1}, {:.1}), on its {}",
+            crate::zoning::spec(*kind).name,
+            a.x as f64 / 1000.0,
+            a.y as f64 / 1000.0,
+            b.x as f64 / 1000.0,
+            b.y as f64 / 1000.0,
+            if *left { "left" } else { "right" }
+        ),
+        Command::DevelopPlot { zone, plot } => format!("build plot {plot} of zone {zone}"),
+        Command::DevelopZone { zone } => format!("build every free plot of zone {zone}"),
+        Command::SetZoneAuto { zone, on: true } => {
+            format!("let zone {zone} build as homes are wanted")
+        }
+        Command::SetZoneAuto { zone, on: false } => {
+            format!("leave zone {zone} to be built by hand")
+        }
+        Command::Unzone { zone } => format!("unzone the free plots of zone {zone}"),
+        Command::NameStreet { road, name } => format!("name street {road} {name}"),
+        Command::SetFloorRaise { building, mm } => {
+            format!("raise {building}'s ground floor to {mm} mm")
+        }
         Command::RemoveRoad { road } => format!("remove road {road}"),
         Command::SetApproachSign { approach, sign } => {
             format!("set {approach} to {}", sign.label())

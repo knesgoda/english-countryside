@@ -503,6 +503,7 @@ pub fn command_definition(c: &Command) -> Option<String> {
         .to_string(),
         Command::PlaceTemporaryAccess { .. } => "road.temporary_access".into(),
         Command::PlaceBuilding { def, .. } | Command::PlaceBuildingAt { def, .. } => def.clone(),
+        Command::ZoneFrontage { kind, .. } => crate::zoning::spec(*kind).def.to_string(),
         Command::SetApproachSign { sign, .. } => match sign {
             Sign::None => "sign.none",
             Sign::GiveWay => "sign.give_way",
