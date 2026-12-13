@@ -1792,15 +1792,15 @@ impl World {
         let name = self.castles.list[ci].name.clone();
         let when = self.date_label(day_of(self.tick));
         if plan.instant {
-            for k in 0..3 {
-                if total.costs[k] > 0 {
-                    self.castle_pay(ci, k, total.costs[k])?;
+            for (k, &cost) in total.costs.iter().enumerate() {
+                if cost > 0 {
+                    self.castle_pay(ci, k, cost)?;
                 }
             }
             let t = self.tick;
             let c = &mut self.castles.list[ci];
-            for k in 0..3 {
-                if total.costs[k] > 0 {
+            for (k, &cost) in total.costs.iter().enumerate() {
+                if cost > 0 {
                     let text = phase_note(c, &jobs, k);
                     apply_phase(c, &jobs, k, t);
                     c.note(when.clone(), t, format!("{text} (all at once, Creative)"));

@@ -42,18 +42,29 @@ fn v3(p: PosMm, y: f32) -> Vec3 {
 /// The castle and piece under `c`, if any.
 pub fn piece_at(w: &SimWorld, c: PosMm) -> Option<(u32, usize)> {
     w.castles.list.iter().find_map(|k| {
-        k.pieces
-            .iter()
-            .position(|p| p.spec.footprint().is_some_and(|f| f.contains(c)))
-            .map(|i| (k.id, i))
+        let specs: Vec<Spec> = k.pieces.iter().map(|p| p.spec.clone()).collect();
+        draft_at(&specs, c).map(|i| (k.id, i))
     })
+}
+
+/// Walls end inside towers and gatehouses, and battlements sit on their
+/// piece: where footprints share ground, the piece a player means wins.
+fn pick_rank(k: Kind) -> u8 {
+    match k {
+        Kind::Wall => 1,
+        Kind::Battlements => 2,
+        _ => 0,
+    }
 }
 
 /// The piece of the laid-out draft under `c`.
 pub fn draft_at(draft: &[Spec], c: PosMm) -> Option<usize> {
     draft
         .iter()
-        .position(|s| s.footprint().is_some_and(|f| f.contains(c)))
+        .enumerate()
+        .filter(|(_, s)| s.footprint().is_some_and(|f| f.contains(c)))
+        .min_by_key(|(i, s)| (pick_rank(s.kind), *i))
+        .map(|(i, _)| i)
 }
 
 /// A changing number for what the view shows: redrawn when it changes.
@@ -117,6 +128,22 @@ pub fn plan_for(c: &Castle, n: usize) -> Plan {
     }
 }
 
+/// A phase line names every piece it touches; on the panel a count is
+/// enough (the survey above already lists the pieces).
+fn short_phase(l: &str) -> String {
+    let phase = ["Making safe:", "Repairs:", "Restoring:"]
+        .iter()
+        .any(|p| l.starts_with(p));
+    match l.split_once(" days: ").or_else(|| l.split_once(" day: ")) {
+        Some((head, list)) if phase => {
+            let n = list.split(", ").count();
+            let unit = if head.ends_with(" 1") { "day" } else { "days" };
+            format!("{head} {unit}, {n} piece{}", if n == 1 { "" } else { "s" })
+        }
+        _ => l.to_string(),
+    }
+}
+
 /// The castle panel: the survey, the latest of its record, the plan's
 /// preview, and the keys.
 pub fn castle_text(w: &SimWorld, id: u32, plan: Option<(&Plan, usize)>) -> String {
@@ -154,10 +181,16 @@ pub fn castle_text(w: &SimWorld, id: u32, plan: Option<(&Plan, usize)>) -> Strin
         s.push('\n');
     }
     let hist = w.castle_history(id);
-    s.push_str("Record:\n");
-    // The first two lines (when it was built) and the latest four.
+    let planning = plan.is_some_and(|(p, _)| p.castle == id);
+    // While a plan is shown its preview takes the room; the record returns
+    // when the plan is put away (Esc).
+    let hist = if planning { Vec::new() } else { hist };
+    if !planning {
+        s.push_str("Record:\n");
+    }
+    // The first two lines (when it was built) and the latest three.
     for (i, l) in hist.iter().enumerate() {
-        if i < 2 || i + 4 >= hist.len() {
+        if i < 2 || i + 3 >= hist.len() {
             s.push_str(&format!(" {l}\n"));
         } else if i == 2 {
             s.push_str(" ...\n");
@@ -170,8 +203,15 @@ pub fn castle_text(w: &SimWorld, id: u32, plan: Option<(&Plan, usize)>) -> Strin
                 PLANS[n % PLANS.len()]
             ));
             let pv = w.restoration_preview(p);
-            for l in pv.lines {
-                s.push_str(&format!(" {l}\n"));
+            for (i, l) in pv.lines.iter().enumerate() {
+                // The first line names the castle again: the header has it.
+                let l = match l.split_once("): ") {
+                    Some((_, rest)) if i == 0 => format!("In all: {rest}"),
+                    _ => short_phase(l),
+                };
+                if !l.starts_with("Its record keeps") {
+                    s.push_str(&format!(" {l}\n"));
+                }
             }
             if let Some(r) = pv.refusal {
                 s.push_str(&format!(" Cannot go ahead: {r}\n"));
