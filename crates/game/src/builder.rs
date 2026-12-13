@@ -262,6 +262,9 @@ struct Village {
     autosaved: Option<u64>,
     /// This game's id, kept in its saves and autosaves (Section 55).
     game: String,
+    /// Which world this is: one more each time a save is opened or another
+    /// region made, so the street-level view goes back up (Section 61).
+    world_no: u32,
     /// P key: the building whose people are being stepped through.
     people_of: Option<BuildingId>,
     messages: VecDeque<String>,
@@ -336,6 +339,7 @@ impl Village {
             works_draft: None,
             autosaved: Some(ec_sim_core::time::day_of(w_tick)),
             game: crate::saves::new_game_id(),
+            world_no: 0,
             people_of: None,
             messages: VecDeque::new(),
             out_dir,
@@ -1039,7 +1043,9 @@ fn setup(
     // looks; =ride rides the nearest train or bus once one is on the map.
     let mut viewer = Viewer::default();
     if let Some(c) = &qa_cam {
-        viewer.walker = street_view::walker_from_aerial(c.focus, c.yaw);
+        let w = &v.w;
+        viewer.walker =
+            street_view::walker_from_aerial(c.focus, c.yaw, |p| street_view::walk_blocked(w, p));
         viewer.aerial_dist = c.dist;
     }
     match std::env::var("EC_VIEW").ok().as_deref() {
@@ -2442,6 +2448,7 @@ fn load_save(v: &mut Village, path: &std::path::Path) -> String {
         (Some((w, game)), said) => {
             v.w = w;
             v.game = game;
+            v.world_no += 1;
             v.autosaved = Some(ec_sim_core::time::day_of(v.w.tick));
             // The saved world's content packs bring their buildings.
             v.defs = v.w.all_defs();
@@ -2523,6 +2530,7 @@ fn next_region(v: &mut Village) -> String {
     // The day starts where a new game's does.
     w.run_until(w.tick.max(at(1, 7, 0)));
     v.w = w;
+    v.world_no += 1;
     // Another region is another game: its autosaves are not this one's.
     v.game = crate::saves::new_game_id();
     v.hist.clear();
@@ -5442,6 +5450,14 @@ fn camera(
         held(KeyCode::Minus) || zoom < 0.0,
     );
     let alpha = v.acc as f32;
+    // A save opened or another region made: walking and riding were in
+    // the old world, so the view goes back up.
+    if view.world_no != v.world_no {
+        if view.mode != ViewMode::Aerial {
+            cam.dist = view.aerial_dist;
+        }
+        view.new_world(v.world_no);
+    }
     let was = *t;
     let begin = |view: &mut Viewer| view.blend = Some((was, 0.0));
 
@@ -5462,7 +5478,10 @@ fn camera(
             (_, true) => ride = true,
             (ViewMode::Aerial, false) => {
                 view.aerial_dist = cam.dist;
-                view.walker = street_view::walker_from_aerial(cam.focus, cam.yaw);
+                let w = &v.w;
+                view.walker = street_view::walker_from_aerial(cam.focus, cam.yaw, |p| {
+                    street_view::walk_blocked(w, p)
+                });
                 view.mode = ViewMode::Street;
                 begin(&mut view);
             }
@@ -5475,7 +5494,10 @@ fn camera(
             }
             (ViewMode::Ride(_), false) => {
                 if let Some((eye, f)) = view.last_seat {
-                    view.walker = street_view::step_off(eye, f, view.look);
+                    let w = &v.w;
+                    view.walker = street_view::step_off(eye, f, view.look, |p| {
+                        street_view::walk_blocked(w, p)
+                    });
                 }
                 view.mode = ViewMode::Street;
                 begin(&mut view);
@@ -5522,10 +5544,11 @@ fn camera(
             let right = Vec3::new(c, 0.0, -s);
             cam.focus += (ahead * fwd + right * side) * pan;
             cam.yaw += turn * dt * 1.2;
-            if tilt > 0.0 {
+            // (+ and - each apply, as before Section 61.)
+            if held(KeyCode::Equal) || zoom > 0.0 {
                 cam.dist *= 0.97;
             }
-            if tilt < 0.0 {
+            if held(KeyCode::Minus) || zoom < 0.0 {
                 cam.dist *= 1.03;
             }
             // Out far enough to see a whole region of two settlements
@@ -6774,15 +6797,21 @@ fn ui(
             })
             .unwrap_or_default();
         let wx = sky::clock_line(w, v.preview_sky) + &wet_view::roads_words(w, v.preview_sky);
-        // Walking or riding (Section 61): what one is doing and the keys.
-        let tool = match view.mode {
-            ViewMode::Aerial => tool,
+        // Walking or riding (Section 61): what one is doing and the keys,
+        // above the tool's own line (clicks still use the tool).
+        let mode = match view.mode {
+            ViewMode::Aerial => String::new(),
             ViewMode::Street => street_view::mode_help(view.mode).to_string(),
             ViewMode::Ride(x) => format!(
                 "{}\n{}",
                 street_view::ride_line(w, x),
                 street_view::mode_help(view.mode)
             ),
+        };
+        let tool = match (mode.is_empty(), tool.is_empty()) {
+            (true, _) => tool,
+            (false, true) => mode,
+            (false, false) => format!("{mode}\n{tool}"),
         };
         t.0 = format!(
             "{}{season}{wx}   speed {speed}{playtest}\n{PLACEHOLDER_BANNER}\n{tool}{pv}",
@@ -7899,6 +7928,25 @@ mod region_tests {
         let mut v = Village::fresh(w, PathBuf::from("/tmp"));
         v.region = Some(r);
         v
+    }
+
+    #[test]
+    fn another_region_or_an_opened_save_is_a_new_world_for_the_view() {
+        // Review finding (Section 61): the street-level view must know the
+        // world changed under it, so it goes back up.
+        let mut v = started(52);
+        let n = v.world_no;
+        next_region(&mut v);
+        assert_eq!(v.world_no, n + 1);
+        let d = std::env::temp_dir().join(format!("ec_world_no_{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let path = d.join("village.ecsave");
+        let saved = crate::saves::save(&v.w, &path, &v.game);
+        assert!(saved.starts_with("Saved"), "{saved}");
+        let m = load_save(&mut v, &path);
+        assert!(m.starts_with("Loaded"), "{m}");
+        assert_eq!(v.world_no, n + 2);
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]

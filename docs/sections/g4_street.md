@@ -16,7 +16,7 @@ Status: open. Evidence: `evidence/g4_street/`: `street_level_heavy_rain.png` (Ma
 height in heavy rain: wet road, puddles, rain), `street_level_wet_dusk.png` (the same street at
 18:50 in rain), `train_window_alderfield.png` and `train_window_brackford.png` (from a window
 seat on the 07:10 from the towns, standing at each station: the platform and the terraces
-beyond). Tests: the game's `street_view` tests (10). Nothing in the simulation changed.
+beyond). Tests: the game's `street_view` tests (14) and one in `builder` (a new world for the view). Nothing in the simulation changed.
 
 ## Design
 
@@ -31,7 +31,8 @@ world and moves only the camera.
 - **Walking:** WASD or the arrows walk at 1.4 m/s (Shift hurries at 4.5), Q/E turn, + and - (or
   the wheel) look up and down (to about 70 degrees).
 - **Walls:** a step into a building is refused; one slides along its wall if one can. Station
-  platforms are walked on. Nothing else stops a walker (it is an observer, not a villager:
+  platforms are walked on. Coming down over a building puts one on the nearest open ground just
+  outside it; one inside a building raised where one stood may walk, to get out. Nothing else stops a walker (it is an observer, not a villager:
   fields, gardens and roads are all open).
 - **Rain round the eye:** while walking, the rain, the rings and the mist are drawn round the
   walker (the camera distance they use is set to 25 m), so heavy rain closes in to about 20 to
@@ -49,12 +50,17 @@ world and moves only the camera.
   and is where the train is on the timetable, on bridges at their height.
 - **The clock line** says what one is riding: "RIDING the 07:10 from the towns: next Alderfield
   station at 07:26; 3 on board", or "standing at Brackford station since 07:31".
-- **` steps off** beside the train or bus (2.5 m out on the window side), facing where one was
-  looking, at street level. **Shift+` from a seat** goes back up over it.
+- **` steps off** beside the train or bus (2.5 m out on the window side, or across on the other
+  side if a building stands there, else the nearest open ground), facing where one was looking,
+  at street level. **Shift+` from a seat** goes back up over it.
 - **When it leaves the map** (to the towns) the view comes back up over where it left: "The train
   has gone on beyond the map; back above the line."
 - **Nothing to ride:** "No train or bus is on the map now; the next train leaves the towns at
-  08:10."
+  08:10." (after the last train: "tomorrow at 06:10").
+- **A new world** (F9 opens a save, Shift+F10 makes another region): the view goes back up, as
+  the walk or ride was in the old world.
+- The walking and riding line sits above the tool's own line, which stays (clicks still use the
+  tool).
 
 ### The simulation is untouched
 
@@ -89,3 +95,32 @@ right of ahead).
   with a villager on the train.
 - No head bob, footstep sound or collision with people, animals or vehicles.
 - The bus can be ridden only while it is on the map; its route beyond the boundary is not shown.
+
+## Independent review
+
+`/code-review medium 65` (Codex is out of credit) gave six findings, three important. Each one
+that could be shown was reproduced by a failing test first, then fixed.
+
+1. Important: a walker put down inside a building (coming down from above over one, or the QA
+   start) could never move, as every step was refused. Test
+   `a_walker_inside_a_building_can_walk_out` failed ("stuck"); now a walker already inside may
+   walk, to get out, and `walker_from_aerial` puts one on the nearest open ground (`clear_of`;
+   test `coming_down_onto_a_building_lands_just_outside_it`).
+2. Important: the view was not reset when a save was opened (F9) or another region made
+   (Shift+F10), so a ride could jump to another train of the same number or a walker stand in the
+   old world's place. Tests `a_new_world_brings_the_view_back_up` and
+   `another_region_or_an_opened_save_is_a_new_world_for_the_view`: the game counts worlds and the
+   view goes back up when the count changes.
+3. Important: stepping off never checked for a building beside the train. Test
+   `stepping_off_beside_a_building_lands_clear_of_it`: the window side, then the other side,
+   then the nearest open ground.
+4. Minor: doc comments the refactor left on the wrong functions in `placeholder_view` (one stale
+   already on main). Put back. No test (docs only).
+5. Minor: after the last train the message gave tomorrow's first train as if it were today's.
+   Test `after_the_last_train_the_next_is_tomorrow` failed; it now says "tomorrow".
+6. Minor: the walking help replaced the tool's line, and in the aerial view + and - held together
+   cancelled out. The tool's line now stays under the walking line; + and - each apply again as
+   before. No test (look only).
+
+After the fixes: game tests 110 passed, both clippies clean, formatting clean. The simulation
+suite (765) passed before; since then only doc comments changed outside the game.

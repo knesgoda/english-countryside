@@ -310,10 +310,6 @@ pub fn scenery(w: &World) -> (Vec<EdgeVisual>, Vec<BuildingVisual>, Vec<AccessVi
     (edges, buildings, accesses)
 }
 
-/// Where someone waiting at a bus stop stands: spread 0.7 m apart along the
-/// kerb either side of the stop (across the line from the kerb to the
-/// shelter), earliest arrivals nearest, half a metre back. Display only.
-/// The railway's line and its trains between two ticks.
 /// The railway line and its trains on the map, `alpha` of the way from
 /// tick `t0` to `t1` (the frame's; also the ride view's, Section 61).
 pub fn rail_visuals(w: &World, t0: u64, t1: u64, alpha: f32) -> (Vec<P3>, Vec<TrainVisual>) {
@@ -403,6 +399,9 @@ fn platform_spot(w: &World, station: PlaceId, who: ResidentId, entrance: P3) -> 
     }
 }
 
+/// Where someone waiting at a bus stop stands: spread 0.7 m apart along the
+/// kerb either side of the stop (across the line from the kerb to the
+/// shelter), earliest arrivals nearest, half a metre back. Display only.
 fn queue_spot(w: &World, stop: PlaceId, who: ResidentId, kerb: P3) -> P3 {
     let i = w
         .bus
@@ -462,8 +461,6 @@ fn bus_heading(w: &World, run: &Run, t: u64) -> (f32, f32) {
     (1.0, 0.0)
 }
 
-/// Dynamic state at the current tick. `alpha` in [0,1) interpolates toward the
-/// next tick for display only.
 /// A vehicle in the traffic model, `alpha` of the way through this tick:
 /// its middle, which way it faces and whether it is braking.
 fn vehicle_body(w: &World, id: MoverId, alpha: f32) -> Option<(P3, (f32, f32), bool)> {
@@ -530,6 +527,8 @@ pub fn bus_visuals(w: &World, alpha: f32) -> Vec<BusVisual> {
     buses
 }
 
+/// Dynamic state at the current tick. `alpha` in [0,1) interpolates toward the
+/// next tick for display only.
 pub fn frame(w: &World, alpha: f32) -> VisualFrame {
     let (edges, buildings, accesses) = scenery(w);
     let lerp = |a: P3, b: P3| P3 {

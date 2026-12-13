@@ -12,7 +12,7 @@ use ec_sim::model::PlaceKind;
 use ec_sim::World as SimWorld;
 use ec_sim_core::ids::BusId;
 use ec_sim_core::time::fmt_clock;
-use ec_sim_core::PosMm;
+use ec_sim_core::{PosMm, TICKS_PER_DAY};
 
 /// Eye height when walking, m.
 pub const EYE_M: f32 = 1.65;
@@ -96,6 +96,22 @@ pub struct Viewer {
     pub want_ride: bool,
     /// How far out the aerial camera was, to go back to.
     pub aerial_dist: f32,
+    /// The world this view was of (the game's count of worlds opened):
+    /// when a save is opened or another region made the view goes back up.
+    pub world_no: u32,
+}
+
+impl Viewer {
+    /// A different world (a save opened, another region): walking and
+    /// riding were in the old one, so the view goes back up and forgets
+    /// the seat.
+    pub fn new_world(&mut self, world_no: u32) {
+        self.world_no = world_no;
+        self.mode = Mode::Aerial;
+        self.walker = Walker::default();
+        self.blend = None;
+        self.last_seat = None;
+    }
 }
 
 impl Default for Viewer {
@@ -109,6 +125,7 @@ impl Default for Viewer {
             last_seat: None,
             want_ride: false,
             aerial_dist: 150.0,
+            world_no: 0,
         }
     }
 }
@@ -154,14 +171,35 @@ pub fn walker_transform(w: &Walker) -> Transform {
     ))
 }
 
-/// Coming down from above: standing where the camera looked, facing the
-/// same way.
-pub fn walker_from_aerial(focus: Vec3, yaw: f32) -> Walker {
+/// Coming down from above: standing where the camera looked (or, if that
+/// is inside a building, just outside it), facing the same way.
+pub fn walker_from_aerial(focus: Vec3, yaw: f32, blocked: impl Fn(Vec3) -> bool) -> Walker {
     Walker {
-        at: focus.with_y(0.0),
+        at: clear_of(focus, blocked),
         yaw,
         ..Walker::default()
     }
+}
+
+/// The nearest open ground to `p`: `p` itself if it is not inside a
+/// building, else the first open point on rings half a metre apart (16
+/// ways round), out to 60 m; `p` if there is none.
+pub fn clear_of(p: Vec3, blocked: impl Fn(Vec3) -> bool) -> Vec3 {
+    let p = p.with_y(0.0);
+    if !blocked(p) {
+        return p;
+    }
+    for ring in 1..=120 {
+        let r = ring as f32 * 0.5;
+        for k in 0..16 {
+            let a = k as f32 * std::f32::consts::TAU / 16.0;
+            let q = p + Vec3::new(a.cos(), 0.0, a.sin()) * r;
+            if !blocked(q) {
+                return q;
+            }
+        }
+    }
+    p
 }
 
 /// Is `p` (on the ground) inside a building? Station platforms can be
@@ -179,7 +217,8 @@ pub fn walk_blocked(w: &SimWorld, p: Vec3) -> bool {
 
 /// One frame's walking: `fwd` and `side` from -1 to 1, `turn` (left +),
 /// `tilt` (up +). A step into a building is refused; the walker slides
-/// along its wall if they can.
+/// along its wall if they can. One already inside a building (one was
+/// raised where they stood) may walk, to get out.
 #[allow(clippy::too_many_arguments)]
 pub fn walk(
     mut wk: Walker,
@@ -201,12 +240,13 @@ pub fn walk(
     }
     let speed = if hurry { RUN_M_S } else { WALK_M_S };
     let step = mv.normalize() * speed * dt;
+    let inside = blocked(wk.at);
     for s in [
         step,
         Vec3::new(step.x, 0.0, 0.0),
         Vec3::new(0.0, 0.0, step.z),
     ] {
-        if s.length_squared() > 1e-9 && !blocked(wk.at + s) {
+        if s.length_squared() > 1e-9 && (inside || !blocked(wk.at + s)) {
             wk.at += s;
             break;
         }
@@ -246,10 +286,20 @@ pub fn seat_transform(eye: Vec3, fwd: Vec3, look: f32, pitch: f32) -> Transform 
 }
 
 /// Stepping off: on the ground beside the seat's side of the train or bus
-/// (clear of it), facing the way one was looking.
-pub fn step_off(eye: Vec3, fwd: Vec3, look: f32) -> Walker {
+/// (clear of it), or the other side if a building stands there, or the
+/// nearest open ground; facing the way one was looking.
+pub fn step_off(eye: Vec3, fwd: Vec3, look: f32, blocked: impl Fn(Vec3) -> bool) -> Walker {
+    let ground = eye.with_y(0.0);
+    let right = fwd.cross(Vec3::Y);
+    // The seat is right of the middle: 2.5 m out on its side, 4 m across
+    // on the other.
+    let window = ground + right * 2.5;
+    let at = [window, ground - right * 4.0]
+        .into_iter()
+        .find(|p| !blocked(*p))
+        .unwrap_or_else(|| clear_of(window, &blocked));
     Walker {
-        at: eye.with_y(0.0) + fwd.cross(Vec3::Y) * 2.5,
+        at,
         yaw: yaw_of(Quat::from_rotation_y(-look) * fwd),
         pitch: -0.05,
     }
@@ -332,10 +382,14 @@ pub fn nothing_to_ride(w: &SimWorld) -> String {
         w.rail_departures(w.tick).first().copied()
     };
     match next {
-        Some(t) => format!(
-            "No train or bus is on the map now; the next train leaves the towns at {}.",
-            fmt_clock(t)
-        ),
+        Some(t) => {
+            let when = match t / TICKS_PER_DAY - w.tick / TICKS_PER_DAY {
+                0 => format!("at {}", fmt_clock(t)),
+                1 => format!("tomorrow at {}", fmt_clock(t)),
+                _ => format!("on day {} at {}", t / TICKS_PER_DAY + 1, fmt_clock(t)),
+            };
+            format!("No train or bus is on the map now; the next train leaves the towns {when}.")
+        }
         None => "No train or bus is on the map now.".into(),
     }
 }
@@ -383,7 +437,7 @@ mod tests {
         assert!((east.forward().as_vec3() - Vec3::X).length() < 1e-5, "east");
         // Coming down from above faces the way the aerial camera looked.
         let cam = aerial_transform(Vec3::new(5.0, 0.0, 5.0), 80.0, 0.7);
-        let down = walker_from_aerial(Vec3::new(5.0, 0.0, 5.0), 0.7);
+        let down = walker_from_aerial(Vec3::new(5.0, 0.0, 5.0), 0.7, |_| false);
         let a = cam.forward().as_vec3().with_y(0.0).normalize();
         let b = walker_transform(&down)
             .forward()
@@ -469,6 +523,111 @@ mod tests {
         );
         assert!(!walk_blocked(&g.w, on));
         let _ = BuildingId(0);
+    }
+
+    #[test]
+    fn a_walker_inside_a_building_can_walk_out() {
+        // Review finding: one put down inside a building (from above, off a
+        // train, or a building raised where they stood) could never move.
+        let (w, _) = ec_sim::t05::build(ec_sim::t05::T05_SEED);
+        let f = w.graph.footprints[0].clone();
+        let mid = Vec3::new(
+            (f.min.x + f.max.x) as f32 / 2000.0,
+            0.0,
+            -((f.min.y + f.max.y) as f32 / 2000.0),
+        );
+        assert!(walk_blocked(&w, mid));
+        let mut wk = Walker {
+            at: mid,
+            yaw: 0.0,
+            pitch: 0.0,
+        };
+        for _ in 0..(20 * 30) {
+            wk = walk(wk, 1.0, 0.0, 0.0, 0.0, false, 1.0 / 30.0, |p| {
+                walk_blocked(&w, p)
+            });
+        }
+        assert!(wk.at.distance(mid) > 5.0, "stuck at {}", wk.at);
+        assert!(!walk_blocked(&w, wk.at), "walked out: {}", wk.at);
+    }
+
+    #[test]
+    fn coming_down_onto_a_building_lands_just_outside_it() {
+        // Review finding: ` over a building put the walker inside it.
+        let (w, _) = ec_sim::t05::build(ec_sim::t05::T05_SEED);
+        for f in w.graph.footprints.iter().take(12) {
+            let mid = Vec3::new(
+                (f.min.x + f.max.x) as f32 / 2000.0,
+                0.0,
+                -((f.min.y + f.max.y) as f32 / 2000.0),
+            );
+            if !walk_blocked(&w, mid) {
+                continue;
+            }
+            let wk = walker_from_aerial(mid, 0.3, |p| walk_blocked(&w, p));
+            assert!(!walk_blocked(&w, wk.at), "inside at {}", wk.at);
+            assert!(wk.at.distance(mid) < 30.0, "far off at {}", wk.at);
+            assert_eq!(wk.yaw, 0.3);
+        }
+        // Open ground stays where it is.
+        let open = Vec3::new(0.0, 0.0, 400.0);
+        assert!(!walk_blocked(&w, open));
+        assert_eq!(
+            walker_from_aerial(open, 0.0, |p| walk_blocked(&w, p)).at,
+            open
+        );
+    }
+
+    #[test]
+    fn stepping_off_beside_a_building_lands_clear_of_it() {
+        // Review finding: the spot beside the seat was never checked.
+        let (w, id) = region_with_a_train();
+        let (eye, fwd) = seat(&w, Vehicle::Train(id), 0.0).expect("on board");
+        let ground = eye.with_y(0.0);
+        let right = fwd.cross(Vec3::Y);
+        // A building along the window side.
+        let wall = |p: Vec3| (p - ground).dot(right) > 1.0;
+        let wk = step_off(eye, fwd, SEAT_LOOK, wall);
+        assert!(!wall(wk.at), "{}", wk.at);
+        let off = (wk.at - ground).dot(right);
+        assert!(off < -3.0, "the other side: {off}");
+        // Buildings both sides for 20 m: the nearest open ground.
+        let both = |p: Vec3| (p - ground).dot(right).abs() > 1.0 && p.distance(ground) < 20.0;
+        let wk = step_off(eye, fwd, SEAT_LOOK, both);
+        assert!(!both(wk.at), "{}", wk.at);
+        assert!(wk.at.distance(ground) < 4.0, "{}", wk.at);
+    }
+
+    #[test]
+    fn a_new_world_brings_the_view_back_up() {
+        // Review finding: a ride or a walk carried on into a save just
+        // opened or another region.
+        let mut view = Viewer {
+            mode: Mode::Ride(Vehicle::Train(3)),
+            last_seat: Some((Vec3::ONE, Vec3::X)),
+            blend: Some((Transform::IDENTITY, 0.5)),
+            ..Viewer::default()
+        };
+        view.new_world(2);
+        assert_eq!(view.mode, Mode::Aerial);
+        assert_eq!(view.world_no, 2);
+        assert!(view.last_seat.is_none() && view.blend.is_none());
+    }
+
+    #[test]
+    fn after_the_last_train_the_next_is_tomorrow() {
+        // Review finding: late at night the message gave tomorrow's first
+        // train as if it were today's.
+        let mut w = ec_sim::regiongen::generate(52).expect("plan").w;
+        w.run_until(at(1, 23, 50));
+        assert_eq!(nearest_vehicle(&w, 0.0, Vec3::ZERO), None);
+        let m = nothing_to_ride(&w);
+        assert!(m.contains("leaves the towns tomorrow at "), "{m}");
+        // In the day it is today's.
+        let mut w = ec_sim::regiongen::generate(52).expect("plan").w;
+        w.run_until(at(1, 9, 50));
+        let m = nothing_to_ride(&w);
+        assert!(m.contains("leaves the towns at 10:"), "{m}");
     }
 
     #[test]
@@ -585,7 +744,7 @@ mod tests {
     fn stepping_off_lands_clear_of_the_train_facing_where_one_looked() {
         let (w, id) = region_with_a_train();
         let (eye, fwd) = seat(&w, Vehicle::Train(id), 0.0).expect("on board");
-        let wk = step_off(eye, fwd, SEAT_LOOK);
+        let wk = step_off(eye, fwd, SEAT_LOOK, |p| walk_blocked(&w, p));
         assert_eq!(wk.at.y, 0.0, "on the ground");
         let (_, trains) = rail_visuals(&w, w.tick, w.tick + 1, 0.0);
         let car = v3(trains.iter().find(|t| t.run == id).unwrap().cars[0].0).with_y(0.0);
