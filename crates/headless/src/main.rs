@@ -888,6 +888,9 @@ fn junctions_cmd(out: &Path) -> ExitCode {
     let p = out.join("junctions_edited.ecsave");
     fs::write(&p, &rep.edited_save).expect("write Section 53 save");
     println!("Wrote {}", p.display());
+    let p = out.join("junctions_region.ecsave");
+    fs::write(&p, &rep.region_save).expect("write Section 53 region save");
+    println!("Wrote {}", p.display());
     for c in &rep.checks {
         println!("{} {}", if c.pass { "PASS" } else { "FAIL" }, c.name);
     }

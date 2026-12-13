@@ -110,6 +110,9 @@ pub struct JunctionsReport {
     pub inspect: Vec<String>,
     /// The crossroads after the edits, for a screenshot.
     pub edited_save: String,
+    /// The generated region at the start of its busiest junction's busiest
+    /// half hour, before the lights go in (for a screenshot of the draft).
+    pub region_save: String,
 }
 
 impl JunctionsReport {
@@ -799,7 +802,8 @@ pub fn run() -> JunctionsReport {
     ));
 
     // 13. The estimate against a real village's own traffic.
-    let (est_ok, est_detail) = region_estimate();
+    let (est_ok, est_detail, region_save) = region_estimate();
+    rep.region_save = region_save;
     rep.checks.push(check(
         "In a real village, the estimate is what its own traffic then does",
         est_ok,
@@ -831,9 +835,9 @@ pub fn run() -> JunctionsReport {
 /// The seed-52 region on its second morning: the junction with the most
 /// traffic past it in the hour from 07:00 gets traffic lights; the
 /// estimate is compared with what then happens.
-fn region_estimate() -> (bool, String) {
+fn region_estimate() -> (bool, String, String) {
     let Some(g) = crate::regiongen::generate(52) else {
-        return (false, "no region".into());
+        return (false, "no region".into(), String::new());
     };
     let mut w = g.w;
     w.run_until(at(2, 6, 0));
@@ -871,14 +875,15 @@ fn region_estimate() -> (bool, String) {
         }
     }
     let Some((n, t0, j)) = best else {
-        return (false, "no junctions".into());
+        return (false, "no junctions".into(), String::new());
     };
     w.run_until(t0);
+    let save = w.save_string();
     let mut p = w.junction_plan(j).unwrap();
     p.set_lights(true);
     let pv = w.preview_junction(&p, true);
     let Some(est) = pv.estimate else {
-        return (false, format!("no estimate: {:?}", pv.refused));
+        return (false, format!("no estimate: {:?}", pv.refused), save);
     };
     let r = w.submit(Command::EditJunction { plan: p });
     w.run_until(w.tick + ESTIMATE_FOR);
@@ -894,6 +899,7 @@ fn region_estimate() -> (bool, String) {
             seen.line(),
             est.as_is.line()
         ),
+        save,
     )
 }
 

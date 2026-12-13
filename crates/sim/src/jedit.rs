@@ -1165,7 +1165,8 @@ impl World {
     /// People on foot: what changes on each arm, and whether every arm can
     /// still be crossed.
     fn crossing_access_lines(&self, cur: &JunctionPlan, p: &JunctionPlan) -> Vec<String> {
-        let mut out = Vec::new();
+        // (kind, rule, arms): arms under the same rule share one line.
+        let mut groups: Vec<(CrossingKind, &str, Vec<String>)> = Vec::new();
         for (a, b) in cur.crossings.iter().zip(&p.crossings) {
             let lights_change = cur.lights != p.lights;
             if a.kind == b.kind && !lights_change {
@@ -1187,12 +1188,23 @@ impl World {
                     "people wait for a gap; turning traffic gives way to them (Highway Code H2)"
                 }
             };
-            out.push(format!(
-                "{} on {}: {rule}",
-                crossing_word(b.kind),
-                self.approach_label(leg)
-            ));
+            let arm = self.approach_label(leg);
+            match groups.iter_mut().find(|g| g.0 == b.kind && g.1 == rule) {
+                Some(g) => g.2.push(arm),
+                None => groups.push((b.kind, rule, vec![arm])),
+            }
         }
+        let mut out: Vec<String> = groups
+            .into_iter()
+            .map(|(kind, rule, arms)| {
+                format!(
+                    "{}{} on {}: {rule}",
+                    crossing_word(kind),
+                    if arms.len() > 1 { "s" } else { "" },
+                    crate::eras::and_list(&arms.iter().map(|a| a.as_str()).collect::<Vec<_>>())
+                )
+            })
+            .collect();
         if !out.is_empty() || cur.crossings != p.crossings {
             out.push(format!(
                 "every arm can still be crossed on foot ({} of {}; an unmarked crossing is still a lawful one)",

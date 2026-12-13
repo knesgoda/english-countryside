@@ -570,7 +570,7 @@ pub(crate) fn wanted(w: &World) -> bool {
 }
 
 /// "a, b and c".
-fn and_list(names: &[&str]) -> String {
+pub(crate) fn and_list(names: &[&str]) -> String {
     match names {
         [] => String::new(),
         [one] => one.to_string(),

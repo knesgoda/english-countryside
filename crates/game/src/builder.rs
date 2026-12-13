@@ -609,6 +609,25 @@ pub fn run(out_dir: PathBuf, start: Start) {
             inspect = Inspect::Junction(j.0);
         }
     }
+    // QA: EC_JUNCTION_DRAFT=lights (or stop: Stop on every Give Way arm)
+    // drafts that at the open junction and estimates it, as Shift+Enter
+    // does.
+    let mut qa_draft = None;
+    if let (Ok(kind), Inspect::Junction(j)) = (std::env::var("EC_JUNCTION_DRAFT"), inspect) {
+        if let Some(mut p) = w.junction_plan(JunctionId(j)) {
+            match kind.as_str() {
+                "lights" => p.set_lights(!p.lights),
+                "stop" => {
+                    for x in p.signs.iter_mut().filter(|x| x.sign == Sign::GiveWay) {
+                        x.sign = Sign::Stop;
+                    }
+                }
+                _ => {}
+            }
+            let pv = w.preview_junction(&p, true);
+            qa_draft = Some((p, (w.tick, pv)));
+        }
+    }
     // QA: EC_USE_PACKS=1 uses the content packs in the packs folder at
     // the start, as Shift+B does.
     let mut start_msgs = region_msgs;
@@ -665,6 +684,8 @@ pub fn run(out_dir: PathBuf, start: Start) {
             turn: qa_index("EC_TURN"),
             messages: start_msgs,
             region,
+            jdraft: qa_draft.as_ref().map(|x| x.0.clone()),
+            jpreview: qa_draft.map(|x| x.1),
             ..Village::fresh(w, out_dir)
         })
         .add_systems(Startup, (crate::use_ui_font, setup))
@@ -3057,10 +3078,15 @@ fn estimate_junction_draft(v: &mut Village) {
 /// Esc (or a right-click) with a junction drafted: drop the draft. False
 /// if there was none.
 fn cancel_junction_draft(v: &mut Village) -> bool {
-    if v.jdraft.take().is_none() {
+    let Some(d) = v.jdraft.take() else {
+        return false;
+    };
+    v.jpreview = None;
+    if v.inspect != Inspect::Junction(d.junction.0) {
+        // A draft left behind on another junction goes quietly, and Esc
+        // does what it would have done.
         return false;
     }
-    v.jpreview = None;
     v.msg("Junction draft cancelled: nothing changed");
     true
 }
@@ -5322,6 +5348,8 @@ fn junction_text(
             .collect();
         s.push_str(&format!("Turns from this arm: {}\n", list.join(", ")));
     }
+    // The keys before the long sections, so they stay on screen.
+    s.push_str("Tab next arm   G sign   Z crossing   T automatic   L lights   K signal plan\nM pick a turn   Y ban/allow it   Enter apply   Shift+Enter estimate   Esc cancel\nCtrl+Z / Ctrl+Shift+Z undo/redo a junction edit\n");
     if let (Some(_), Some((at, p))) = (draft, preview) {
         s.push_str(&draft_lines(p, *at));
     }
@@ -5330,7 +5358,12 @@ fn junction_text(
         s.push_str(&l);
         s.push('\n');
     }
-    let traffic = w.junction_traffic_lines(jn.id);
+    // With a draft open the preview takes the room of the all-time counts.
+    let traffic = if draft.is_some() {
+        vec![]
+    } else {
+        w.junction_traffic_lines(jn.id)
+    };
     if !traffic.is_empty() {
         s.push_str("Traffic (since the junction was made):\n");
         for l in traffic {
@@ -5338,7 +5371,11 @@ fn junction_text(
             s.push('\n');
         }
     }
-    let foot = w.crossing_lines(jn.id);
+    let foot = if draft.is_some() {
+        vec![]
+    } else {
+        w.crossing_lines(jn.id)
+    };
     if !foot.is_empty() {
         s.push_str("People on foot:\n");
         for l in foot {
@@ -5358,7 +5395,6 @@ fn junction_text(
         s.push_str(&l);
         s.push('\n');
     }
-    s.push_str("Tab next arm   G sign   Z crossing   T automatic   L lights   K signal plan\nM pick a turn   Y ban/allow it   Enter apply   Shift+Enter estimate   Esc cancel\nCtrl+Z / Ctrl+Shift+Z undo/redo a junction edit\n");
     s
 }
 
@@ -6855,6 +6891,13 @@ mod jedit_tests {
         assert!(cancel_junction_draft(&mut v));
         assert!(v.jdraft.is_none() && v.jpreview.is_none());
         assert!(!cancel_junction_draft(&mut v), "nothing left to cancel");
+        // A draft left on a junction no longer open goes quietly: Esc then
+        // does what it otherwise would.
+        press(&mut v, &[], KeyCode::KeyL);
+        v.inspect = Inspect::Village;
+        assert!(!cancel_junction_draft(&mut v));
+        assert!(v.jdraft.is_none());
+        v.inspect = Inspect::Junction(j.0);
         assert_eq!(v.w.state_hash(), before);
         assert!(!panel(&v, j).contains("DRAFT"));
         // Enter with nothing drafted changes nothing.

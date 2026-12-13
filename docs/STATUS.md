@@ -7,6 +7,30 @@ is `docs/decisions/G2_review.md`, also sent to Kevin as a Claude Doc. Kevin's an
 December): follow the recommendations and go through G3. T-11 (fresh players) and T-32 (held
 back) keep the gate open.
 
+## Section 53: the junction editor (G3, T-30 and T-31): in review
+
+Design, sources, results and limits: `docs/sections/t30_junction_editor.md`.
+
+1. `EditJunction { plan }` sets every control at a junction (each arm's sign and crossing, the
+   banned turns, the lights and their signal plan) in one change, checked whole: unsafe or
+   contradictory plans are refused with the reason and change nothing.
+2. `preview_junction` shows what would change, the movements affected, crossing on foot, longer
+   drives, the cost and any refusal, without changing anything; on request it runs the next half
+   hour of the village's own traffic both ways on copies (an estimate, labelled so, which matches
+   what then happens when nothing else changes).
+3. Undo, redo and reset are plans too. Edited junctions are watched, so the panel shows what was
+   seen before and after each edit, including tight gaps (a coarse post-encroachment measure for
+   comparing set-ups). Road edits keep every control that still applies and flag what needs a
+   look; a revived junction now gets a main road again.
+4. The junction panel lists nearby collisions with their cause and the police outcome; harm off
+   keeps outcomes.
+5. The game: the junction keys make a draft (`*` in the panel, DRAFT PREVIEW below); `Enter`
+   applies, `Shift+Enter` estimates, `Esc` drops it, `Ctrl+Z` / `Ctrl+Shift+Z` undo and redo.
+6. `ec_headless junctions` 15 of 15; `crates/sim/tests/jedit.rs` 12; game `jedit_tests` 4.
+   Findings: Stop signs leave as many tight gaps as Give Way here (88 against 80), only lights
+   separate conflicting movements (1 or 2); lights cost time (mean wait 4.3 s to 17.9 s at the
+   crossroads, 53 s to 72 s in the region's peak, though the longest wait falls from 251 s to 93 s).
+
 ## Section 52: a seeded region of two settlements, linked by road and rail (G3, T-01): merged (PR #56, daeaf0b)
 
 Design, sources, results and limits: `docs/sections/t01_region.md`.
