@@ -120,11 +120,10 @@ impl Builder {
         });
         self.w.building_defs.push("ec.legacy".into());
         if let Some((x0, y0, x1, y1)) = fp {
-            self.w.graph.footprints.push(Footprint {
-                building: id,
-                min: m(x0, y0),
-                max: m(x1, y1),
-            });
+            self.w
+                .graph
+                .footprints
+                .push(Footprint::square(id, m(x0, y0), m(x1, y1)));
         }
         id
     }

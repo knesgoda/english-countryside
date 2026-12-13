@@ -502,7 +502,7 @@ pub fn command_definition(c: &Command) -> Option<String> {
         }
         .to_string(),
         Command::PlaceTemporaryAccess { .. } => "road.temporary_access".into(),
-        Command::PlaceBuilding { def, .. } => def.clone(),
+        Command::PlaceBuilding { def, .. } | Command::PlaceBuildingAt { def, .. } => def.clone(),
         Command::SetApproachSign { sign, .. } => match sign {
             Sign::None => "sign.none",
             Sign::GiveWay => "sign.give_way",

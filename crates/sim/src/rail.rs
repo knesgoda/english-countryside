@@ -731,15 +731,10 @@ impl World {
 
     /// Why a building with this footprint cannot stand here because of the
     /// railway, if it cannot.
-    pub(crate) fn rail_under(&self, min: PosMm, max: PosMm) -> Option<String> {
+    pub(crate) fn rail_under(&self, f: &crate::geo::Footprint) -> Option<String> {
         if self.rail.sections.is_empty() {
             return None;
         }
-        let f = crate::geo::Footprint {
-            building: BuildingId(u32::MAX),
-            min,
-            max,
-        };
         let pts = self.line_points();
         pts.windows(2)
             .any(|w| crate::geo::bbox_overlaps(w[0], w[1], &f) && f.blocks_segment(w[0], w[1]))

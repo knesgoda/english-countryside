@@ -511,7 +511,9 @@ impl Session {
             }
             if matches!(
                 j.command,
-                Command::BuildRoad { .. } | Command::PlaceBuilding { .. }
+                Command::BuildRoad { .. }
+                    | Command::PlaceBuilding { .. }
+                    | Command::PlaceBuildingAt { .. }
             ) {
                 Self::mark(&mut self.first_placement, w, wall, label.clone());
             }

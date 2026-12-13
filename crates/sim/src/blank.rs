@@ -86,6 +86,7 @@ impl World {
             wild_journal: Default::default(),
             housing: Default::default(),
             delegation: Default::default(),
+            placement: Default::default(),
             trace: vec![],
             trace_enabled: false,
             rejected_motion: 0,

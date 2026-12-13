@@ -445,11 +445,7 @@ impl World {
             return Err("too far from any brook to hold its water back (up on the plain)".into());
         }
         for f in &self.graph.footprints {
-            let wide = crate::geo::Footprint {
-                building: f.building,
-                min: PosMm::new(f.min.x - half, f.min.y - half, 0),
-                max: PosMm::new(f.max.x + half, f.max.y + half, 0),
-            };
+            let wide = f.grown(half);
             if points.windows(2).any(|s| {
                 crate::geo::bbox_overlaps(s[0], s[1], &wide) && wide.blocks_segment(s[0], s[1])
             }) {
@@ -928,11 +924,7 @@ impl World {
     pub(crate) fn defence_under(&self, f: &crate::geo::Footprint) -> Option<String> {
         self.defences.standing().find_map(|(_, d)| {
             let half = d.kind.half_width_mm(d.crest_mm);
-            let wide = crate::geo::Footprint {
-                building: f.building,
-                min: PosMm::new(f.min.x - half, f.min.y - half, 0),
-                max: PosMm::new(f.max.x + half, f.max.y + half, 0),
-            };
+            let wide = f.grown(half);
             d.points
                 .windows(2)
                 .any(|s| {

@@ -117,15 +117,110 @@ impl Edge {
     }
 }
 
-/// Axis-aligned building footprint used for placement validation.
+/// Building footprint used for placement validation. `min`/`max` always
+/// hold its axis-aligned bounding box; a building turned off the square
+/// (SYS-03) also has its true corners in `turn`, which the exact checks use.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Footprint {
     pub building: BuildingId,
     pub min: PosMm,
     pub max: PosMm,
+    /// The four corners of a turned building, in order round it (front
+    /// left, front right, back right, back left). Not written with the
+    /// graph: the placement record keeps them and puts them back on load.
+    pub turn: Option<[PosMm; 4]>,
 }
 
+/// How far one turned shape may run into another, or a line into a turned
+/// shape, and still count as only touching: corners are rounded to the
+/// millimetre, so two houses built wall to wall at an angle can share a
+/// millimetre or two of wall.
+pub const TOUCH_MM: i64 = 5;
+
 impl Footprint {
+    /// An axis-aligned footprint.
+    pub fn square(building: BuildingId, min: PosMm, max: PosMm) -> Footprint {
+        Footprint {
+            building,
+            min,
+            max,
+            turn: None,
+        }
+    }
+
+    /// A footprint with these corners (round it, in order). Kept as a box
+    /// when its sides run along the axes.
+    pub fn from_corners(building: BuildingId, c: [PosMm; 4]) -> Footprint {
+        let min = PosMm::new(
+            c.iter().map(|p| p.x).min().unwrap_or(0),
+            c.iter().map(|p| p.y).min().unwrap_or(0),
+            0,
+        );
+        let max = PosMm::new(
+            c.iter().map(|p| p.x).max().unwrap_or(0),
+            c.iter().map(|p| p.y).max().unwrap_or(0),
+            0,
+        );
+        let square = (0..4).all(|i| {
+            let (a, b) = (c[i], c[(i + 1) % 4]);
+            a.x == b.x || a.y == b.y
+        });
+        Footprint {
+            building,
+            min,
+            max,
+            turn: (!square).then_some(c),
+        }
+    }
+
+    /// Its corners in order round it.
+    pub fn corners(&self) -> [PosMm; 4] {
+        match self.turn {
+            Some(c) => c,
+            None => [
+                PosMm::new(self.min.x, self.min.y, 0),
+                PosMm::new(self.max.x, self.min.y, 0),
+                PosMm::new(self.max.x, self.max.y, 0),
+                PosMm::new(self.min.x, self.max.y, 0),
+            ],
+        }
+    }
+
+    /// Its plan area, mm².
+    pub fn area_mm2(&self) -> i128 {
+        let c = self.corners();
+        let twice: i128 = (0..4)
+            .map(|i| {
+                let (a, b) = (c[i], c[(i + 1) % 4]);
+                a.x as i128 * b.y as i128 - b.x as i128 * a.y as i128
+            })
+            .sum();
+        twice.abs() / 2
+    }
+
+    /// True if `p` is inside it, edges included (for picking).
+    pub fn contains(&self, p: PosMm) -> bool {
+        if p.x < self.min.x || p.x > self.max.x || p.y < self.min.y || p.y > self.max.y {
+            return false;
+        }
+        match self.turn {
+            None => true,
+            Some(c) => quad_depth(&c, p) >= 0,
+        }
+    }
+
+    /// True if `p` is strictly inside it: for a turned footprint, more than
+    /// `TOUCH_MM` in from every side.
+    pub fn inside(&self, p: PosMm) -> bool {
+        if p.x <= self.min.x || p.x >= self.max.x || p.y <= self.min.y || p.y >= self.max.y {
+            return false;
+        }
+        match self.turn {
+            None => true,
+            Some(c) => quad_depth(&c, p) > TOUCH_MM as i128,
+        }
+    }
+
     /// True if the segment p-q passes through the interior of the footprint.
     pub fn blocks_segment(&self, p: PosMm, q: PosMm) -> bool {
         // Sample along the segment at 100 mm steps (integer only, deterministic).
@@ -133,12 +228,96 @@ impl Footprint {
         let steps = (len / 100).max(1);
         for i in 0..=steps {
             let s = p.lerp(q, i, steps);
-            if s.x > self.min.x && s.x < self.max.x && s.y > self.min.y && s.y < self.max.y {
+            if self.inside(s) {
                 return true;
             }
         }
         false
     }
+
+    /// True if the two footprints overlap. Touching is allowed (shared
+    /// walls); two boxes must not overlap at all, and shapes that are turned
+    /// may share up to `TOUCH_MM` of wall.
+    pub fn overlaps(&self, o: &Footprint) -> bool {
+        let boxes = self.min.x < o.max.x
+            && self.max.x > o.min.x
+            && self.min.y < o.max.y
+            && self.max.y > o.min.y;
+        if !boxes || (self.turn.is_none() && o.turn.is_none()) {
+            return boxes;
+        }
+        let (a, b) = (self.corners(), o.corners());
+        // Separating axes: the sides of both shapes.
+        for poly in [&a, &b] {
+            for i in 0..4 {
+                let (p, q) = (poly[i], poly[(i + 1) % 4]);
+                let (nx, ny) = (-(q.y - p.y) as i128, (q.x - p.x) as i128);
+                let len = ec_sim_core::isqrt((nx * nx + ny * ny) as u128) as i128;
+                if len == 0 {
+                    continue;
+                }
+                let proj = |c: &[PosMm; 4]| {
+                    let d: Vec<i128> = c
+                        .iter()
+                        .map(|v| v.x as i128 * nx + v.y as i128 * ny)
+                        .collect();
+                    (*d.iter().min().unwrap(), *d.iter().max().unwrap())
+                };
+                let ((a0, a1), (b0, b1)) = (proj(&a), proj(&b));
+                let slack = TOUCH_MM as i128 * len;
+                if a1 - b0 <= slack || b1 - a0 <= slack {
+                    return false;
+                }
+            }
+        }
+        true
+    }
+
+    /// The footprint grown by `by` mm on every side (for clearances).
+    pub fn grown(&self, by: i64) -> Footprint {
+        match self.turn {
+            None => Footprint::square(
+                self.building,
+                PosMm::new(self.min.x - by, self.min.y - by, 0),
+                PosMm::new(self.max.x + by, self.max.y + by, 0),
+            ),
+            Some(c) => {
+                let out = |i: usize, j: usize| {
+                    let (dx, dy) = ((c[i].x - c[j].x) as i128, (c[i].y - c[j].y) as i128);
+                    let len = (ec_sim_core::isqrt((dx * dx + dy * dy) as u128) as i128).max(1);
+                    (dx * by as i128 / len, dy * by as i128 / len)
+                };
+                let mut g = c;
+                for i in 0..4 {
+                    let (ax, ay) = out(i, (i + 1) % 4);
+                    let (bx, by2) = out(i, (i + 3) % 4);
+                    g[i] = PosMm::new(c[i].x + (ax + bx) as i64, c[i].y + (ay + by2) as i64, 0);
+                }
+                Footprint::from_corners(self.building, g)
+            }
+        }
+    }
+}
+
+/// How far `p` is inside the convex quad `c`, measured to its nearest side
+/// (negative outside), mm.
+fn quad_depth(c: &[PosMm; 4], p: PosMm) -> i128 {
+    let twice: i128 = (0..4)
+        .map(|i| {
+            let (a, b) = (c[i], c[(i + 1) % 4]);
+            a.x as i128 * b.y as i128 - b.x as i128 * a.y as i128
+        })
+        .sum();
+    let sign = if twice < 0 { -1 } else { 1 };
+    (0..4)
+        .map(|i| {
+            let (a, b) = (c[i], c[(i + 1) % 4]);
+            let (ex, ey) = ((b.x - a.x) as i128, (b.y - a.y) as i128);
+            let len = (ec_sim_core::isqrt((ex * ex + ey * ey) as u128) as i128).max(1);
+            sign * cross(ex, ey, (p.x - a.x) as i128, (p.y - a.y) as i128) / len
+        })
+        .min()
+        .unwrap_or(0)
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -753,6 +932,7 @@ impl Persist for Footprint {
             building: d.get()?,
             min: d.get()?,
             max: d.get()?,
+            turn: None,
         })
     }
 }

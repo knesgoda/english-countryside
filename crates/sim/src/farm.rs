@@ -746,13 +746,8 @@ impl World {
     }
 
     /// The field a building with this footprint would stand in, if any.
-    pub(crate) fn field_under(&self, min: PosMm, max: PosMm) -> Option<String> {
-        let r = [
-            PosMm::new(min.x, min.y, 0),
-            PosMm::new(max.x, min.y, 0),
-            PosMm::new(max.x, max.y, 0),
-            PosMm::new(min.x, max.y, 0),
-        ];
+    pub(crate) fn field_under(&self, fp: &crate::geo::Footprint) -> Option<String> {
+        let r = fp.corners();
         self.farm
             .fields
             .iter()

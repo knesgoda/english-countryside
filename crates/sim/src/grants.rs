@@ -324,7 +324,7 @@ impl World {
             return None;
         }
         let (scheme, p, object, why) = match c {
-            Command::PlaceBuilding { def, .. } => {
+            Command::PlaceBuilding { def, .. } | Command::PlaceBuildingAt { def, .. } => {
                 let d = self.find_def(def)?;
                 let has = |k: PlaceKind| d.units.iter().any(|u| u.place == k);
                 let object = self.buildings.len() as u32;

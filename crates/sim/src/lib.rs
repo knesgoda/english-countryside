@@ -59,6 +59,7 @@ pub mod packs_report;
 pub mod paired;
 pub mod partition;
 pub mod persist;
+pub mod placement;
 pub mod playtest;
 pub mod police;
 pub mod rail;

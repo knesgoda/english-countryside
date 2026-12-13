@@ -426,11 +426,12 @@ impl World {
                     grant: None,
                 })
             }
-            Command::PlaceBuilding { def, front, rot } => {
+            Command::PlaceBuilding { .. } | Command::PlaceBuildingAt { .. } => {
+                let (def, pose) = crate::construction::placing(c)?;
                 let d = self.find_def(def)?;
                 let p = building_price(&d)?;
-                let (lo, hi) = crate::construction::footprint_of(&d, *front, *rot);
-                let mid = PosMm::new((lo.x + hi.x) / 2, (lo.y + hi.y) / 2, 0);
+                let fp = pose.ok()?.footprint(&d, ec_sim_core::ids::BuildingId(0));
+                let mid = PosMm::new((fp.min.x + fp.max.x) / 2, (fp.min.y + fp.max.y) / 2, 0);
                 Some(Quote {
                     what: d.name.to_string(),
                     p,
@@ -653,7 +654,7 @@ impl World {
         if let Some(q) = q {
             return self.works_pay(q);
         }
-        if let Command::PlaceBuilding { def, .. } = c {
+        if let Some(def) = c.placed_def() {
             let Some(d) = self.find_def(def) else {
                 return String::new();
             };

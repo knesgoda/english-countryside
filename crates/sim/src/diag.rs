@@ -371,6 +371,11 @@ impl World {
                 .into_iter()
                 .map(|x| format!("delegation: {x}")),
         );
+        v.extend(
+            self.placement_violations()
+                .into_iter()
+                .map(|x| format!("placement: {x}")),
+        );
         // Every resident in the village belongs to exactly one household,
         // which lists them and whose home is theirs. People who died or
         // moved away are listed by none, hold nothing, and are archived once.

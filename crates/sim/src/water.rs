@@ -385,12 +385,7 @@ pub(crate) fn flat(p: PosMm) -> PosMm {
 /// Does this footprint stand in the brook (within its channel, with half a
 /// metre to spare)?
 fn in_brook(b: &Brook, f: &crate::geo::Footprint) -> bool {
-    let clear = b.width_mm / 2 + 500;
-    let wide = crate::geo::Footprint {
-        building: f.building,
-        min: PosMm::new(f.min.x - clear, f.min.y - clear, 0),
-        max: PosMm::new(f.max.x + clear, f.max.y + clear, 0),
-    };
+    let wide = f.grown(b.width_mm / 2 + 500);
     b.points
         .windows(2)
         .any(|s| crate::geo::bbox_overlaps(s[0], s[1], &wide) && wide.blocks_segment(s[0], s[1]))
