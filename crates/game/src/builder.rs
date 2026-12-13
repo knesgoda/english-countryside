@@ -230,6 +230,8 @@ struct Village {
     /// The last game day autosaved (Section 55): the next autosave is the
     /// next day's at 03:00.
     autosaved: Option<u64>,
+    /// This game's id, kept in its saves and autosaves (Section 55).
+    game: String,
     /// P key: the building whose people are being stepped through.
     people_of: Option<BuildingId>,
     messages: VecDeque<String>,
@@ -295,6 +297,7 @@ impl Village {
             jauto: false,
             works_draft: None,
             autosaved: Some(ec_sim_core::time::day_of(w_tick)),
+            game: crate::saves::new_game_id(),
             people_of: None,
             messages: VecDeque::new(),
             out_dir,
@@ -427,13 +430,15 @@ pub fn run(out_dir: PathBuf, start: Start) {
         },
     };
     let loaded = std::env::var("EC_LOAD").is_ok();
+    let mut loaded_game = None;
     if let Ok(path) = std::env::var("EC_LOAD") {
         // QA: start from a saved world (for example the ten-year town the
         // headless life report saves).
         // Opened as F9 opens a save, so a damaged one is recovered.
         match crate::saves::open(std::path::Path::new(&path)) {
-            (Some(saved), m) => {
+            (Some((saved, id)), m) => {
                 w = saved;
+                loaded_game = Some(id);
                 inspect = Inspect::Village;
                 // A save is not the region made from the seed.
                 region = None;
@@ -665,7 +670,8 @@ pub fn run(out_dir: PathBuf, start: Start) {
     // the start, as Shift+B does.
     let mut start_msgs = region_msgs;
     if std::env::var("EC_USE_PACKS").is_ok() {
-        start_msgs = use_packs(&mut w, &packs_dir());
+        // After any message about the start (a recovered save's included).
+        start_msgs.extend(use_packs(&mut w, &packs_dir()));
     }
     let defs = w.all_defs();
     let start_msgs: VecDeque<String> = start_msgs
@@ -720,6 +726,7 @@ pub fn run(out_dir: PathBuf, start: Start) {
             jdraft: qa_draft.as_ref().map(|x| x.0.clone()),
             jpreview: qa_draft.map(|x| x.1),
             works_draft,
+            game: loaded_game.unwrap_or_else(crate::saves::new_game_id),
             ..Village::fresh(w, out_dir)
         })
         .add_systems(Startup, (crate::use_ui_font, setup))
@@ -1432,7 +1439,7 @@ fn input(
     }
     if keys.just_pressed(KeyCode::F5) {
         let path = v.out_dir.join("village.ecsave");
-        let m = crate::saves::save(&v.w, &path);
+        let m = crate::saves::save(&v.w, &path, &v.game);
         let v2 = &mut *v;
         if let Some(rec) = v2.recording.as_mut() {
             let wall = rec.wall();
@@ -2260,8 +2267,9 @@ fn region_key(shift: bool, v: &Village) -> bool {
 /// (Section 55) and the message says from what.
 fn load_save(v: &mut Village, path: &std::path::Path) -> String {
     match crate::saves::open(path) {
-        (Some(w), said) => {
+        (Some((w, game)), said) => {
             v.w = w;
+            v.game = game;
             v.autosaved = Some(ec_sim_core::time::day_of(v.w.tick));
             // The saved world's content packs bring their buildings.
             v.defs = v.w.all_defs();
@@ -2343,6 +2351,8 @@ fn next_region(v: &mut Village) -> String {
     // The day starts where a new game's does.
     w.run_until(w.tick.max(at(1, 7, 0)));
     v.w = w;
+    // Another region is another game: its autosaves are not this one's.
+    v.game = crate::saves::new_game_id();
     v.hist.clear();
     v.inspect = Inspect::Village;
     // Nothing half drawn or chosen in the old region carries over.
@@ -3631,7 +3641,7 @@ fn advance(time: Res<Time>, mut v: ResMut<Village>) {
     if let Some(day) = crate::saves::autosave_due(v.w.tick, v.autosaved) {
         // Section 55: one autosave a game day, after 03:00.
         v.autosaved = Some(day);
-        let m = crate::saves::autosave(&v.w, &v.out_dir.clone());
+        let m = crate::saves::autosave(&v.w, &v.out_dir.clone(), &v.game.clone());
         v.msg(m);
     }
     for i in h0..v.w.households.len() {
@@ -7552,7 +7562,7 @@ mod saves_tests {
         v.region = Some(r);
         v.w.run_until(v.w.tick + 3_600);
         let path = d.join("village.ecsave");
-        let said = crate::saves::save(&v.w, &path);
+        let said = crate::saves::save(&v.w, &path, &v.game);
         assert!(said.starts_with("Saved village.ecsave"), "{said}");
         let h = v.w.state_hash();
         let text = std::fs::read_to_string(&path).unwrap();
@@ -7584,7 +7594,7 @@ mod saves_tests {
             v.w.run_until(at(day, 3, 0));
             if let Some(n) = crate::saves::autosave_due(v.w.tick, v.autosaved) {
                 v.autosaved = Some(n);
-                let m = crate::saves::autosave(&v.w, &d);
+                let m = crate::saves::autosave(&v.w, &d, &v.game);
                 assert!(m.starts_with("Autosaved autosave-1.ecsave"), "{m}");
             }
         }
@@ -7603,12 +7613,42 @@ mod saves_tests {
         let d = dir("whole");
         let v = Village::fresh(ec_sim::redevelop_report::street_world(), d.clone());
         let path = d.join("village.ecsave");
-        crate::saves::save(&v.w, &path);
+        crate::saves::save(&v.w, &path, &v.game);
         let before = std::fs::read(&path).unwrap();
         // The disk is full: the save is refused, the last one kept.
         let r = savefile::write_save_with(&v.w, &path, "test", 1, savefile::Fault::CutAt(300));
         assert!(r.is_err());
         assert_eq!(std::fs::read(&path).unwrap(), before);
+        std::fs::remove_dir_all(&d).ok();
+    }
+
+    /// Review of PR 59: every blank game starts from the same seed, so F9
+    /// on a badly damaged save must not open another game's autosave.
+    #[test]
+    fn f9_keeps_to_its_own_game_and_never_opens_another_games_autosave() {
+        use ec_sim_core::time::at;
+        let d = dir("games");
+        let mut a = Village::fresh(ec_sim::redevelop_report::street_world(), d.clone());
+        let mut b = Village::fresh(ec_sim::redevelop_report::street_world(), d.clone());
+        assert_ne!(a.game, b.game, "each game has its own id");
+        a.w.run_until(at(2, 3, 0));
+        let a_day2 = a.w.state_hash();
+        crate::saves::autosave(&a.w, &d, &a.game);
+        b.w.run_until(at(3, 3, 0));
+        crate::saves::autosave(&b.w, &d, &b.game);
+        a.w.run_until(at(4, 3, 0));
+        let path = d.join("village.ecsave");
+        crate::saves::save(&a.w, &path, &a.game);
+        let text = std::fs::read_to_string(&path).unwrap();
+        std::fs::write(&path, damage(&damage(&text, "folk"), "journal")).unwrap();
+        let mut c = Village::fresh(SimWorld::blank(1), d.clone());
+        let m = load_save(&mut c, &path);
+        assert!(m.contains("autosave-2.ecsave"), "{m}");
+        assert_eq!(c.w.state_hash(), a_day2);
+        assert_eq!(c.game, a.game, "the loaded game keeps its id");
+        // No save at all: nothing else opens in its place.
+        let m = load_save(&mut c, &d.join("none.ecsave"));
+        assert!(m.starts_with("Not loaded") && m.contains("missing"), "{m}");
         std::fs::remove_dir_all(&d).ok();
     }
 }

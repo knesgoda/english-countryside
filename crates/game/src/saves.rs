@@ -5,13 +5,39 @@
 //! When a save had to be recovered, or could not be, a diagnostics report
 //! (file names only) is written beside it.
 
-use ec_sim::savefile;
+use ec_sim::savefile::{self, Stamp};
 use ec_sim::world::World as SimWorld;
 use ec_sim_core::time::{day_of, TICKS_PER_DAY, TICKS_PER_MINUTE};
+use ec_sim_core::StateHasher;
 use std::path::Path;
+use std::time::Duration;
 
 /// The hour of the day the autosave is written.
 pub const AUTOSAVE_HOUR: u64 = 3;
+
+/// Rebuilding a damaged save from its journal re-simulates its whole
+/// history on the game's thread: past this it stops, and the newest backup
+/// of the same game opens instead (`ec_headless recover` has no limit).
+pub const REBUILD_LIMIT: Duration = Duration::from_secs(8);
+
+/// A new game's id. Every save and autosave of the game carries it, so a
+/// backup is only opened in place of a damaged save of the same game (every
+/// blank game starts from the same seed, so the seed cannot tell them apart).
+pub fn new_game_id() -> String {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let seen = format!("{nanos} {}", std::process::id());
+    format!("{:016x}", StateHasher::of(seen.as_bytes()))
+}
+
+fn stamp(game: &str) -> Stamp {
+    Stamp {
+        created: now(),
+        game: Some(game.to_string()),
+    }
+}
 
 pub fn game_build() -> String {
     format!(
@@ -30,12 +56,13 @@ pub fn now() -> u64 {
 }
 
 /// F5: the message to show.
-pub fn save(w: &SimWorld, path: &Path) -> String {
-    savefile::write_save(w, path, &game_build(), now()).unwrap_or_else(|e| e)
+pub fn save(w: &SimWorld, path: &Path, game: &str) -> String {
+    savefile::write_save(w, path, &game_build(), stamp(game)).unwrap_or_else(|e| e)
 }
 
-/// F9: the world opened (recovered if need be) and what to say.
-pub fn open(path: &Path) -> (Option<SimWorld>, String) {
+/// F9: the world opened (recovered if need be) with its game's id (a new
+/// one for a save from before Section 55), and what to say.
+pub fn open(path: &Path) -> (Option<(SimWorld, String)>, String) {
     let name = savefile::file_name(path);
     let text = std::fs::read(path)
         .map(|b| String::from_utf8_lossy(&b).into_owned())
@@ -48,13 +75,14 @@ pub fn open(path: &Path) -> (Option<SimWorld>, String) {
             savefile::diagnostics(&name, &text, outcome),
         );
     };
-    match savefile::open(path) {
+    match savefile::open_within(path, &savefile::backups_for(path), Some(REBUILD_LIMIT)) {
         Ok(o) => {
             let m = o.message(&name);
             if o.problem.is_some() {
                 diag(&m);
             }
-            (Some(o.world), m)
+            let game = o.game.unwrap_or_else(new_game_id);
+            (Some((o.world, game)), m)
         }
         Err(e) => {
             if path.exists() {
@@ -73,6 +101,6 @@ pub fn autosave_due(t: u64, last: Option<u64>) -> Option<u64> {
     (past && last.is_none_or(|l| d > l)).then_some(d)
 }
 
-pub fn autosave(w: &SimWorld, dir: &Path) -> String {
-    savefile::autosave(w, dir, &game_build(), now()).unwrap_or_else(|e| e)
+pub fn autosave(w: &SimWorld, dir: &Path, game: &str) -> String {
+    savefile::autosave(w, dir, &game_build(), stamp(game)).unwrap_or_else(|e| e)
 }

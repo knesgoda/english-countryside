@@ -42,6 +42,7 @@ use ec_sim_core::time::TICKS_PER_MINUTE;
 use ec_sim_core::{Dec, StateHasher, Tick};
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::time::Instant;
 
 pub const FILE_MAGIC: &str = "ECFILE";
 pub const FILE_VERSION: u32 = 1;
@@ -81,12 +82,37 @@ impl Meta {
     }
 }
 
+/// When a save was written and which game it belongs to: kept in its
+/// envelope, outside the world.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Stamp {
+    /// The wall clock in seconds (a counter in reports and tests).
+    pub created: u64,
+    /// The game the save belongs to: the game gives each new game an id and
+    /// keeps it through its saves and autosaves. A backup is only opened in
+    /// place of a damaged save when it is known to be the same game.
+    pub game: Option<String>,
+}
+
+impl From<u64> for Stamp {
+    fn from(created: u64) -> Self {
+        Stamp {
+            created,
+            game: None,
+        }
+    }
+}
+
 /// The envelope for world `w`, whose save text is `save`. `build` names the
-/// program; `created` is the wall clock in seconds.
-pub fn meta_of(w: &World, build: &str, created: u64, save: &str) -> Meta {
+/// program.
+pub fn meta_of(w: &World, build: &str, stamp: impl Into<Stamp>, save: &str) -> Meta {
+    let stamp = stamp.into();
     let mut m = Meta::default();
     m.push("build", build);
-    m.push("created", created.to_string());
+    m.push("created", stamp.created.to_string());
+    if let Some(g) = &stamp.game {
+        m.push("game", g);
+    }
     m.push("save", SAVE_VERSION.to_string());
     m.push("seed", format!("{:#x}", w.seed));
     m.push("tick", w.tick.to_string());
@@ -131,9 +157,9 @@ pub fn meta_of(w: &World, build: &str, created: u64, save: &str) -> Meta {
 }
 
 /// The whole file for world `w`.
-pub fn file_text(w: &World, build: &str, created: u64) -> String {
+pub fn file_text(w: &World, build: &str, stamp: impl Into<Stamp>) -> String {
     let save = w.save_string();
-    let meta = meta_of(w, build, created, &save);
+    let meta = meta_of(w, build, stamp, &save);
     meta.text() + &save
 }
 
@@ -306,6 +332,69 @@ fn parse(save: &str) -> Result<Parsed<'_>, String> {
     })
 }
 
+/// A part whose name this build does not know came from a newer build only
+/// when nothing says the save is damaged. A sound envelope vouches for its
+/// names (its checksum covers them); a damaged one does not. With no
+/// envelope, a name one or two letters away from a part the save lacks is
+/// that part's name, damaged. `envelope`: None when the file has none.
+fn settle_unknown(parts: &mut [PartLook], envelope: Option<bool>) {
+    let names: Vec<String> = parts.iter().map(|p| p.name.clone()).collect();
+    let near = |a: &str, b: &str| {
+        a.len() == b.len() && a.bytes().zip(b.bytes()).filter(|(x, y)| x != y).count() <= 2
+    };
+    for p in parts.iter_mut().filter(|p| p.state == Part::Unknown) {
+        let damaged = match envelope {
+            Some(sound) => !sound,
+            None => KNOWN_CHUNKS
+                .iter()
+                .any(|k| !names.iter().any(|n| n == k) && near(k, &p.name)),
+        };
+        if damaged {
+            p.state = Part::Damaged;
+        }
+    }
+}
+
+/// The save after a file's envelope, and how the envelope stands: None
+/// when there is none, Some(false) when it is damaged or does not match.
+fn envelope_and_save(text: &str) -> (Option<Meta>, Option<bool>, Option<&str>) {
+    match split(text) {
+        Ok((Some(m), s)) => {
+            let sound = check_envelope(&m, s).is_ok();
+            (Some(m), Some(sound), Some(s))
+        }
+        Ok((None, s)) => (None, None, Some(s)),
+        Err(_) => (
+            None,
+            Some(false),
+            text.find(&format!("\n{SAVE_MAGIC} "))
+                .map(|i| &text[i + 1..]),
+        ),
+    }
+}
+
+/// Why a save cannot be opened by this build because a newer one wrote
+/// it, if so. Such a save is refused as it is: never recovered, never
+/// swapped for a backup.
+pub fn from_newer_build(text: &str) -> Option<String> {
+    if let Err(e) = split(text) {
+        return e.contains("newer build").then_some(e);
+    }
+    let (_, envelope, save) = envelope_and_save(text);
+    match parse(save?) {
+        Err(e) => e.contains("newer than this build").then_some(e),
+        Ok(mut p) => {
+            settle_unknown(&mut p.parts, envelope);
+            p.parts.iter().find(|x| x.state == Part::Unknown).map(|x| {
+                format!(
+                    "it has a part called `{}`, which this build does not know: it was made by a newer build. It was not opened, so nothing in it is lost",
+                    x.name
+                )
+            })
+        }
+    }
+}
+
 /// A read-only look at a save file: it never loads the world or changes
 /// the file.
 #[derive(Clone, Debug, Default)]
@@ -355,6 +444,7 @@ impl Look {
 
 pub fn look(text: &str) -> Look {
     let mut l = Look::default();
+    let (_, envelope, _) = envelope_and_save(text);
     let save = match split(text) {
         Ok((m, s)) => {
             if let Some(m) = &m {
@@ -375,7 +465,8 @@ pub fn look(text: &str) -> Look {
         }
     };
     match parse(save) {
-        Ok(p) => {
+        Ok(mut p) => {
+            settle_unknown(&mut p.parts, envelope);
             l.version = p.version;
             for part in &p.parts {
                 match part.state {
@@ -506,12 +597,12 @@ fn write_checked(
     w: &World,
     tmp: &Path,
     build: &str,
-    created: u64,
+    stamp: Stamp,
     fault: Fault,
 ) -> Result<u64, String> {
     let save = w.save_string();
     let hash = StateHasher::of(save.as_bytes());
-    let meant = (meta_of(w, build, created, &save).text() + &save).into_bytes();
+    let meant = (meta_of(w, build, stamp, &save).text() + &save).into_bytes();
     let mut bytes = meant.clone();
     match fault {
         Fault::None => {}
@@ -564,20 +655,25 @@ pub fn keep_aside(p: &Path) -> Result<PathBuf, String> {
 }
 
 /// Save world `w` at `path`, checked before it replaces anything.
-pub fn write_save(w: &World, path: &Path, build: &str, created: u64) -> Result<String, String> {
-    write_save_with(w, path, build, created, Fault::None)
+pub fn write_save(
+    w: &World,
+    path: &Path,
+    build: &str,
+    stamp: impl Into<Stamp>,
+) -> Result<String, String> {
+    write_save_with(w, path, build, stamp, Fault::None)
 }
 
 pub fn write_save_with(
     w: &World,
     path: &Path,
     build: &str,
-    created: u64,
+    stamp: impl Into<Stamp>,
     fault: Fault,
 ) -> Result<String, String> {
     let name = file_name(path);
     let tmp = temp_path(path);
-    let hash = write_checked(w, &tmp, build, created, fault)
+    let hash = write_checked(w, &tmp, build, stamp.into(), fault)
         .map_err(|e| format!("Not saved: {e}. The last save, {name}, is as it was"))?;
     if path.exists() {
         let old = std::fs::read_to_string(path).unwrap_or_default();
@@ -608,19 +704,24 @@ pub fn autosave_path(dir: &Path, n: usize) -> PathBuf {
 
 /// An autosave in `dir`: checked, then the autosaves move down one and the
 /// oldest goes.
-pub fn autosave(w: &World, dir: &Path, build: &str, created: u64) -> Result<String, String> {
-    autosave_with(w, dir, build, created, Fault::None)
+pub fn autosave(
+    w: &World,
+    dir: &Path,
+    build: &str,
+    stamp: impl Into<Stamp>,
+) -> Result<String, String> {
+    autosave_with(w, dir, build, stamp, Fault::None)
 }
 
 pub fn autosave_with(
     w: &World,
     dir: &Path,
     build: &str,
-    created: u64,
+    stamp: impl Into<Stamp>,
     fault: Fault,
 ) -> Result<String, String> {
     let tmp = dir.join("autosave.ecsave.tmp");
-    write_checked(w, &tmp, build, created, fault)
+    write_checked(w, &tmp, build, stamp.into(), fault)
         .map_err(|e| format!("Not autosaved: {e}. The autosaves are as they were"))?;
     let oldest = autosave_path(dir, AUTOSAVES);
     if oldest.exists() {
@@ -644,18 +745,47 @@ pub fn autosave_with(
 
 // ------------------------------------------------------------ recovery
 
-/// Replays a journal from how the world began to tick `end`.
-fn replay(origin: &str, seed: u64, journal: &[JournalEntry], end: Tick) -> World {
+/// Replays a journal from how the world began to tick `end`, or None once
+/// `deadline` has passed (checked every game hour).
+fn replay(
+    origin: &str,
+    seed: u64,
+    journal: &[JournalEntry],
+    end: Tick,
+    deadline: Option<Instant>,
+) -> Option<World> {
+    let late = || deadline.is_some_and(|d| Instant::now() >= d);
+    let run = |w: &mut World, to: Tick| -> Option<()> {
+        while w.tick < to {
+            let next = (w.tick + 60 * TICKS_PER_MINUTE).min(to);
+            w.run_until(next);
+            if late() {
+                return None;
+            }
+        }
+        Some(())
+    };
+    if late() {
+        return None;
+    }
     let mut w = match origin {
         "fixture" => crate::fixture::build(seed).0,
         _ => World::blank(seed),
     };
     for j in journal {
-        w.run_until(j.tick);
+        run(&mut w, j.tick)?;
         let _ = w.submit(j.command.clone());
     }
-    w.run_until(end);
-    w
+    run(&mut w, end)?;
+    Some(w)
+}
+
+/// What a rebuild that ran out of time says.
+fn stopped(limit: std::time::Duration) -> String {
+    format!(
+        "rebuilding it from its own journal was stopped after {} seconds (`ec_headless recover` takes as long as it needs)",
+        limit.as_secs()
+    )
 }
 
 /// Rebuilds the world a damaged save recorded from its own journal: from
@@ -663,6 +793,12 @@ fn replay(origin: &str, seed: u64, journal: &[JournalEntry], end: Tick) -> World
 /// time. Only a world whose every part matches the checksum the save
 /// recorded for it is accepted, so the rebuilt world is the saved one.
 pub fn rebuild(text: &str) -> Result<World, String> {
+    rebuild_within(text, None)
+}
+
+/// `rebuild`, given up (Err `stopped`) once `limit` has passed.
+pub fn rebuild_within(text: &str, limit: Option<std::time::Duration>) -> Result<World, String> {
+    let deadline = limit.map(|l| Instant::now() + l);
     let save = match split(text) {
         Ok((_, s)) => s,
         Err(_) => match text.find(&format!("\n{SAVE_MAGIC} ")) {
@@ -694,16 +830,19 @@ pub fn rebuild(text: &str) -> Result<World, String> {
         .vec()
         .map_err(|e| e.to_string())?;
     for origin in ["blank", "fixture"] {
-        let w = match std::panic::catch_unwind(|| replay(origin, seed, &journal, tick)) {
-            Ok(w) => w,
+        let w = match std::panic::catch_unwind(|| replay(origin, seed, &journal, tick, deadline)) {
+            Ok(Some(w)) => w,
+            Ok(None) => return Err(stopped(limit.unwrap_or_default())),
             Err(_) => continue,
         };
+        // Part by part, in order: the checksum the save recorded, under the
+        // name it recorded (or a damaged name in its place).
         let now = crate::persist::chunks(&w);
         let same = now.len() == p.parts.len()
-            && now
-                .iter()
-                .zip(&p.parts)
-                .all(|((n, b), x)| *n == x.name && StateHasher::of(b.as_bytes()) == x.hash);
+            && now.iter().zip(&p.parts).all(|((n, b), x)| {
+                (*n == x.name || !KNOWN_CHUNKS.contains(&x.name.as_str()))
+                    && StateHasher::of(b.as_bytes()) == x.hash
+            });
         if same {
             return Ok(w);
         }
@@ -725,6 +864,8 @@ pub struct Opened {
     /// the damaged save's time could be read.
     pub lost: Option<Tick>,
     pub notes: Vec<String>,
+    /// The game the opened world belongs to, as its envelope says.
+    pub game: Option<String>,
 }
 
 impl Opened {
@@ -807,11 +948,28 @@ pub fn open(path: &Path) -> Result<Opened, String> {
 }
 
 pub fn open_with(path: &Path, backups: &[PathBuf]) -> Result<Opened, String> {
+    open_within(path, backups, None)
+}
+
+/// `open_with`, with rebuilding from the journal stopped (and a backup
+/// opened instead) once it has taken `limit`. The game sets a limit: the
+/// rebuild re-simulates the save's whole history on its thread.
+pub fn open_within(
+    path: &Path,
+    backups: &[PathBuf],
+    limit: Option<std::time::Duration>,
+) -> Result<Opened, String> {
     let name = file_name(path);
     let text = std::fs::read(path)
         .map_err(|_| "it is missing".to_string())
         .and_then(|b| String::from_utf8(b).map_err(|_| "it is not text".to_string()));
-    let problem = match text.as_deref().map_err(|e| e.clone()).and_then(load_text) {
+    let game_of = |t: &str| -> Option<String> {
+        split(t)
+            .ok()
+            .and_then(|(m, _)| m)
+            .and_then(|m| m.get("game").map(str::to_string))
+    };
+    let mut problem = match text.as_deref().map_err(|e| e.clone()).and_then(load_text) {
         Ok((world, notes)) => {
             return Ok(Opened {
                 world,
@@ -820,10 +978,22 @@ pub fn open_with(path: &Path, backups: &[PathBuf]) -> Result<Opened, String> {
                 kept: None,
                 lost: None,
                 notes,
+                game: text.as_deref().ok().and_then(game_of),
             })
         }
         Err(e) => e,
     };
+    if let Ok(t) = &text {
+        // A newer build's save is refused as it is: nothing in it is
+        // damaged, and a backup would lose what the newer build added.
+        if let Some(why) = from_newer_build(t) {
+            return Err(format!("{name} could not be opened: {why}"));
+        }
+        if problem.contains("newer build") {
+            // A damaged part name, not a newer build: say what is wrong.
+            problem = look(t).problems.join("; ");
+        }
+    }
     // Never deleted: a copy of what would not load is kept beside it.
     let kept = if path.exists() {
         keep_aside(path).ok()
@@ -831,20 +1001,41 @@ pub fn open_with(path: &Path, backups: &[PathBuf]) -> Result<Opened, String> {
         None
     };
     let recorded = text.as_deref().ok().and_then(seed_and_tick);
+    let game = text.as_deref().ok().and_then(game_of);
     if let Ok(t) = &text {
-        if let Ok(world) = rebuild(t) {
-            return Ok(Opened {
-                world,
-                from: JOURNAL.into(),
-                problem: Some(problem),
-                kept,
-                lost: Some(0),
-                notes: vec![],
-            });
+        match rebuild_within(t, limit) {
+            Ok(world) => {
+                return Ok(Opened {
+                    world,
+                    from: JOURNAL.into(),
+                    problem: Some(problem),
+                    kept,
+                    lost: Some(0),
+                    notes: vec![],
+                    game,
+                })
+            }
+            Err(e) if limit.is_some_and(|l| e == stopped(l)) => {
+                problem = format!("{problem}; {e}");
+            }
+            Err(_) => {}
         }
     }
-    // The newest backup that loads (of the same world, if that is known).
-    let mut best: Option<(World, PathBuf, Vec<String>)> = None;
+    // The damaged save's own journal, if that part is sound: a backup must
+    // be an earlier point of it.
+    let journal: Option<Vec<JournalEntry>> = text.as_deref().ok().and_then(|t| {
+        let (_, _, save) = envelope_and_save(t);
+        let p = parse(save?).ok()?;
+        let i = p.parts.iter().position(|x| x.name == "journal")?;
+        Dec::new(p.bodies[i]?).vec().ok()
+    });
+    // The newest backup that loads and is known to be this game: the same
+    // seed, no later, and an earlier point of its journal, or (with the
+    // journal damaged) a backup its envelope says is the same game. The
+    // save's own `.bak` and finished `.tmp` (the earlier states of this
+    // file) need only the same seed; with nothing known, only they open.
+    let own = [bak_path(path), temp_path(path)];
+    let mut best: Option<(World, PathBuf, Vec<String>, Option<String>)> = None;
     for b in backups {
         let Ok(bt) = std::fs::read_to_string(b) else {
             continue;
@@ -852,15 +1043,26 @@ pub fn open_with(path: &Path, backups: &[PathBuf]) -> Result<Opened, String> {
         let Ok((w, notes)) = load_text(&bt) else {
             continue;
         };
-        if recorded.is_some_and(|(s, t)| s != w.seed || w.tick > t) {
+        let is_own = own.contains(b);
+        let bgame = game_of(&bt);
+        let timed = match recorded {
+            Some((s, t)) => s == w.seed && w.tick <= t,
+            None => is_own,
+        };
+        let same_game = match (&journal, &game) {
+            (Some(j), _) => w.journal.len() <= j.len() && w.journal[..] == j[..w.journal.len()],
+            (None, Some(g)) => bgame.as_ref() == Some(g),
+            (None, None) => is_own,
+        };
+        if !(timed && same_game) {
             continue;
         }
-        if best.as_ref().is_none_or(|(x, _, _)| w.tick > x.tick) {
-            best = Some((w, b.clone(), notes));
+        if best.as_ref().is_none_or(|(x, ..)| w.tick > x.tick) {
+            best = Some((w, b.clone(), notes, bgame));
         }
     }
     match best {
-        Some((world, b, notes)) => {
+        Some((world, b, notes, bgame)) => {
             let lost = recorded.map(|(_, t)| t.saturating_sub(world.tick));
             Ok(Opened {
                 world,
@@ -869,6 +1071,7 @@ pub fn open_with(path: &Path, backups: &[PathBuf]) -> Result<Opened, String> {
                 kept,
                 lost,
                 notes,
+                game: bgame.or(game),
             })
         }
         None => Err(format!(
@@ -877,6 +1080,50 @@ pub fn open_with(path: &Path, backups: &[PathBuf]) -> Result<Opened, String> {
                 .unwrap_or_default()
         )),
     }
+}
+
+/// `ec_headless recover FILE`: open the save at `path`, recovering it if
+/// need be; write the recovered world as `FILE.recovered` and, whenever the
+/// file was not sound, `FILE.diagnostics.md` to share. The message, or why
+/// nothing could be opened.
+pub fn recover_file(path: &Path, build: &str, created: u64) -> Result<String, String> {
+    let name = file_name(path);
+    let text = std::fs::read(path)
+        .map(|b| String::from_utf8_lossy(&b).into_owned())
+        .unwrap_or_default();
+    let beside = |suffix: &str| {
+        let mut p = path.as_os_str().to_owned();
+        p.push(suffix);
+        PathBuf::from(p)
+    };
+    let o = match open(path) {
+        Ok(o) => o,
+        Err(e) => {
+            if path.exists() {
+                write_synced(
+                    &beside(".diagnostics.md"),
+                    diagnostics(&name, &text, &e).as_bytes(),
+                )?;
+            }
+            return Err(e);
+        }
+    };
+    let msg = o.message(&name);
+    if o.problem.is_none() {
+        return Ok(msg);
+    }
+    let stamp = Stamp {
+        created,
+        game: o.game.clone(),
+    };
+    write_save(&o.world, &beside(".recovered"), build, stamp)?;
+    write_synced(
+        &beside(".diagnostics.md"),
+        diagnostics(&name, &text, &msg).as_bytes(),
+    )?;
+    Ok(format!(
+        "{msg}\nWrote {name}.recovered and {name}.diagnostics.md"
+    ))
 }
 
 // ------------------------------------------------------------ migration
@@ -900,13 +1147,23 @@ pub fn migrate(path: &Path, dry_run: bool, build: &str, created: u64) -> Result<
     let text = std::fs::read_to_string(path).map_err(|e| format!("{name}: {e}"))?;
     let (w, notes) = load_text(&text).map_err(|e| format!("{name} was not migrated: {e}"))?;
     let (meta, save) = split(&text)?;
-    let converted = w.save_string() != save;
+    let mut notes = notes;
+    if meta.is_none() {
+        notes.push("an envelope added: what the save is, kept outside the world".into());
+    }
+    let converted = w.save_string() != save || meta.is_none();
+    let stamp = Stamp {
+        created,
+        game: meta
+            .as_ref()
+            .and_then(|m| m.get("game").map(str::to_string)),
+    };
     let mut m = Migration {
         notes,
         converted,
         wrote: vec![],
     };
-    if dry_run || (!converted && meta.is_some()) {
+    if dry_run || !converted {
         return Ok(m);
     }
     let pre = pre_migration_path(path);
@@ -915,7 +1172,7 @@ pub fn migrate(path: &Path, dry_run: bool, build: &str, created: u64) -> Result<
         m.wrote
             .push(format!("the original kept as {}", file_name(&pre)));
     }
-    m.wrote.push(write_save(&w, path, build, created)?);
+    m.wrote.push(write_save(&w, path, build, stamp)?);
     Ok(m)
 }
 

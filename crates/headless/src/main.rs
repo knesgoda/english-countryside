@@ -1001,35 +1001,19 @@ fn recover_cmd(args: &[String]) -> ExitCode {
         eprintln!("usage: ec_headless recover FILE");
         return ExitCode::FAILURE;
     };
-    let p = Path::new(f);
-    let name = ec_sim::savefile::file_name(p);
-    let text = fs::read(p)
-        .map(|b| String::from_utf8_lossy(&b).into_owned())
-        .unwrap_or_default();
-    match ec_sim::savefile::open(p) {
-        Ok(o) => {
-            let msg = o.message(&name);
-            println!("{msg}");
-            if o.problem.is_some() {
-                let mut out = p.as_os_str().to_owned();
-                out.push(".recovered");
-                let out = PathBuf::from(out);
-                if let Err(e) = ec_sim::savefile::write_save(&o.world, &out, &build_id(), stamp()) {
-                    println!("{e}");
-                    return ExitCode::FAILURE;
-                }
-                let mut d = p.as_os_str().to_owned();
-                d.push(".diagnostics.md");
-                let _ = fs::write(
-                    PathBuf::from(d),
-                    ec_sim::savefile::diagnostics(&name, &text, &msg),
-                );
-                println!("Wrote {}.recovered and {}.diagnostics.md", name, name);
-            }
+    match ec_sim::savefile::recover_file(Path::new(f), &build_id(), stamp()) {
+        Ok(m) => {
+            println!("{m}");
             ExitCode::SUCCESS
         }
         Err(e) => {
             println!("{e}");
+            if Path::new(&format!("{f}.diagnostics.md")).exists() {
+                println!(
+                    "Wrote {}.diagnostics.md",
+                    ec_sim::savefile::file_name(Path::new(f))
+                );
+            }
             ExitCode::FAILURE
         }
     }

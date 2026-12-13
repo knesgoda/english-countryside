@@ -94,8 +94,14 @@ fn check(r: &mut RecoveryReport, name: &str, pass: bool, detail: String) {
 
 /// Market Street on day 3, works under way, a content pack in use.
 pub fn street() -> World {
+    street_at(0)
+}
+
+/// Market Street with the works at house `n`: `street_at(1)` is another
+/// game from the same seed (as every blank game in the builder is).
+pub fn street_at(n: u32) -> World {
     let mut w = street_world();
-    let b = house(&w, TERRACE, 0);
+    let b = house(&w, TERRACE, n);
     let _ = w.submit(Command::StartProject {
         ask: ask(b, WorkKind::Extend),
     });
@@ -446,13 +452,21 @@ pub fn run(scratch: &Path) -> RecoveryReport {
     let fb = scratch.join("fallback");
     let _ = std::fs::create_dir_all(&fb);
     let fp = fb.join("village.ecsave");
+    let game = |id: &str, created: u64| savefile::Stamp {
+        created,
+        game: Some(id.into()),
+    };
     let mut bw = street();
-    let _ = savefile::autosave(&bw, &fb, BUILD, 1);
+    let _ = savefile::autosave(&bw, &fb, BUILD, game("a", 1));
     to_day(&mut bw, 4);
-    let _ = savefile::autosave(&bw, &fb, BUILD, 2);
+    let _ = savefile::autosave(&bw, &fb, BUILD, game("a", 2));
     let t2 = bw.tick;
+    // Then another game from the same seed autosaves in the same folder.
+    let mut other = street_at(1);
+    to_day(&mut other, 4);
+    let _ = savefile::autosave(&other, &fb, BUILD, game("b", 3));
     to_day(&mut bw, 5);
-    let _ = savefile::write_save(&bw, &fp, BUILD, 3);
+    let _ = savefile::write_save(&bw, &fp, BUILD, game("a", 4));
     let t3 = bw.tick;
     let dj = damage_part(&damage_part(&read(&fp), "folk"), "journal");
     let _ = std::fs::write(&fp, &dj);
@@ -464,14 +478,49 @@ pub fn run(scratch: &Path) -> RecoveryReport {
     r.diagnostics = savefile::diagnostics("village.ecsave", &dj, &msg);
     check(
         &mut r,
-        "with its journal damaged as well, the newest backup opens, saying how much game time is lost; the damaged file stays and a copy is kept",
+        "with its journal damaged as well, the newest backup of the same game opens (not another game's from the same seed), saying how much game time is lost; the damaged file stays and a copy is kept",
         o.as_ref().is_ok_and(|o| {
-            o.from == "autosave-1.ecsave"
+            o.from == "autosave-2.ecsave"
                 && o.world.tick == t2
                 && o.lost == Some(t3 - t2)
                 && o.kept.as_ref().is_some_and(|k| read(k) == dj)
         }) && read(&fp) == dj,
         msg,
+    );
+
+    // 9b. No save at all: another game's autosave is never opened.
+    let missing = savefile::open(&fb.join("quicksave.ecsave"));
+    check(
+        &mut r,
+        "with no save at all, nothing else is opened in its place: the autosaves beside it may be another game's",
+        missing.as_ref().is_err_and(|e| e.contains("missing")),
+        missing.map(|o| o.from).unwrap_or_else(|e| e),
+    );
+
+    // 9c. The game's time limit on rebuilding.
+    let lb = scratch.join("limit");
+    let _ = std::fs::create_dir_all(&lb);
+    let lp = lb.join("limit.ecsave");
+    let mut lw = street();
+    let _ = savefile::write_save(&lw, &lp, BUILD, game("c", 1));
+    to_day(&mut lw, 4);
+    let _ = savefile::write_save(&lw, &lp, BUILD, game("c", 2));
+    let _ = std::fs::write(&lp, damage_part(&read(&lp), "folk"));
+    let lo = savefile::open_within(
+        &lp,
+        &savefile::backups_for(&lp),
+        Some(std::time::Duration::ZERO),
+    );
+    let lm = lo
+        .as_ref()
+        .map(|o| o.message("limit.ecsave"))
+        .unwrap_or_else(|e| e.clone());
+    check(
+        &mut r,
+        "the game gives rebuilding a time limit (it re-simulates the whole history): past it the rebuild stops, the newest backup opens and the message says so",
+        lo.as_ref()
+            .is_ok_and(|o| o.from == "limit.ecsave.bak" && lm.contains("stopped after")),
+        lm,
     );
 
     // 10 and 11. Random corruptions.
@@ -503,12 +552,31 @@ pub fn run(scratch: &Path) -> RecoveryReport {
     let extra = add_part(&save, "orchards", "3\n");
     let unknown = savefile::load_text(&extra).err();
     let look = savefile::look(&extra);
+    // Opened as the game opens it, with a backup beside it: still refused,
+    // never swapped for the older backup.
+    let np = fb.join("newer.ecsave");
+    let _ = savefile::write_save(&w, &np, BUILD, 1);
+    let _ = savefile::write_save(&w, &np, BUILD, 2);
+    let _ = std::fs::write(&np, &extra);
+    let opened = savefile::open(&np);
+    let refused_whole = opened.as_ref().is_err_and(|e| e.contains("newer build"))
+        && read(&np) == extra
+        && !fb.join("newer.ecsave.damaged-1").exists();
+    // One byte in a part's name is damage, not a newer build.
+    let renamed = save.replacen("\nfolk ", "\nfokk ", 1);
+    let renamed_look = savefile::look(&renamed);
+    let name_damage = renamed_look
+        .parts
+        .iter()
+        .any(|x| x.name == "fokk" && x.state == Part::Damaged);
     check(
         &mut r,
-        "saves from a newer build (newer file, newer save, a part this build does not know) are refused with the reason and nothing lost; the read-only look still lists their parts",
+        "saves from a newer build (newer file, newer save, a part this build does not know) are refused with the reason and nothing lost, even with a backup beside them; the read-only look still lists their parts; a part's name damaged by a byte is damage, not a newer build",
         newer_file.as_ref().is_some_and(|e| e.contains("newer"))
             && newer_save.as_ref().is_some_and(|e| e.contains("newer"))
             && unknown.as_ref().is_some_and(|e| e.contains("newer"))
+            && refused_whole
+            && name_damage
             && look
                 .parts
                 .iter()

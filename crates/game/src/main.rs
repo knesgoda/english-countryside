@@ -98,6 +98,8 @@ struct Game {
     messages: VecDeque<String>,
     playtest: Playtest,
     out_dir: PathBuf,
+    /// This game's id, kept in its saves (Section 55).
+    game_id: String,
     bench: Option<Bench>,
     /// QA-only: drives the same commands a player would, for screenshots.
     autoplay: bool,
@@ -228,6 +230,7 @@ fn main() {
             messages: VecDeque::new(),
             playtest: Playtest::default(),
             out_dir,
+            game_id: saves::new_game_id(),
             bench: if bench {
                 Some(Bench {
                     frame: 0,
@@ -517,15 +520,16 @@ fn input(
     }
     if keys.just_pressed(KeyCode::F5) {
         let path = game.out_dir.join("quicksave.ecsave");
-        let m = saves::save(&game.w, &path);
+        let m = saves::save(&game.w, &path, &game.game_id);
         game.msg(m);
     }
     if keys.just_pressed(KeyCode::F9) {
         let path = game.out_dir.join("quicksave.ecsave");
         match saves::open(&path) {
-            (Some(mut w), said) => {
+            (Some((mut w, id)), said) => {
                 w.trace_enabled = true;
                 game.w = w;
+                game.game_id = id;
                 game.msg(said);
             }
             (None, said) => game.msg(said),

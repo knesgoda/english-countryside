@@ -1,11 +1,12 @@
 # Save diagnostics: village.ecsave
 
-village.ecsave could not be opened (it does not match the checksum its envelope recorded): opened autosave-1.ecsave instead (Spring day 4, 2026, 17:00, 1 day of game time earlier); a copy of it is kept as village.ecsave.damaged-1
+village.ecsave could not be opened (it does not match the checksum its envelope recorded): opened autosave-2.ecsave instead (Spring day 4, 2026, 17:00, 1 day of game time earlier); a copy of it is kept as village.ecsave.damaged-1
 
 ```
 village.ecsave: save version 2
   build: ec_headless recovery
-  created: 3
+  created: 4
+  game: a
   save: 2
   seed: 0xec540001
   tick: 406800

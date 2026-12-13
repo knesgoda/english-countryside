@@ -245,13 +245,15 @@ fn a_damaged_journal_falls_back_to_the_newest_backup_and_says_what_is_lost() {
     let d = dir("fallback");
     let p = d.join("village.ecsave");
     let mut w = street();
-    savefile::autosave(&w, &d, BUILD, 1).unwrap();
+    // Stamped with the game, as the game does: with the journal damaged,
+    // that is how an autosave is known to be this game's.
+    savefile::autosave(&w, &d, BUILD, game("a", 1)).unwrap();
     let t1 = w.tick;
     to_day(&mut w, 4);
-    savefile::autosave(&w, &d, BUILD, 2).unwrap();
+    savefile::autosave(&w, &d, BUILD, game("a", 2)).unwrap();
     let t2 = w.tick;
     to_day(&mut w, 5);
-    savefile::write_save(&w, &p, BUILD, 3).unwrap();
+    savefile::write_save(&w, &p, BUILD, game("a", 3)).unwrap();
     let t3 = w.tick;
     let damaged = damage_part(&damage_part(&read(&p), "folk"), "journal");
     std::fs::write(&p, &damaged).unwrap();
@@ -388,5 +390,236 @@ fn diagnostics_name_files_not_folders() {
     assert!(r.contains("part journal") && r.contains("damaged"), "{r}");
     assert!(!r.contains(&d.display().to_string()));
     assert!(!r.contains(&std::env::temp_dir().display().to_string()));
+    std::fs::remove_dir_all(&d).ok();
+}
+
+// ------------------------------------------------- independent review (PR 59)
+
+/// Market Street on day 3 again, but another game: the works are at the
+/// next house. Same seed, so the seed alone cannot tell them apart (every
+/// blank game in the builder starts from the same seed).
+fn other_street() -> World {
+    let mut w = street_world();
+    let b = house(&w, TERRACE, 1);
+    w.submit(Command::StartProject {
+        ask: ask(b, WorkKind::Extend),
+    })
+    .expect("works");
+    to_day(&mut w, 3);
+    w
+}
+
+fn game(id: &str, created: u64) -> savefile::Stamp {
+    savefile::Stamp {
+        created,
+        game: Some(id.into()),
+    }
+}
+
+/// Review 1: F9 with no save at all opened the newest autosave, which
+/// may be another game's.
+#[test]
+fn a_missing_save_never_opens_another_games_autosave() {
+    let d = dir("missing");
+    let w = other_street();
+    savefile::autosave(&w, &d, BUILD, 1).unwrap();
+    let r = savefile::open(&d.join("quicksave.ecsave"));
+    assert!(
+        r.as_ref().is_err_and(|e| e.contains("missing")),
+        "{:?}",
+        r.map(|o| o.from)
+    );
+    std::fs::remove_dir_all(&d).ok();
+}
+
+/// Review 1: a backup is only opened for a damaged save when it is the
+/// same game, not just the same seed.
+#[test]
+fn a_backup_from_another_game_on_the_same_seed_is_never_opened() {
+    let d = dir("othergame");
+    let p = d.join("village.ecsave");
+    let mut a = street();
+    let b = other_street();
+    assert_eq!(a.seed, b.seed);
+    savefile::autosave(&a, &d, BUILD, game("a", 1)).unwrap();
+    let ta = a.tick;
+    let mut b = b;
+    to_day(&mut b, 4);
+    savefile::autosave(&b, &d, BUILD, game("b", 2)).unwrap();
+    to_day(&mut a, 5);
+    savefile::write_save(&a, &p, BUILD, game("a", 3)).unwrap();
+    let damaged = damage_part(&damage_part(&read(&p), "folk"), "journal");
+    std::fs::write(&p, &damaged).unwrap();
+    let o = savefile::open(&p).expect("its own game's autosave");
+    assert_eq!((o.from.as_str(), o.world.tick), ("autosave-2.ecsave", ta));
+    assert_eq!(o.game.as_deref(), Some("a"));
+    // With nothing to say which game the autosaves are, none is opened.
+    let q = d.join("unknown.ecsave");
+    savefile::write_save(&a, &q, BUILD, 4).unwrap();
+    std::fs::write(&q, damage_part(&damage_part(&read(&q), "folk"), "journal")).unwrap();
+    let r = savefile::open(&q);
+    assert!(r.is_err(), "{:?}", r.map(|o| o.from));
+    std::fs::remove_dir_all(&d).ok();
+}
+
+/// Review 1: when the damaged save's journal is sound, a backup must be
+/// an earlier point of that journal.
+#[test]
+fn with_its_journal_sound_a_backup_must_be_an_earlier_point_of_that_journal() {
+    let d = dir("prefix");
+    let p = d.join("village.ecsave");
+    let mut a = street();
+    savefile::autosave(&a, &d, BUILD, 1).unwrap();
+    let ta = a.tick;
+    let mut b = other_street();
+    to_day(&mut b, 4);
+    savefile::autosave(&b, &d, BUILD, 2).unwrap();
+    to_day(&mut a, 5);
+    savefile::write_save(&a, &p, BUILD, 3).unwrap();
+    std::fs::write(&p, damage_part(&read(&p), "folk")).unwrap();
+    // Rebuilding is not allowed the time here, so a backup is wanted.
+    let o = savefile::open_within(
+        &p,
+        &savefile::backups_for(&p),
+        Some(std::time::Duration::ZERO),
+    )
+    .expect("its own autosave");
+    assert_eq!((o.from.as_str(), o.world.tick), ("autosave-2.ecsave", ta));
+    std::fs::remove_dir_all(&d).ok();
+}
+
+/// Review 2: rebuilding replays the whole history on the game's thread.
+/// The game gives it a time limit and says when it was stopped.
+#[test]
+fn a_rebuild_that_runs_out_of_time_is_stopped_and_says_so() {
+    let d = dir("budget");
+    let p = d.join("village.ecsave");
+    let mut w = street();
+    savefile::write_save(&w, &p, BUILD, game("a", 1)).unwrap();
+    to_day(&mut w, 4);
+    savefile::write_save(&w, &p, BUILD, game("a", 2)).unwrap();
+    std::fs::write(&p, damage_part(&read(&p), "folk")).unwrap();
+    let o = savefile::open_within(
+        &p,
+        &savefile::backups_for(&p),
+        Some(std::time::Duration::ZERO),
+    )
+    .expect("the .bak");
+    assert_eq!(o.from, "village.ecsave.bak");
+    let m = o.message("village.ecsave");
+    assert!(m.contains("stopped after"), "{m}");
+    // Without a limit it is rebuilt.
+    let o = savefile::open(&p).unwrap();
+    assert_eq!(o.from, savefile::JOURNAL);
+    assert_eq!(o.world.state_hash(), w.state_hash());
+    std::fs::remove_dir_all(&d).ok();
+}
+
+/// Review 3: a save from a newer build is refused, never swapped for an
+/// older backup.
+#[test]
+fn a_save_from_a_newer_build_is_refused_even_with_a_backup_beside_it() {
+    let d = dir("newerbak");
+    let p = d.join("village.ecsave");
+    let mut w = street();
+    savefile::write_save(&w, &p, BUILD, 1).unwrap();
+    to_day(&mut w, 4);
+    savefile::write_save(&w, &p, BUILD, 2).unwrap();
+    for newer in [
+        read(&p).replacen("ECFILE 1", "ECFILE 2", 1),
+        with_extra_chunk(&w.save_string(), "orchards", "3\n"),
+    ] {
+        std::fs::write(&p, &newer).unwrap();
+        let r = savefile::open(&p);
+        assert!(
+            r.as_ref().is_err_and(|e| e.contains("newer build")),
+            "{:?}",
+            r.map(|o| o.from)
+        );
+        assert_eq!(read(&p), newer, "untouched");
+        assert!(
+            !d.join("village.ecsave.damaged-1").exists(),
+            "nothing kept aside"
+        );
+    }
+    std::fs::remove_dir_all(&d).ok();
+}
+
+/// Review 4: one byte changed in a part's name is damage, not a newer
+/// build, and the save is rebuilt from its journal.
+#[test]
+fn one_byte_in_a_part_name_is_damage_not_a_newer_build() {
+    let d = dir("partname");
+    let p = d.join("village.ecsave");
+    let w = street();
+    let s = w.save_string();
+    let bad = s.replacen("\nfolk ", "\nfokk ", 1);
+    assert_ne!(bad, s);
+    std::fs::write(&p, &bad).unwrap();
+    let look = savefile::look(&bad);
+    assert!(
+        look.problems.iter().all(|x| !x.contains("newer")),
+        "{:?}",
+        look.problems
+    );
+    assert!(
+        look.problems
+            .iter()
+            .any(|x| x.contains("fokk") && x.contains("damaged")),
+        "{:?}",
+        look.problems
+    );
+    let o = savefile::open(&p).expect("rebuilt");
+    assert_eq!(o.from, savefile::JOURNAL);
+    assert_eq!(o.world.state_hash(), w.state_hash());
+    assert!(
+        !o.message("village.ecsave").contains("newer"),
+        "{}",
+        o.message("village.ecsave")
+    );
+    std::fs::remove_dir_all(&d).ok();
+}
+
+/// Review 5: a dry run and a real migration say the same of a save with
+/// no envelope.
+#[test]
+fn a_dry_run_and_a_migration_agree_on_a_save_without_an_envelope() {
+    let d = dir("bare");
+    let p = d.join("old.ecsave");
+    let w = street();
+    std::fs::write(&p, w.save_string()).unwrap();
+    let dry = savefile::migrate(&p, true, BUILD, 1).unwrap();
+    assert!(dry.converted, "{:?}", dry.notes);
+    assert!(
+        dry.notes.iter().any(|n| n.contains("envelope")),
+        "{:?}",
+        dry.notes
+    );
+    let real = savefile::migrate(&p, false, BUILD, 1).unwrap();
+    assert_eq!(real.notes, dry.notes);
+    assert!(savefile::pre_migration_path(&p).exists());
+    let again = savefile::migrate(&p, true, BUILD, 2).unwrap();
+    assert!(
+        !again.converted && again.notes.is_empty(),
+        "{:?}",
+        again.notes
+    );
+    std::fs::remove_dir_all(&d).ok();
+}
+
+/// Review 8: `recover` leaves diagnostics to share even when nothing
+/// could be opened.
+#[test]
+fn recover_leaves_diagnostics_even_when_nothing_opens() {
+    let d = dir("recoverfail");
+    let p = d.join("village.ecsave");
+    let w = street();
+    savefile::write_save(&w, &p, BUILD, 1).unwrap();
+    std::fs::write(&p, damage_part(&damage_part(&read(&p), "folk"), "journal")).unwrap();
+    let r = savefile::recover_file(&p, BUILD, 2);
+    assert!(r.is_err(), "{r:?}");
+    let diag = d.join("village.ecsave.diagnostics.md");
+    assert!(diag.exists());
+    assert!(read(&diag).contains("could not be opened"));
     std::fs::remove_dir_all(&d).ok();
 }
