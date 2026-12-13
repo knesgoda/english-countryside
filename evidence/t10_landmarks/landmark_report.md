@@ -1,6 +1,6 @@
 # Section 59: a restored castle reopened to visitors (T-10)
 
-Build ec_headless 0.1.0 (20f0174, release, linux x86_64), 38.39ms. 14/14 checks pass.
+Build ec_headless 0.1.0 (9be4c26, release, linux x86_64), 45.03ms. 14/14 checks pass.
 
 - [x] A ruin nobody has reopened draws no visitors and earns nothing: a week on: 0 castle visits, 0 admissions
 - [x] A castle that cannot open as asked is refused with the reason, and nothing changes: its way in, the gatehouse, is unsafe: make it safe first | an admission is £0 to £50 | Ashendell Castle has works under way (making safe): it reopens when they are done | the north-east tower is unsafe: an open ruin is made safe throughout first | a museum needs a roofed piece: restore the keep, the gatehouse or the hall | Ashendell Castle is open as a museum already

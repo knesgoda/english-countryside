@@ -377,7 +377,10 @@ impl World {
         match self.business_at(place) {
             Some(b) => self.business_account(b),
             None if self.is_regional_job(job) => Account::External,
-            None => self.council_of_place(place),
+            // A castle's staff: the council that pays for the castle.
+            None => self
+                .landmark_payer(place)
+                .unwrap_or_else(|| self.council_of_place(place)),
         }
     }
 

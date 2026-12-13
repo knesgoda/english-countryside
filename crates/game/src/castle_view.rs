@@ -172,13 +172,37 @@ fn short_phase(l: &str) -> String {
     }
 }
 
+/// What a castle would reopen as (Alt+5 on its panel), worked out once when
+/// asked: the castle, which use, and the preview's lines or why it cannot.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ReopenPreview {
+    pub castle: u32,
+    pub n: usize,
+    pub lines: Result<Vec<String>, String>,
+}
+
+impl ReopenPreview {
+    pub fn new(w: &SimWorld, castle: u32, n: usize) -> ReopenPreview {
+        let u = Use::ALL[n % Use::ALL.len()];
+        ReopenPreview {
+            castle,
+            n,
+            lines: w.reopen_preview(castle, u, u.usual_admission_p()),
+        }
+    }
+
+    pub fn opening(&self) -> Use {
+        Use::ALL[self.n % Use::ALL.len()]
+    }
+}
+
 /// The castle panel: the survey, the latest of its record, the plan's
 /// preview, and the keys.
 pub fn castle_text(
     w: &SimWorld,
     id: u32,
     plan: Option<(&Plan, usize)>,
-    reopen: Option<usize>,
+    reopen: Option<&ReopenPreview>,
 ) -> String {
     let mut s = String::new();
     let survey = w.castle_survey(id);
@@ -221,14 +245,13 @@ pub fn castle_text(
     if open {
         s.push_str("[ ] admission £1 lower or higher\n");
     }
-    let choosing = reopen.filter(|_| !open);
-    if let Some(n) = choosing {
-        let u = Use::ALL[n % Use::ALL.len()];
+    let choosing = reopen.filter(|r| r.castle == id && !open);
+    if let Some(r) = choosing {
         s.push_str(&format!(
             "REOPEN: as {} (Alt+5 the next use, Alt+Shift+5 reopens it):\n",
-            u.label()
+            r.opening().label()
         ));
-        match w.reopen_preview(id, u, u.usual_admission_p()) {
+        match &r.lines {
             Ok(lines) => {
                 for l in lines {
                     s.push_str(&format!(" {l}\n"));

@@ -1388,6 +1388,13 @@ impl World {
         specs.push(piece.clone());
         name_pieces(&mut specs);
         check_design(&specs)?;
+        // Visitors come in by the door it opened with.
+        if self.opening_of(castle).is_some() && entrance(&specs) != entrance(&c.specs()) {
+            return Err(format!(
+                "it would move the way in of {}, which is open to visitors",
+                c.name
+            ));
+        }
         let i = specs.len() - 1;
         if let Some(p) = piece.on {
             let under = &c.pieces[p as usize];

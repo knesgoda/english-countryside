@@ -258,3 +258,186 @@ fn numbers_are_grouped_by_thousands() {
     assert_eq!(grouped(32_120), "32,120");
     assert_eq!(grouped(-1_234_567), "-1,234,567");
 }
+
+/// Review: works begun on an open castle left it admitting visitors to a
+/// building site. While its works are under way it admits nobody.
+#[test]
+fn an_open_castle_under_works_admits_nobody() {
+    use ec_sim::castle::{Job, Plan, Work};
+    let mut w = open_museum();
+    days(&mut w, 1);
+    let before = w.opening_of(0).expect("open").book.clone();
+    let r = w.submit(Command::RestoreCastle {
+        plan: Plan {
+            castle: 0,
+            jobs: vec![Job {
+                piece: 0,
+                work: Work::Restore,
+            }],
+            instant: false,
+        },
+    });
+    assert!(r.is_ok(), "{r:?}");
+    days(&mut w, 2);
+    assert!(w.castles.list[0].works.is_some(), "still under way");
+    let b = &w.opening_of(0).expect("open").book;
+    assert_eq!(b.admitted, before.admitted, "admitted during the works");
+    assert!(b.closed > before.closed);
+    assert!(
+        w.landmarks
+            .visits
+            .iter()
+            .any(|v| v.note.contains("found Ashendell Castle closed for works")),
+        "no party was told why"
+    );
+    assert!(
+        w.landmark_lines(0)[0].contains("closed for works"),
+        "{:?}",
+        w.landmark_lines(0)
+    );
+}
+
+/// Review: a piece added to an open castle could move its way in away from
+/// the door its visitors use. That is refused while it is open.
+#[test]
+fn a_piece_that_would_move_an_open_castles_way_in_is_refused() {
+    use ec_sim::castle::{Design, Kind, Spec};
+    use ec_sim::geo::EdgeKind;
+    let m = |x: i64, y: i64| ec_sim_core::PosMm::new(x * 1000, y * 1000, 0);
+    let mut w = restored_world();
+    w.submit(Command::SetPublicWorks {
+        mode: WorksMode::Creative,
+        grant_p: 0,
+    })
+    .expect("Creative");
+    w.submit(Command::BuildRoad {
+        a: m(120, 0),
+        b: m(-150, 0),
+        kind: EdgeKind::Street,
+        bend: None,
+        raised: false,
+    })
+    .expect("a street west");
+    // A hall on its own: its door is the way in.
+    w.submit(Command::BuildCastle {
+        design: Design {
+            name: "Ash Hall".into(),
+            pieces: vec![Spec::new(Kind::Hall, m(20, -8), m(20, -22), 8_000, 10_000)],
+        },
+    })
+    .expect("a hall");
+    // A keep beside it would be the way in instead.
+    let keep = Spec::new(Kind::Keep, m(34, -8), m(34, -22), 12_000, 18_000);
+    let mut shut = w.clone();
+    let r = shut.submit(Command::AddCastlePiece {
+        castle: 1,
+        piece: keep.clone(),
+    });
+    assert!(r.is_ok(), "before it opens a keep may be added: {r:?}");
+    assert_eq!(shut.castles.list[1].entrance(), Some(1));
+    w.submit(Command::ReopenCastle {
+        castle: 1,
+        opening: Use::Museum,
+        admission_p: 1_200,
+    })
+    .expect("open");
+    let r = w.submit(Command::AddCastlePiece {
+        castle: 1,
+        piece: keep,
+    });
+    assert_eq!(
+        r,
+        Err("it would move the way in of Ash Hall, which is open to visitors".to_string())
+    );
+}
+
+/// Review: the staff were paid by the council of the castle's door while
+/// what it cost went to the council of its middle. One council does both.
+#[test]
+fn the_castle_staff_are_paid_by_the_council_that_pays_for_it() {
+    use ec_sim::castle::{Design, Kind, Spec};
+    use ec_sim::geo::EdgeKind;
+    use ec_sim_core::PosMm;
+    let mut w = restored_world();
+    let mut probe = w.clone();
+    probe
+        .submit(Command::FoundVillage {
+            name: "Probe".into(),
+            centre: PosMm::new(3_000_000, 3_000_000, 0),
+            own_council: true,
+        })
+        .expect("a probe");
+    let v1 = probe.region.villages[0].centre;
+    // A keep 200 m west of the village's centre, beside a street west, its
+    // door at its east end and its middle 7 m further west; a second
+    // village due west, placed so the line halfway between the two
+    // villages runs between the door and the middle.
+    let (x, y) = (v1.x - 200_000, -15_000);
+    let v2 = PosMm::new(v1.x - 2 * (200_000 + 3_500), v1.y, 0);
+    w.submit(Command::FoundVillage {
+        name: "Netherby".into(),
+        centre: v2,
+        own_council: true,
+    })
+    .expect("Netherby");
+    w.submit(Command::BuildRoad {
+        a: PosMm::new(120_000, 0, 0),
+        b: PosMm::new(-150_000, 0, 0),
+        kind: EdgeKind::Street,
+        bend: None,
+        raised: false,
+    })
+    .expect("a street west");
+    w.submit(Command::BuildCastle {
+        design: Design {
+            name: "Ash Keep".into(),
+            pieces: vec![Spec::new(
+                Kind::Keep,
+                PosMm::new(x, y, 0),
+                PosMm::new(x - 14_000, y, 0),
+                12_000,
+                18_000,
+            )],
+        },
+    })
+    .expect("the keep");
+    let start = w.ledger.len();
+    w.submit(Command::ReopenCastle {
+        castle: 1,
+        opening: Use::Museum,
+        admission_p: 1_200,
+    })
+    .expect("open");
+    invite_staff(&mut w).expect("staff");
+    let pays = w.ledger[start..]
+        .iter()
+        .find(|e| e.reason == "public works: Ash Keep: fitting out as a museum")
+        .expect("the fit-out")
+        .from;
+    let place = w.opening_of(1).expect("open").place;
+    assert_ne!(
+        w.council_of_place(place),
+        pays,
+        "the door and the middle should be in different councils' areas"
+    );
+    let jobs = w.opening_of(1).expect("open").jobs.clone();
+    for j in &jobs {
+        assert_eq!(w.employer_account(*j), pays);
+    }
+    days(&mut w, 8);
+    let marsh: Vec<_> = jobs
+        .iter()
+        .filter_map(|j| w.jobs[j.index()].holder)
+        .map(|r| ec_sim_economy::ledger::Account::Household(w.resident(r).household))
+        .collect();
+    assert_eq!(marsh.len(), 3, "the staff took the posts");
+    let wages: Vec<_> = w.ledger[start..]
+        .iter()
+        .filter(|e| e.reason == "wages" && marsh.contains(&e.to))
+        .collect();
+    assert!(!wages.is_empty());
+    assert!(
+        wages.iter().all(|e| e.from == pays),
+        "paid by another council"
+    );
+}

@@ -223,9 +223,9 @@ struct Village {
     /// A restoration plan drafted on a castle's panel, and which of the
     /// plans it is.
     castle_plan: Option<(ec_sim::castle::Plan, usize)>,
-    /// What a castle would reopen as (Alt+5 on its panel): the castle and
-    /// which use.
-    castle_use: Option<(u32, usize)>,
+    /// What a castle would reopen as (Alt+5 on its panel), worked out when
+    /// asked.
+    castle_use: Option<castle_view::ReopenPreview>,
     /// What the castles drawn show (redrawn when it changes).
     castle_sig: u64,
     /// Naming a zoned street (F2 on a plot): its zone and the name so far.
@@ -621,7 +621,7 @@ pub fn run(out_dir: PathBuf, start: Start) {
                     }
                     // =reopen shows the museum it would be; =open opens it.
                     if q == "reopen" {
-                        qa_castle_use = Some((c.id, 1));
+                        qa_castle_use = Some(castle_view::ReopenPreview::new(&w, c.id, 1));
                     }
                     if q == "open" {
                         if let Err(e) = w.submit(Command::ReopenCastle {
@@ -2531,7 +2531,10 @@ fn world_swapped(v: &mut Village) {
     {
         v.castle_plan = None;
     }
-    if v.castle_use.is_some_and(|(c, _)| c as usize >= n) {
+    if v.castle_use
+        .as_ref()
+        .is_some_and(|u| u.castle as usize >= n)
+    {
         v.castle_use = None;
     }
 }
@@ -2925,26 +2928,37 @@ fn reopen_keys(
 ) -> bool {
     use ec_sim::landmark::Use;
     if alt && keys.just_pressed(KeyCode::Digit5) {
-        if !shift {
-            let n = match v.castle_use {
-                Some((c, n)) if c == k => (n + 1) % Use::ALL.len(),
-                _ => 0,
-            };
-            v.castle_use = Some((k, n));
-            v.castle_plan = None;
-            let u = Use::ALL[n];
-            let m = match v.w.reopen_preview(k, u, u.usual_admission_p()) {
-                Ok(l) => l[0].clone(),
-                Err(e) => format!("Cannot reopen as {}: {e}", u.label()),
-            };
+        // Open already: only its admission changes ([ ]).
+        if let Some(o) = v.w.opening_of(k) {
+            let m = format!(
+                "{} is open as {}: [ ] change its admission",
+                v.w.castles.list[k as usize].name,
+                o.opening.label()
+            );
+            v.castle_use = None;
             v.msg(m);
             return true;
         }
-        let Some((_, n)) = v.castle_use.filter(|(c, _)| *c == k) else {
+        if !shift {
+            let n = match &v.castle_use {
+                Some(u) if u.castle == k => (u.n + 1) % Use::ALL.len(),
+                _ => 0,
+            };
+            let p = castle_view::ReopenPreview::new(&v.w, k, n);
+            let m = match &p.lines {
+                Ok(l) => l[0].clone(),
+                Err(e) => format!("Cannot reopen as {}: {e}", p.opening().label()),
+            };
+            v.castle_use = Some(p);
+            v.castle_plan = None;
+            v.msg(m);
+            return true;
+        }
+        let Some(n) = v.castle_use.as_ref().filter(|u| u.castle == k).map(|u| u.n) else {
             v.msg("Press Alt+5 first to choose what it reopens as");
             return true;
         };
-        let u = Use::ALL[n];
+        let u = Use::ALL[n % Use::ALL.len()];
         match build(
             v,
             Command::ReopenCastle {
@@ -3021,6 +3035,7 @@ fn castle_keys(keys: &ButtonInput<KeyCode>, v: &mut Village) {
                     return;
                 };
                 v.castle_plan = Some((castle_view::plan_for(c, n), n));
+                v.castle_use = None;
             }
             (Some(k), true) => {
                 let Some((mut p, _)) = v.castle_plan.clone().filter(|(p, _)| p.castle == k) else {
@@ -6485,10 +6500,12 @@ fn ui(
             Inspect::Journal => journal_text(w, v.journal_at),
             Inspect::Way(e) => way_text(w, e),
             Inspect::Switch => switch_text(v.mode_preview.as_ref()),
-            Inspect::Castle(k) => {
-                let reopen = v.castle_use.filter(|(c, _)| *c == k).map(|(_, n)| n);
-                castle_view::castle_text(w, k, v.castle_plan.as_ref().map(|(p, n)| (p, *n)), reopen)
-            }
+            Inspect::Castle(k) => castle_view::castle_text(
+                w,
+                k,
+                v.castle_plan.as_ref().map(|(p, n)| (p, *n)),
+                v.castle_use.as_ref(),
+            ),
             Inspect::Plot(z, p) => {
                 let naming = v
                     .street_naming
@@ -8719,8 +8736,7 @@ mod landmark_tests {
     }
 
     fn panel(v: &Village) -> String {
-        let reopen = v.castle_use.filter(|(c, _)| *c == 0).map(|(_, n)| n);
-        castle_view::castle_text(&v.w, 0, None, reopen)
+        castle_view::castle_text(&v.w, 0, None, v.castle_use.as_ref())
     }
 
     /// Alt+5 goes through the uses with what each would do; Alt+Shift+5
@@ -8729,7 +8745,7 @@ mod landmark_tests {
     fn alt_5_shows_each_use_and_alt_shift_5_reopens_as_it() {
         let mut v = on_restored();
         castle_keys(&keys(&[KeyCode::AltLeft], KeyCode::Digit5), &mut v);
-        assert_eq!(v.castle_use, Some((0, 0)));
+        assert_eq!(v.castle_use.as_ref().map(|u| (u.castle, u.n)), Some((0, 0)));
         assert!(v.castle_plan.is_none(), "not a restoration plan");
         let p = panel(&v);
         assert!(p.contains("REOPEN: as an open ruin"), "{p}");
@@ -8737,7 +8753,7 @@ mod landmark_tests {
         // ruin is possible.
         assert!(p.contains("Reopen as an open ruin at £5"), "{p}");
         castle_keys(&keys(&[KeyCode::AltLeft], KeyCode::Digit5), &mut v);
-        assert_eq!(v.castle_use, Some((0, 1)));
+        assert_eq!(v.castle_use.as_ref().map(|u| (u.castle, u.n)), Some((0, 1)));
         let p = panel(&v);
         assert!(p.contains("Reopen as a museum at £12"), "{p}");
         assert!(
@@ -8837,5 +8853,51 @@ mod landmark_tests {
         world_swapped(&mut v);
         assert!(v.castle_use.is_none());
         assert_eq!(v.inspect, Inspect::Village);
+    }
+
+    /// Review: the reopening preview was worked out again, on a copy of the
+    /// whole world, every frame the panel was drawn. It is worked out once,
+    /// when Alt+5 is pressed, and the panel shows what was worked out.
+    #[test]
+    fn the_panel_shows_the_preview_worked_out_when_asked() {
+        let mut v = on_restored();
+        castle_keys(&keys(&[KeyCode::AltLeft], KeyCode::Digit5), &mut v);
+        let mut u = v.castle_use.clone().expect("a preview");
+        u.lines = Ok(vec!["Worked out once".into()]);
+        let p = castle_view::castle_text(&v.w, 0, None, Some(&u));
+        assert!(p.contains(" Worked out once\n"), "{p}");
+        assert!(!p.contains("Would draw"), "worked out again: {p}");
+    }
+
+    /// Review: on an open castle Alt+5 still went through the uses, and
+    /// Alt+Shift+5 put its admission back to the usual one. Plain 5 left
+    /// the reopening preview up beside a restoration plan.
+    #[test]
+    fn alt_5_on_an_open_castle_changes_nothing_and_5_puts_the_preview_away() {
+        let mut v = on_restored();
+        v.w.submit(ec_sim::landmark_report::museum()).expect("open");
+        castle_keys(&keys(&[], KeyCode::BracketRight), &mut v);
+        assert_eq!(v.w.opening_of(0).expect("open").admission_p, 1_300);
+        for _ in 0..2 {
+            castle_keys(&keys(&[KeyCode::AltLeft], KeyCode::Digit5), &mut v);
+        }
+        assert!(v.castle_use.is_none());
+        castle_keys(
+            &keys(&[KeyCode::AltLeft, KeyCode::ShiftLeft], KeyCode::Digit5),
+            &mut v,
+        );
+        assert_eq!(v.w.opening_of(0).expect("open").admission_p, 1_300);
+        assert!(
+            v.messages[0].contains("Ashendell Castle is open as a museum"),
+            "{:?}",
+            v.messages
+        );
+        // Not open: 5 drafts a plan and puts the reopening preview away.
+        let mut v = on_restored();
+        castle_keys(&keys(&[KeyCode::AltLeft], KeyCode::Digit5), &mut v);
+        assert!(v.castle_use.is_some());
+        castle_keys(&keys(&[], KeyCode::Digit5), &mut v);
+        assert!(v.castle_plan.is_some());
+        assert!(v.castle_use.is_none());
     }
 }

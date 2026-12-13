@@ -255,8 +255,24 @@ pub enum Phase {
     Gone,
     /// Never came.
     CalledOff,
+    /// At the castle, waiting until they can set off home (turned away or
+    /// done, the way back cut).
+    WaitCastle,
+    /// At the pub, waiting until they can set off home.
+    WaitPub,
 }
-persist_unit_enum!(Phase { Due = 0, Coming = 1, Seeing = 2, ToPub = 3, AtPub = 4, Going = 5, Gone = 6, CalledOff = 7 });
+persist_unit_enum!(Phase {
+    Due = 0,
+    Coming = 1,
+    Seeing = 2,
+    ToPub = 3,
+    AtPub = 4,
+    Going = 5,
+    Gone = 6,
+    CalledOff = 7,
+    WaitCastle = 8,
+    WaitPub = 9
+});
 
 fn under_way(p: Phase) -> bool {
     !matches!(p, Phase::Due | Phase::Gone | Phase::CalledOff)
@@ -928,7 +944,8 @@ impl World {
             Phase::Coming => self.lvisit_arrive(i),
             Phase::Seeing => self.lvisit_leave_castle(i),
             Phase::ToPub => self.lvisit_at_pub(i),
-            Phase::AtPub => self.lvisit_home(i, true),
+            Phase::AtPub | Phase::WaitPub => self.lvisit_home(i, true),
+            Phase::WaitCastle => self.lvisit_home(i, false),
             Phase::Going => self.lvisit_cross_out(i),
             Phase::Gone | Phase::CalledOff => {}
         }
@@ -986,6 +1003,12 @@ impl World {
         let c = &self.castles.list[castle as usize];
         let room = Self::landmark_room(c, o.opening);
         let name = c.name.clone();
+        if c.works.is_some() {
+            self.landmarks.visits[i].note = format!("found {name} closed for works");
+            self.lvisit_book(i).closed += 1;
+            self.lvisit_home(i, false);
+            return;
+        }
         if !self.staffed_now(place) {
             self.landmarks.visits[i].note = format!("found {name} shut: nobody on duty");
             self.lvisit_book(i).closed += 1;
@@ -1087,13 +1110,24 @@ impl World {
         match self.drive_ticks(from, gw) {
             Ok(d) => self.lvisit_next(i, Phase::Going, now + d),
             Err(why) => {
-                self.landmarks.visits[i].note = format!("cannot set off home: {why}");
-                let ph = self.landmarks.visits[i].phase;
-                // Wait where they are and try again.
-                let ph = if ph == Phase::Coming {
-                    Phase::Seeing
+                // Wait where they are (not looking round, not at the bar)
+                // and try again.
+                let at_castle = from == self.lvisit_place(i);
+                let was = std::mem::take(&mut self.landmarks.visits[i].note);
+                let was = was
+                    .split("; cannot set off home")
+                    .next()
+                    .unwrap_or_default()
+                    .to_string();
+                self.landmarks.visits[i].note = if was.is_empty() {
+                    format!("cannot set off home: {why}")
                 } else {
-                    ph
+                    format!("{was}; cannot set off home: {why}")
+                };
+                let ph = if at_castle {
+                    Phase::WaitCastle
+                } else {
+                    Phase::WaitPub
                 };
                 self.lvisit_next(i, ph, now + RETRY);
             }
@@ -1125,6 +1159,13 @@ impl World {
         if let Some(o) = self.landmarks.list.iter_mut().find(|o| o.place == place) {
             o.book.wages_p += paid;
         }
+    }
+
+    /// The council that pays for the open castle whose way in is `place`:
+    /// its fit-out, upkeep and staff, and takes its admissions.
+    pub(crate) fn landmark_payer(&self, place: PlaceId) -> Option<Account> {
+        let o = self.landmarks.list.iter().find(|o| o.place == place)?;
+        Some(self.castle_payer(&self.castles.list[o.castle as usize]))
     }
 
     /// Is `place` a reopened castle's?
@@ -1234,7 +1275,9 @@ impl World {
         };
         let c = &self.castles.list[castle as usize];
         let b = &o.book;
-        let duty = if self.staffed_now(o.place) {
+        let duty = if c.works.is_some() {
+            "closed for works"
+        } else if self.staffed_now(o.place) {
             "open now"
         } else {
             "shut now: nobody on duty"
@@ -1365,5 +1408,75 @@ fn cap_first(s: &str) -> String {
     match c.next() {
         Some(f) => f.to_uppercase().collect::<String>() + c.as_str(),
         None => String::new(),
+    }
+}
+
+#[cfg(test)]
+mod review {
+    use super::*;
+    use crate::landmark_report::{museum, restored_world};
+
+    fn visit(w: &World, id: u32) -> Visit {
+        w.landmarks
+            .visits
+            .iter()
+            .find(|v| v.id == id)
+            .expect("the party")
+            .clone()
+    }
+
+    /// Review: a party turned away that could not set off home became
+    /// `Seeing`: it counted as looking round, and its retry took it to the
+    /// pub to spend. It waits to go home, and then goes home.
+    #[test]
+    fn a_party_turned_away_that_cannot_go_home_waits_and_never_spends() {
+        let mut w = restored_world();
+        // Nobody to staff it: every party finds it shut.
+        w.submit(museum()).expect("open");
+        let mut n = 0;
+        let id = loop {
+            if let Some(v) = w.landmarks.visits.iter().find(|v| v.phase == Phase::Coming) {
+                break v.id;
+            }
+            let t = w.tick + 300;
+            w.run_until(t);
+            n += 1;
+            assert!(n < 2_000, "no party came");
+        };
+        // The way out of the castle is cut while they drive there.
+        let e = w
+            .graph
+            .edges
+            .iter()
+            .position(|e| e.label == "Ashendell Castle path" && !e.removed)
+            .expect("the path");
+        w.graph.edges[e].removed = true;
+        w.network_changed();
+        while visit(&w, id).arrived.is_none() {
+            let t = w.tick + 60;
+            w.run_until(t);
+        }
+        let v = visit(&w, id);
+        assert!(v.note.contains("cannot set off home"), "{}", v.note);
+        assert_ne!(v.phase, Phase::Seeing, "counted as looking round");
+        assert_eq!(w.people_seeing(0), 0);
+        // Still waiting after a retry or two.
+        let t = w.tick + 2 * RETRY + 1;
+        w.run_until(t);
+        assert_eq!(w.people_seeing(0), 0);
+        assert_eq!(visit(&w, id).spent_p, 0);
+        // The way opens again: they go home without calling at the pub.
+        w.graph.edges[e].removed = false;
+        w.network_changed();
+        let t = w.tick + TICKS_PER_DAY;
+        w.run_until(t);
+        let v = visit(&w, id);
+        assert_eq!(v.phase, Phase::Gone, "{v:?}");
+        assert_eq!((v.paid_p, v.spent_p), (0, 0));
+        assert!(
+            w.check_invariants().is_empty(),
+            "{:?}",
+            w.check_invariants()
+        );
     }
 }

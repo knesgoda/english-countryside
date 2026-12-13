@@ -13,7 +13,8 @@ nobody came, nobody worked there, it cost nothing to keep.
 Status: in review. Evidence: `evidence/t10_landmarks/landmark_report.md` (14 of 14),
 `reopen_preview.png` (a restored castle's panel showing what it would be as a museum) and
 `museum_open.png` (two days after it opened, staffed, 42 people looking round). Tests:
-`crates/sim/tests/landmark.rs` (12) and the game's `landmark_tests` (5). Run it:
+`crates/sim/tests/landmark.rs` (15), a review test in `landmark.rs` and the game's
+`landmark_tests` (7). Run it:
 `cargo run --release -p ec_headless -- landmarks`.
 
 ## Design
@@ -35,7 +36,9 @@ to £50, works are under way, the way in (the gatehouse, or failing that the kee
 tower) is gone or unsafe, nobody could get in (no street or footpath within reach of the door),
 the use needs a roof and none is restored, an open ruin still has an unsafe piece, or there is
 no room. Reopening as the same use again changes only the admission (the `[ ]` keys); a
-different use is refused while it is open.
+different use is refused while it is open. While it is open, a piece that would move its way in
+(a gatehouse added to a keep, say) is refused; works may still be begun, and it admits nobody
+until they are done.
 
 On reopening: a door node at the entrance joined by a footpath ("Ashendell Castle path") to
 the nearest street within reach (else the nearest footpath); a building and place of the new
@@ -70,6 +73,7 @@ world seed, the day and the castle). The expected people a day:
 
 A party is two people in one car. It crosses the county boundary between 10:00 and 15:00
 (counted at the gateway like Section 41's visitors), takes the drive's time to the castle and:
+- **works under way** on the castle: "found it closed for works", pays nothing, drives home;
 - **nobody on duty** (posts vacant, or outside the staff's hours): "found it shut", pays
   nothing, drives home;
 - **full** (the room is taken by those already looking round): "turned away", pays nothing;
@@ -80,15 +84,17 @@ A party is two people in one car. It crosses the county boundary between 10:00 a
   Castle)"), then drives home and crosses back out.
 
 A visit due while the county road is shut is called off; one in the village when it shuts waits
-to leave. People in less people out is always those here (an invariant checked with the rest).
+to leave. A party that cannot set off home (the way cut) waits where it is, at the castle or the
+pub, neither looking round nor spending, and tries again every 15 minutes. People in less people out is always those here (an invariant checked with the rest).
 The latest 300 finished parties are kept for the record.
 
 ### Money
 
 - Admission: into the council's account at the door.
 - Pub spend: into the pub's business account, counted in its takings.
-- Staff wages: at each payday from the council, as other public posts, but with no county
-  education grant or NHS funding behind them: the castle's admissions have to meet them.
+- Staff wages: at each payday from the council that pays for the castle (the council of its
+  middle, the same that took the fit-out and takes the admissions), as other public posts, but
+  with no county education grant or NHS funding behind them: the admissions have to meet them.
 - Upkeep: each payday in Management a quarter of the castle's villager-year upkeep (Section
   58's figure for what stands) from the council. Not billed in Creative.
 - The castle's book keeps all of these with the parties in and out, those admitted, and those
@@ -135,8 +141,11 @@ opened, those missed and the latest party. QA: `EC_CASTLE=reopen` (the museum pr
 - The parties are not movers in the traffic model between the boundary and the castle (the
   limit Section 41's visitors share), and they are not drawn on the map yet: the panel counts
   them.
-- No closing or changing what it is open as once open (only its admission); no venue hire or
-  events; villagers do not visit it themselves.
+- No closing or changing what it is open as once open (only its admission), so a piece that
+  would move its way in cannot be added while it is open; no venue hire or events; villagers do
+  not visit it themselves.
+- The reopening preview on the panel is worked out when Alt+5 is pressed; press it again for
+  fresh figures.
 - Visitors spend only at the pub (and the door); no café or shop at the castle, no overnight
   stays.
 - No effect yet on local attractiveness or who moves to the village (SYS-14 step 5 names it).
@@ -146,4 +155,28 @@ opened, those missed and the latest party. QA: `EC_CASTLE=reopen` (the museum pr
 
 ## Independent review
 
-Pending.
+`/code-review medium 63` (standing in for Codex, which is out of credit) gave five findings. Each
+was reproduced by a failing test first, then fixed:
+
+1. The panel worked the reopening preview out again, on a copy of the whole world, every frame.
+   Now it is worked out once when Alt+5 is pressed and kept (`ReopenPreview`); the panel shows
+   what was kept (`the_panel_shows_the_preview_worked_out_when_asked`).
+2. A party turned away (shut or full) that could not set off home became "looking round": it
+   took room and its retry sent it to the pub to spend. It now waits at the castle or the pub
+   (`WaitCastle`, `WaitPub`) and only tries to go home
+   (`a_party_turned_away_that_cannot_go_home_waits_and_never_spends`).
+3. Works begun on an open castle let visitors in to a building site, and a new piece could move
+   its way in from the door visitors use. While works are under way it admits nobody ("closed
+   for works"); a piece that would move the way in is refused while it is open
+   (`an_open_castle_under_works_admits_nobody`,
+   `a_piece_that_would_move_an_open_castles_way_in_is_refused`).
+4. The staff were paid by the council of the castle's door while the fit-out, upkeep and
+   admissions went through the council of its middle. Its staff are now paid by the same council
+   (`the_castle_staff_are_paid_by_the_council_that_pays_for_it`, in a two-council region).
+5. Alt+5 on an open castle still went through the uses and Alt+Shift+5 reset its admission;
+   plain 5 left the reopening preview up beside a restoration plan. On an open castle Alt+5 now
+   says it is open and to use `[ ]`; 5 puts the preview away
+   (`alt_5_on_an_open_castle_changes_nothing_and_5_puts_the_preview_away`).
+
+After the fixes: sim suite 758 passed, game 82 passed, both clippies clean, report 14 of 14,
+regression identical apart from timings.
