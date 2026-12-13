@@ -1744,6 +1744,7 @@ impl World {
         out.extend(self.works_lines());
         out.extend(self.tenure_lines());
         out.extend(self.housing_lines());
+        out.extend(self.delegation_lines());
         out.extend(self.gateway_lines());
         out.extend(self.visitor_lines());
         out.extend(self.watch_lines());
