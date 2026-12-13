@@ -352,6 +352,8 @@ pub struct Delegation {
     /// The player's own decisions a delegate leaves alone: (council,
     /// (power, until)), sorted.
     pub holds: Vec<(Account, (u8, Tick))>,
+    /// Refusals given in the last villager year: each is said once a year.
+    pub refusals: Vec<(Tick, String)>,
     pub log: Vec<(Tick, String)>,
     pub book: Book,
 }
@@ -361,6 +363,7 @@ persist_struct!(Delegation {
     requests,
     spent,
     holds,
+    refusals,
     log,
     book
 });
@@ -861,14 +864,12 @@ impl World {
         );
         let year = crate::condition::YEAR as u64;
         let now = self.tick;
-        if self
-            .delegation
-            .log
-            .iter()
-            .any(|(t, l)| *l == line && *t + year > now)
-        {
+        let said = &mut self.delegation.refusals;
+        said.retain(|(t, _)| *t + year > now);
+        if said.iter().any(|(_, l)| *l == line) {
             return;
         }
+        said.push((now, line.clone()));
         self.delegation.book.refused += 1;
         self.delegation_log(line);
     }
@@ -1266,5 +1267,24 @@ impl World {
             v.push("delegate spending out of order".into());
         }
         v
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn spending_starts_again_each_villager_year() {
+        let mut w = World::blank(1);
+        let c = Account::Parish;
+        w.add_spent(c, 100);
+        w.add_spent(c, 50);
+        assert_eq!(w.delegate_spent(c), 150);
+        w.tick += crate::condition::YEAR as u64;
+        assert_eq!(w.delegate_spent(c), 0);
+        w.add_spent(c, 70);
+        assert_eq!(w.delegate_spent(c), 70);
+        assert_eq!(w.delegation.book.spent_p, 220);
     }
 }
