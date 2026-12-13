@@ -684,6 +684,10 @@ impl World {
         if let Some(why) = self.field_in_way(p, q) {
             return Some(why);
         }
+        // Nor through a house's garden (Section 51).
+        if let Some(why) = self.garden_in_way(p, q) {
+            return Some(why);
+        }
         for e in self.graph.edges.iter().filter(|e| !e.removed) {
             let (ea, eb) = (self.graph.node(e.a).pos, self.graph.node(e.b).pos);
             if let Some(why) = level_crossing(p, q, ea, eb) {

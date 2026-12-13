@@ -453,6 +453,13 @@ impl World {
         if let Some(f) = self.field_by_line(&points, half) {
             return Err(format!("would run through {f}"));
         }
+        // Nor through a house's garden (Section 51).
+        if let Some(why) = points
+            .windows(2)
+            .find_map(|s| self.garden_in_way(s[0], s[1]))
+        {
+            return Err(why);
+        }
         let n = self.defences.list.iter().filter(|d| d.kind == kind).count();
         let name = match kind {
             DefenceKind::Wall => format!("Flood wall {}", n + 1),

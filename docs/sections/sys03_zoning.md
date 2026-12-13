@@ -14,7 +14,7 @@ does the rest: zoning along any street, the crescent and its addresses, and rais
 "elevation" SYS-03 lists for plopped buildings).
 
 Status: in review. Evidence: `evidence/sec51_zoning/zoning_report.md` (11 of 11) and
-`crescent.png`. Tests: `crates/sim/tests/zoning.rs` (20) and the game's `zoning_tests`. Run it:
+`crescent.png`. Tests: `crates/sim/tests/zoning.rs` (22) and the game's `zoning_tests` (8). Run it:
 `cargo run --release -p ec_headless -- zoning`.
 
 ## Design
@@ -79,8 +79,9 @@ places and its doors. **`NameStreet { at, name }`** (tag `namestreet`) names the
   homes.
 - **`Unzone { zone }`** (tag `unzone`) frees the zone's unbuilt plots; built ones stay.
 
-Zoned land is kept: a building, field or defence may not be put on a plot, and a road may cross a
-free plot but not a built one's garden. The builder pays the council's levy on each house, as for
+Zoned land is kept: a building or a field may not be put on a plot. A road, the railway or a flood
+defence may cross a free plot (which then cannot be built on, and says why) but not a built
+plot's garden, on a bridge or not. The builder pays the council's levy on each house, as for
 any other building. Undo and redo (Section 50) take back zoning, building, naming and raising.
 
 ### Raised floors
@@ -117,7 +118,40 @@ are unique and on the right side's parity, and raised floors are in range.
 
 ## Results
 
-From `evidence/sec51_zoning/zoning_report.md` (filled in from the report).
+From `evidence/sec51_zoning/zoning_report.md` (11 of 11):
+
+- **The crescent.** A Georgian terrace zoned along the outside of a curved street (two clicks):
+  30 plots numbered 1 to 59. Fronts 5.09 to 5.10 m; backs widen to 5.60 to 7.90 m; gardens 108
+  to 140 m². All 29 party walls are shared corner for corner, plot lines and house walls; no two
+  houses overlap. Named Royal Crescent, all 30 houses are called by their address ("1 Royal
+  Crescent" to "59 Royal Crescent"), each with its own home and a front door that walks to the
+  county road. The builder paid £354,096 in levy. Two days on with newcomers, all 30 are lived
+  in, and a loaded save and an unsaved twin have the same hash.
+- **Raised floors.** A cottage in a valley is at flood risk at ground level and not when raised
+  1.2 m; in the storm the water stood 11 cm over its floor at ground level and never reached it
+  raised. Once it was lived in, raising it was refused.
+- **An irregular lane.** Semi-detached houses zoned along a curved lane that a high street and
+  another lane cross, with a cottage on it: 26 plots, 4 left out (the high street, the lane and
+  the cottage, each named), widths 6.82 to 8.17 m, 11 pairs each sharing a wall, pairs at least
+  2.5 m apart. Detached houses on the other side: 17 plots, 10.10 to 13.30 m wide.
+- **Building as wanted.** Over 12 days with newcomers welcome the two lane zones built 24 houses
+  (each at most one a morning), none on a morning with two or more homes empty, and all 24 were
+  lived in.
+- **Kept land.** A cottage on a free plot was refused ("it is zoned for 7 Road 2"); a footpath
+  across free gardens was allowed and then building on that plot refused; a footpath through a
+  built garden and a field over the gardens were refused; once unzoned the cottage was built.
+- **Undo** takes back naming, building and zoning to the exact hashes before each; redo repeats
+  them. Zoning that cannot be done (ends on two streets, too short, nowhere near a street, the
+  same plots again, built twice, a floor raised too high or by 33 mm, a street name taken) is
+  refused with the reason and changes nothing.
+- **In the game** (`crescent.png`): the crescent from above at 11:00, each house a shade of its
+  own so the party walls show, the plots' lines behind, and 11 Royal Crescent's panel with its
+  address and its ground floor 0.90 m up.
+
+Regression against `main` (46 reports and the scaling run): byte-identical apart from timings,
+except the eras and content-packs reports, which count the four new houses in the catalogue (51
+definitions become 55; the building tool offers 21 of the game's own, not 17). Every older world
+saves and runs exactly as before: nothing changes until something is zoned or raised.
 
 ## Independent review
 

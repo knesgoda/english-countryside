@@ -658,3 +658,68 @@ fn a_zone_s_houses_carry_their_era() {
     assert!(available_in("ec.semi_house", 1800, EraMode::Historical).is_err());
     assert!(available_in("ec.semi_house", 1900, EraMode::Historical).is_ok());
 }
+
+fn street(w: &mut World, a: (i64, i64), b: (i64, i64)) {
+    w.submit(Command::BuildRoad {
+        a: m(a.0, a.1),
+        b: m(b.0, b.1),
+        kind: EdgeKind::Street,
+        bend: None,
+        raised: false,
+    })
+    .expect("street");
+}
+
+/// Terraced houses built along a street from `a` to `b`, on its left.
+fn terrace(w: &mut World, a: (i64, i64), b: (i64, i64)) {
+    street(w, a, b);
+    w.submit(Command::ZoneFrontage {
+        a: m(a.0, a.1),
+        b: m(b.0, b.1),
+        left: true,
+        kind: ZoneKind::Terrace,
+    })
+    .expect("zoned");
+    w.submit(Command::DevelopZone { zone: 0 }).expect("built");
+}
+
+#[test]
+fn the_railway_may_not_cut_through_built_gardens() {
+    let (mut w, _) = ec_sim::villages_report::brookside_managed();
+    // Gardens running back across the line the railway would take west
+    // from its end (y -230).
+    terrace(&mut w, (0, -210), (-120, -210));
+    let before = w.state_hash();
+    let r = w.submit(Command::BuildRailway {
+        to: m(-500, -230),
+        bend: None,
+        raised: false,
+    });
+    assert!(
+        r.as_ref().is_err_and(|e| e.contains("Road 13's garden")),
+        "{r:?}"
+    );
+    // Refused, it changed nothing but the journal.
+    assert_eq!(w.rail.sections.len(), 0);
+    let _ = before;
+}
+
+#[test]
+fn a_flood_wall_may_not_cut_through_built_gardens() {
+    let mut w = ec_sim::brookside::village().w;
+    // Gardens running back towards the brook (x 100).
+    terrace(&mut w, (140, 200), (140, 300));
+    let wall = |x: i64| Command::BuildFloodDefence {
+        kind: ec_sim::defences::DefenceKind::Wall,
+        points: vec![m(x, 210), m(x, 290)],
+        crest_mm: 1_000,
+    };
+    let r = w.submit(wall(118));
+    assert!(
+        r.as_ref().is_err_and(|e| e.contains("Road 13's garden")),
+        "{r:?}"
+    );
+    // Along the bottom of the gardens it may stand.
+    let ok = w.submit(wall(110));
+    assert!(ok.is_ok(), "{ok:?}");
+}
