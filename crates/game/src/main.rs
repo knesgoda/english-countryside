@@ -23,6 +23,7 @@ mod placing;
 mod region_view;
 mod review_run;
 mod saves;
+mod scene_view;
 mod sheep_view;
 mod sky;
 mod street_view;

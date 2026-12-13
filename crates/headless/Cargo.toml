@@ -7,5 +7,6 @@ publish.workspace = true
 
 [dependencies]
 ec_sim = { path = "../sim" }
+ec_placeholder_view = { path = "../placeholder_view" }
 ec_sim_core = { path = "../sim_core" }
 

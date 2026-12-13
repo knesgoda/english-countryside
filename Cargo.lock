@@ -2171,6 +2171,7 @@ dependencies = [
 name = "ec_headless"
 version = "0.1.0"
 dependencies = [
+ "ec_placeholder_view",
  "ec_sim",
  "ec_sim_core",
 ]

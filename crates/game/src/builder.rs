@@ -28,13 +28,13 @@ use crate::{cursor_ground, to_bevy, MainCamera, SPEEDS, SPEED_NAMES};
 use bevy::input::mouse::AccumulatedMouseScroll;
 use bevy::prelude::*;
 use bevy::window::{PrimaryWindow, WindowResolution};
-use ec_placeholder_view::{frame, scenery, EdgeLook, ResidentLook, PLACEHOLDER_BANNER};
+use ec_placeholder_view::{frame, scenery, EdgeLook, PLACEHOLDER_BANNER};
 use ec_sim::construction::road_points;
 use ec_sim::content;
 use ec_sim::defences::DefenceKind;
 use ec_sim::emergency::Service;
 use ec_sim::geo::{closest_on_segment, CrossingKind, EdgeKind, Sign, Turn};
-use ec_sim::model::{AccessKind, Aspect, Phase, PlaceKind, ResState, Support};
+use ec_sim::model::{AccessKind, Actor, Aspect, Phase, PlaceKind, ResState, Support};
 use ec_sim::playtest::{self, Preset, Session};
 use ec_sim::{Command, World as SimWorld};
 use ec_sim_core::ids::{
@@ -267,6 +267,10 @@ struct Village {
     /// Which world this is: one more each time a save is opened or another
     /// region made, so the street-level view goes back up (Section 61).
     world_no: u32,
+    /// How collisions are shown (Section 63; Ctrl+F6).
+    present: crate::scene_view::Presentation,
+    /// Collision cases already told of, in which world (Section 63).
+    cases_told: Option<(u32, usize)>,
     /// P key: the building whose people are being stepped through.
     people_of: Option<BuildingId>,
     messages: VecDeque<String>,
@@ -342,6 +346,11 @@ impl Village {
             autosaved: Some(ec_sim_core::time::day_of(w_tick)),
             game: crate::saves::new_game_id(),
             world_no: 0,
+            present: match std::env::var("EC_PRESENT").as_deref() {
+                Ok("gentle") => crate::scene_view::Presentation::Gentle,
+                _ => crate::scene_view::Presentation::Standard,
+            },
+            cases_told: None,
             people_of: None,
             messages: VecDeque::new(),
             out_dir,
@@ -877,6 +886,7 @@ pub fn run(out_dir: PathBuf, start: Start) {
     }))
     .insert_resource(ClearColor(Color::srgb(0.62, 0.72, 0.80)))
     .init_resource::<wet_view::Puddles>()
+    .init_resource::<crate::scene_view::SceneAnim>()
     .insert_resource(Village {
         // QA: EC_PREVIEW_SKY=n shows sky n (0 clear .. 7 snow) for its look.
         preview_sky: std::env::var("EC_PREVIEW_SKY")
@@ -1248,7 +1258,8 @@ fn input(
     let (Ok(window), Ok(cam)) = (windows.single(), cams.single()) else {
         return;
     };
-    let ground = cursor_ground(window, cam);
+    // QA: a screenshot without panels has no tool cursor either.
+    let ground = cursor_ground(window, cam).filter(|_| !qa_no_panels());
     let step = if v.grid { 1.0 } else { 0.1 };
     v.cursor = ground.map(|g| to_mm(g, step));
     // A building just placed stays in hand until the cursor moves away.
@@ -1521,7 +1532,13 @@ fn input(
         let m = r.unwrap_or_else(|e| e);
         v.msg(m);
     }
-    if keys.just_pressed(KeyCode::F6) {
+    let ctrl_down = keys.pressed(KeyCode::ControlLeft) || keys.pressed(KeyCode::ControlRight);
+    if keys.just_pressed(KeyCode::F6) && ctrl_down {
+        // Section 63: how collisions are shown (a view setting only).
+        v.present = v.present.next();
+        let m = format!("Collisions shown: {}", v.present.label());
+        v.msg(m);
+    } else if keys.just_pressed(KeyCode::F6) {
         // The road under the cursor on or off the parish gritting route.
         match v.cursor.and_then(|c| nearest_road(&v.w, c)) {
             Some(road) => {
@@ -4358,6 +4375,18 @@ fn advance(time: Res<Time>, mut v: ResMut<Village>) {
     );
     let target = v.w.tick + n;
     v.w.run_until(target);
+    // Section 63: a short notice for each new collision (no outcome in it).
+    let cases = v.w.emergency.cases.len();
+    match v.cases_told {
+        Some((no, told)) if no == v.world_no => {
+            for i in told..cases {
+                let road = v.w.emergency.cases[i].scene.road.clone();
+                v.msg(crate::scene_view::notice(&road));
+            }
+        }
+        _ => {}
+    }
+    v.cases_told = Some((v.world_no, cases));
     if let Some(day) = crate::saves::autosave_due(v.w.tick, v.autosaved) {
         // Section 55: one autosave a game day, after 03:00.
         v.autosaved = Some(day);
@@ -4522,23 +4551,117 @@ fn spawn_new(
     }
 }
 
-fn sync(v: Res<Village>, mut people: Query<(&ResidentVis, &mut Transform, &mut Visibility)>) {
+/// The materials a figure at a collision scene is drawn in (Section 63).
+struct SceneMats {
+    person: Option<Handle<StandardMaterial>>,
+    cover: Handle<StandardMaterial>,
+    blanket: Handle<StandardMaterial>,
+}
+
+fn sync(
+    v: Res<Village>,
+    time: Res<Time>,
+    mut anim: ResMut<crate::scene_view::SceneAnim>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+    mut looks: Local<Option<SceneMats>>,
+    mut people: Query<(
+        &ResidentVis,
+        &mut Transform,
+        &mut Visibility,
+        &mut MeshMaterial3d<StandardMaterial>,
+    )>,
+) {
+    use crate::scene_view as sv;
+    use ec_placeholder_view::scene::Pose;
     let f = frame(&v.w, v.acc as f32);
-    for (rv, mut t, mut vis) in &mut people {
+    // Section 63: collision scenes, read from the case record.
+    // Worked out once a frame and kept for `draw`; only contacts since the
+    // last frame are looked at.
+    let scenes = ec_placeholder_view::scene::scenes(&v.w);
+    let contacts = &v.w.contact.incidents;
+    let from = anim.contacts_seen.min(contacts.len());
+    let new_bumps: Vec<Actor> = contacts[from..]
+        .iter()
+        .filter(|i| i.harmless)
+        .map(|i| i.actor)
+        .collect();
+    let now = time.elapsed_secs();
+    let (tick, world_no, present) = (v.w.tick, v.world_no, v.present);
+    anim.update(
+        scenes,
+        contacts.len(),
+        &new_bumps,
+        tick,
+        world_no,
+        now,
+        present,
+    );
+    let scenes = &anim.scenes;
+    let m = looks.get_or_insert_with(|| SceneMats {
+        person: None,
+        cover: materials.add(StandardMaterial {
+            base_color: sv::COVER,
+            perceptual_roughness: 0.95,
+            ..default()
+        }),
+        blanket: materials.add(StandardMaterial {
+            base_color: sv::BLANKET,
+            perceptual_roughness: 0.95,
+            ..default()
+        }),
+    });
+    let at_scene: std::collections::BTreeMap<
+        ResidentId,
+        &ec_placeholder_view::scene::CasualtyVisual,
+    > = scenes
+        .iter()
+        .flat_map(|s| s.casualties.iter())
+        .filter_map(|x| match x.actor {
+            Actor::Resident(r) => Some((r, x)),
+            Actor::Dog(_) => None,
+        })
+        .collect();
+    for (rv, mut t, mut vis, mut mat) in &mut people {
+        let rid = ResidentId(rv.0 as u32);
+        let actor = Actor::Resident(rid);
+        if m.person.is_none() {
+            m.person = Some(mat.0.clone());
+        }
+        // At a collision scene: life-size in their pose (no injury drawn).
+        if let Some(x) = at_scene.get(&rid) {
+            let (tr, under) = sv::figure(x, anim.fall(actor, now), v.present);
+            *t = tr;
+            let want = match (under, x.pose) {
+                (true, Pose::Covered) => m.cover.clone(),
+                (true, _) => m.blanket.clone(),
+                _ => m.person.clone().unwrap_or_else(|| mat.0.clone()),
+            };
+            if mat.0 != want {
+                mat.0 = want;
+            }
+            *vis = Visibility::Visible;
+            continue;
+        }
+        if let Some(p) = m.person.as_ref().filter(|p| **p != mat.0) {
+            mat.0 = p.clone();
+        }
         let Some(r) = f.residents.get(rv.0) else {
             continue;
         };
-        // Hurt and down in the road: lying there.
-        if r.look == ResidentLook::Down {
-            t.translation = to_bevy(r.pos) + Vec3::Y * 0.5;
-            t.rotation = Quat::from_rotation_z(std::f32::consts::FRAC_PI_2);
-        } else {
-            t.translation = to_bevy(r.pos) + Vec3::Y * 1.5;
-            t.rotation = Quat::IDENTITY;
+        t.translation = to_bevy(r.pos) + Vec3::Y * 1.5;
+        t.rotation = Quat::IDENTITY;
+        t.scale = Vec3::ONE;
+        // Helped up and on their way: getting up first.
+        if let Some((t0, from, was)) = anim.getups.get(&actor) {
+            let p = ((now - t0) / sv::GETUP_S).clamp(0.0, 1.0);
+            *t = sv::getting_up(*was, to_bevy(r.pos), *from, p);
+        }
+        // A harmless bump: a stumble.
+        if let Some(t0) = anim.stumbles.get(&actor) {
+            t.rotation = sv::stumble(((now - t0) / sv::STUMBLE_S).clamp(0.0, 1.0));
         }
         // At work in a field: drawn where the work has got to.
         if !r.look.shown() {
-            let rid = ResidentId(rv.0 as u32);
             if let Some(p) =
                 field_view::worker_pos(&v.w, rid).or_else(|| sheep_view::shepherd_pos(&v.w, rid))
             {
@@ -4747,7 +4870,14 @@ fn draw_junctions(v: &Village, aerial: bool, gizmos: &mut Gizmos) {
     }
 }
 
-fn draw(v: Res<Village>, view: Res<Viewer>, mut gizmos: Gizmos) {
+fn draw(
+    v: Res<Village>,
+    view: Res<Viewer>,
+    time: Res<Time>,
+    anim: Res<crate::scene_view::SceneAnim>,
+    mut gizmos: Gizmos,
+) {
+    let aerial = view.mode == ViewMode::Aerial;
     let (edges, _, _) = scenery(&v.w);
     for e in edges {
         let c = match e.look {
@@ -4789,7 +4919,7 @@ fn draw(v: Res<Village>, view: Res<Viewer>, mut gizmos: Gizmos) {
             Color::srgb(0.9, 0.9, 1.0),
         );
     }
-    draw_junctions(&v, view.mode == ViewMode::Aerial, &mut gizmos);
+    draw_junctions(&v, aerial, &mut gizmos);
     draw_animals(&v, &mut gizmos);
     castle_view::draw_unsafe(&mut gizmos, &v.w);
     castle_view::draw_draft(
@@ -4842,12 +4972,18 @@ fn draw(v: Res<Village>, view: Res<Viewer>, mut gizmos: Gizmos) {
             colour,
         );
     }
-    // Dogs: a small brown marker at heel, a lighter one when loose, dark
-    // red when hurt and down in the road.
-    for dog in &f.dogs {
-        let colour = if dog.down {
-            Color::srgb(0.6, 0.1, 0.1)
-        } else if dog.loose {
+    // Section 63: collision scenes (people and dogs hurt, crews, the
+    // stretcher, the tape), from the case record.
+    let scenes = &anim.scenes;
+    crate::scene_view::draw(&mut gizmos, scenes, v.present);
+    // Dogs: a small brown marker at heel, a lighter one when loose (a dog
+    // hurt is drawn by its scene).
+    for dog in f
+        .dogs
+        .iter()
+        .filter(|d| crate::scene_view::dog_marker(d.down, Actor::Dog(d.id), scenes))
+    {
+        let colour = if dog.loose {
             Color::srgb(0.85, 0.65, 0.35)
         } else {
             Color::srgb(0.45, 0.3, 0.15)
@@ -4859,8 +4995,10 @@ fn draw(v: Res<Village>, view: Res<Viewer>, mut gizmos: Gizmos) {
         );
     }
     // Where someone and a vehicle touched: a ring on the road, yellow
-    // for a harmless bump at walking pace, red for an impact.
-    for inc in &f.incidents {
+    // for a harmless bump at walking pace, red for an impact. A mark for
+    // the map: from above only (Section 63; at eye height it stood across
+    // the scene like a hoop).
+    for inc in f.incidents.iter().filter(|_| aerial) {
         let colour = if inc.harmless {
             Color::srgb(1.0, 0.9, 0.2)
         } else {
@@ -4925,7 +5063,8 @@ fn draw(v: Res<Village>, view: Res<Viewer>, mut gizmos: Gizmos) {
     // The county's emergency vehicles (placeholder boxes at their real
     // size): ambulances pale yellow, the police car white with a blue band,
     // the animal rescue van green. A blue light flashes on top on blue
-    // lights; a ring marks one at work at the scene.
+    // lights (and, for ambulances and police, while pulled up at a scene);
+    // from above, a ring marks one pulled up at a scene.
     for sv in &f.services {
         let c = to_bevy(sv.pos) + Vec3::new(0.0, 1.2, 0.0);
         let turn = Quat::from_rotation_y(sv.heading.1.atan2(sv.heading.0));
@@ -4959,14 +5098,18 @@ fn draw(v: Res<Village>, view: Res<Viewer>, mut gizmos: Gizmos) {
                 Color::srgb(0.1, 0.25, 0.9),
             );
         }
-        if sv.blue && v.w.tick.is_multiple_of(2) {
+        // Blue lights flash (in real time, twice a second) on the way and
+        // while pulled up at the scene; not on the way home.
+        if crate::scene_view::lights_on(sv.service, sv.blue, sv.at_scene)
+            && ((time.elapsed_secs() * 4.0) as u32).is_multiple_of(2)
+        {
             gizmos.sphere(
                 Isometry3d::from_translation(c + Vec3::Y * 1.5),
                 0.4,
                 Color::srgb(0.1, 0.3, 1.0),
             );
         }
-        if sv.at_scene {
+        if crate::scene_view::pulled_up_ring(aerial, sv.at_scene) {
             gizmos.circle(
                 Isometry3d::new(
                     to_bevy(sv.pos) + Vec3::Y * 0.2,
@@ -4975,6 +5118,20 @@ fn draw(v: Res<Village>, view: Res<Viewer>, mut gizmos: Gizmos) {
                 sv.size.0 * 0.7,
                 Color::srgb(0.2, 0.4, 1.0),
             );
+        }
+        // An ambulance at work: its back doors open.
+        if scenes.iter().any(|s| s.doors_open.contains(&sv.id)) {
+            let fwd = Vec3::new(sv.heading.0, 0.0, -sv.heading.1);
+            let side = fwd.cross(Vec3::Y);
+            let back = to_bevy(sv.pos) - fwd * (sv.size.0 / 2.0);
+            for k in [-1.0, 1.0] {
+                let hinge = back + side * (k * sv.size.1 / 2.0);
+                let open = hinge + side * (k * 0.1) - fwd * 0.9;
+                for y in [0.3, 2.1] {
+                    gizmos.line(hinge + Vec3::Y * y, open + Vec3::Y * y, colour);
+                }
+                gizmos.line(open + Vec3::Y * 0.3, open + Vec3::Y * 2.1, colour);
+            }
         }
     }
     for pl in f.payloads.iter().filter(|pl| !pl.committed) {
@@ -5457,20 +5614,37 @@ fn follow_target(v: &Village) -> Option<PosMm> {
 /// pressed, clicked or scrolled reaches the game (a key could start the
 /// clock or move the camera mid-shot), and the panels and the clock stay
 /// out of the pictures.
+/// QA: EC_NO_PANELS=1 keeps the panels (not the clock) and the tool's
+/// cursor out of a screenshot.
+fn qa_no_panels() -> bool {
+    static NO_PANELS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *NO_PANELS.get_or_init(|| std::env::var("EC_NO_PANELS").is_ok())
+}
+
 fn review_quiet(
     run: Option<Res<crate::review_run::ReviewRun>>,
     mut keys: ResMut<ButtonInput<KeyCode>>,
     mut mouse: ResMut<ButtonInput<MouseButton>>,
     mut scroll: ResMut<AccumulatedMouseScroll>,
-    mut ui: Query<&mut Visibility, Or<(With<PanelText>, With<HelpText>, With<ClockText>)>>,
+    mut ui: Query<
+        (&mut Visibility, Has<ClockText>),
+        Or<(With<PanelText>, With<HelpText>, With<ClockText>)>,
+    >,
 ) {
     if run.is_none() {
+        if qa_no_panels() {
+            for (mut vis, clock) in &mut ui {
+                if !clock {
+                    *vis = Visibility::Hidden;
+                }
+            }
+        }
         return;
     }
     keys.reset_all();
     mouse.reset_all();
     scroll.delta = Vec2::ZERO;
-    for mut vis in &mut ui {
+    for (mut vis, _) in &mut ui {
         *vis = Visibility::Hidden;
     }
 }
@@ -7061,7 +7235,7 @@ fn ui(
         t.0 = s;
     }
     if let Ok(mut t) = help.single_mut() {
-        t.0 = "BUILD A VILLAGE\nR road tool (again: street,\n  footpath, service lane)\nC curved road on/off\nV bridge on/off\nShift+R railway: click where the\n  line goes next (C curve, V bridge)\nB building tool (again: next type)\nShift+B use the content packs in\n  the packs folder (their buildings\n  join the B list)\nX turn building a quarter; , . a\n  degree (Shift: 15); / face the\n  street, ; ' its setback\nAlt+arrows nudge 10 cm (Shift: 1 m);\n  just placed: nudges and turns\n  move it; Backslash 1 m grid\nCtrl+Z undo, Ctrl+Shift+Z redo\n  (while paused: time moving on\n  ends the undo history)\nEsc/right-click stop\nBackspace bulldozer (remove a road)\nH field: click its corners near a\n  farmyard, Enter to finish\nField: G grass/arable, K buy ewes,\n  M move the flock there\nJ flood wall (again: bank): click\n  its line, Enter; [ ] lower/raise\nU flood guards on the building\nShift+U the council buys its\n  empty homes for social rent\nCtrl+U its council: Affordable\n  Rent or social rent on new lets\n  (Ctrl+Shift+U: homelessness\n  prevention service on/off)\nN newcomers welcome / closed\nShift+N shut the county road for\n  a day (again: open it)\nClick (no tool) inspect a building,\n  person, animal, handcart,\n  junction or street\nP people in a building / family\nF follow the person, animal or\n  handcart\n  (a person is watched: panning\n  away keeps them on the watch list)\nShift+F watch the person only\n  (again: stop watching)\nI the delivery for a shop or yard\nJunction: Tab arm, G sign,\n  Z crossing, T automatic,\n  L lights, K plan, M turn,\n  Y ban/allow turn: a draft;\n  Enter applies it, Shift+Enter\n  estimates it, Esc drops it;\n  Ctrl+Z undoes a junction edit\nO sky preview (look only)\nShift+O hold the weather / let go\nF6 grit the road you point at\n  (again: take it off the route)\nF7 found a new village here, with\n  its own council (Shift: looked\n  after by the first village's)\nF8 on a school: share 10 places\n  with the other village; again:\n  propose 30 more (Shift+F8 its\n  council agrees, Ctrl+F8 declines)\nF8 on a fire station: cover the\n  other village (it pays 40%);\n  again: stop\nF11 first responders for the\n  village you point at (again:\n  wind up); Shift+F11 they cover\n  the other village (it pays 40%)\nF12 on a metro station or tram\n  stop: add it to a new line;\n  Ctrl+F12 opens the line;\n  Shift+F12 stops it 30 min\n  (again: restarts it)\nF3 on a building: what a delegate\n  would do for its council (again:\n  hand it over, or take it back);\n  Shift+F3 approve the oldest\n  request, Ctrl+F3 decline it\nAnimal (out at night): Enter name\n  it, T follow in the journal,\n  Shift+T forget it\nF4 wildlife journal (PageUp/\n  PageDown choose, Enter open)\n  Shift+F4 journal notes on/off\nF1 who pays for public works:\n  Creative or Management (a preview\n  first; F1 again to switch)\n5 castle tool (again: keep, tower,\n  wall, gatehouse, hall,\n  battlements); [ ] height, Shift+\n  [ ] width; Enter builds (joined\n  to a castle: adds to it)\nCastle: 5 draft a restoration plan\n  (again: the next), Shift+5 begin\n  it (Ctrl: at once, Creative)\nShift+Z zone a street's frontage\n  (again: terraced, Georgian, semi-\n  detached, detached): click beside\n  the street, then where it ends\nPlot: Enter build its house,\n  Shift+Enter every free plot, Tab\n  build as homes are wanted, F2\n  name the street, Shift+Backspace\n  unzone\nHouse on a plot: 6 draft a rear\n  extension (again: deeper), 7 a\n  shop below (again: move them out\n  instead), 8 begin the works\n  (Ctrl+8: the delegate decides;\n  Alt+8 gives it that power),\n  9 pause/resume, Shift+9 cancel\n0 divide a plot in half, Shift+0\n  join it with one beside it\nPageUp/PageDown raise or lower a\n  building's ground floor 15 cm\nShift+F10 (a region started with\n  --region SEED): the next seed's\n  region, until you change this one\nSpace pause   1-4 speed\nWASD pan  Q/E rotate  wheel zoom\n` street level: walk at eye height\n  (again: back up)\nShift+` ride the nearest train or\n  bus from a window seat\nF5 save   F9 load (a damaged save\n  is recovered)   Shift+F9 the\n  newest autosave (one a day, 03:00)\n\nHow it works: the white ball in the\neast is the road to the region. New\nhouseholds arrive there on their\nown, on foot or in their own cars,\nfor an empty home they can reach.\nFront doors need a street within\n25 m. A shop's goods-in (orange)\nneeds a cart way behind it. A\nparish church holds the funerals;\nclick it to see its churchyard.".into();
+        t.0 = "BUILD A VILLAGE\nR road tool (again: street,\n  footpath, service lane)\nC curved road on/off\nV bridge on/off\nShift+R railway: click where the\n  line goes next (C curve, V bridge)\nB building tool (again: next type)\nShift+B use the content packs in\n  the packs folder (their buildings\n  join the B list)\nX turn building a quarter; , . a\n  degree (Shift: 15); / face the\n  street, ; ' its setback\nAlt+arrows nudge 10 cm (Shift: 1 m);\n  just placed: nudges and turns\n  move it; Backslash 1 m grid\nCtrl+Z undo, Ctrl+Shift+Z redo\n  (while paused: time moving on\n  ends the undo history)\nEsc/right-click stop\nBackspace bulldozer (remove a road)\nH field: click its corners near a\n  farmyard, Enter to finish\nField: G grass/arable, K buy ewes,\n  M move the flock there\nJ flood wall (again: bank): click\n  its line, Enter; [ ] lower/raise\nU flood guards on the building\nShift+U the council buys its\n  empty homes for social rent\nCtrl+U its council: Affordable\n  Rent or social rent on new lets\n  (Ctrl+Shift+U: homelessness\n  prevention service on/off)\nN newcomers welcome / closed\nShift+N shut the county road for\n  a day (again: open it)\nClick (no tool) inspect a building,\n  person, animal, handcart,\n  junction or street\nP people in a building / family\nF follow the person, animal or\n  handcart\n  (a person is watched: panning\n  away keeps them on the watch list)\nShift+F watch the person only\n  (again: stop watching)\nI the delivery for a shop or yard\nJunction: Tab arm, G sign,\n  Z crossing, T automatic,\n  L lights, K plan, M turn,\n  Y ban/allow turn: a draft;\n  Enter applies it, Shift+Enter\n  estimates it, Esc drops it;\n  Ctrl+Z undoes a junction edit\nO sky preview (look only)\nShift+O hold the weather / let go\nF6 grit the road you point at\n  (again: take it off the route)\nCtrl+F6 collisions shown: standard\n  or gentle (no falls; anyone lying\n  under a blanket)\nF7 found a new village here, with\n  its own council (Shift: looked\n  after by the first village's)\nF8 on a school: share 10 places\n  with the other village; again:\n  propose 30 more (Shift+F8 its\n  council agrees, Ctrl+F8 declines)\nF8 on a fire station: cover the\n  other village (it pays 40%);\n  again: stop\nF11 first responders for the\n  village you point at (again:\n  wind up); Shift+F11 they cover\n  the other village (it pays 40%)\nF12 on a metro station or tram\n  stop: add it to a new line;\n  Ctrl+F12 opens the line;\n  Shift+F12 stops it 30 min\n  (again: restarts it)\nF3 on a building: what a delegate\n  would do for its council (again:\n  hand it over, or take it back);\n  Shift+F3 approve the oldest\n  request, Ctrl+F3 decline it\nAnimal (out at night): Enter name\n  it, T follow in the journal,\n  Shift+T forget it\nF4 wildlife journal (PageUp/\n  PageDown choose, Enter open)\n  Shift+F4 journal notes on/off\nF1 who pays for public works:\n  Creative or Management (a preview\n  first; F1 again to switch)\n5 castle tool (again: keep, tower,\n  wall, gatehouse, hall,\n  battlements); [ ] height, Shift+\n  [ ] width; Enter builds (joined\n  to a castle: adds to it)\nCastle: 5 draft a restoration plan\n  (again: the next), Shift+5 begin\n  it (Ctrl: at once, Creative)\nShift+Z zone a street's frontage\n  (again: terraced, Georgian, semi-\n  detached, detached): click beside\n  the street, then where it ends\nPlot: Enter build its house,\n  Shift+Enter every free plot, Tab\n  build as homes are wanted, F2\n  name the street, Shift+Backspace\n  unzone\nHouse on a plot: 6 draft a rear\n  extension (again: deeper), 7 a\n  shop below (again: move them out\n  instead), 8 begin the works\n  (Ctrl+8: the delegate decides;\n  Alt+8 gives it that power),\n  9 pause/resume, Shift+9 cancel\n0 divide a plot in half, Shift+0\n  join it with one beside it\nPageUp/PageDown raise or lower a\n  building's ground floor 15 cm\nShift+F10 (a region started with\n  --region SEED): the next seed's\n  region, until you change this one\nSpace pause   1-4 speed\nWASD pan  Q/E rotate  wheel zoom\n` street level: walk at eye height\n  (again: back up)\nShift+` ride the nearest train or\n  bus from a window seat\nF5 save   F9 load (a damaged save\n  is recovered)   Shift+F9 the\n  newest autosave (one a day, 03:00)\n\nHow it works: the white ball in the\neast is the road to the region. New\nhouseholds arrive there on their\nown, on foot or in their own cars,\nfor an empty home they can reach.\nFront doors need a street within\n25 m. A shop's goods-in (orange)\nneeds a cart way behind it. A\nparish church holds the funerals;\nclick it to see its churchyard.".into();
     }
 }
 

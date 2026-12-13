@@ -7,7 +7,7 @@ including door access, roof joins and a coherent material palette in overcast da
 dusk. Apply ART-01 to 05." The cottage, station and pub notes add COT-19, the platform "from the
 passenger's viewpoint as well as from above" and PUB-02's wet dusk.
 
-Status: open. The kit: `docs/playtest/T-12_G4_kit.md`. Evidence: `evidence/g4_review/`
+Status: merged (PR #66, 7274e07). The kit: `docs/playtest/T-12_G4_kit.md`. Evidence: `evidence/g4_review/`
 (`review_report.md` 11 of 11, the 24 pictures, `contact_sheet.png`, `manifest.md`). Tests:
 `crates/sim/tests/review.rs` (7), the game's `review_run` tests (6), `wet_view` (a path under the
 street, the flat layers 5 mm apart) and `builder` (junction rings off the street view, the run
