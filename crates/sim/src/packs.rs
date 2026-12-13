@@ -71,8 +71,9 @@ pub const MAX_STOCK: i64 = 400;
 /// Earliest year a pack building can date from (the game's first year).
 pub const FIRST_YEAR: u32 = 1066;
 /// Building ids in saves that no definition carries: buildings from
-/// before definitions were recorded, and the edge of the map.
-pub const PLACEHOLDER_DEFS: [&str; 2] = ["ec.legacy", "ec.gateway"];
+/// before definitions were recorded, the edge of the map, and a castle
+/// reopened to visitors (Section 59).
+pub const PLACEHOLDER_DEFS: [&str; 3] = ["ec.legacy", "ec.gateway", "ec.castle"];
 
 /// One problem with a pack, pointing at its line, record and field.
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -563,7 +563,7 @@ impl Castle {
         entrance(&self.specs())
     }
 
-    fn note(&mut self, when: String, at: Tick, text: String) {
+    pub(crate) fn note(&mut self, when: String, at: Tick, text: String) {
         self.history.push(Note { when, at, text });
     }
 }
@@ -1217,7 +1217,7 @@ fn whole(spec: Spec) -> Piece {
 }
 
 impl World {
-    fn castle_payer(&self, c: &Castle) -> Account {
+    pub(crate) fn castle_payer(&self, c: &Castle) -> Account {
         let specs = c.specs();
         self.council_at(centroid(&specs))
     }
@@ -1280,7 +1280,7 @@ impl World {
 
     /// Can the way in be reached from a street or footpath? The way that
     /// reaches it, if so.
-    fn castle_reach(&self, specs: &[Spec]) -> Option<String> {
+    pub(crate) fn castle_reach(&self, specs: &[Spec]) -> Option<String> {
         let i = entrance(specs)?;
         let door = door_of(&specs[i]);
         let fps: Vec<Footprint> = specs.iter().filter_map(|s| s.footprint()).collect();
