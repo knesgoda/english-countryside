@@ -31,7 +31,9 @@ use ec_sim::geo::{closest_on_segment, CrossingKind, EdgeKind, Sign, Turn};
 use ec_sim::model::{AccessKind, Aspect, Phase, PlaceKind, ResState, Support};
 use ec_sim::playtest::{self, Preset, Session};
 use ec_sim::{Command, World as SimWorld};
-use ec_sim_core::ids::{BuildingId, CartId, JunctionId, PlaceId, ResidentId, RoadId, ShipmentId};
+use ec_sim_core::ids::{
+    AnimalId, BuildingId, CartId, JunctionId, PlaceId, ResidentId, RoadId, ShipmentId,
+};
 use ec_sim_core::time::{at, day_of, fmt_hm, fmt_tick};
 use ec_sim_core::{PosMm, Tick};
 use std::collections::VecDeque;
@@ -66,6 +68,10 @@ enum Inspect {
     Delivery(u32),
     /// A farm's field.
     Field(u32),
+    /// A wild animal (Section 47).
+    Animal(u32),
+    /// The wildlife journal (F4).
+    Journal,
 }
 
 /// What the camera follows (F).
@@ -73,6 +79,8 @@ enum Inspect {
 enum Follow {
     Resident(u32),
     Cart(u32),
+    /// A wild animal: the camera keeps to where it was last seen.
+    Animal(u32),
 }
 
 /// How the builder starts.
@@ -145,6 +153,10 @@ struct Village {
     crest_mm: u32,
     /// Line tool (F12): the stations or stops chosen so far, in order.
     line_stops: Vec<PlaceId>,
+    /// Naming an animal (Enter on one): its number and the name so far.
+    naming: Option<(u32, String)>,
+    /// Set by the name box when it used this frame's keys.
+    keys_eaten: bool,
     /// Road under the cursor for the bulldozer.
     hover_road: Option<RoadId>,
     cursor: Option<PosMm>,
@@ -196,6 +208,13 @@ struct CaravanVis(ec_sim_core::ids::PlaceId);
 struct SheepVis {
     id: u32,
     kind: ec_sim::sheep::Kind,
+}
+/// A wild animal out in the open (Section 47): its number and kind (after
+/// a load the same number may be another kind, drawn afresh).
+#[derive(Component)]
+struct WildVis {
+    id: u32,
+    species: ec_sim::wildlife::Species,
 }
 /// A brook's water in the view: its channel, or its meadow when flooded.
 #[derive(Component)]
@@ -320,6 +339,10 @@ pub fn run(out_dir: PathBuf, start: Start) {
         // county: mains break and are mended, bills are paid weekly
         // (T-22 G2 part 1, Section 45).
         let _ = w.submit(Command::SetUtilities { on: true });
+        // Foxes, badgers, hedgehogs and roe deer where the ground has room
+        // for them, to be named and followed in the journal (T-34,
+        // Section 47).
+        let _ = w.submit(Command::SetWildlife { on: true });
         // Heritage part 2 (G1 decision 1): a calendar. The village starts
         // in 2026 (or `--year 1995`; before 2016 needs `--relaxed`, a
         // creative choice), and prices read in the money of the year.
@@ -404,6 +427,33 @@ pub fn run(out_dir: PathBuf, start: Start) {
         // QA: open the junction panel for junction `j`.
         inspect = Inspect::Junction(j);
     }
+    // QA: EC_INSPECT_ANIMAL=n (or "out", "out:hedgehog": the first animal,
+    // or the first of a kind, out in the open) opens its panel with the
+    // camera on it; EC_NAME_ANIMAL=name
+    // names it first; EC_INSPECT_JOURNAL opens the journal.
+    let mut qa_follow = None;
+    if let Ok(a) = std::env::var("EC_INSPECT_ANIMAL") {
+        let id = match a.strip_prefix("out") {
+            // "out" or "out:hedgehog": the first of that kind out.
+            Some(kind) => w
+                .wild_visible(w.tick)
+                .into_iter()
+                .find(|x| x.1.name().contains(kind.trim_start_matches(':')))
+                .map(|x| x.0 .0),
+            None => a.parse().ok(),
+        };
+        if let Some(id) = id {
+            if let Ok(name) = std::env::var("EC_NAME_ANIMAL") {
+                let said = name_animal(&mut w, id, &name);
+                eprintln!("EC_NAME_ANIMAL: {said}");
+            }
+            inspect = Inspect::Animal(id);
+            qa_follow = Some(Follow::Animal(id));
+        }
+    }
+    if std::env::var("EC_INSPECT_JOURNAL").is_ok() {
+        inspect = Inspect::Journal;
+    }
     if std::env::var("EC_AUTOPLAY").is_ok() && !families {
         if let Some(j) = qa_village(&mut w) {
             inspect = Inspect::Junction(j.0);
@@ -459,7 +509,7 @@ pub fn run(out_dir: PathBuf, start: Start) {
             // QA: start paused for a still screenshot.
             paused: std::env::var("EC_PAUSED").is_ok(),
             tool: start_tool.unwrap_or(if families { Tool::None } else { Tool::Road(0) }),
-            follow: None,
+            follow: qa_follow,
             recording,
             rot: 0,
             road_start: None,
@@ -471,6 +521,8 @@ pub fn run(out_dir: PathBuf, start: Start) {
             defence_points: Vec::new(),
             crest_mm: 1_000,
             line_stops: Vec::new(),
+            naming: None,
+            keys_eaten: false,
             hover_road: None,
             cursor: None,
             preview: None,
@@ -492,6 +544,7 @@ pub fn run(out_dir: PathBuf, start: Start) {
         .add_systems(
             Update,
             (
+                name_entry,
                 input,
                 advance,
                 record,
@@ -500,6 +553,7 @@ pub fn run(out_dir: PathBuf, start: Start) {
                 brook_view,
                 field_vis,
                 sheep_vis,
+                wild_vis,
                 damage_vis,
                 sync,
                 draw,
@@ -768,6 +822,10 @@ fn input(
     };
     let ground = cursor_ground(window, cam);
     v.cursor = ground.map(|g| to_mm(g, 1.0));
+    // Typing an animal's name: the keys are the name box's.
+    if v.keys_eaten || v.naming.is_some() {
+        return;
+    }
     if keys.just_pressed(KeyCode::Space) {
         v.paused = !v.paused;
     }
@@ -900,6 +958,7 @@ fn input(
     }
     junction_keys(&keys, &mut v);
     field_keys(&keys, &mut v);
+    animal_keys(&keys, &mut v);
     if keys.just_pressed(KeyCode::KeyP) {
         next_person(&mut v);
     }
@@ -926,6 +985,7 @@ fn input(
     } else if keys.just_pressed(KeyCode::KeyF) {
         let target = match v.inspect {
             Inspect::Resident(r) => Some(Follow::Resident(r)),
+            Inspect::Animal(a) => Some(Follow::Animal(a)),
             Inspect::Delivery(sid) => {
                 v.w.shipments
                     .get(sid as usize)
@@ -947,7 +1007,9 @@ fn input(
         } else if let Some(t) = target {
             let said = match t {
                 Follow::Resident(r) => follow_watch(&mut v.w, ResidentId(r)),
-                Follow::Cart(_) => "Following (F again, or pan, to stop)".to_string(),
+                Follow::Cart(_) | Follow::Animal(_) => {
+                    "Following (F again, or pan, to stop)".to_string()
+                }
             };
             v.follow = Some(t);
             let v2 = &mut *v;
@@ -956,13 +1018,14 @@ fn input(
                 let who = match t {
                     Follow::Resident(r) => v2.w.residents[r as usize].name.clone(),
                     Follow::Cart(c) => format!("the handcart {}", v2.w.carts[c as usize].name),
+                    Follow::Animal(a) => v2.w.animal_label(AnimalId(a)),
                 };
                 rec.session
                     .note(&v2.w, wall, format!("started following {who} (F)"));
             }
             v.msg(said);
         } else {
-            v.msg("Click a person or a handcart first, then F to follow them");
+            v.msg("Click a person, an animal or a handcart first, then F to follow them");
         }
     }
     if [
@@ -1608,6 +1671,10 @@ fn pick(v: &mut Village, c: PosMm) {
         v.inspect = Inspect::Resident(r);
         return;
     }
+    if let Some(a) = animal_at(w, c) {
+        v.inspect = Inspect::Animal(a);
+        return;
+    }
     let jn = w
         .junctions
         .junctions
@@ -2250,8 +2317,112 @@ fn sheep_vis(
     }
 }
 
+/// How near a click must be to an animal to pick it (m x 1000).
+const PICK_ANIMAL_MM: i64 = 4_000;
+
+/// The animal out in the open nearest a click, if one is near enough.
+/// Animals in their homes or beyond the edge cannot be picked.
+fn animal_at(w: &SimWorld, c: PosMm) -> Option<u32> {
+    w.animal_near(c, PICK_ANIMAL_MM, w.tick).map(|a| a.0)
+}
+
+/// An animal's look in the view: body length (m), height (m) and colour.
+/// Placeholder boxes, a little larger than life so a hedgehog can be seen
+/// from the usual height.
+fn wild_look(s: ec_sim::wildlife::Species) -> (f32, f32, Color) {
+    use ec_sim::wildlife::Species;
+    match s {
+        Species::Fox => (1.0, 0.45, Color::srgb(0.80, 0.36, 0.10)),
+        Species::Badger => (0.9, 0.35, Color::srgb(0.42, 0.42, 0.44)),
+        Species::Hedgehog => (0.5, 0.25, Color::srgb(0.45, 0.33, 0.20)),
+        Species::RoeDeer => (1.3, 0.9, Color::srgb(0.62, 0.45, 0.28)),
+    }
+}
+
+/// Where an animal is and which way it faces, for the view.
+fn wild_spot(w: &SimWorld, id: AnimalId, at: PosMm) -> (Vec3, f32) {
+    let ahead = w.animal_pos(id, w.tick + 10).unwrap_or(at);
+    let (dx, dy) = ((ahead.x - at.x) as f32, (ahead.y - at.y) as f32);
+    let yaw = if dx == 0.0 && dy == 0.0 {
+        0.0
+    } else {
+        dx.atan2(dy)
+    };
+    (mm3(at, 0.0), yaw)
+}
+
+/// Every animal out in the open drawn where it is; those in their homes,
+/// hibernating or beyond the map's edge are not drawn (they cannot be
+/// seen).
+fn wild_vis(
+    mut commands: Commands,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut mats: ResMut<Assets<StandardMaterial>>,
+    v: Res<Village>,
+    mut shown: Query<(Entity, &WildVis, &mut Transform)>,
+) {
+    use std::collections::BTreeMap;
+    let w = &v.w;
+    let out: BTreeMap<u32, (ec_sim::wildlife::Species, PosMm)> = w
+        .wild_visible(w.tick)
+        .into_iter()
+        .map(|(id, s, p)| (id.0, (s, p)))
+        .collect();
+    let mut have = std::collections::BTreeSet::new();
+    for (e, wv, mut t) in &mut shown {
+        match out.get(&wv.id) {
+            Some((s, p)) if *s == wv.species => {
+                let (at, yaw) = wild_spot(w, AnimalId(wv.id), *p);
+                let (_, h, _) = wild_look(*s);
+                t.translation = at + Vec3::Y * h * 0.5;
+                t.rotation = Quat::from_rotation_y(yaw);
+                have.insert(wv.id);
+            }
+            _ => commands.entity(e).despawn(),
+        }
+    }
+    for (id, (s, p)) in &out {
+        if have.contains(id) {
+            continue;
+        }
+        let (len, h, colour) = wild_look(*s);
+        let (at, yaw) = wild_spot(w, AnimalId(*id), *p);
+        commands.spawn((
+            Mesh3d(meshes.add(Cuboid::new(len * 0.4, h, len))),
+            MeshMaterial3d(mats.add(StandardMaterial {
+                base_color: colour,
+                perceptual_roughness: 1.0,
+                ..default()
+            })),
+            Transform::from_translation(at + Vec3::Y * h * 0.5)
+                .with_rotation(Quat::from_rotation_y(yaw)),
+            WildVis {
+                id: *id,
+                species: *s,
+            },
+        ));
+    }
+}
+
+/// A ring round each animal out in the open, so the small ones can be
+/// found: white for those in the journal, yellow for the one inspected.
+fn draw_animals(v: &Village, gizmos: &mut Gizmos) {
+    let flat = Quat::from_rotation_x(std::f32::consts::FRAC_PI_2);
+    for (id, s, p) in v.w.wild_visible(v.w.tick) {
+        let (_, _, colour) = wild_look(s);
+        let c = if v.inspect == Inspect::Animal(id.0) {
+            Color::srgb(1.0, 0.9, 0.2)
+        } else if v.w.journal_entry(id).is_some() {
+            Color::WHITE
+        } else {
+            colour
+        };
+        gizmos.circle(Isometry3d::new(mm3(p, 0.15), flat), 1.8, c);
+    }
+}
+
 fn advance(time: Res<Time>, mut v: ResMut<Village>) {
-    if v.paused {
+    if v.paused || v.naming.is_some() {
         return;
     }
     v.acc += time.delta_secs_f64().min(0.25) * SPEEDS[v.speed];
@@ -2659,6 +2830,7 @@ fn draw(v: Res<Village>, mut gizmos: Gizmos) {
         );
     }
     draw_junctions(&v, &mut gizmos);
+    draw_animals(&v, &mut gizmos);
     water_view::draw(&v.w, &mut gizmos);
     winter_view::draw(&v.w, &mut gizmos);
     region_view::draw(&v.w, &mut gizmos);
@@ -3003,6 +3175,192 @@ fn draw(v: Res<Village>, mut gizmos: Gizmos) {
     }
 }
 
+/// The name box: letters typed while naming an animal. Enter keeps the
+/// name, Esc lets it go, Backspace takes a letter back. The village waits
+/// while the box is open, so the animal cannot slip away mid-name.
+fn name_entry(
+    mut typed: MessageReader<bevy::input::keyboard::KeyboardInput>,
+    mut v: ResMut<Village>,
+) {
+    use bevy::input::keyboard::Key;
+    use bevy::input::ButtonState;
+    v.keys_eaten = false;
+    let Some((id, mut text)) = v.naming.clone() else {
+        typed.clear();
+        return;
+    };
+    v.keys_eaten = true;
+    let mut done = None;
+    for k in typed.read() {
+        if k.state != ButtonState::Pressed {
+            continue;
+        }
+        match &k.logical_key {
+            Key::Enter => {
+                done = Some(true);
+                break;
+            }
+            Key::Escape => {
+                done = Some(false);
+                break;
+            }
+            Key::Backspace => {
+                text.pop();
+            }
+            _ => {
+                if let Some(t) = &k.text {
+                    name_typed(&mut text, t);
+                }
+            }
+        }
+    }
+    match done {
+        Some(true) => {
+            v.naming = None;
+            let m = name_animal(&mut v.w, id, &text);
+            v.msg(m);
+        }
+        Some(false) => {
+            v.naming = None;
+            v.msg("Name let go");
+        }
+        None => v.naming = Some((id, text)),
+    }
+}
+
+/// Letters typed into the name box (no control characters, at most the
+/// journal's longest name).
+fn name_typed(text: &mut String, typed: &str) {
+    for c in typed.chars().filter(|c| !c.is_control()) {
+        if text.chars().count() < ec_sim::wildlife::NAME_MAX {
+            text.push(c);
+        }
+    }
+}
+
+/// Names (or renames) an animal: what the village says.
+fn name_animal(w: &mut SimWorld, id: u32, name: &str) -> String {
+    match w.submit(Command::NameAnimal {
+        animal: AnimalId(id),
+        name: name.to_string(),
+    }) {
+        Ok(m) => m,
+        Err(e) => format!("Not named: {e}"),
+    }
+}
+
+/// What the name box starts with for this animal, or why it cannot be
+/// named now: an animal joins the journal only while it can be seen.
+fn name_box(w: &SimWorld, id: u32) -> Result<String, String> {
+    let a = AnimalId(id);
+    if let Some(e) = w.journal_entry(a) {
+        return Ok(e.name.clone());
+    }
+    if w.animal_visible(a, w.tick) {
+        Ok(String::new())
+    } else {
+        Err(format!(
+            "Only an animal out in the open can be named: {}",
+            w.animal_status(a, w.tick)
+        ))
+    }
+}
+
+/// T on an animal: follow it in the journal, or stop following it (it
+/// stays in the journal); Shift+T takes it out of the journal.
+fn animal_key(w: &mut SimWorld, id: u32, forget: bool) -> String {
+    let a = AnimalId(id);
+    let cmd = if forget {
+        Command::ForgetAnimal { animal: a }
+    } else {
+        Command::TrackAnimal {
+            animal: a,
+            on: !w.journal_entry(a).is_some_and(|e| e.tracked),
+        }
+    };
+    match w.submit(cmd) {
+        Ok(m) => m,
+        Err(e) => format!("Not done: {e}"),
+    }
+}
+
+/// The wildlife keys: F4 the journal (Shift+F4 notes on or off); on an
+/// animal, Enter names it, T follows it, Shift+T forgets it.
+fn animal_keys(keys: &ButtonInput<KeyCode>, v: &mut Village) {
+    let shift = keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight);
+    if keys.just_pressed(KeyCode::F4) {
+        if shift {
+            let on = !v.w.wild_journal.notify;
+            let m = match v.w.submit(Command::SetWildNotes { on }) {
+                Ok(m) => m,
+                Err(e) => e,
+            };
+            v.msg(m);
+        } else {
+            v.inspect = if v.inspect == Inspect::Journal {
+                Inspect::Village
+            } else {
+                Inspect::Journal
+            };
+        }
+    }
+    let Inspect::Animal(a) = v.inspect else {
+        return;
+    };
+    if v.tool == Tool::None
+        && (keys.just_pressed(KeyCode::Enter) || keys.just_pressed(KeyCode::NumpadEnter))
+    {
+        match name_box(&v.w, a) {
+            Ok(start) => v.naming = Some((a, start)),
+            Err(e) => v.msg(e),
+        }
+    }
+    if keys.just_pressed(KeyCode::KeyT) {
+        let m = animal_key(&mut v.w, a, shift);
+        v.msg(m);
+    }
+}
+
+/// The animal panel: who it is, where it is (or why it cannot be seen),
+/// its journal record and the keys.
+fn animal_text(w: &SimWorld, id: u32, naming: Option<&(u32, String)>) -> String {
+    let mut s = w.animal_lines(AnimalId(id)).join("\n");
+    s.push('\n');
+    match naming {
+        Some((n, text)) if *n == id => {
+            s.push_str(&format!(
+                "Name: {text}_\n(type, Enter keeps it, Esc lets it go)\n"
+            ));
+        }
+        _ => {
+            let a = AnimalId(id);
+            s.push_str(match w.journal_entry(a) {
+                Some(e) if e.tracked => "Enter rename   T stop following   Shift+T forget\n",
+                Some(_) => "Enter rename   T follow again   Shift+T forget\n",
+                None => "Enter name it   T follow it (both only while it is out)\n",
+            });
+            s.push_str("F follow with the camera   F4 the journal\n");
+        }
+    }
+    s
+}
+
+/// The journal panel (F4): every animal named or followed, where each is
+/// or why it cannot be seen, and the latest notes.
+fn journal_text(w: &SimWorld) -> String {
+    let mut s = w.journal_lines().join("\n");
+    s.push('\n');
+    let notes = &w.wild_journal.notes;
+    if !notes.is_empty() {
+        s.push_str("Notes:\n");
+        for n in notes.iter().rev().take(6) {
+            s.push_str(&format!(" {} {}\n", fmt_tick(n.at), n.text));
+        }
+    }
+    s.push_str("F4 close   Shift+F4 notes on or off\n");
+    s
+}
+
 fn camera(
     time: Res<Time>,
     keys: Res<ButtonInput<KeyCode>>,
@@ -3018,6 +3376,12 @@ fn camera(
             Some(v.w.resident_pos(ResidentId(r)))
         }
         Some(Follow::Cart(c)) if (c as usize) < v.w.carts.len() => Some(v.w.cart_pos(CartId(c))),
+        // Only while it can be seen: in its home or beyond the edge the
+        // camera stays where it was last seen.
+        Some(Follow::Animal(a)) => match v.w.animal_seen(AnimalId(a), v.w.tick) {
+            ec_sim::wildlife::Seen::Out { pos, .. } => Some(pos),
+            _ => None,
+        },
         _ => None,
     };
     if let Some(p) = target {
@@ -3031,30 +3395,33 @@ fn camera(
     let fwd = Vec3::new(-s, 0.0, -c);
     let right = Vec3::new(c, 0.0, -s);
     let mut mv = Vec3::ZERO;
-    if keys.pressed(KeyCode::KeyW) || keys.pressed(KeyCode::ArrowUp) {
+    // While an animal is being named the letters are the name's.
+    let typing = v.naming.is_some();
+    let held = |k: KeyCode| !typing && keys.pressed(k);
+    if held(KeyCode::KeyW) || held(KeyCode::ArrowUp) {
         mv += fwd;
     }
-    if keys.pressed(KeyCode::KeyS) || keys.pressed(KeyCode::ArrowDown) {
+    if held(KeyCode::KeyS) || held(KeyCode::ArrowDown) {
         mv -= fwd;
     }
-    if keys.pressed(KeyCode::KeyD) || keys.pressed(KeyCode::ArrowRight) {
+    if held(KeyCode::KeyD) || held(KeyCode::ArrowRight) {
         mv += right;
     }
-    if keys.pressed(KeyCode::KeyA) || keys.pressed(KeyCode::ArrowLeft) {
+    if held(KeyCode::KeyA) || held(KeyCode::ArrowLeft) {
         mv -= right;
     }
     cam.focus += mv * pan;
-    if keys.pressed(KeyCode::KeyQ) {
+    if held(KeyCode::KeyQ) {
         cam.yaw += dt * 1.2;
     }
-    if keys.pressed(KeyCode::KeyE) {
+    if held(KeyCode::KeyE) {
         cam.yaw -= dt * 1.2;
     }
     let zoom = scroll.delta.y;
-    if keys.pressed(KeyCode::Equal) || zoom > 0.0 {
+    if held(KeyCode::Equal) || zoom > 0.0 {
         cam.dist *= 0.97;
     }
-    if keys.pressed(KeyCode::Minus) || zoom < 0.0 {
+    if held(KeyCode::Minus) || zoom < 0.0 {
         cam.dist *= 1.03;
     }
     cam.dist = cam.dist.clamp(12.0, 700.0);
@@ -3451,6 +3818,7 @@ fn village_text(w: &SimWorld) -> String {
         .chain(w.medical_lines())
         .chain(w.utility_lines())
         .chain(w.line_summary_lines())
+        .chain(w.wild_lines())
     {
         s.push_str(&l);
         s.push('\n');
@@ -3999,6 +4367,8 @@ fn ui(
             Inspect::Field(i) => {
                 field_view::field_text(w, i as usize) + &sheep_view::flock_text(w, i as usize)
             }
+            Inspect::Animal(a) => animal_text(w, a, v.naming.as_ref()),
+            Inspect::Journal => journal_text(w),
         };
         s.push_str("\nMessages:\n");
         for m in &v.messages {
@@ -4011,7 +4381,7 @@ fn ui(
         t.0 = s;
     }
     if let Ok(mut t) = help.single_mut() {
-        t.0 = "BUILD A VILLAGE\nR road tool (again: street,\n  footpath, service lane)\nC curved road on/off\nV bridge on/off\nShift+R railway: click where the\n  line goes next (C curve, V bridge)\nB building tool (again: next type)\nShift+B use the content packs in\n  the packs folder (their buildings\n  join the B list)\nX turn building   Esc/right-click stop\nBackspace bulldozer (remove a road)\nH field: click its corners near a\n  farmyard, Enter to finish\nField: G grass/arable, K buy ewes,\n  M move the flock there\nJ flood wall (again: bank): click\n  its line, Enter; [ ] lower/raise\nU flood guards on the building\nShift+U the council buys its\n  empty homes for social rent\nN newcomers welcome / closed\nShift+N shut the county road for\n  a day (again: open it)\nClick (no tool) inspect a building,\n  person, handcart or junction\nP people in a building / family\nF follow the person or handcart\n  (a person is watched: panning\n  away keeps them on the watch list)\nShift+F watch the person only\n  (again: stop watching)\nI the delivery for a shop or yard\nJunction: Tab arm, G sign,\n  Z crossing, T automatic,\n  L lights, K plan, M turn,\n  Y ban/allow turn\nO sky preview (look only)\nShift+O hold the weather / let go\nF6 grit the road you point at\n  (again: take it off the route)\nF7 found a new village here, with\n  its own council (Shift: looked\n  after by the first village's)\nF8 on a school: share 10 places\n  with the other village; again:\n  propose 30 more (Shift+F8 its\n  council agrees, Ctrl+F8 declines)\nF8 on a fire station: cover the\n  other village (it pays 40%);\n  again: stop\nF11 first responders for the\n  village you point at (again:\n  wind up); Shift+F11 they cover\n  the other village (it pays 40%)\nF12 on a metro station or tram\n  stop: add it to a new line;\n  Ctrl+F12 opens the line;\n  Shift+F12 stops it 30 min\n  (again: restarts it)\nSpace pause   1-4 speed\nWASD pan  Q/E rotate  wheel zoom\nF5 save   F9 load\n\nHow it works: the white ball in the\neast is the road to the region. New\nhouseholds arrive there on their\nown, on foot or in their own cars,\nfor an empty home they can reach.\nFront doors need a street within\n25 m. A shop's goods-in (orange)\nneeds a cart way behind it. A\nparish church holds the funerals;\nclick it to see its churchyard.".into();
+        t.0 = "BUILD A VILLAGE\nR road tool (again: street,\n  footpath, service lane)\nC curved road on/off\nV bridge on/off\nShift+R railway: click where the\n  line goes next (C curve, V bridge)\nB building tool (again: next type)\nShift+B use the content packs in\n  the packs folder (their buildings\n  join the B list)\nX turn building   Esc/right-click stop\nBackspace bulldozer (remove a road)\nH field: click its corners near a\n  farmyard, Enter to finish\nField: G grass/arable, K buy ewes,\n  M move the flock there\nJ flood wall (again: bank): click\n  its line, Enter; [ ] lower/raise\nU flood guards on the building\nShift+U the council buys its\n  empty homes for social rent\nN newcomers welcome / closed\nShift+N shut the county road for\n  a day (again: open it)\nClick (no tool) inspect a building,\n  person, animal, handcart or\n  junction\nP people in a building / family\nF follow the person, animal or\n  handcart\n  (a person is watched: panning\n  away keeps them on the watch list)\nShift+F watch the person only\n  (again: stop watching)\nI the delivery for a shop or yard\nJunction: Tab arm, G sign,\n  Z crossing, T automatic,\n  L lights, K plan, M turn,\n  Y ban/allow turn\nO sky preview (look only)\nShift+O hold the weather / let go\nF6 grit the road you point at\n  (again: take it off the route)\nF7 found a new village here, with\n  its own council (Shift: looked\n  after by the first village's)\nF8 on a school: share 10 places\n  with the other village; again:\n  propose 30 more (Shift+F8 its\n  council agrees, Ctrl+F8 declines)\nF8 on a fire station: cover the\n  other village (it pays 40%);\n  again: stop\nF11 first responders for the\n  village you point at (again:\n  wind up); Shift+F11 they cover\n  the other village (it pays 40%)\nF12 on a metro station or tram\n  stop: add it to a new line;\n  Ctrl+F12 opens the line;\n  Shift+F12 stops it 30 min\n  (again: restarts it)\nAnimal (out at night): Enter name\n  it, T follow in the journal,\n  Shift+T forget it\nF4 wildlife journal   Shift+F4\n  journal notes on/off\nSpace pause   1-4 speed\nWASD pan  Q/E rotate  wheel zoom\nF5 save   F9 load\n\nHow it works: the white ball in the\neast is the road to the region. New\nhouseholds arrive there on their\nown, on foot or in their own cars,\nfor an empty home they can reach.\nFront doors need a street within\n25 m. A shop's goods-in (orange)\nneeds a cart way behind it. A\nparish church holds the funerals;\nclick it to see its churchyard.".into();
     }
 }
 
@@ -4221,5 +4591,81 @@ mod lines_tests {
         assert!(m.contains("suspended for 30 minutes"), "{m}");
         let m = line_key(&mut w, &mut pending, Some(t.market), true, false);
         assert!(m.contains("running again"), "{m}");
+    }
+}
+
+#[cfg(test)]
+mod wildlife_tests {
+    use super::*;
+    use ec_sim::wildlife::Seen;
+    use ec_sim::wildlife_report::{village, WILD_SEED};
+
+    /// A click on an animal out at night picks it (one in its home cannot
+    /// be picked); the name box names it; T follows and stops following;
+    /// Shift+T forgets it; F4's journal and the village panel show it.
+    #[test]
+    fn a_click_picks_an_animal_and_the_keys_name_follow_and_forget_it() {
+        let (mut w, _) = village(WILD_SEED);
+        let end = w.tick + 2 * 86_400;
+        let (id, p) = loop {
+            if let Some((id, _, p)) = w.wild_visible(w.tick).into_iter().next() {
+                break (id, p);
+            }
+            assert!(w.tick < end, "nothing came out");
+            let t = w.tick + 300;
+            w.run_until(t);
+        };
+        assert_eq!(animal_at(&w, PosMm::new(p.x + 1_500, p.y, 0)), Some(id.0));
+        assert_eq!(
+            animal_at(&w, PosMm::new(p.x + 60_000, p.y + 60_000, 0)).filter(|a| *a == id.0),
+            None
+        );
+        let panel = animal_text(&w, id.0, None);
+        assert!(
+            panel.contains("Not in the journal") && panel.contains("Enter name it"),
+            "{panel}"
+        );
+        // The name box: typed letters, no control characters, at most 40.
+        let mut text = name_box(&w, id.0).expect("it can be named while it is out");
+        assert_eq!(text, "");
+        name_typed(&mut text, "Bram");
+        name_typed(&mut text, "\tble");
+        assert_eq!(text, "Bramble");
+        let boxed = animal_text(&w, id.0, Some(&(id.0, text.clone())));
+        assert!(boxed.contains("Name: Bramble_"), "{boxed}");
+        let said = name_animal(&mut w, id.0, &text);
+        assert!(said.starts_with("Bramble: a "), "{said}");
+        assert_eq!(
+            name_box(&w, id.0).as_deref(),
+            Ok("Bramble"),
+            "a rename starts from its name"
+        );
+        let mut long = String::new();
+        name_typed(&mut long, &"x".repeat(60));
+        assert_eq!(long.chars().count(), ec_sim::wildlife::NAME_MAX);
+        // T: stop following, follow again; Shift+T: forget.
+        assert!(animal_key(&mut w, id.0, false).contains("no longer followed"));
+        assert!(animal_text(&w, id.0, None).contains("T follow again"));
+        assert!(animal_key(&mut w, id.0, false).contains("followed again"));
+        let journal = journal_text(&w);
+        assert!(
+            journal.contains("Bramble") && journal.contains("1 followed"),
+            "{journal}"
+        );
+        assert!(
+            village_text(&w).contains("Wildlife: "),
+            "the village panel counts them"
+        );
+        assert!(animal_key(&mut w, id.0, true).contains("taken out of the journal"));
+        assert!(w.journal_entry(id).is_none());
+        assert!(animal_key(&mut w, id.0, true).starts_with("Not done:"));
+        // By day it is in its home: not picked, not nameable.
+        let noon = at(day_of(w.tick) + 1, 13, 0);
+        w.run_until(noon);
+        if matches!(w.animal_seen(id, w.tick), Seen::Home { .. }) {
+            assert_eq!(animal_at(&w, p), None);
+            let e = name_box(&w, id.0).unwrap_err();
+            assert!(e.starts_with("Only an animal out in the open"), "{e}");
+        }
     }
 }

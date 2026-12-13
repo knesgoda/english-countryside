@@ -7,7 +7,7 @@ Until now the only public transport was the county bus and the branch-line train
 out to the towns. This section adds lines within the map: an underground metro and a street
 tram, with people changing between them on foot.
 
-Status: open (PR #49; 2 Codex findings fixed, below). Evidence: `evidence/t22_transit/transit_report.md` (22 of 22). Tests:
+Status: merged as PR #49 (9533019) after 2 Codex findings fixed (below). Evidence: `evidence/t22_transit/transit_report.md` (22 of 22). Tests:
 `crates/sim/tests/lines.rs` (15); each was checked to fail when the rule it covers is taken out
 (18 deliberate faults, all caught). A game test checks the panels and the line keys
 (`builder.rs`, `lines_tests`). Run it: `cargo run --release -p ec_headless -- transit`.

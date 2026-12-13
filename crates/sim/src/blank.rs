@@ -82,6 +82,8 @@ impl World {
             lines: Default::default(),
             fidelity: Default::default(),
             packs: Default::default(),
+            wildlife: Default::default(),
+            wild_journal: Default::default(),
             trace: vec![],
             trace_enabled: false,
             rejected_motion: 0,
@@ -97,6 +99,7 @@ impl World {
             bus_times: Default::default(),
             rail_times: Default::default(),
             lines_cache: Default::default(),
+            wild_ground: Default::default(),
             profile: None,
             incident_of_pair: None,
         }

@@ -1,6 +1,25 @@
 # Status
 
-## Section 46: metro and tram with changes between them (T-22 G2 part 2; SYS-02/04/10/21): open
+## Section 47: wild animals you can name and find again (T-34 G2; SYS-12/17/18/21/22/24; GP-096): in review
+
+Design, sources, results and limits: `docs/sections/t34_wildlife.md`.
+
+1. Foxes, badgers, hedgehogs and roe deer live on the map as individuals with their own numbers,
+   homes, mothers and fates, as many as the ground has room for (earths, setts, nests and lying-up
+   places on ground their kind can use). `SetWildlife` turns them on (on in a new game).
+2. Each animal's next 24 hours are worked out at noon: out at its own time of day, at its own pace,
+   over the ground its kind likes, never through a building, sometimes beyond the map's edge.
+   Births, hibernation, young leaving home, deaths and newcomers follow the year; a home built over
+   is moved.
+3. The journal (its own chunk, read by nothing the animals do): name and rename (`NameAnimal`, only
+   while the animal can be seen), follow (`TrackAnimal`), forget (`ForgetAnimal`) and notes
+   (`SetWildNotes`); each entry keeps its first and last sighting, and an animal out of sight says
+   why and where it was last seen.
+4. `ec_headless wildlife` 23 of 23 in T-19's hamlet over 44 days, against a twin with no journal.
+   `crates/sim/tests/wildlife.rs` 16, each checked against a deliberate fault. In the game: click
+   an animal, Enter names it, T follows it, Shift+T forgets it, F4 the journal.
+
+## Section 46: metro and tram with changes between them (T-22 G2 part 2; SYS-02/04/10/21): merged (PR #49, 9533019)
 
 Design, sources, results, fixes and limits: `docs/sections/t22_transit.md`.
 
