@@ -205,6 +205,56 @@ struct Village {
 }
 
 impl Village {
+    /// A village view of `w` with nothing chosen yet.
+    fn fresh(w: SimWorld, out_dir: PathBuf) -> Village {
+        let defs = w.all_defs();
+        Village {
+            w,
+            preview_sky: None,
+            acc: 0.0,
+            speed: 1,
+            paused: false,
+            tool: Tool::None,
+            heading: 0,
+            grid: true,
+            face_street: false,
+            setback_mm: 6_000,
+            pin: None,
+            ghost: None,
+            hist: Default::default(),
+            just_placed: None,
+            road_start: None,
+            curve: false,
+            road_bend: None,
+            raised: false,
+            field_corners: Vec::new(),
+            field_gen: 0,
+            defence_points: Vec::new(),
+            crest_mm: 1_000,
+            line_stops: Vec::new(),
+            delegate_pending: None,
+            naming: None,
+            keys_eaten: false,
+            hover_road: None,
+            cursor: None,
+            preview: None,
+            preview_key: None,
+            inspect: Inspect::Village,
+            arm: 0,
+            turn: 0,
+            people_of: None,
+            messages: VecDeque::new(),
+            out_dir,
+            spawned_buildings: 0,
+            spawned_accesses: 0,
+            spawned_residents: 0,
+            reload: false,
+            defs,
+            follow: None,
+            recording: None,
+        }
+    }
+
     fn msg(&mut self, m: impl Into<String>) {
         self.messages
             .push_front(format!("{}  {}", fmt_hm(self.w.tick), m.into()));
@@ -520,13 +570,11 @@ pub fn run(out_dir: PathBuf, start: Start) {
         }))
         .insert_resource(ClearColor(Color::srgb(0.62, 0.72, 0.80)))
         .insert_resource(Village {
-            w,
             // QA: EC_PREVIEW_SKY=n shows sky n (0 clear .. 7 snow) for its look.
             preview_sky: std::env::var("EC_PREVIEW_SKY")
                 .ok()
                 .and_then(|x| x.parse::<usize>().ok())
                 .and_then(|i| ec_sim::weather::Sky::ALL.get(i).copied()),
-            acc: 0.0,
             // QA: EC_SPEED picks a speed key (0 to 3).
             speed: std::env::var("EC_SPEED")
                 .ok()
@@ -538,42 +586,12 @@ pub fn run(out_dir: PathBuf, start: Start) {
             tool: start_tool.unwrap_or(if families { Tool::None } else { Tool::Road(0) }),
             follow: qa_follow,
             recording,
-            heading: 0,
-            grid: true,
-            face_street: false,
-            setback_mm: 6_000,
-            pin: None,
-            ghost: None,
-            hist: Default::default(),
-            just_placed: None,
-            road_start: None,
-            curve: false,
-            road_bend: None,
-            raised: false,
-            field_corners: Vec::new(),
-            field_gen: 0,
-            defence_points: Vec::new(),
-            crest_mm: 1_000,
-            line_stops: Vec::new(),
-            delegate_pending: None,
-            naming: None,
-            keys_eaten: false,
-            hover_road: None,
-            cursor: None,
-            preview: None,
-            preview_key: None,
             inspect,
             // QA: pick a junction arm and one of its turns for a screenshot.
             arm: qa_index("EC_ARM"),
             turn: qa_index("EC_TURN"),
-            people_of: None,
             messages: start_msgs,
-            out_dir,
-            spawned_buildings: 0,
-            spawned_accesses: 0,
-            spawned_residents: 0,
-            reload: false,
-            defs,
+            ..Village::fresh(w, out_dir)
         })
         .add_systems(Startup, (crate::use_ui_font, setup))
         .add_systems(
@@ -1315,18 +1333,7 @@ fn input(
         (Tool::Bulldoze, Some(c)) => nearest_road(&v.w, c),
         _ => None,
     };
-    // The building ghost: pinned by nudges, or on the cursor; facing the
-    // street if asked.
-    v.ghost = match (v.tool, v.pin.or(v.cursor)) {
-        (Tool::Building(_), Some(at)) => Some(placing::ghost_pose(
-            &v.w.graph,
-            at,
-            v.heading,
-            v.face_street,
-            v.setback_mm,
-        )),
-        _ => None,
-    };
+    refresh_ghost(&mut v);
     // Preview, recomputed only when something relevant changes.
     let key = v.cursor.map(|c| PreviewKey {
         cursor: c,
@@ -1458,19 +1465,7 @@ fn input(
             }
             None => v.msg("Point at a road you built to remove it"),
         },
-        Tool::Building(i) => {
-            let Some(pose) = v.ghost else { return };
-            let cmd = placing::place_command(v.defs[i].id, pose);
-            match build(&mut v, cmd) {
-                Ok(m) => {
-                    v.msg(m);
-                    // Still in hand: Alt+arrows and , . nudge and turn it.
-                    v.just_placed = Some(c);
-                    v.pin = None;
-                }
-                Err(e) => v.msg(format!("Not built: {e}")),
-            }
-        }
+        Tool::Building(i) => place_ghost(&mut v, i, c),
         Tool::Field => {
             if closes_field(&v.field_corners, c) {
                 finish_field(&mut v);
@@ -1786,6 +1781,37 @@ fn delegate_key(
 /// How far the cursor may move from a building just placed before it is
 /// let go (its nudges and turns end), mm.
 const JUST_PLACED_MM: i64 = 3_000;
+
+/// The building ghost: pinned by nudges, or on the cursor; facing the
+/// street if asked.
+fn refresh_ghost(v: &mut Village) {
+    v.ghost = match (v.tool, v.pin.or(v.cursor)) {
+        (Tool::Building(_), Some(at)) => Some(placing::ghost_pose(
+            &v.w.graph,
+            at,
+            v.heading,
+            v.face_street,
+            v.setback_mm,
+        )),
+        _ => None,
+    };
+}
+
+/// A click with the building tool: builds definition `i` where the ghost
+/// stands (the cursor at `c`).
+fn place_ghost(v: &mut Village, i: usize, c: PosMm) {
+    let Some(pose) = v.ghost else { return };
+    let cmd = placing::place_command(v.defs[i].id, pose);
+    match build(v, cmd) {
+        Ok(m) => {
+            v.msg(m);
+            // Still in hand: Alt+arrows and , . nudge and turn it.
+            v.just_placed = Some(c);
+            v.pin = None;
+        }
+        Err(e) => v.msg(format!("Not built: {e}")),
+    }
+}
 
 /// Submits a build through the undo history.
 fn build(v: &mut Village, c: Command) -> Result<String, String> {
@@ -5272,5 +5298,189 @@ mod delegation_tests {
         let m = delegate_key(&mut w, &mut pending, None, false, true);
         assert!(m[0].starts_with("You declined request 0"), "{m:?}");
         assert_eq!(w.delegation.requests[0].state, ReqState::Declined);
+    }
+}
+
+#[cfg(test)]
+mod placing_tests {
+    use super::*;
+    use ec_sim::placement_report::{first_pose, streets, COTTAGE, SETBACK_MM};
+
+    fn village() -> Village {
+        let mut v = Village::fresh(streets(), PathBuf::from("/tmp"));
+        let i = v
+            .defs
+            .iter()
+            .position(|d| d.id == COTTAGE)
+            .expect("cottage");
+        v.tool = Tool::Building(i);
+        v
+    }
+
+    fn press(v: &mut Village, held: &[KeyCode], key: KeyCode) {
+        let mut k = ButtonInput::<KeyCode>::default();
+        for h in held {
+            k.press(*h);
+        }
+        k.press(key);
+        placing_keys(&k, v);
+        refresh_ghost(v);
+    }
+
+    fn click(v: &mut Village) {
+        let c = v.cursor.expect("cursor");
+        let Tool::Building(i) = v.tool else {
+            panic!("building tool")
+        };
+        refresh_ghost(v);
+        place_ghost(v, i, c);
+    }
+
+    fn last_footprint(v: &Village) -> ec_sim::geo::Footprint {
+        v.w.graph.footprints.last().cloned().expect("a footprint")
+    }
+
+    #[test]
+    fn headings_turn_to_exact_facings_and_back() {
+        assert_eq!(placing::face_of(0), (0, -1));
+        assert_eq!(placing::face_of(900), (1, 0));
+        assert_eq!(placing::face_of(-900), (-1, 0));
+        for h in [0, 10, 300, 899, 900, 1234, 1800, 3590] {
+            assert_eq!(placing::heading_of(placing::face_of(h)), h, "{h}");
+        }
+        let at = PosMm::new(1_000, 2_000, 0);
+        let pose = |h| ec_sim::construction::Pose {
+            front: at,
+            face: placing::face_of(h),
+        };
+        assert!(matches!(
+            placing::place_command("ec.cottage", pose(1800)),
+            Command::PlaceBuilding { rot: 2, .. }
+        ));
+        assert!(matches!(
+            placing::place_command("ec.cottage", pose(300)),
+            Command::PlaceBuildingAt { .. }
+        ));
+        // A street's long axis facing counts as a quarter turn.
+        let along = ec_sim::construction::Pose {
+            front: at,
+            face: (0, -250_000),
+        };
+        assert!(matches!(
+            placing::place_command("ec.cottage", along),
+            Command::PlaceBuilding { rot: 0, .. }
+        ));
+        let t =
+            placing::turned(&placing::place_command("ec.cottage", pose(0)), 150).expect("turned");
+        assert_eq!(
+            placing::pose_of(&t).map(|p| p.face),
+            Some(placing::face_of(150))
+        );
+    }
+
+    #[test]
+    fn x_and_the_turning_keys_set_the_heading() {
+        let mut v = village();
+        v.cursor = Some(PosMm::new(200_000, 30_000, 0));
+        refresh_ghost(&mut v);
+        press(&mut v, &[], KeyCode::Comma);
+        assert_eq!(v.heading, 10);
+        press(&mut v, &[KeyCode::ShiftLeft], KeyCode::Period);
+        assert_eq!(v.heading, 3_460);
+        press(&mut v, &[], KeyCode::KeyX);
+        assert_eq!(v.heading, 0, "X goes on to the next quarter turn");
+        press(&mut v, &[], KeyCode::KeyX);
+        assert_eq!(v.heading, 900);
+    }
+
+    #[test]
+    fn slash_faces_the_street_and_a_click_builds_it_turned() {
+        let mut v = village();
+        let pose = first_pose(&v.w);
+        // Where the report's cottage asks to be: 12 m off the side street.
+        v.cursor = Some(PosMm::new(
+            pose.front.x - pose.face.0 * 6_000 / 200_000,
+            pose.front.y - pose.face.1 * 6_000 / 200_000,
+            0,
+        ));
+        press(&mut v, &[], KeyCode::Slash);
+        assert!(v.face_street);
+        let ghost = v.ghost.expect("ghost");
+        assert!(ghost.turned());
+        click(&mut v);
+        let f = last_footprint(&v);
+        assert!(f.turn.is_some(), "{:?}", v.messages);
+        assert!(v.just_placed.is_some());
+        // The setback keys move the next one back from the street.
+        press(&mut v, &[], KeyCode::Quote);
+        assert_eq!(v.setback_mm, SETBACK_MM + 500);
+    }
+
+    #[test]
+    fn the_building_just_placed_is_nudged_turned_undone_and_redone() {
+        let mut v = village();
+        v.cursor = Some(PosMm::new(200_000, 12_000, 0));
+        v.heading = 300;
+        refresh_ghost(&mut v);
+        let n = v.w.buildings.len();
+        click(&mut v);
+        assert_eq!(v.w.buildings.len(), n + 1, "{:?}", v.messages);
+        let f0 = last_footprint(&v);
+        press(&mut v, &[KeyCode::AltLeft], KeyCode::ArrowRight);
+        let f1 = last_footprint(&v);
+        assert_eq!(
+            f1.corners()[0].x - f0.corners()[0].x,
+            100,
+            "{:?}",
+            v.messages
+        );
+        assert_eq!(f1.corners()[0].y, f0.corners()[0].y);
+        assert!(v.reload, "the scenery is drawn afresh");
+        press(&mut v, &[], KeyCode::Comma);
+        let face = v.hist.last().and_then(placing::pose_of).expect("pose").face;
+        assert_eq!(placing::heading_of(face), 310);
+        assert_eq!(v.w.buildings.len(), n + 1, "still one building");
+        press(&mut v, &[KeyCode::ControlLeft], KeyCode::KeyZ);
+        assert_eq!(v.w.buildings.len(), n, "{:?}", v.messages);
+        press(
+            &mut v,
+            &[KeyCode::ControlLeft, KeyCode::ShiftLeft],
+            KeyCode::KeyZ,
+        );
+        assert_eq!(v.w.buildings.len(), n + 1, "{:?}", v.messages);
+        // Time moves on: undo says why it cannot.
+        v.w.run_until(v.w.tick + 1);
+        press(&mut v, &[KeyCode::SuperLeft], KeyCode::KeyZ);
+        assert_eq!(v.w.buildings.len(), n + 1);
+        assert!(
+            v.messages[0].contains("time has moved on"),
+            "{:?}",
+            v.messages
+        );
+    }
+
+    #[test]
+    fn alt_arrows_hold_the_ghost_where_nudged() {
+        let mut v = village();
+        v.cursor = Some(PosMm::new(200_000, 30_000, 0));
+        refresh_ghost(&mut v);
+        press(&mut v, &[KeyCode::AltLeft], KeyCode::ArrowUp);
+        assert_eq!(v.pin, Some(PosMm::new(200_000, 30_100, 0)));
+        press(
+            &mut v,
+            &[KeyCode::AltLeft, KeyCode::ShiftLeft],
+            KeyCode::ArrowLeft,
+        );
+        assert_eq!(v.pin, Some(PosMm::new(199_000, 30_100, 0)));
+        // The cursor moving does not move a held ghost.
+        v.cursor = Some(PosMm::new(150_000, 40_000, 0));
+        refresh_ghost(&mut v);
+        assert_eq!(
+            v.ghost.map(|p| p.front),
+            Some(PosMm::new(199_000, 30_100, 0))
+        );
+        // Grid off: the cursor in 10 cm steps.
+        press(&mut v, &[], KeyCode::Backslash);
+        assert!(!v.grid);
     }
 }
