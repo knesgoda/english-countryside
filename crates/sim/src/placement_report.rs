@@ -78,8 +78,8 @@ fn along() -> (i64, i64) {
 /// `p` moved `by` mm along the side street.
 pub fn along_by(p: PosMm, by: i64) -> PosMm {
     let (dx, dy) = along();
-    let len = ec_sim_core::isqrt((dx as i128 * dx as i128 + dy as i128 * dy as i128) as u128)
-        as i64;
+    let len =
+        ec_sim_core::isqrt((dx as i128 * dx as i128 + dy as i128 * dy as i128) as u128) as i64;
     PosMm::new(p.x + dx * by / len, p.y + dy * by / len, 0)
 }
 
@@ -148,8 +148,8 @@ fn box_overlap_m2(a: &Footprint, b: &Footprint) -> f64 {
 /// (negative if they overlap), mm, measured along the street.
 fn side_gap(a: &Footprint, b: &Footprint) -> i64 {
     let (dx, dy) = along();
-    let len = ec_sim_core::isqrt((dx as i128 * dx as i128 + dy as i128 * dy as i128) as u128)
-        as i128;
+    let len =
+        ec_sim_core::isqrt((dx as i128 * dx as i128 + dy as i128 * dy as i128) as u128) as i128;
     let ca = a.corners();
     let cb = b.corners();
     let proj = |p: PosMm| (p.x as i128 * dx as i128 + p.y as i128 * dy as i128) / len;
@@ -317,10 +317,17 @@ pub fn run() -> PlacementReport {
     });
     let said = |r: &Result<String, String>| r.clone().err().unwrap_or_else(|| "BUILT".into());
     let ok = !pv.ok
-        && pv.reason.as_deref().is_some_and(|x| x.starts_with("overlaps "))
+        && pv
+            .reason
+            .as_deref()
+            .is_some_and(|x| x.starts_with("overlaps "))
         && r_over.as_ref().is_err_and(|e| e.starts_with("overlaps "))
-        && r_across.as_ref().is_err_and(|e| e.starts_with("would sit on "))
-        && r_nil.as_ref().is_err_and(|e| e.contains("must face some way"))
+        && r_across
+            .as_ref()
+            .is_err_and(|e| e.starts_with("would sit on "))
+        && r_nil
+            .as_ref()
+            .is_err_and(|e| e.contains("must face some way"))
         && r_big.as_ref().is_err_and(|e| e.contains("too large"))
         && w.buildings.len() == n3;
     rep.push(
@@ -396,11 +403,7 @@ pub fn run() -> PlacementReport {
                 .collect();
             let lived = turned
                 .iter()
-                .filter(|b| {
-                    l.residents
-                        .iter()
-                        .any(|r| l.place(r.home).building == **b)
-                })
+                .filter(|b| l.residents.iter().any(|r| l.place(r.home).building == **b))
                 .count();
             let bad = l.check_invariants();
             rep.panel_save = l.save_string();
@@ -457,7 +460,10 @@ pub fn run() -> PlacementReport {
     let mut said_undo = vec![];
     let mut hashes = vec![];
     for _ in 0..3 {
-        said_undo.push(hist.undo(&mut u).unwrap_or_else(|e| format!("refused: {e}")));
+        said_undo.push(
+            hist.undo(&mut u)
+                .unwrap_or_else(|e| format!("refused: {e}")),
+        );
         hashes.push(u.state_hash());
     }
     let none_left = hist.undo(&mut u);
@@ -470,8 +476,10 @@ pub fn run() -> PlacementReport {
         "Undo again: {}",
         none_left.clone().err().unwrap_or_default()
     ));
-    rep.edits.push(r1.clone().unwrap_or_else(|e| format!("refused: {e}")));
-    rep.edits.push(r2b.clone().unwrap_or_else(|e| format!("refused: {e}")));
+    rep.edits
+        .push(r1.clone().unwrap_or_else(|e| format!("refused: {e}")));
+    rep.edits
+        .push(r2b.clone().unwrap_or_else(|e| format!("refused: {e}")));
     let ok = step.is_ok()
         && road.is_ok()
         && refused.is_err()
@@ -509,7 +517,12 @@ pub fn run() -> PlacementReport {
     let r_nudge = hist.amend(&mut n, |c| nudged(c, 100, 0));
     let f1 = footprint_of(&n, b);
     let moved = (0..4)
-        .map(|i| (f1.corners()[i].x - f0.corners()[i].x, f1.corners()[i].y - f0.corners()[i].y))
+        .map(|i| {
+            (
+                f1.corners()[i].x - f0.corners()[i].x,
+                f1.corners()[i].y - f0.corners()[i].y,
+            )
+        })
         .collect::<Vec<_>>();
     // A degree to the left: the facing turned by 87 in 5000 (0.997 degrees).
     let r_turn = hist.amend(&mut n, |c| match c {
