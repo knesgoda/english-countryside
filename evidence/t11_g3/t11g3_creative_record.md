@@ -1,7 +1,7 @@
 # Playtest record (T-11 G3, Creative preset)
 
 - Fixture: t11-first-session v1, seed 0xEC0000110001
-- Build: ec_headless 0.1.0 (7958af2, release, linux x86_64)
+- Build: ec_headless 0.1.0 (2ad3a25, release, linux x86_64)
 - Session started at Day 1 17:00:00 game time; this record written at 14:55 real time, Day 3 07:31:03 game time
 - Task read to the player: "Lay out a short high street, place the village shop and adjust it until you like it, look at both the shop and the flat above it, and follow someone using your street. There is no hurry: keep the place as small as you like. When you are done, save the game (F5) and open your save again (F9)."
 
@@ -30,7 +30,7 @@ None.
 ## Other moments
 
 - 14:15 (Day 3 07:31:03): saved (F5) and opened again (F9): Saved session.ecsave (Spring day 3, year 1, 07:31, hash e8d35857eb0aa259)
-- 14:55 (Day 3 07:31:03): switched who pays for public works to Management after its preview (F1, F1): public works: Management; the parish pays, or the work waits; county start-up grant £3,000,000; parish account £3,024,786.72
+- 14:55 (Day 3 07:31:03): in the game opened from the save, switched who pays for public works to Management after its preview (F1, F1): public works: Management; the parish pays, or the work waits; county start-up grant £3,000,000; parish account £3,024,786.72
 
 ## For the facilitator to fill in
 

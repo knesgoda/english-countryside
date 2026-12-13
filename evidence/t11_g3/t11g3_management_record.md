@@ -1,7 +1,7 @@
 # Playtest record (T-11 G3, Management preset)
 
 - Fixture: t11-first-session v1, seed 0xEC0000110001
-- Build: ec_headless 0.1.0 (7958af2, release, linux x86_64)
+- Build: ec_headless 0.1.0 (2ad3a25, release, linux x86_64)
 - Session started at Day 1 17:00:00 game time; this record written at 15:46 real time, Day 3 09:02:13 game time
 - Task read to the player: "Lay out a short high street, place the village shop, and follow a resident's journey and the shop's first delivery. If something goes wrong, find out why and put it right. When you are done, save the game (F5) and open your save again (F9)."
 

@@ -650,8 +650,14 @@ pub fn run(out_dir: PathBuf, start: Start) {
     if std::env::var("EC_INSPECT_JOURNAL").is_ok() {
         inspect = Inspect::Journal;
     }
+    if std::env::var("EC_AUTOPLAY").is_ok() && !families {
+        if let Some(j) = qa_village(&mut w) {
+            inspect = Inspect::Junction(j.0);
+        }
+    }
     // QA: EC_SWITCH_PREVIEW opens the preview of switching who pays for
-    // public works, as F1 does.
+    // public works, as F1 does (after any autoplay set-up, so its figures
+    // are the world's as it starts).
     let qa_switch = std::env::var("EC_SWITCH_PREVIEW").ok().and_then(|_| {
         use ec_sim::works::{WorksMode, START_GRANT_P};
         let (mode, grant) = if w.works.mode == WorksMode::Management {
@@ -663,11 +669,6 @@ pub fn run(out_dir: PathBuf, start: Start) {
     });
     if qa_switch.is_some() {
         inspect = Inspect::Switch;
-    }
-    if std::env::var("EC_AUTOPLAY").is_ok() && !families {
-        if let Some(j) = qa_village(&mut w) {
-            inspect = Inspect::Junction(j.0);
-        }
     }
     // QA: EC_JUNCTION_DRAFT=lights (or stop: Stop on every Give Way arm)
     // drafts that at the open junction and estimates it, as Shift+Enter
@@ -1197,28 +1198,11 @@ fn input(
         v.road_start = None;
         v.road_bend = None;
     }
-    if keys.just_pressed(KeyCode::Escape) || mouse.just_pressed(MouseButton::Right) {
-        if cancel_junction_draft(&mut v) {
-            // The junction draft is gone: nothing was changed.
-        } else if v.pin.is_some() || v.just_placed.is_some() {
-            // Let go of the nudged ghost (or the building just placed).
-            v.pin = None;
-            v.just_placed = None;
-        } else if v.road_bend.is_some() {
-            v.road_bend = None;
-        } else if v.road_start.is_some() {
-            v.road_start = None;
-        } else if v.tool == Tool::Field && !v.field_corners.is_empty() {
-            // Back one corner.
-            v.field_corners.pop();
-            v.field_gen += 1;
-        } else if matches!(v.tool, Tool::Defence(_)) && !v.defence_points.is_empty() {
-            v.defence_points.pop();
-            v.field_gen += 1;
-        } else {
-            v.tool = Tool::None;
-        }
-    }
+    escape_keys(
+        keys.just_pressed(KeyCode::Escape),
+        mouse.just_pressed(MouseButton::Right),
+        &mut v,
+    );
     junction_keys(&keys, &mut v);
     zone_keys(&keys, &mut v);
     works_keys(&keys, &mut v);
@@ -2782,8 +2766,38 @@ fn pick(v: &mut Village, c: PosMm) {
     v.inspect = Inspect::Village;
 }
 
-/// The panel for a street, footpath or lane (Section 56): why it is
-/// closed first, then what it is, what it joins and who may use it.
+/// Esc or a right-click: let go of one thing (a junction draft, the
+/// building just placed, a road's bend or start, a field's or wall's last
+/// point), else put the tool down.
+fn escape_keys(esc: bool, right_click: bool, v: &mut Village) {
+    // Esc on the switch's preview closes the preview only (switch_keys).
+    if esc && v.inspect == Inspect::Switch {
+        return;
+    }
+    if esc || right_click {
+        if cancel_junction_draft(v) {
+            // The junction draft is gone: nothing was changed.
+        } else if v.pin.is_some() || v.just_placed.is_some() {
+            // Let go of the nudged ghost (or the building just placed).
+            v.pin = None;
+            v.just_placed = None;
+        } else if v.road_bend.is_some() {
+            v.road_bend = None;
+        } else if v.road_start.is_some() {
+            v.road_start = None;
+        } else if v.tool == Tool::Field && !v.field_corners.is_empty() {
+            // Back one corner.
+            v.field_corners.pop();
+            v.field_gen += 1;
+        } else if matches!(v.tool, Tool::Defence(_)) && !v.defence_points.is_empty() {
+            v.defence_points.pop();
+            v.field_gen += 1;
+        } else {
+            v.tool = Tool::None;
+        }
+    }
+}
+
 /// The switch of who pays for public works, as previewed.
 fn switch_text(p: Option<&ec_sim::modeswitch::ModePreview>) -> String {
     let Some(p) = p else {
@@ -2826,22 +2840,30 @@ fn switch_keys(keys: &ButtonInput<KeyCode>, v: &mut Village) {
     match shown {
         Some(p) if v.inspect == Inspect::Switch && p.same_as(&fresh) => {
             v.inspect = Inspect::Village;
-            let m = match v.w.submit(Command::SetPublicWorks { mode, grant_p }) {
-                Ok(m) if v.w.state_hash() == fresh.after_hash => format!("Switched: {m}"),
-                Ok(m) => format!("Switched, but not as the preview showed: {m}"),
-                Err(e) => format!("Not switched: {e}"),
-            };
-            let v2 = &mut *v;
-            if let Some(rec) = v2.recording.as_mut() {
-                let wall = rec.wall();
-                rec.session.note(
-                    &v2.w,
-                    wall,
+            let (m, note) = match v.w.submit(Command::SetPublicWorks { mode, grant_p }) {
+                Ok(m) if v.w.state_hash() == fresh.after_hash => (
+                    format!("Switched: {m}"),
                     format!(
                         "switched who pays for public works to {} after its preview (F1)",
                         mode.label()
                     ),
-                );
+                ),
+                Ok(m) => (
+                    format!("Switched, but not as the preview showed: {m}"),
+                    format!(
+                        "switched who pays for public works to {}, but not as its preview showed",
+                        mode.label()
+                    ),
+                ),
+                Err(e) => (
+                    format!("Not switched: {e}"),
+                    format!("tried to switch who pays for public works; refused: {e}"),
+                ),
+            };
+            let v2 = &mut *v;
+            if let Some(rec) = v2.recording.as_mut() {
+                let wall = rec.wall();
+                rec.session.note(&v2.w, wall, note);
             }
             v.msg(m);
         }
@@ -2856,6 +2878,8 @@ fn switch_keys(keys: &ButtonInput<KeyCode>, v: &mut Village) {
     }
 }
 
+/// The panel for a street, footpath or lane (Section 56): why it is
+/// closed first, then what it is, what it joins and who may use it.
 fn way_text(w: &SimWorld, e: u32) -> String {
     let mut s = w.way_lines(ec_sim_core::ids::EdgeId(e)).join("\n");
     s.push_str("\nClick elsewhere to inspect something else\n");
@@ -6216,8 +6240,7 @@ mod lines_tests {
     }
 }
 
-/// Section 56: T-34 at G3, the wildlife journal in the game, by keyboard,
-/// through a save and a reload.
+/// Section 57: switching who pays for public works through a preview.
 #[cfg(test)]
 mod switch_tests {
     use super::*;
@@ -6274,6 +6297,24 @@ mod switch_tests {
         );
         assert!(v.w.check_invariants().is_empty());
     }
+
+    /// Review finding: Esc on the preview also let go of the road being
+    /// drawn (the general Esc ran too). It closes the preview only.
+    #[test]
+    fn esc_on_the_preview_closes_it_and_nothing_else() {
+        let w = ec_sim::t11g3::start(Preset::Creative).0.w;
+        let mut v = Village::fresh(w, std::env::temp_dir());
+        v.tool = Tool::Road(0);
+        v.road_start = Some(PosMm::new(150_000, 0, 0));
+        switch_keys(&press(KeyCode::F1), &mut v);
+        assert_eq!(v.inspect, Inspect::Switch);
+        // The order the game runs them in.
+        escape_keys(true, false, &mut v);
+        switch_keys(&press(KeyCode::Escape), &mut v);
+        assert_eq!(v.inspect, Inspect::Village, "the preview is closed");
+        assert!(v.tool == Tool::Road(0), "the tool is kept");
+        assert!(v.road_start.is_some(), "the road's start is kept");
+    }
 }
 
 #[cfg(test)]
@@ -6309,6 +6350,8 @@ mod way_tests {
     }
 }
 
+/// Section 56: T-34 at G3, the wildlife journal in the game, by keyboard,
+/// through a save and a reload.
 #[cfg(test)]
 mod journal_ui_tests {
     use super::*;

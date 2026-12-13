@@ -203,11 +203,16 @@ impl Player {
     }
 }
 
+/// A folder of its own for each save, so sessions run side by side (as
+/// tests do) never share one.
 fn save_dir(preset: Preset) -> std::path::PathBuf {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static N: AtomicUsize = AtomicUsize::new(0);
     std::env::temp_dir().join(format!(
-        "ec_t11g3_{}_{}",
+        "ec_t11g3_{}_{}_{}",
         preset.label().to_lowercase(),
-        std::process::id()
+        std::process::id(),
+        N.fetch_add(1, Ordering::Relaxed)
     ))
 }
 
@@ -501,7 +506,7 @@ pub fn rehearse(preset: Preset) -> G3Run {
                 &w,
                 wall,
                 format!(
-                    "switched who pays for public works to Management after its preview (F1, F1): {}",
+                    "in the game opened from the save, switched who pays for public works to Management after its preview (F1, F1): {}",
                     switch.result.as_ref().map_or(String::new(), res)
                 ),
             );

@@ -96,3 +96,38 @@ fn the_g3_task_asks_for_a_save_and_reopen_and_the_g1_task_does_not() {
         assert_eq!(p.task_at("G1"), p.task());
     }
 }
+
+/// Review finding: in a region of two councils the switch also pays the
+/// second council its grant (its books are in the region part), and the
+/// preview called that more than a change of money.
+#[test]
+fn a_switch_in_a_region_of_two_councils_changes_only_money() {
+    let g = ec_sim::regiongen::generate(52).expect("seed 52 makes a region");
+    let w = g.w;
+    assert_eq!(w.works.mode, WorksMode::Creative);
+    assert!(!w.region.councils.is_empty(), "a second council");
+    let p = w
+        .preview_public_works(WorksMode::Management, START_GRANT_P)
+        .expect("a preview");
+    assert!(p.consistent(), "{:?}", p.changed);
+    assert_eq!(p.moves.len(), 1 + w.region.councils.len(), "{:?}", p.moves);
+    assert!(
+        p.accounts.iter().all(|a| a.2 - a.1 == START_GRANT_P),
+        "{:?}",
+        p.accounts
+    );
+}
+
+/// Review finding: the Creative record said the session's world switched,
+/// but the switch is made in the game opened from the save.
+#[test]
+fn the_creative_record_says_the_switch_was_made_in_the_reopened_game() {
+    let r = t11g3::rehearse(Preset::Creative);
+    assert_eq!(r.w.works.mode, WorksMode::Creative, "the session's world");
+    let rec = ec_sim::playtest::record_markdown(&r.session, &r.w, "test", r.wall);
+    let line = rec
+        .lines()
+        .find(|l| l.contains("switched who pays"))
+        .expect("the switch is in the record");
+    assert!(line.contains("in the game opened from the save"), "{line}");
+}

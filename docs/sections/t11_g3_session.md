@@ -17,8 +17,8 @@ public works free, and there was no way to change who pays during a game (only a
 checked saves) had each been tested on their own, not together in the session.
 
 Status: in review. Evidence: `evidence/t11_g3/t11g3_report.md` (27 of 27), each preset's session
-record and save, and `switch_preview.png`. Tests: `crates/sim/tests/t11g3.rs` (6) and the game's
-`switch_tests`. Run it: `cargo run --release -p ec_headless -- t11g3`. The kit for fresh players:
+record and save, and `switch_preview.png`. Tests: `crates/sim/tests/t11g3.rs` (8) and the game's
+`switch_tests` (2). Run it: `cargo run --release -p ec_headless -- t11g3`. The kit for fresh players:
 `docs/playtest/T-11_G3_kit.md`.
 
 ## Design
@@ -111,3 +111,30 @@ the parish pays for.
 - The preview is made on a copy of the whole world, only when F1 is pressed: instant in the hamlet,
   not yet timed in a large town.
 - Only zoned streets can be named in the game; the rehearsal names its high street with the command.
+
+## Independent review
+
+Codex is still out of credit, so `/code-review medium 61` reviewed the PR. Six findings:
+
+1. **A failed F1 switch would still have been noted as a switch.** The game now notes what
+   happened: switched as previewed, switched but not as previewed, or refused with the reason. No
+   failing test: through the keys the switch cannot fail, because the preview has just made the same
+   switch on a copy of the world.
+2. **In a region of two councils the switch reported the region part as changed**, because the
+   other councils' books live there. Reproduced by
+   `a_switch_in_a_region_of_two_councils_changes_only_money` (it failed listing "region"); the
+   comparison now reads the councils' money as council books, and the rest of the region must match.
+3. **Three doc comments sat on the wrong items** in the game's builder. Moved back (no test).
+4. **The Creative record said the reopened game was switched, but the note read as if the session's
+   own world was.** Reproduced by `the_creative_record_says_the_switch_was_made_in_the_reopened_game`;
+   the note now says "in the game opened from the save".
+5. **The `EC_SWITCH_PREVIEW` QA switch ran before the autoplay set-up**, so its figures were not the
+   world's as the game started. Moved after autoplay (start-up only, no unit test).
+6. **Esc on the preview also cleared the half-drawn road.** Reproduced by
+   `esc_on_the_preview_closes_it_and_nothing_else`; Esc now closes the preview and does nothing else.
+
+While testing the fixes, the two rehearsal tests running at once shared one save folder (same
+process id); each save now gets its own folder.
+
+After the fixes: suite 728 passed, game 70, both clippies clean, rehearsal 27 of 27 with only the
+build id and the corrected note changed in the evidence.

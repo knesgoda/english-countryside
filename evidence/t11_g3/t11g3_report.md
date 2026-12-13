@@ -1,6 +1,6 @@
 # T-11 at G3: the high-street session with the integrated tools (rehearsal)
 
-Fixture: t11-g3-high-street-session v1 on t11-first-session v1, seed 0xEC0000110001. Build ec_headless 0.1.0 (7958af2, release, linux x86_64). Ran in 36.45ms.
+Fixture: t11-g3-high-street-session v1 on t11-first-session v1, seed 0xEC0000110001. Build ec_headless 0.1.0 (2ad3a25, release, linux x86_64). Ran in 35.47ms.
 
 This is the script's run, not the playtest: fresh players need the kit (`docs/playtest/T-11_G3_kit.md`).
 

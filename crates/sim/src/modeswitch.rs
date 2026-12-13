@@ -222,8 +222,8 @@ fn to_words(m: WorksMode) -> &'static str {
 }
 
 /// Which parts of the saved world differ between `a` and `b`, by save part;
-/// the economy part is split into shops and the ledger, and the finance
-/// part into the councils' books and the rest, so a switch that moves money
+/// the economy part is split into shops and the ledger, and the finance and
+/// region parts into the councils' books (and money) and the rest, so a switch that moves money
 /// can be told from one that touches stock or trade.
 fn changed_parts(a: &World, b: &World) -> Vec<String> {
     use ec_sim_core::Enc;
@@ -239,6 +239,25 @@ fn changed_parts(a: &World, b: &World) -> Vec<String> {
         let mut e = Enc::new();
         e.vec(&w.ledger);
         e.finish()
+    };
+    // The region part without its councils' money (their cash and books).
+    let enc_region = |w: &World| {
+        let mut r = w.region.clone();
+        for c in r.councils.iter_mut() {
+            c.cash_p = 0;
+            c.week = Default::default();
+            c.last_week = Default::default();
+        }
+        let mut e = Enc::new();
+        e.put(&r);
+        e.finish()
+    };
+    let councils_money = |w: &World| {
+        w.region
+            .councils
+            .iter()
+            .map(|c| (c.cash_p, c.week.clone(), c.last_week.clone()))
+            .collect::<Vec<_>>()
     };
     // The finance part without the councils' books.
     let enc_trade = |w: &World| {
@@ -266,6 +285,16 @@ fn changed_parts(a: &World, b: &World) -> Vec<String> {
                     out.push("finance".to_string());
                 }
                 if a.finance.parish != b.finance.parish {
+                    out.push("council books".to_string());
+                }
+            }
+            "region" => {
+                if enc_region(a) != enc_region(b) {
+                    out.push("region".to_string());
+                }
+                if councils_money(a) != councils_money(b)
+                    && !out.iter().any(|x| x == "council books")
+                {
                     out.push("council books".to_string());
                 }
             }
