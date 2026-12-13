@@ -11,7 +11,7 @@ budgets, policies and pending decisions before commit." T-23 (G3) adds that "an 
 delegate receives a clear reason and leaves the project and ledger intact". O-05 asks to "confirm
 default delegate spending and approval limits".
 
-Status: in review (PR #52). Codex was out of credit, so an independent review ran instead: 8
+Status: merged (PR #52, 48d61a2, 13 December 2026). Codex was out of credit, so an independent review ran instead: 8
 findings, each reproduced by a failing test (one by design, below) and fixed. Evidence: `evidence/sys16_delegation/delegation_report.md` (14 of 14) and
 `village_panel.png`. Tests: `crates/sim/tests/delegation.rs` (21), three unit tests in
 `crates/sim/src/delegation.rs`, and the game's `delegation_tests` (3). Run it:
