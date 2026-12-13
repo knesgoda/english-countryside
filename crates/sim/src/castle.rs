@@ -594,6 +594,21 @@ pub(crate) fn load_chunk(s: &str) -> Result<Castles, DecodeError> {
         if k.id as usize != i {
             return Err(DecodeError(format!("castle {i} is listed as {}", k.id)));
         }
+        for p in &k.pieces {
+            let under = p.spec.on.map(|o| k.pieces.get(o as usize));
+            let bad = match (p.spec.kind, under) {
+                (Kind::Battlements, Some(Some(u))) => !u.spec.kind.carries(),
+                (Kind::Battlements, _) => true,
+                (_, None) => false,
+                (_, Some(_)) => true,
+            };
+            if bad {
+                return Err(DecodeError(format!(
+                    "castle {i}'s {} stand on no piece it has",
+                    p.spec.name
+                )));
+            }
+        }
         if let Some(w) = &k.works {
             if w.phase as usize >= PHASES.len() || w.costs.len() != 3 || w.days.len() != 3 {
                 return Err(DecodeError(format!(
@@ -667,7 +682,13 @@ fn stone_mm3(specs: &[Spec], i: usize, h: i64) -> i128 {
         Kind::Battlements => MERLON_MM / 2,
         _ => SHELL_MM,
     };
-    (run_mm(specs, i) / 2) as i128 * thick as i128 * h as i128
+    // Two faces round a piece make one run of wall; battlements' run is
+    // already one, and their thickness already allows for the gaps.
+    let run = match s.kind {
+        Kind::Battlements => run_mm(specs, i),
+        _ => run_mm(specs, i) / 2,
+    };
+    run as i128 * thick as i128 * h as i128
 }
 
 /// The first piece (by place in the list) the line p-q runs through, if
@@ -894,9 +915,12 @@ pub fn check_design(specs: &[Spec]) -> Result<(), String> {
                 return Err(format!("{n}: battlements need a piece under them"));
             };
             if !p.kind.carries() {
+                let why = match p.kind {
+                    Kind::Battlements => "battlements cannot stand on battlements".to_string(),
+                    _ => format!("{} has a pitched roof", p.name),
+                };
                 return Err(format!(
-                    "{n}: battlements need a wall, tower, keep or gatehouse under them; {} has a pitched roof",
-                    p.name
+                    "{n}: battlements need a wall, tower, keep or gatehouse under them; {why}"
                 ));
             }
             let pi = s.on.unwrap_or(0);
@@ -1988,6 +2012,20 @@ impl World {
                     .map(|_| format!("would stand on {} of {}", p.spec.name, c.name))
             })
         })
+    }
+
+    /// Every castle piece's footprint, with what to call it ("the keep of
+    /// Ashendell Castle").
+    pub(crate) fn castle_footprints(&self) -> Vec<(String, Footprint)> {
+        let mut v = Vec::new();
+        for c in &self.castles.list {
+            for p in &c.pieces {
+                if let Some(f) = p.spec.footprint() {
+                    v.push((format!("{} of {}", p.spec.name, c.name), f));
+                }
+            }
+        }
+        v
     }
 
     /// Why a way from p to q cannot run here, if it crosses a castle's

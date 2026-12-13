@@ -450,6 +450,15 @@ impl World {
                 ));
             }
         }
+        // Nor through a castle's pieces (Section 58).
+        for (what, f) in self.castle_footprints() {
+            let wide = f.grown(half);
+            if points.windows(2).any(|s| {
+                crate::geo::bbox_overlaps(s[0], s[1], &wide) && wide.blocks_segment(s[0], s[1])
+            }) {
+                return Err(format!("would run through {what}"));
+            }
+        }
         if let Some(f) = self.field_by_line(&points, half) {
             return Err(format!("would run through {f}"));
         }

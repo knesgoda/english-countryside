@@ -1,6 +1,6 @@
 # Section 58: a keep built from pieces, and a ruined castle restored (T-03)
 
-Build ec_headless 0.1.0 (94b013d, release, linux x86_64), 32.57ms. 13/13 checks pass.
+Build ec_headless 0.1.0 (5d5bb29, release, linux x86_64), 33.31ms. 13/13 checks pass.
 
 - [x] A keep is built from pieces, and a tower and its battlements added to it, each paid as public works: Ok("built Mill Hill Keep: 2 pieces; public works £1,147,920 (Creative: paid by the subsidy)"); Ok("added the tower to Mill Hill Keep; public works £301,113.39 (Creative: paid by the subsidy)"); Ok("added battlements on the tower to Mill Hill Keep; public works £15,267.69 (Creative: paid by the subsidy)"); pieces ["the keep", "battlements on the keep", "the tower", "battlements on the tower"]
 - [x] A new keep's record says when it was really built: the style is a look, not a claim to age: Spring, year 1: built new, in a medieval style (the style is a look, not a claim to age) | Spring, year 1: the tower added (new work) | Spring, year 1: battlements on the tower added (new work)
@@ -75,7 +75,7 @@ Restoring Ashendell Castle (built about 1280): £2,937,512.30 in all, 58 days
 Making safe: £988,232.30, 20 days: the keep, the south-west tower, the south-east tower, the north-east tower, the north-west tower, the south curtain wall, the east curtain wall, the north curtain wall, the west curtain wall, the gatehouse, the hall, battlements on the south curtain wall
 Repairs: £926,000, 18 days: the keep, the north curtain wall, the gatehouse
 Restoring: £1,023,280, 20 days: the keep, the gatehouse, battlements on the keep, battlements on the gatehouse
-Needs about 2686 t of stone, 524 t of lime mortar and 5876 masons' days (a crew of 8)
+Needs about 2753 t of stone, 537 t of lime mortar and 5876 masons' days (a crew of 8)
 Paid by the parish, each phase as it begins
 Afterwards 74% of the design stands (now 65%), and 86% of what stands is original fabric (now 100%); new work is in new stone and is shown as new
 Roofed again: the keep, the gatehouse

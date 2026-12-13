@@ -285,3 +285,131 @@ fn the_ruin_stands_where_it_was_put_and_its_way_in_faces_the_road() {
     assert_eq!(gate.spec.a, PosMm::new(RUIN_AT.x, RUIN_AT.y - 26_000, 0));
     assert!(w.check_invariants().is_empty());
 }
+
+fn mote_tower(at: PosMm) -> Command {
+    Command::BuildCastle {
+        design: ec_sim::castle::Design {
+            name: "Mote Tower".into(),
+            pieces: vec![Spec::new(Kind::Tower, at, at, 8_000, 10_000)],
+        },
+    }
+}
+
+/// Review: fields and flood walls could be laid over a castle's pieces,
+/// though nothing else may be built on them.
+#[test]
+fn no_field_or_flood_wall_goes_over_a_castle() {
+    use ec_sim::defences::DefenceKind;
+    use ec_sim::defences_report::wall_line;
+    // A tower on the line the flood wall takes at its northern tie.
+    let mut l = ec_sim::t09e::lane_world();
+    l.w.submit(mote_tower(mm(109, 90))).expect("the tower");
+    let (r, same) = unchanged_after(
+        &l.w,
+        Command::BuildFloodDefence {
+            kind: DefenceKind::Wall,
+            points: wall_line(true),
+            crest_mm: 600,
+        },
+    );
+    assert_eq!(
+        r,
+        Err("would run through the tower of Mote Tower".to_string())
+    );
+    assert!(same);
+    // A tower where the farm's Top Field would go.
+    let p = ec_sim::brookside::village();
+    let mut w = p.w;
+    w.run_until(ec_sim_core::time::at(p.day, 0, 0));
+    w.submit(Command::SetWeather { on: true }).expect("weather");
+    w.submit(Command::PlaceBuilding {
+        def: "ec.farmyard".into(),
+        front: mm(-60, -84),
+        rot: 2,
+    })
+    .expect("farmyard");
+    let farm = w
+        .places
+        .iter()
+        .rev()
+        .find(|p| p.kind == ec_sim::model::PlaceKind::Farm)
+        .expect("farm")
+        .id;
+    w.submit(Command::BuildRoad {
+        a: mm(-170, -110),
+        b: mm(-170, -200),
+        kind: EdgeKind::Footpath,
+        bend: None,
+        raised: false,
+    })
+    .expect("a footpath to the tower");
+    w.submit(mote_tower(mm(-150, -150))).expect("the tower");
+    let corners: Vec<PosMm> = ec_sim::t09c::TOP_FIELD
+        .iter()
+        .map(|c| mm(c.0, c.1))
+        .collect();
+    let (r, same) = unchanged_after(
+        &w,
+        Command::AddField {
+            name: "Top Field".into(),
+            corners,
+            farm,
+        },
+    );
+    assert_eq!(r, Err("it covers the tower of Mote Tower".to_string()));
+    assert!(same);
+}
+
+/// Review: a save whose battlements stand on a piece the castle has not
+/// loaded, then failed when the castle was looked at.
+#[test]
+fn battlements_on_a_piece_that_is_not_there_are_refused_on_load() {
+    let w = ruin_world(Preset::Management);
+    let mut bad = w.clone();
+    bad.castles.list[0].pieces[11].spec.on = Some(99);
+    let err = World::load_string(&bad.save_string()).expect_err("refused");
+    assert!(
+        format!("{err:?}").contains("castle 0's battlements on the keep stand on no piece it has"),
+        "{err:?}"
+    );
+    // Nor on other battlements.
+    let mut bad = w.clone();
+    bad.castles.list[0].pieces[11].spec.on = Some(12);
+    let err = World::load_string(&bad.save_string()).expect_err("refused");
+    assert!(
+        format!("{err:?}").contains("stand on no piece it has"),
+        "{err:?}"
+    );
+}
+
+/// Review: battlements on battlements were refused as if those had a
+/// pitched roof.
+#[test]
+fn battlements_on_battlements_are_refused_for_what_they_are() {
+    let w = ruin_world(Preset::Management);
+    let (r, _) = unchanged_after(
+        &w,
+        Command::AddCastlePiece {
+            castle: 0,
+            piece: Spec::battlements(11, 1_800),
+        },
+    );
+    let why = r.expect_err("refused");
+    assert!(
+        why.contains("battlements cannot stand on battlements"),
+        "{why}"
+    );
+    assert!(!why.contains("pitched roof"), "{why}");
+}
+
+/// Review: the stone for battlements was half what they need. Restoring the
+/// keep's lost battlements: its 60 m round, merlons 0.6 m thick over half
+/// their run, 1.8 m high: 32.4 m³, about 73 t at 2.3 t a m³.
+#[test]
+fn battlements_need_their_full_run_of_stone() {
+    let w = ruin_world(Preset::Management);
+    let c = &w.castles.list[0];
+    assert_eq!(c.pieces[11].spec.name, "battlements on the keep");
+    let e = ec_sim::castle::estimate(c, 11, Work::Restore);
+    assert_eq!(e.stone_t, 73, "{e:?}");
+}

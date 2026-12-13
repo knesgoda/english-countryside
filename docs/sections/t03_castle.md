@@ -10,7 +10,7 @@ Before this section the map had no castles, and no building could be made of par
 
 Status: in review. Evidence: `evidence/t03_castle/castle_report.md` (13 of 13), `ruin_plan.png`
 (the ruin with a plan's preview on its panel) and `restored.png` (after that plan, in Creative).
-Tests: `crates/sim/tests/castle.rs` (10) and the game's `castle_view` tests (2). Run it:
+Tests: `crates/sim/tests/castle.rs` (14), the game's `castle_view` (2) and `castle_tests` (3). Run it:
 `cargo run --release -p ec_headless -- castles`.
 
 ## Design
@@ -109,8 +109,9 @@ the same castle hash.
 
 `5` picks the castle tool; again cycles keep, tower, wall, gatehouse, hall, battlements. `[` `]`
 change the height and `Shift+[` `Shift+]` the width; click two points for a piece (a tower needs
-one; battlements, a click on their piece), and the draft is drawn in yellow. `Enter` builds the draft as a new castle, or adds it to the
-castle whose panel is open. On a castle's panel, `5` drafts a plan (make it safe; make it safe and
+one; battlements, a click on their piece), and the draft is drawn in yellow. `Enter` builds the draft as a new castle, or, if one of its
+pieces ends in a castle's piece (a wall from an old tower to a new one), adds it to that castle,
+all of it or none. On a castle's panel, `5` drafts a plan (make it safe; make it safe and
 restore the keep and gatehouse with their battlements; restore it whole), `Shift+5` begins it,
 `Ctrl+Shift+5` does it at once in Creative; `Esc` puts it away. Old stone is drawn grey, new stone
 pale, roofs dark slate, unsafe pieces outlined in orange. `--castle` (or `EC_CASTLE=ruin|plan|restored`
@@ -139,3 +140,27 @@ for screenshots) puts the ruin on the map.
 - One ruin a map; a new castle's name is "New Castle N" in the game (scripts can name it).
 - Works cannot be paused or cancelled once begun.
 - Pieces are boxes and cylinders in the placeholder view; the art is G4's visual review.
+
+## Independent review
+
+`/code-review medium 62` (standing in for Codex) gave seven findings. Each was reproduced by a
+failing test, then fixed:
+
+1. A castle panel left open when its castle was undone or a world without it was loaded made `5`
+   fail. The panel now closes and the plan is dropped (`castle_tests` in the game).
+2. Pieces laid out against a castle could not be added to it: Enter always built a new castle. A
+   draft whose piece ends in a castle's piece (or a castle's piece ends in it) is now added to
+   that castle.
+3. If one piece of such a draft was refused, the pieces before it were already added. The draft is
+   now tried whole on a copy first: added whole or not at all.
+4. Fields and flood walls could be laid over a castle. Both are now refused ("it covers the tower
+   of Mote Tower", "would run through the tower of Mote Tower").
+5. A save with battlements on a piece the castle has not (or on other battlements) loaded, then
+   failed later. It is now refused on load.
+6. Battlements on battlements were refused as if those had a pitched roof; the reason now says
+   what it is.
+7. The stone counted for battlements was half what they need (the gaps were allowed for twice).
+   The preview's tonnes for the report's plan went from 2,686 t to 2,753 t; costs are unchanged.
+
+Tests after the fixes: `crates/sim/tests/castle.rs` 14, the game's `castle_tests` 3 and
+`castle_view` tests 2; the full sim suite 742 passed, 0 failed; game 75 passed.

@@ -47,6 +47,33 @@ pub fn piece_at(w: &SimWorld, c: PosMm) -> Option<(u32, usize)> {
     })
 }
 
+/// The castle a laid-out draft joins, if any: one of its pieces ends in
+/// one of the castle's, or one of the castle's ends in one of its. Enter
+/// adds the draft to that castle; otherwise it builds a new one.
+pub fn draft_target(w: &SimWorld, draft: &[Spec]) -> Option<u32> {
+    let inside = |s: &Spec, p: PosMm| s.footprint().is_some_and(|f| f.contains(p));
+    w.castles
+        .list
+        .iter()
+        .find(|k| {
+            draft
+                .iter()
+                .filter(|d| d.kind != Kind::Battlements)
+                .any(|d| {
+                    k.pieces
+                        .iter()
+                        .filter(|p| p.spec.kind != Kind::Battlements)
+                        .any(|p| {
+                            inside(&p.spec, d.a)
+                                || inside(&p.spec, d.b)
+                                || inside(d, p.spec.a)
+                                || inside(d, p.spec.b)
+                        })
+                })
+        })
+        .map(|k| k.id)
+}
+
 /// Walls end inside towers and gatehouses, and battlements sit on their
 /// piece: where footprints share ground, the piece a player means wins.
 fn pick_rank(k: Kind) -> u8 {
