@@ -723,7 +723,73 @@ pub fn catalogue() -> Vec<BuildingDef> {
             from_year: 1066,
             era_note: "parish churches stood before 1066",
         },
+        // Houses that zoning puts on plots along a street (Section 51).
+        // Each stands one to a plot, its walls on the plot's own lines, so
+        // its true width and depth follow the plot; these are the nominal
+        // sizes.
+        plot_house(
+            "ec.terrace_house",
+            "Terraced house",
+            (5_000, 10_000),
+            5,
+            1700,
+            "terraced houses spread from the late 1600s (provisional)",
+        ),
+        plot_house(
+            "ec.georgian_house",
+            "Georgian town house",
+            (5_000, 12_000),
+            6,
+            1714,
+            "Georgian town houses, from George I (1714)",
+        ),
+        plot_house(
+            "ec.semi_house",
+            "Semi-detached house",
+            (6_250, 9_000),
+            5,
+            1830,
+            "semi-detached villas spread from the 1830s (provisional)",
+        ),
+        plot_house(
+            "ec.detached_house",
+            "Detached house",
+            (9_000, 9_000),
+            6,
+            1700,
+            "detached houses on their own plots (provisional)",
+        ),
     ]
+}
+
+/// A house of one dwelling with a front door in the middle of its front.
+fn plot_house(
+    id: &'static str,
+    name: &'static str,
+    (width_mm, depth_mm): (i64, i64),
+    capacity: u32,
+    from_year: u32,
+    era_note: &'static str,
+) -> BuildingDef {
+    BuildingDef {
+        id,
+        name,
+        width_mm,
+        depth_mm,
+        units: vec![dwelling(name, 0, capacity)],
+        accesses: vec![AccessDef {
+            kind: AccessKind::Residential,
+            unit: 0,
+            x: 0,
+            y: 0,
+            floor: 0,
+            label: "front door",
+        }],
+        jobs: vec![],
+        opening_stock: 0,
+        from_year,
+        era_note,
+    }
 }
 
 /// Hourly wage for an employed (not proprietor) job, in pence. Provisional

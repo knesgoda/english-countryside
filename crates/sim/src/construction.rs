@@ -323,6 +323,78 @@ impl Pose {
     }
 }
 
+/// Where a building goes: placed by its front and facing (a definition's
+/// own size and shape), or fitted to a shape given by its corners (a house
+/// on a plot along a street, Section 51: its walls on the plot's lines).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Site {
+    Pose(Pose),
+    /// Corners in order round it: front left, front right, back right,
+    /// back left (left and right as seen from the street).
+    Shape([PosMm; 4]),
+}
+
+impl Site {
+    pub fn check(&self) -> Result<(), String> {
+        match self {
+            Site::Pose(p) => p.check(),
+            Site::Shape(c) => {
+                if crate::zoning::convex(c) {
+                    Ok(())
+                } else {
+                    Err("its corners do not make a proper four-sided shape".into())
+                }
+            }
+        }
+    }
+
+    /// The middle of its front.
+    pub fn front(&self) -> PosMm {
+        match self {
+            Site::Pose(p) => p.front,
+            Site::Shape(c) => PosMm::new((c[0].x + c[1].x) / 2, (c[0].y + c[1].y) / 2, 0),
+        }
+    }
+
+    pub fn corners(&self, def: &BuildingDef) -> [PosMm; 4] {
+        match self {
+            Site::Pose(p) => p.corners(def),
+            Site::Shape(c) => *c,
+        }
+    }
+
+    pub fn footprint(&self, def: &BuildingDef, building: BuildingId) -> Footprint {
+        match self {
+            Site::Pose(p) => p.footprint(def, building),
+            Site::Shape(c) => Footprint::from_corners(building, *c),
+        }
+    }
+
+    /// Where a door of the definition is: on a shape, at the same share of
+    /// the way across and back as on the definition.
+    pub fn access(&self, def: &BuildingDef, a: &content::AccessDef) -> PosMm {
+        match self {
+            Site::Pose(p) => p.access(a),
+            Site::Shape(c) => {
+                let w = def.width_mm.max(1) as i128;
+                let d = def.depth_mm.max(1) as i128;
+                let u = ((a.x as i128 + w / 2).clamp(0, w), w);
+                let v = (a.y as i128).clamp(0, d);
+                let along = |p: PosMm, q: PosMm, (n, den): (i128, i128)| {
+                    PosMm::new(
+                        p.x + div_round((q.x - p.x) as i128 * n, den) as i64,
+                        p.y + div_round((q.y - p.y) as i128 * n, den) as i64,
+                        0,
+                    )
+                };
+                let front = along(c[0], c[1], u);
+                let back = along(c[3], c[2], u);
+                along(front, back, (v, d))
+            }
+        }
+    }
+}
+
 /// `n / d` rounded to the nearest whole number (halves away from zero),
 /// for `d > 0`.
 fn div_round(n: i128, d: i128) -> i128 {
@@ -585,6 +657,10 @@ impl World {
                     return Err(why);
                 }
             }
+            // Nor through a house's garden (Section 51).
+            if let Some(why) = self.garden_in_way(w[0], w[1]) {
+                return Err(why);
+            }
             // A road laid along an existing one would look joined but not be.
             if w[0].z == 0 && w[1].z == 0 {
                 if let Some(e) = g.edges.iter().find(|e| {
@@ -771,7 +847,7 @@ impl World {
         // money.
         let planned = self
             .available_now(def_id)
-            .and_then(|_| self.plan_building(&mut g, &def, pose))
+            .and_then(|_| self.plan_building(&mut g, &def, Site::Pose(pose), None))
             .and_then(|(_, warnings)| match self.works_refusal(&q) {
                 Some(why) => Err(why),
                 None => Ok(warnings),
@@ -799,10 +875,11 @@ impl World {
         &self,
         g: &mut Graph,
         def: &BuildingDef,
-        pose: Pose,
+        site: Site,
+        own_plot: Option<(u32, u32)>,
     ) -> Result<(Vec<NodeId>, Vec<String>), String> {
-        pose.check()?;
-        let fp = pose.footprint(def, BuildingId(self.buildings.len() as u32));
+        site.check()?;
+        let fp = site.footprint(def, BuildingId(self.buildings.len() as u32));
         if let Some(o) = g.footprints.iter().find(|f| f.overlaps(&fp)) {
             return Err(format!(
                 "overlaps {}",
@@ -830,13 +907,18 @@ impl World {
         if let Some(why) = self.rail_under(&fp) {
             return Err(why);
         }
+        // Not on a plot zoned along a street, or in a plot's garden
+        // (Section 51), unless this is that plot's own house.
+        if let Some(why) = self.plot_under(&fp, own_plot) {
+            return Err(why);
+        }
         g.footprints.push(fp);
         let mut nodes = Vec::new();
         let mut warnings = Vec::new();
         // Door and landing nodes by (x, y, floor), shared by doors at one spot.
         let mut spots: std::collections::BTreeMap<(i64, i64, u32), NodeId> = Default::default();
         for a in &def.accesses {
-            let p = pose.access(a);
+            let p = site.access(def, a);
             if a.floor > 0 {
                 let Some(&ground) = spots.get(&(a.x, a.y, 0)) else {
                     return Err(format!("{}: upper door has no stair door below it", def.id));
@@ -946,13 +1028,34 @@ impl World {
             .find_def(&def_id)
             .ok_or_else(|| format!("unknown building `{def_id}`"))?;
         let pose = pose?;
-        let front = pose.front;
+        let turned = matches!(c, Command::PlaceBuildingAt { .. });
+        self.build_on(&def, Site::Pose(pose), None, turned)
+            .map(|(_, m)| m)
+    }
+
+    /// Builds `def` on `site`: named `name` (or as usual), fitted to a plot
+    /// (`plot`: zone and plot, whose own land it may stand on), and its
+    /// true corners kept when `record` (a building placed at any angle, or
+    /// fitted to a shape).
+    pub(crate) fn build_on(
+        &mut self,
+        def: &BuildingDef,
+        site: Site,
+        named: Option<(String, (u32, u32))>,
+        record: bool,
+    ) -> Result<(BuildingId, String), String> {
+        let def = def.clone();
+        let front = site.front();
+        let own_plot = named.as_ref().map(|n| n.1);
         let mut g = self.graph.clone();
-        let (nodes, warnings) = self.plan_building(&mut g, &def, pose)?;
+        let (nodes, warnings) = self.plan_building(&mut g, &def, site, own_plot)?;
         self.graph = g;
         let bid = BuildingId(self.buildings.len() as u32);
         let same = self.building_defs.iter().filter(|d| *d == def.id).count();
-        let name = self.new_building_name(&def, front, same);
+        let name = match named {
+            Some((n, _)) => n,
+            None => self.new_building_name(&def, front, same),
+        };
         let mut units = Vec::new();
         for u in &def.units {
             let id = UnitId(self.units.len() as u32);
@@ -985,13 +1088,17 @@ impl World {
             accesses: accesses.clone(),
         });
         self.building_defs.push(def.id.to_string());
-        if matches!(c, Command::PlaceBuildingAt { .. }) {
+        if record {
             // Where and which way it stands (SYS-03).
+            let face = match site {
+                Site::Pose(p) => p.face,
+                Site::Shape(c) => crate::zoning::outward(&c),
+            };
             self.placement.placed.push(crate::placement::Placed {
                 building: bid,
                 front,
-                face: pose.face,
-                corners: pose.corners(&def).to_vec(),
+                face,
+                corners: site.corners(&def).to_vec(),
             });
         }
         // Heritage: its record starts today.
@@ -1123,7 +1230,7 @@ impl World {
             msg.push_str("; warning: ");
             msg.push_str(&w);
         }
-        Ok(msg)
+        Ok((bid, msg))
     }
 
     /// Household size limit for a dwelling place.

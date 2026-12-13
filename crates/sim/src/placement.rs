@@ -148,6 +148,12 @@ pub fn undoable(c: &Command) -> bool {
             | Command::AddField { .. }
             | Command::PlaceTemporaryAccess { .. }
             | Command::RemoveTemporaryAccess { .. }
+            | Command::ZoneFrontage { .. }
+            | Command::DevelopPlot { .. }
+            | Command::DevelopZone { .. }
+            | Command::Unzone { .. }
+            | Command::NameStreet { .. }
+            | Command::SetFloorRaise { .. }
     )
 }
 

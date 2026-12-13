@@ -230,7 +230,8 @@ impl World {
         if water <= crate::defences::GUARD_MM && self.defences.guarded(place) {
             return 0;
         }
-        water - FLOOR_MM
+        // A raised floor stands that much higher (Section 51).
+        water - FLOOR_MM - self.floor_raise(p.building)
     }
 
     /// The floor area of `place` (its building's footprint shared between
