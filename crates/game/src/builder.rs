@@ -274,7 +274,7 @@ struct Village {
     /// Section 64: the last wildlife journal note told on the screen (in
     /// which world), and how near a click must be to pick an animal (the
     /// marker's size from far up).
-    notes_told: Option<(u32, Option<ec_sim::wildlife::Note>)>,
+    notes_told: crate::wildlife_view::NotesTold,
     wild_pick_mm: i64,
     /// P key: the building whose people are being stepped through.
     people_of: Option<BuildingId>,
@@ -895,7 +895,8 @@ pub fn run(out_dir: PathBuf, start: Start) {
     .init_resource::<wet_view::Puddles>()
     .init_resource::<crate::scene_view::SceneAnim>()
     .init_resource::<crate::wildlife_view::WildNow>()
-    .init_resource::<crate::wildlife_view::TextSize>()
+    // QA: EC_TEXT=1 or 2 starts with larger text (as Ctrl+F4).
+    .insert_resource(crate::wildlife_view::TextSize(qa_index("EC_TEXT") % 3))
     .insert_resource(Village {
         // QA: EC_PREVIEW_SKY=n shows sky n (0 clear .. 7 snow) for its look.
         preview_sky: std::env::var("EC_PREVIEW_SKY")
@@ -1227,6 +1228,8 @@ fn setup(
                 ..default()
             },
             Visibility::Hidden,
+            // Under the panels: a tag never covers their text.
+            ZIndex(-1),
             crate::wildlife_view::WildTag(i),
         ));
     }
@@ -4471,31 +4474,61 @@ fn wild_tags(
         &mut TextFont,
         &mut TextColor,
     )>,
+    panels: Query<
+        (&ComputedNode, &UiGlobalTransform, &InheritedVisibility),
+        Or<(With<ClockText>, With<PanelText>, With<HelpText>)>,
+    >,
 ) {
     let Ok((camera, t)) = cams.single() else {
         return;
     };
     let gt = GlobalTransform::from(*t);
+    let Some(screen) = camera.logical_viewport_size() else {
+        return;
+    };
+    let shown: Vec<Rect> = panels
+        .iter()
+        .filter(|(_, _, vis)| vis.get())
+        .map(|(n, at, _)| {
+            crate::wildlife_view::panel_rect(at.translation, n.size, n.inverse_scale_factor)
+        })
+        .collect();
     let ls = crate::wildlife_view::labels(&now.view);
+    let scale = size.scale();
     let mut placed: Vec<(usize, Vec2, &crate::wildlife_view::Label)> = Vec::new();
+    let mut taken: Vec<Rect> = Vec::new();
     for l in &ls {
         if placed.len() >= crate::wildlife_view::TAGS {
             break;
         }
         let world = Vec3::new(l.at.x, l.at.z + 1.2, -l.at.y);
         if let Ok(px) = camera.world_to_viewport(&gt, world) {
-            placed.push((placed.len(), px, l));
+            if !crate::wildlife_view::on_screen(px, screen) {
+                continue;
+            }
+            // To its right, else its left, else left out (under a panel).
+            let width = crate::wildlife_view::label_width(&l.text, scale);
+            let Some(r) = [false, true]
+                .into_iter()
+                .map(|left| {
+                    crate::wildlife_view::place_label(px, width, 18.0 * scale, &taken, left)
+                })
+                .find(|r| !crate::wildlife_view::under_panel(*r, &shown))
+            else {
+                continue;
+            };
+            taken.push(r);
+            placed.push((placed.len(), r.min, l));
         }
     }
-    let scale = size.scale();
     for (tag, mut text, mut node, mut vis, mut font, mut colour) in &mut tags {
         match placed.get(tag.0) {
             Some((_, px, l)) => {
                 if text.0 != l.text {
                     text.0 = l.text.clone();
                 }
-                node.left = Val::Px(px.x + 6.0);
-                node.top = Val::Px(px.y - 20.0 * scale);
+                node.left = Val::Px(px.x);
+                node.top = Val::Px(px.y);
                 let fs = (12.0 * scale).into();
                 if font.font_size != fs {
                     font.font_size = fs;
@@ -4574,21 +4607,11 @@ fn advance(time: Res<Time>, mut v: ResMut<Village>) {
     // Section 64: journal notes (births, deaths, leavings, hibernation,
     // seen again) as on-screen notices. A save just opened tells nothing
     // old; the notes are only kept when the player asked for them.
-    let told = match &v.notes_told {
-        Some((no, last)) if *no == v.world_no => {
-            let fresh: Vec<String> = ec_placeholder_view::wildview::new_notes(&v.w, last.as_ref())
-                .into_iter()
-                .map(ec_placeholder_view::wildview::notice)
-                .collect();
-            Some(fresh)
-        }
-        _ => None,
-    };
-    for m in told.unwrap_or_default() {
+    let (due, told) = crate::wildlife_view::notices_due(&v.w, &v.notes_told, v.world_no);
+    v.notes_told = told;
+    for m in due {
         v.msg(m);
     }
-    let last = v.w.wild_journal.notes.last().cloned();
-    v.notes_told = Some((v.world_no, last));
     if let Some(day) = crate::saves::autosave_due(v.w.tick, v.autosaved) {
         // Section 55: one autosave a game day, after 03:00.
         v.autosaved = Some(day);

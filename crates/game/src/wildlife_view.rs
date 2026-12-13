@@ -145,6 +145,66 @@ pub fn labels(v: &WildView) -> Vec<Label> {
     out
 }
 
+/// Whether a point projected onto the screen is on it (a label for
+/// something off the screen is not written).
+pub fn on_screen(px: Vec2, size: Vec2) -> bool {
+    px.x >= 0.0 && px.y >= 0.0 && px.x <= size.x && px.y <= size.y
+}
+
+/// Where to write a label of `width` x `height` px whose place is at `px`:
+/// beside it (to its right, or its left when `left`), moved down a line at
+/// a time past labels already written there (two animals close together
+/// keep both names readable).
+pub fn place_label(px: Vec2, width: f32, height: f32, taken: &[Rect], left: bool) -> Rect {
+    let x0 = if left { px.x - 6.0 - width } else { px.x + 6.0 };
+    let mut r = Rect::from_corners(Vec2::new(x0, px.y - height), Vec2::new(x0 + width, px.y));
+    for _ in 0..12 {
+        if !taken.iter().any(|t| !t.intersect(r).is_empty()) {
+            break;
+        }
+        r.min.y += height;
+        r.max.y += height;
+    }
+    r
+}
+
+/// A panel's rectangle on the screen (logical px) from its laid-out
+/// centre and size (physical px).
+pub fn panel_rect(centre: Vec2, size: Vec2, inverse_scale: f32) -> Rect {
+    Rect::from_center_size(centre * inverse_scale, size * inverse_scale)
+}
+
+/// Whether a label would be written over a panel (then it is left out:
+/// the panel's text stays readable and the label is not half hidden).
+pub fn under_panel(label: Rect, panels: &[Rect]) -> bool {
+    panels.iter().any(|p| !p.intersect(label).is_empty())
+}
+
+/// About how wide a label is (px) in the 12 px font at `scale`.
+pub fn label_width(text: &str, scale: f32) -> f32 {
+    (text.chars().count() as f32 * 7.3 + 6.0) * scale
+}
+
+/// What the view has told of the journal's notes: the world (its number
+/// in the session) and the last note told.
+pub type NotesTold = Option<(u32, Option<ec_sim::wildlife::Note>)>;
+
+/// The journal notes to show as notices now, and what has then been told.
+/// A world just opened (or the first frame) tells nothing old.
+pub fn notices_due(w: &ec_sim::World, told: &NotesTold, world_no: u32) -> (Vec<String>, NotesTold) {
+    let fresh = match told {
+        Some((no, last)) if *no == world_no => wildview::new_notes(w, last.as_ref())
+            .into_iter()
+            .map(wildview::notice)
+            .collect(),
+        _ => Vec::new(),
+    };
+    (
+        fresh,
+        Some((world_no, w.wild_journal.notes.last().cloned())),
+    )
+}
+
 /// The screen's name tags: a fixed number, reused each frame.
 pub const TAGS: usize = 40;
 #[derive(Component)]
@@ -270,6 +330,61 @@ mod tests {
         });
         assert!(whereabouts_lines(&w, above).is_empty());
         assert!(whereabouts_lines(&w, None).is_empty());
+    }
+
+    #[test]
+    fn labels_close_together_are_written_one_under_another() {
+        let size = Vec2::new(1600.0, 900.0);
+        assert!(on_screen(Vec2::new(10.0, 10.0), size));
+        assert!(!on_screen(Vec2::new(-1.0, 10.0), size));
+        assert!(!on_screen(Vec2::new(10.0, 901.0), size));
+        let w = label_width("Bramble (hedgehog ANI-0018)", 1.0);
+        let a = place_label(Vec2::new(100.0, 200.0), w, 16.0, &[], false);
+        let b = place_label(Vec2::new(104.0, 203.0), w, 16.0, &[a], false);
+        assert!(a.intersect(b).is_empty(), "{a:?} {b:?}");
+        assert!(b.min.y >= a.max.y);
+        // Far apart: each beside its own place.
+        let c = place_label(Vec2::new(600.0, 200.0), w, 16.0, &[a, b], false);
+        assert_eq!(c.min, Vec2::new(606.0, 184.0));
+        // Or to its left (when the right is under a panel).
+        let d = place_label(Vec2::new(600.0, 200.0), 100.0, 16.0, &[], true);
+        assert_eq!((d.min.x, d.max.x), (494.0, 594.0));
+        // A label over a panel is left out.
+        let panel = panel_rect(Vec2::new(400.0, 100.0), Vec2::new(800.0, 200.0), 0.5);
+        assert_eq!(panel, Rect::new(0.0, 0.0, 400.0, 100.0));
+        assert!(under_panel(a, &[Rect::new(0.0, 150.0, 200.0, 250.0)]));
+        assert!(!under_panel(c, &[panel]));
+    }
+
+    #[test]
+    fn each_note_is_told_once_and_a_save_opened_tells_nothing_old() {
+        use ec_sim::wildlife::Note;
+        let mut w = ec_sim::World::blank(7);
+        let note = |at, text: &str| Note {
+            at,
+            animal: AnimalId(1),
+            text: text.into(),
+        };
+        w.wild_journal.notes.push(note(10, "old"));
+        // The first frame: nothing old.
+        let (now, told) = notices_due(&w, &None, 1);
+        assert!(now.is_empty());
+        w.wild_journal.notes.push(note(20, "Bramble was born"));
+        w.wild_journal.notes.push(note(20, "Ember died"));
+        let (now, told) = notices_due(&w, &told, 1);
+        assert_eq!(
+            now,
+            vec![
+                "Wildlife journal: Bramble was born",
+                "Wildlife journal: Ember died"
+            ]
+        );
+        let (now, told) = notices_due(&w, &told, 1);
+        assert!(now.is_empty(), "told once");
+        // Another world opened (F9): its notes are old news.
+        w.wild_journal.notes.push(note(30, "Willow seen again"));
+        let (now, _) = notices_due(&w, &told, 2);
+        assert!(now.is_empty());
     }
 
     #[test]
