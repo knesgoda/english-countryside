@@ -19,6 +19,7 @@ use crate::region_view;
 use crate::sheep_view;
 use crate::sky;
 use crate::water_view;
+use crate::wet_view;
 use crate::winter_view;
 use crate::works_view;
 use crate::zoning_view;
@@ -409,6 +410,22 @@ struct BrookVis {
     reach_mm: i64,
     shade: i64,
 }
+/// A road surface in the view (Section 60): one mesh of all the ways
+/// with `paving`, or the puddles when None; what it shows now.
+#[derive(Component)]
+struct RoadVis {
+    paving: Option<wet_view::Paving>,
+    sig: u64,
+    step: i64,
+}
+/// The dips where puddles collect and how full they look (for the rain
+/// rings as well as the puddles).
+#[derive(Resource, Default)]
+struct RoadSurfaces {
+    sig: u64,
+    dips: Vec<wet_view::Dip>,
+    fill: f32,
+}
 /// A field's crop in the view (or the squares worked so far), and the
 /// colour step (or count of squares) it shows.
 #[derive(Component)]
@@ -650,6 +667,31 @@ pub fn run(out_dir: PathBuf, start: Start) {
             }
         }
     }
+    if let Some(r) = std::env::var("EC_RAIN").ok().filter(|_| w.weather.on) {
+        // QA (Section 60): hold the sky for the wet-roads screenshots.
+        // =heavy (or =rain, =drizzle) holds that sky from now; =after
+        // rains hard for six hours, then holds a clear sky to dry; =dry
+        // holds a clear sky. EC_START_HM then runs on to its time.
+        let hold = |w: &mut SimWorld, sky| {
+            if let Err(e) = w.submit(Command::HoldWeather { sky: Some(sky) }) {
+                eprintln!("EC_RAIN: {e}");
+            }
+        };
+        use ec_sim::weather::Sky;
+        match r.as_str() {
+            "heavy" => hold(&mut w, Sky::HeavyRain),
+            "rain" => hold(&mut w, Sky::Rain),
+            "drizzle" => hold(&mut w, Sky::Drizzle),
+            "after" => {
+                hold(&mut w, Sky::HeavyRain);
+                let t = w.tick + 6 * 3600;
+                w.run_until(t);
+                hold(&mut w, Sky::Clear);
+            }
+            "dry" => hold(&mut w, Sky::Clear),
+            other => eprintln!("EC_RAIN: {other}? (heavy, rain, drizzle, after, dry)"),
+        }
+    }
     if let Ok(t) = std::env::var("EC_START_HM") {
         // QA: jump to a time of day, e.g. 15:20, on day 1 or EC_START_DAY.
         let day = std::env::var("EC_START_DAY")
@@ -818,6 +860,7 @@ pub fn run(out_dir: PathBuf, start: Start) {
             ..default()
         }))
         .insert_resource(ClearColor(Color::srgb(0.62, 0.72, 0.80)))
+        .init_resource::<RoadSurfaces>()
         .insert_resource(Village {
             // QA: EC_PREVIEW_SKY=n shows sky n (0 clear .. 7 snow) for its look.
             preview_sky: std::env::var("EC_PREVIEW_SKY")
@@ -861,6 +904,7 @@ pub fn run(out_dir: PathBuf, start: Start) {
                 spawn_new,
                 fit_ground,
                 brook_view,
+                wet_vis,
                 field_vis,
                 sheep_vis,
                 wild_vis,
@@ -5463,8 +5507,10 @@ fn start_brook() -> Command {
 /// by how full it is, and a wider one over the meadow when it floods.
 fn brook_view(
     mut commands: Commands,
+    time: Res<Time>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut mats: ResMut<Assets<StandardMaterial>>,
+    mut images: ResMut<Assets<Image>>,
     v: Res<Village>,
     mut shown: Query<(
         Entity,
@@ -5475,11 +5521,19 @@ fn brook_view(
     )>,
 ) {
     let brooks = &v.w.water.brooks;
+    // A still frame keeps its water where it is (as for the rain).
+    let secs = if v.paused {
+        (v.w.tick % 600) as f32
+    } else {
+        time.elapsed_secs()
+    };
     if shown.iter().count() != brooks.len() * 2 {
         // A new brook or a loaded world: start again.
         for (e, ..) in &shown {
             commands.entity(e).despawn();
         }
+        // The moving-water pattern (Section 60), shared by the channels.
+        let flow = images.add(wet_view::flow_image());
         for (i, b) in brooks.iter().enumerate() {
             for meadow in [false, true] {
                 let (y, colour) = if meadow {
@@ -5502,6 +5556,7 @@ fn brook_view(
                     Mesh3d(meshes.add(mesh)),
                     MeshMaterial3d(mats.add(StandardMaterial {
                         base_color: colour,
+                        base_color_texture: (!meadow).then(|| flow.clone()),
                         perceptual_roughness: 0.3,
                         alpha_mode: if meadow {
                             AlphaMode::Blend
@@ -5553,11 +5608,122 @@ fn brook_view(
             }
         } else {
             let shade = water_view::shade(b);
-            if shade != bv.shade {
-                if let Some(mut m) = mats.get_mut(&mat.0) {
+            let offset = wet_view::flow_offset(b.channel_speed_mm_s(), secs);
+            if let Some(mut m) = mats.get_mut(&mat.0) {
+                if shade != bv.shade {
                     m.base_color = water_view::water_colour(b);
+                    bv.shade = shade;
                 }
-                bv.shade = shade;
+                // The water moves downstream at the brook's own speed.
+                m.uv_transform = wet_view::flow_transform(offset);
+            }
+        }
+    }
+}
+
+/// Keeps the road surfaces and puddles in the view (Section 60): a mesh
+/// of the tarmac and one of the gravel, rebuilt when a way changes, that
+/// darken and turn glossy as the paving takes up water; and the puddles,
+/// which show once the roads are wet and grow as the dips fill.
+fn wet_vis(
+    mut commands: Commands,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut mats: ResMut<Assets<StandardMaterial>>,
+    v: Res<Village>,
+    mut roads: ResMut<RoadSurfaces>,
+    mut shown: Query<(
+        &mut RoadVis,
+        &Mesh3d,
+        &MeshMaterial3d<StandardMaterial>,
+        &mut Visibility,
+    )>,
+) {
+    let (edges, _, _) = scenery(&v.w);
+    let wet = wet_view::shown_wet_pm(&v.w, v.preview_sky);
+    let step = wet_view::wet_step(wet);
+    let sig = wet_view::network_sig(&edges, wet_view::Paving::Tarmac);
+    if sig != roads.sig || roads.dips.is_empty() && !edges.is_empty() {
+        roads.dips = wet_view::dips(&edges);
+        roads.sig = sig;
+    }
+    roads.fill = wet_view::puddle_fill(wet);
+    // The puddles' mesh: by the streets and how full (in twentieths).
+    let puddle_sig = roads.sig ^ ((roads.fill * 20.0).round() as u64).wrapping_mul(0x9E37_79B9);
+    if shown.is_empty() {
+        for p in wet_view::Paving::ALL {
+            let (colour, rough) = wet_view::surface_look(p, wet);
+            commands.spawn((
+                Mesh3d(meshes.add(wet_view::road_mesh(&edges, p))),
+                MeshMaterial3d(mats.add(StandardMaterial {
+                    base_color: colour,
+                    perceptual_roughness: rough,
+                    ..default()
+                })),
+                Transform::default(),
+                RoadVis {
+                    paving: Some(p),
+                    sig: wet_view::network_sig(&edges, p),
+                    step,
+                },
+            ));
+        }
+        commands.spawn((
+            Mesh3d(meshes.add(wet_view::puddle_mesh(&roads.dips, roads.fill))),
+            MeshMaterial3d(mats.add(StandardMaterial {
+                base_color: Color::srgba(0.30, 0.34, 0.40, 0.85),
+                perceptual_roughness: 0.05,
+                reflectance: 0.9,
+                alpha_mode: AlphaMode::Blend,
+                ..default()
+            })),
+            Transform::default(),
+            if roads.fill > 0.0 {
+                Visibility::Inherited
+            } else {
+                Visibility::Hidden
+            },
+            RoadVis {
+                paving: None,
+                sig: puddle_sig,
+                step,
+            },
+        ));
+        return;
+    }
+    for (mut rv, mesh, mat, mut vis) in &mut shown {
+        match rv.paving {
+            Some(p) => {
+                let s = wet_view::network_sig(&edges, p);
+                if s != rv.sig {
+                    if let Some(mut m) = meshes.get_mut(&mesh.0) {
+                        *m = wet_view::road_mesh(&edges, p);
+                    }
+                    rv.sig = s;
+                }
+                if step != rv.step {
+                    if let Some(mut m) = mats.get_mut(&mat.0) {
+                        let (colour, rough) = wet_view::surface_look(p, wet);
+                        m.base_color = colour;
+                        m.perceptual_roughness = rough;
+                    }
+                    rv.step = step;
+                }
+            }
+            None => {
+                if puddle_sig != rv.sig {
+                    if let Some(mut m) = meshes.get_mut(&mesh.0) {
+                        *m = wet_view::puddle_mesh(&roads.dips, roads.fill);
+                    }
+                    rv.sig = puddle_sig;
+                }
+                let want = if roads.fill > 0.0 {
+                    Visibility::Inherited
+                } else {
+                    Visibility::Hidden
+                };
+                if *vis != want {
+                    *vis = want;
+                }
             }
         }
     }
@@ -5653,6 +5819,7 @@ fn field_vis(
 fn weather_view(
     time: Res<Time>,
     v: Res<Village>,
+    roads: Res<RoadSurfaces>,
     mut clear: ResMut<ClearColor>,
     mut ambient: ResMut<GlobalAmbientLight>,
     mut suns: Query<&mut DirectionalLight, With<Sun>>,
@@ -5702,6 +5869,16 @@ fn weather_view(
             time.elapsed_secs()
         };
         sky::draw_fall(&mut gizmos, mc.focus, mc.dist, secs, look.sky);
+        wet_view::draw_rings(
+            &mut gizmos,
+            &v.w,
+            &roads.dips,
+            roads.fill,
+            mc.focus,
+            mc.dist,
+            secs,
+            look.sky,
+        );
     }
 }
 
@@ -5779,6 +5956,7 @@ fn village_text(w: &SimWorld) -> String {
         .into_iter()
         .chain(w.weather_lines())
         .chain(w.water_lines())
+        .chain(wet_view::panel_lines(w))
         .chain(w.defence_lines())
         .chain(w.winter_lines())
         .chain(w.damage_lines().into_iter().map(|l| format!("Flood: {l}")))
@@ -6451,7 +6629,7 @@ fn ui(
                 )
             })
             .unwrap_or_default();
-        let wx = sky::clock_line(w, v.preview_sky);
+        let wx = sky::clock_line(w, v.preview_sky) + &wet_view::roads_words(w, v.preview_sky);
         t.0 = format!(
             "{}{season}{wx}   speed {speed}{playtest}\n{PLACEHOLDER_BANNER}\n{tool}{pv}",
             fmt_tick(w.tick)

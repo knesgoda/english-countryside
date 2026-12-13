@@ -25,6 +25,7 @@ mod saves;
 mod sheep_view;
 mod sky;
 mod water_view;
+mod wet_view;
 mod winter_view;
 mod works_view;
 mod zoning_view;
