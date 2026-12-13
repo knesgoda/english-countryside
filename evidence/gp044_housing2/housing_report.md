@@ -1,10 +1,10 @@
 # Section 48: help with housing costs, possession and homelessness (gp044-housing-support v1)
 
-Build: ec_headless 0.1.0 (b1d118d, release, linux x86_64). Wall time: 956.99ms.
+Build: ec_headless 0.1.0 (5d77ae9, release, linux x86_64). Wall time: 945.67ms.
 
 GP-044 "Housing policies" (part 2): households out of work get Universal Credit or Pension Credit with help toward rent (Local Housing Allowance, the bedroom rules, the benefit cap), and owners a mortgage interest loan. What they still cannot pay builds arrears: landlords serve notice and go to court, lenders repossess, and the councils' homelessness duty takes over: a prevention service, temporary accommodation, a council home. Councils choose social or Affordable Rent for new lets. Run it: `cargo run --release -p ec_headless -- housing`.
 
-## Checks: 48 of 48
+## Checks: 49 of 49
 
 - **PASS** Universal Credit: single, one spare bedroom: standard £98.05 (£424.90 a month), housing £77.40 (£90 less 14%), award £175.45
 - **PASS** Universal Credit: couple, two children, £300 a week earned: award £350.71 against £350.70 worked monthly by hand (earnings take £110.80)
@@ -22,10 +22,10 @@ GP-044 "Housing policies" (part 2): households out of work get Universal Credit 
 - **PASS** Family: notice, court and bailiffs on time: notice Day 12 18:00 owing £5,391.88 (three months is £5,016.83), runs out Day 14 21:33; claim Day 15 02:00, hearing Day 19 09:06; bailiffs booked Day 28 23:14 (claim + 25.9 weeks), came Day 29 02:00
 - **PASS** Family: priority need, so temporary accommodation in an empty home here: placed at Terrace pair 3, left house Day 29 02:00
 - **PASS** Family: the council pays £415.60 a week and charges the LHA rate, which Universal Credit meets: 4 payments of £415.60 by the parish; charged £167.31 a week (4 times); Universal Credit housing element £167.31
-- **PASS** Housing support cannot be switched off while a household is placed: REFUSED 1 possession case(s), placements or mortgage interest loans are still running
+- **PASS** Housing support cannot be switched off while a household is placed: REFUSED 1 possession case(s) or temporary accommodation placement(s) are still running
 - **PASS** Family: council homes are kept for households in temporary accommodation: 1 of the 2 new council homes left for anyone else while the family waited (one kept for them)
 - **PASS** Family: rehoused in the first council home, at Affordable Rent on a new let: now at Terrace pair 4, left house: rent £271.75 (80% of £339.69 a week), kept after the rule went back to social rent; the other new home's rent £90
-- **PASS** Saves: a world saved mid-case runs on the same, and reloads exactly: twin from day 14 saw the same 3 stages; reloaded on day 64 and ran a day: hashes 589df2004b864e88 / 589df2004b864e88
+- **PASS** Saves: a world saved mid-case runs on the same, and reloads exactly: twin from day 14 saw the same 3 stages; reloaded on day 64 and ran a day: hashes 9df795448513860b / 9df795448513860b
 - **PASS** A family into temporary accommodation: invariants hold: none broken, checked every day
 - **PASS** Temporary accommodation: the duty ends when a household is no longer in need: Day 34 02:00: The Pennock household left temporary accommodation for a private let in the towns: with over £16,000 saved they are no longer in housing need
 - **PASS** A family no longer in need: invariants hold: none broken, checked every day
@@ -48,7 +48,8 @@ GP-044 "Housing policies" (part 2): households out of work get Universal Credit 
 - **PASS** Suspended order: back on the payments before the repossession date: Day 19 18:00: Possession of Cottage 2 suspended: The Daubeney household are keeping up the payments again, and may stay while they do
 - **PASS** Suspended order: a missed payment brings the bailiffs eight weeks later: missed Day 26 18:00; bailiffs booked Day 31 01:06; came Day 31 02:00
 - **PASS** An owner on a suspended order: invariants hold: none broken, checked every day
-- **PASS** Family: a single person with nowhere else moves in with relatives: The Ashby household moved in with their relatives, The Ashby household, at Terrace pair 2, right house: no priority need, so no temporary accommodation; now one of 5 at Terrace pair 2, right house
+- **PASS** Family: relatives take them in only with room: the other Ashby household is 4 in a home for 4: The Ashby household left the village: no home they could take and no family to stay with
+- **PASS** Family: a single person with nowhere else moves in with relatives: The Ashby household moved in with their relatives, The Elsworth household, at Cottage 1: no priority need, so no temporary accommodation; now one of 3 at Cottage 1
 - **PASS** A tenant who moves in with family: invariants hold: none broken, checked every day
 - **PASS** Housing support needs homes with owners: REFUSED benefits for rent and mortgages need homes with owners (tenure is off)
 - **PASS** Rent rules and prevention need housing support; worlds without it save as before: REFUSED a prevention service needs housing support on; REFUSED rent rules need housing support on; no housing chunk saved
@@ -154,13 +155,13 @@ In the village over 12 days with one family out of work: Universal Credit £782.
 ## A tenant who moves in with family
 
 - Day 8 06:00: The Ashby household (ages 57), £8,281.02 saved; Rents Block of flats 1, first floor flat b from a landlord: £331.50 a week
-- Day 8 06:00: parent of the 42-year-old at Terrace pair 2, right house (set directly)
+- Day 8 06:00: parent of the 37-year-old at Cottage 1, 2 in a home for 5 (set directly)
 - Day 8 06:00: starts £12,756.27 behind (set directly)
 - Day 12 18:00: The Ashby household's landlord served notice on Block of flats 1, first floor flat b: £4,655.50 of rent owed, three months or more (Ground 8; four weeks)
 - Day 15 02:00: The Ashby household's landlord went to court for Block of flats 1, first floor flat b: the hearing in eight weeks
 - Day 20 02:00: Possession of Block of flats 1, first floor flat b ordered against The Ashby household (Ground 8): the bailiffs Day 28 23:14
 - Day 29 02:00: The bailiffs came to Block of flats 1, first floor flat b: The Ashby household must leave
-- Day 29 02:00: The Ashby household moved in with their relatives, The Ashby household, at Terrace pair 2, right house: no priority need, so no temporary accommodation
+- Day 29 02:00: The Ashby household moved in with their relatives, The Elsworth household, at Cottage 1: no priority need, so no temporary accommodation
 
 ## Village panel (the family's village, day 64)
 
@@ -172,4 +173,4 @@ In the village over 12 days with one family out of work: Universal Credit £782.
 - Day 29 02:00: The Pennock household were placed in temporary accommodation at Terrace pair 3, left house: the council pays £415.60 a week, and keeps the next council home that fits for them
 - Day 29 02:00: The bailiffs came to Cottage 5: The Pennock household must leave
 
-State hash (the family's village, day 64): 589df2004b864e88
+State hash (the family's village, day 64): 9df795448513860b
