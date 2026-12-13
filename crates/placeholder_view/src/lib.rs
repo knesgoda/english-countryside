@@ -8,6 +8,8 @@
 pub mod scene;
 pub mod seam;
 pub mod t31g4;
+pub mod t34g4;
+pub mod wildview;
 
 use ec_sim::geo::{EdgeKind, Mode};
 use ec_sim::model::*;

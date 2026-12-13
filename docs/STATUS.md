@@ -7,7 +7,18 @@ is `docs/decisions/G2_review.md`, also sent to Kevin as a Claude Doc. Kevin's an
 December): follow the recommendations and go through G3. T-11 (fresh players) and T-32 (held
 back) keep the gate open.
 
-## Section 63: collisions shown without injury (T-31 at G4): PR #67
+## Section 64: wild animals at every distance, with their names (T-34 at G4): in review
+
+Wild animals are now drawn by how far up the camera is: as themselves close up, as markers
+further up, and counted by district from far up, with every named or followed animal always
+marked and carrying its name and kind ("Bramble (hedgehog ANI-0018)" when two share a name).
+A followed animal out of sight has a pin where it was last seen; at street level the clock box
+says where each followed animal is from where you stand. Journal notes show as notices only if
+asked for. Ctrl+F4 makes all text larger; Ctrl+Shift+F4 is reduced motion for the following
+camera. The simulation is unchanged. `ec_headless t34g4` watches a night every minute from four
+eyes (14 of 14). Design: `docs/sections/t34_g4_journal.md`; evidence: `evidence/t34_g4/`.
+
+## Section 63: collisions shown without injury (T-31 at G4): merged (PR #67, 12083c0)
 
 A collision scene is now drawn from the case record, with nothing graphic: someone hurt a little
 sits up, someone badly hurt lies until the paramedics have them on the stretcher, someone killed

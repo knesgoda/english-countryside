@@ -70,6 +70,7 @@ fn main() -> ExitCode {
         Some("t31") => t31_cmd(&out),
         Some("t31g2") => t31g2_cmd(&out),
         Some("t31g4") => t31g4_cmd(&out),
+        Some("t34g4") => t34g4_cmd(&out),
         Some("t31g2b") => t31g2b_cmd(&out),
         Some("t31g2c") => t31g2c_cmd(&out),
         Some("t31g2d") => t31g2d_cmd(&out),
@@ -157,7 +158,7 @@ fn main() -> ExitCode {
             ladder_cmd(&out, &sizes)
         }
         _ => {
-            eprintln!("usage: ec-headless acceptance | t04 | t05 | t07 | t11 | t11g3 | t22 | t28 | gp | t30 | t31 | t31g2 | t31g2b | t31g2c | t31g2d | t31g4 | t09 | t09b | t09c | t09d | t09e | works | regional | funerals | eras | condition | defences | winter | villages | shared | fire | medical | rail | t19 | soak | grants | tenure | gateway | visitors | watch | packs | utilities | transit | wildlife | housing | delegation | placement | zoning | region | junctions | redevelop | recovery | register | inspection | castles | landmarks | wet | review | saveinfo FILE... | migrate FILE... [--dry-run] | recover FILE | checkpack FILE... | life [--years N] | bench [--days N] | ladder [--sizes A,B] [--out DIR] | scale [--sizes A,B] [--report-only]");
+            eprintln!("usage: ec-headless acceptance | t04 | t05 | t07 | t11 | t11g3 | t22 | t28 | gp | t30 | t31 | t31g2 | t31g2b | t31g2c | t31g2d | t31g4 | t34g4 | t09 | t09b | t09c | t09d | t09e | works | regional | funerals | eras | condition | defences | winter | villages | shared | fire | medical | rail | t19 | soak | grants | tenure | gateway | visitors | watch | packs | utilities | transit | wildlife | housing | delegation | placement | zoning | region | junctions | redevelop | recovery | register | inspection | castles | landmarks | wet | review | saveinfo FILE... | migrate FILE... [--dry-run] | recover FILE | checkpack FILE... | life [--years N] | bench [--days N] | ladder [--sizes A,B] [--out DIR] | scale [--sizes A,B] [--report-only]");
             ExitCode::from(2)
         }
     }
@@ -481,6 +482,29 @@ fn t31g4_cmd(out: &Path) -> ExitCode {
     for (name, _, save) in &rep.snaps {
         let p = out.join(format!("t31g4_{name}.ecsave"));
         fs::write(&p, save).expect("write T-31 G4 save");
+    }
+    for c in &rep.checks {
+        println!("{} {}", if c.pass { "PASS" } else { "FAIL" }, c.name);
+    }
+    if rep.checks.iter().all(|c| c.pass) {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
+}
+
+fn t34g4_cmd(out: &Path) -> ExitCode {
+    use ec_placeholder_view::t34g4;
+    let t0 = Instant::now();
+    let rep = t34g4::report(t34g4::SEED);
+    let wall = format!("{:.2?}", t0.elapsed());
+    let md = t34g4::markdown(&rep, &build_id(), &wall);
+    let path = out.join("t34g4_report.md");
+    fs::write(&path, &md).expect("write T-34 G4 report");
+    println!("Wrote {}", path.display());
+    for (name, _, save, _) in &rep.snaps {
+        let p = out.join(format!("t34g4_{name}.ecsave"));
+        fs::write(&p, save).expect("write T-34 G4 save");
     }
     for c in &rep.checks {
         println!("{} {}", if c.pass { "PASS" } else { "FAIL" }, c.name);
