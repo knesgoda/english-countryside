@@ -1131,6 +1131,23 @@ pub enum Command {
     SetWildNotes {
         on: bool,
     },
+    /// Benefits, possession for arrears and the councils' homelessness
+    /// duty (GP-044 part 2, Section 48). Needs tenure; acts in Management.
+    SetHousingSupport {
+        on: bool,
+    },
+    /// Let `village`'s council's homes at Affordable Rent (80% of the
+    /// market rent) or social rent, on new lets.
+    SetRentRule {
+        village: VillageId,
+        affordable: bool,
+    },
+    /// Run (or close) `village`'s council's homelessness prevention
+    /// service.
+    SetPrevention {
+        village: VillageId,
+        on: bool,
+    },
 }
 
 impl Persist for Command {
@@ -1542,6 +1559,20 @@ impl Persist for Command {
                 e.tag("wildnotes");
                 e.bool(*on)
             }
+            Command::SetHousingSupport { on } => {
+                e.tag("housingsupport");
+                e.bool(*on)
+            }
+            Command::SetRentRule { village, affordable } => {
+                e.tag("rentrule");
+                e.put(village);
+                e.bool(*affordable)
+            }
+            Command::SetPrevention { village, on } => {
+                e.tag("prevention");
+                e.put(village);
+                e.bool(*on)
+            }
         }
     }
     fn load(d: &mut Dec) -> Result<Self, DecodeError> {
@@ -1755,6 +1786,15 @@ impl Persist for Command {
             },
             "forgetanimal" => Command::ForgetAnimal { animal: d.get()? },
             "wildnotes" => Command::SetWildNotes { on: d.bool()? },
+            "housingsupport" => Command::SetHousingSupport { on: d.bool()? },
+            "rentrule" => Command::SetRentRule {
+                village: d.get()?,
+                affordable: d.bool()?,
+            },
+            "prevention" => Command::SetPrevention {
+                village: d.get()?,
+                on: d.bool()?,
+            },
             "calendar" => Command::SetCalendar {
                 start_year: d.get()?,
                 mode: d.get()?,
@@ -1923,6 +1963,9 @@ pub struct World {
     pub wildlife: crate::wildlife::Wildlife,
     /// The player's wildlife journal (its own `wildjournal` chunk).
     pub wild_journal: crate::wildlife::WildJournal,
+    /// Benefits, possession and homelessness (Section 48). Off, with
+    /// nothing recorded (no `housing` chunk), until a world turns it on.
+    pub housing: crate::housing::Housing,
     /// Transient human-readable trace. Not part of saved state or the hash.
     pub trace: Vec<String>,
     pub trace_enabled: bool,
@@ -2464,6 +2507,12 @@ impl World {
             Command::TrackAnimal { animal, on } => self.cmd_track_animal(*animal, *on),
             Command::ForgetAnimal { animal } => self.cmd_forget_animal(*animal),
             Command::SetWildNotes { on } => self.cmd_set_wild_notes(*on),
+            Command::SetHousingSupport { on } => self.cmd_set_housing_support(*on),
+            Command::SetRentRule {
+                village,
+                affordable,
+            } => self.cmd_set_rent_rule(*village, *affordable),
+            Command::SetPrevention { village, on } => self.cmd_set_prevention(*village, *on),
         }
     }
 
@@ -2582,6 +2631,7 @@ impl World {
             packs: Default::default(),
             wildlife: Default::default(),
             wild_journal: Default::default(),
+            housing: Default::default(),
             trace: Vec::new(),
             trace_enabled: false,
             rejected_motion: 0,
@@ -2889,5 +2939,21 @@ pub fn command_label(c: &Command) -> String {
         Command::ForgetAnimal { animal } => format!("take {animal} out of the journal"),
         Command::SetWildNotes { on: true } => "wildlife notes on".into(),
         Command::SetWildNotes { on: false } => "wildlife notes off".into(),
+        Command::SetHousingSupport { on: true } => "housing support on".into(),
+        Command::SetHousingSupport { on: false } => "housing support off".into(),
+        Command::SetRentRule {
+            village,
+            affordable: true,
+        } => format!("Affordable Rent on new council lets in village {}", village.0),
+        Command::SetRentRule {
+            village,
+            affordable: false,
+        } => format!("social rent on new council lets in village {}", village.0),
+        Command::SetPrevention { village, on: true } => {
+            format!("homelessness prevention service in village {}", village.0)
+        }
+        Command::SetPrevention { village, on: false } => {
+            format!("no prevention service in village {}", village.0)
+        }
     }
 }

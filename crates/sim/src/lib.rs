@@ -42,6 +42,7 @@ pub mod gp;
 pub mod grants;
 pub mod grants_report;
 pub mod health;
+pub mod housing;
 pub mod life;
 pub mod lights;
 pub mod lines;

@@ -1306,8 +1306,16 @@ impl World {
         // State support tops up households whose income this week fell
         // short of their essentials, once their savings are low. Pensions
         // count as income, so a pensioner with dependants is topped up too.
+        // With housing support (Section 48), benefits instead.
         let food_price = self.food_price_p();
+        let benefits = self.housing_active();
+        if benefits {
+            self.housing_benefits();
+        }
         for i in 0..self.households.len() {
+            if benefits {
+                break;
+            }
             let h = HouseholdId(i as u32);
             if self.households[i].members.is_empty() {
                 continue;
@@ -1349,7 +1357,8 @@ impl World {
                 0
             };
             spare -= r;
-            let t = self.move_money(hh, council, COUNCIL_TAX_P.min(spare), "council tax", None);
+            let ctax = self.council_tax_due(h);
+            let t = self.move_money(hh, council, ctax.min(spare), "council tax", None);
             spare -= t;
             // A market home's missed payments are made up first.
             let made_up = if to_council {
@@ -1362,7 +1371,7 @@ impl World {
             let back = self.pay_arrears(h, hh, spare, "rent arrears");
             // Utility bills (Section 45), then debts to the companies.
             self.utility_bills(h, spare - back);
-            let short = if to_council { rent - r } else { 0 } + COUNCIL_TAX_P - t;
+            let short = if to_council { rent - r } else { 0 } + ctax - t;
             let p = self.book_mut(council);
             if to_council {
                 p.rent_p += r;
@@ -1373,6 +1382,12 @@ impl World {
             bg.week.rent_p += r + back + made_up;
             bg.week.council_tax_p += t;
             bg.arrears_p += short;
+        }
+
+        // Arrears watched, notices and claims, temporary accommodation and
+        // prevention services paid for (Section 48).
+        if benefits {
+            self.housing_week();
         }
 
         // Road upkeep for the roads each council's villages have built.
@@ -1477,7 +1492,7 @@ impl World {
     fn essentials_at(&self, h: HouseholdId, food_price: i64) -> i64 {
         let hh = &self.households[h.index()];
         let rent = if self.place(hh.home).kind == PlaceKind::Home {
-            self.housing_due(h).0 + COUNCIL_TAX_P
+            self.housing_due(h).0 + self.council_tax_due(h)
         } else {
             0
         };

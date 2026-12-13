@@ -178,6 +178,19 @@ impl World {
         } else {
             open
         };
+        // Housing support (Section 48): council homes kept for households
+        // in temporary accommodation.
+        let open = {
+            let n = open.len();
+            let open = self.housing_hold(open);
+            if open.is_empty() {
+                self.settlement.last_block = Some(format!(
+                    "{n} empty council home(s) kept for households in temporary accommodation"
+                ));
+                return;
+            }
+            open
+        };
         self.settlement.last_block = None;
         // More empty homes draw more people: 1 + 1 per 20 reachable vacancies.
         let room = (self.settlement.max_households as usize).saturating_sub(households);
