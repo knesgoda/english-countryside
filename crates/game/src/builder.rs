@@ -4708,6 +4708,7 @@ mod wildlife_tests {
 mod housing_tests {
     use super::*;
     use ec_sim::housing_report::{fall_behind, pick, village, Pick, Story};
+    use ec_sim_core::ids::VillageId;
 
     /// Section 48: Ctrl+U and Ctrl+Shift+U set the council's housing
     /// policy; the village and household panels show benefits and a case.

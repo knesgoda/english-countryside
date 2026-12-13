@@ -103,6 +103,7 @@
 //!   2026; a private rented sector offer there ends the duty).
 //! - anyone else **stays with family** in the village if they have any, or
 //!   leaves the village.
+//!
 //! Arrears come from what a household could not pay, never from choosing
 //! not to, so nobody is found intentionally homeless.
 //!
@@ -972,7 +973,7 @@ impl World {
                 }
             };
         }
-        if self.place(home).kind != PlaceKind::Home {
+        if !self.is_dwelling(home) {
             return (0, 0, 0);
         }
         let rent = self.council_rent_p(home);
@@ -1366,6 +1367,19 @@ impl World {
                 self.housing_log(format!(
                     "{family} moved from temporary accommodation to {name}: the council's duty ends"
                 ));
+            } else if self.households[p.household.index()].cash_p > CAPITAL_UPPER_P {
+                // No longer in housing need, and nothing here they can rent
+                // or buy: the council ends its duty with a private let in
+                // the towns.
+                let family = self.households[p.household.index()].name.clone();
+                if self.household_moves_away(p.household, "a private let in the towns") {
+                    self.end_placement(p.household);
+                    self.housing.book.left += 1;
+                    self.housing_log(format!(
+                        "{family} left temporary accommodation for a private let in the towns: with over {} saved they are no longer in housing need",
+                        self.pounds_of_day(CAPITAL_UPPER_P)
+                    ));
+                }
             }
         }
     }
@@ -1514,25 +1528,34 @@ impl World {
     }
 
     /// Council homes kept for households in temporary accommodation (other
-    /// than `but`): each fits one of them.
+    /// than `but`): for each, the first empty council home it could take,
+    /// so at most one each.
     fn homes_kept(&self, but: Option<HouseholdId>) -> Vec<PlaceId> {
-        let sizes: Vec<usize> = self
-            .housing
-            .placed
-            .iter()
-            .filter(|p| Some(p.household) != but)
-            .map(|p| self.households[p.household.index()].members.len())
-            .collect();
-        if sizes.is_empty() {
+        if self.housing.placed.is_empty() {
             return vec![];
         }
-        let small = *sizes.iter().min().unwrap_or(&usize::MAX);
-        self.tenure
-            .council
-            .iter()
-            .copied()
-            .filter(|p| self.dwelling_capacity(*p) as usize >= small)
-            .collect()
+        let vacant: Vec<PlaceId> = self
+            .vacant_homes()
+            .into_iter()
+            .filter(|p| self.is_council_home(*p))
+            .collect();
+        let mut kept: Vec<PlaceId> = Vec::new();
+        for p in &self.housing.placed {
+            let hh = &self.households[p.household.index()];
+            if Some(p.household) == but || hh.members.is_empty() {
+                continue;
+            }
+            let m = self.means_of(&hh.members, hh.cash_p.max(0));
+            let reach = self.walk_reach(self.place(hh.home).node);
+            let fits = vacant.iter().copied().find(|v| {
+                !kept.contains(v)
+                    && reach[self.place(*v).node.index()]
+                    && self.dwelling_capacity(*v) as usize >= hh.members.len()
+                    && self.tenure_offer(*v, &m).is_some()
+            });
+            kept.extend(fits);
+        }
+        kept
     }
 
     /// Settlement: of the empty homes `open`, those not kept for households

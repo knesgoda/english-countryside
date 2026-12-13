@@ -299,6 +299,7 @@ pub fn run() -> HousingReport {
     maths_checks(&mut rep);
     single_story(&mut rep);
     family_story(&mut rep);
+    duty_end_story(&mut rep);
     away_story(&mut rep);
     fund_story(&mut rep);
     early_move_story(&mut rep);
@@ -685,9 +686,9 @@ fn family_story(rep: &mut HousingReport) {
     let home = w.households[hh.index()].home;
     rep.push(
         "Family: council homes are kept for households in temporary accommodation",
-        held.as_ref().is_some_and(|h| h.len() < west_homes.len()),
+        held.as_ref().is_some_and(|h| h.len() + 1 == west_homes.len()),
         format!(
-            "{} of the {} new council homes left for anyone else while the family waited",
+            "{} of the {} new council homes left for anyone else while the family waited (one kept for them)",
             held.as_ref().map_or(0, |h| h.len()),
             west_homes.len()
         ),
@@ -736,6 +737,50 @@ fn family_story(rep: &mut HousingReport) {
     rep.save = save;
     rep.panel = w.housing_lines();
     rep.hash = w.state_hash();
+    rep.story(s);
+}
+
+/// A family in temporary accommodation who come into money (set
+/// directly): no longer in housing need, the council ends its duty with a
+/// private let in the towns.
+fn duty_end_story(rep: &mut HousingReport) {
+    let mut w = village();
+    w.submit(building("ec.terrace_pair", EAST))
+        .expect("east terrace");
+    let h = pick(&w, Pick::Family);
+    let mut s = Story::new("A family no longer in need", &w, h);
+    fall_behind(&mut w, h);
+    s.days(&mut w, 8, 35, |w, s, d| {
+        if d == 33 {
+            let hh = s.household(w);
+            w.move_money(
+                Account::External,
+                Account::Household(hh),
+                2_000_000,
+                "an inheritance",
+                None,
+            );
+            s.note(w, "they inherit £20,000 (set directly)");
+        }
+    });
+    let ta = s
+        .seen
+        .iter()
+        .find(|e| e.1.contains("placed in temporary accommodation at"))
+        .map(|e| e.0);
+    rep.push(
+        "Temporary accommodation: the duty ends when a household is no longer in need",
+        ta.is_some()
+            && w.housing.placed.is_empty()
+            && w.housing.book.left == 1
+            && s.gone(&w) == s.people.len(),
+        s.seen
+            .iter()
+            .find(|e| e.1.contains("no longer in housing need"))
+            .map_or("still placed".into(), |e| {
+                format!("{}: {}", fmt_hm(e.0), e.1)
+            }),
+    );
     rep.story(s);
 }
 
