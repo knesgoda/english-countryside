@@ -1710,10 +1710,19 @@ impl World {
                         let by = come_by.map_or(by, |c| by.min(c.saturating_sub(15 * MIN)));
                         tl.arrive_by(self, *from, Purpose::Visit, by, with(&[]));
                     }
-                    tl.arrive_by(self, *school, Purpose::Escort, *arr, with(kids));
-                    let late_start = job.is_some_and(|w| w.1 > tl.t + 2 * HOUR);
-                    if job.is_none() || day_off || late_start {
-                        tl.go(self, r.home, Purpose::Home, tl.t, with(&[]));
+                    // Back home after: the children at home with no school
+                    // place come along too (as to a collection, above).
+                    let late_start = job.is_some_and(|w| w.1 > *arr + 2 * HOUR);
+                    let back_home = job.is_none() || day_off || late_start;
+                    let along: Vec<ResidentId> = if back_home && tl.at == r.home {
+                        homebound.clone()
+                    } else {
+                        vec![]
+                    };
+                    let taken: Vec<ResidentId> = kids.iter().chain(along.iter()).copied().collect();
+                    tl.arrive_by(self, *school, Purpose::Escort, *arr, with(&taken));
+                    if back_home {
+                        tl.go(self, r.home, Purpose::Home, tl.t, with(&along));
                     }
                 }
             }
@@ -1774,7 +1783,18 @@ impl World {
                                c: &(Vec<ResidentId>, PlaceId, Tick, PlaceId),
                                shopped: &mut bool| {
                 let (kids, school, at, to) = c;
-                tl.arrive_by(self, *school, Purpose::Collect, *at, with(&[]));
+                // Children at home with no school place come along rather
+                // than be left alone (Section 65: a mother at home with her
+                // three-year-old could not leave him to fetch his brother and
+                // sister, who waited at school until late care had closed).
+                let along: Vec<ResidentId> = if tl.at == r.home {
+                    homebound.clone()
+                } else {
+                    vec![]
+                };
+                tl.arrive_by(self, *school, Purpose::Collect, *at, with(&along));
+                let kids: Vec<ResidentId> = kids.iter().chain(along.iter()).copied().collect();
+                let kids = &kids;
                 tl.stay(at + 5 * MIN);
                 if let Some(gi) = after_collect.iter().position(|x| *x == Some(ci)) {
                     let g = &groups[gi];
