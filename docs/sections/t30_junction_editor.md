@@ -13,7 +13,7 @@ must pass.
 Before this section every junction key (G, Z, L, K, Y, T) changed the junction at once, one
 control at a time, with no preview, no undo and no record of what an edit did.
 
-Status: in review. Evidence: `evidence/sec53_junctions/junctions_report.md` (15 of 15), the two
+Status: merged (PR #57, 290eedc). Evidence: `evidence/sec53_junctions/junctions_report.md` (15 of 15), the two
 saves beside it, and `junction_draft.png`. Tests: `crates/sim/tests/jedit.rs` (17) and the
 game's `jedit_tests` (8). Run it: `cargo run --release -p ec_headless -- junctions`.
 

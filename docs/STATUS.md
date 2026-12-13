@@ -7,7 +7,7 @@ is `docs/decisions/G2_review.md`, also sent to Kevin as a Claude Doc. Kevin's an
 December): follow the recommendations and go through G3. T-11 (fresh players) and T-32 (held
 back) keep the gate open.
 
-## Section 53: the junction editor (G3, T-30 and T-31): in review
+## Section 53: the junction editor (G3, T-30 and T-31): merged (PR #57, 290eedc)
 
 Design, sources, results and limits: `docs/sections/t30_junction_editor.md`.
 
