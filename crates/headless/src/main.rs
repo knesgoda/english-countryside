@@ -102,6 +102,10 @@ fn main() -> ExitCode {
         Some("placement") => placement_cmd(&out),
         Some("junctions") => junctions_cmd(&out),
         Some("redevelop") => redevelop_cmd(&out),
+        Some("recovery") => recovery_cmd(&out),
+        Some("saveinfo") => saveinfo_cmd(&args[2..]),
+        Some("migrate") => migrate_cmd(&args[2..]),
+        Some("recover") => recover_cmd(&args[2..]),
         Some("zoning") => zoning_cmd(&out),
         Some("region") => region_cmd(&out),
         Some("transit") => transit_cmd(&out),
@@ -142,7 +146,7 @@ fn main() -> ExitCode {
             ladder_cmd(&out, &sizes)
         }
         _ => {
-            eprintln!("usage: ec-headless acceptance | t04 | t05 | t07 | t11 | t22 | t28 | gp | t30 | t31 | t31g2 | t31g2b | t31g2c | t31g2d | t09 | t09b | t09c | t09d | t09e | works | regional | funerals | eras | condition | defences | winter | villages | shared | fire | medical | rail | t19 | soak | grants | tenure | gateway | visitors | watch | packs | utilities | transit | wildlife | housing | delegation | placement | zoning | region | junctions | redevelop | checkpack FILE... | life [--years N] | bench [--days N] | ladder [--sizes A,B] [--out DIR] | scale [--sizes A,B] [--report-only]");
+            eprintln!("usage: ec-headless acceptance | t04 | t05 | t07 | t11 | t22 | t28 | gp | t30 | t31 | t31g2 | t31g2b | t31g2c | t31g2d | t09 | t09b | t09c | t09d | t09e | works | regional | funerals | eras | condition | defences | winter | villages | shared | fire | medical | rail | t19 | soak | grants | tenure | gateway | visitors | watch | packs | utilities | transit | wildlife | housing | delegation | placement | zoning | region | junctions | redevelop | recovery | saveinfo FILE... | migrate FILE... [--dry-run] | recover FILE | checkpack FILE... | life [--years N] | bench [--days N] | ladder [--sizes A,B] [--out DIR] | scale [--sizes A,B] [--report-only]");
             ExitCode::from(2)
         }
     }
@@ -899,6 +903,135 @@ fn junctions_cmd(out: &Path) -> ExitCode {
         ExitCode::SUCCESS
     } else {
         ExitCode::FAILURE
+    }
+}
+
+fn recovery_cmd(out: &Path) -> ExitCode {
+    use ec_sim::recovery_report as rr;
+    let t0 = Instant::now();
+    let rep = rr::run(&out.join("recovery_scratch"));
+    let wall = format!("{:.2?}", t0.elapsed());
+    let md = rr::markdown(&rep, &build_id(), &wall);
+    let path = out.join("recovery_report.md");
+    fs::write(&path, &md).expect("write Section 55 report");
+    println!("Wrote {}", path.display());
+    let p = out.join("recovery_diagnostics.md");
+    fs::write(&p, &rep.diagnostics).expect("write Section 55 diagnostics");
+    println!("Wrote {}", p.display());
+    for c in &rep.checks {
+        println!("{} {}", if c.pass { "PASS" } else { "FAIL" }, c.name);
+    }
+    if rep.all_pass() {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
+}
+
+/// `saveinfo FILE...`: a read-only look at each save (never loads or
+/// changes it).
+fn saveinfo_cmd(files: &[String]) -> ExitCode {
+    let mut ok = true;
+    for f in files.iter().filter(|a| !a.starts_with("--")) {
+        let p = Path::new(f);
+        let name = ec_sim::savefile::file_name(p);
+        match fs::read(p) {
+            Ok(b) => {
+                let t = String::from_utf8_lossy(&b);
+                let l = ec_sim::savefile::look(&t);
+                ok &= l.sound();
+                for line in l.lines(&name) {
+                    println!("{line}");
+                }
+            }
+            Err(e) => {
+                ok = false;
+                println!("{name}: {e}");
+            }
+        }
+    }
+    if ok {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
+}
+
+/// `migrate FILE... [--dry-run]`: each save in this build's layout, the
+/// original kept as FILE.pre-migration; a dry run only says what would
+/// change.
+fn migrate_cmd(args: &[String]) -> ExitCode {
+    let dry = args.iter().any(|a| a == "--dry-run");
+    let mut ok = true;
+    for f in args.iter().filter(|a| !a.starts_with("--")) {
+        let p = Path::new(f);
+        let name = ec_sim::savefile::file_name(p);
+        match ec_sim::savefile::migrate(p, dry, &build_id(), stamp()) {
+            Ok(m) => {
+                println!(
+                    "{name}: {}",
+                    match (m.converted, dry) {
+                        (false, _) => "already in this build's layout",
+                        (true, true) => "would be converted (dry run: nothing written)",
+                        (true, false) => "converted",
+                    }
+                );
+                for n in m.notes.iter().chain(&m.wrote) {
+                    println!("  {n}");
+                }
+            }
+            Err(e) => {
+                ok = false;
+                println!("{e}");
+            }
+        }
+    }
+    if ok {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
+}
+
+/// `recover FILE`: open a save the way the game does (recovering if it
+/// will not load) and, if it needed recovering, write what was recovered
+/// to FILE.recovered with a diagnostics report beside it.
+fn recover_cmd(args: &[String]) -> ExitCode {
+    let Some(f) = args.iter().find(|a| !a.starts_with("--")) else {
+        eprintln!("usage: ec_headless recover FILE");
+        return ExitCode::FAILURE;
+    };
+    let p = Path::new(f);
+    let name = ec_sim::savefile::file_name(p);
+    let text = fs::read(p)
+        .map(|b| String::from_utf8_lossy(&b).into_owned())
+        .unwrap_or_default();
+    match ec_sim::savefile::open(p) {
+        Ok(o) => {
+            let msg = o.message(&name);
+            println!("{msg}");
+            if o.problem.is_some() {
+                let mut out = p.as_os_str().to_owned();
+                out.push(".recovered");
+                let out = PathBuf::from(out);
+                if let Err(e) = ec_sim::savefile::write_save(&o.world, &out, &build_id(), stamp()) {
+                    println!("{e}");
+                    return ExitCode::FAILURE;
+                }
+                let mut d = p.as_os_str().to_owned();
+                d.push(".diagnostics.md");
+                let _ = fs::write(
+                    PathBuf::from(d),
+                    ec_sim::savefile::diagnostics(&name, &text, &msg),
+                );
+                println!("Wrote {}.recovered and {}.diagnostics.md", name, name);
+            }
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            println!("{e}");
+            ExitCode::FAILURE
+        }
     }
 }
 

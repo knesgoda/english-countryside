@@ -19,7 +19,7 @@ use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::Path;
 
-fn chunks(w: &World) -> Vec<(&'static str, String)> {
+pub(crate) fn chunks(w: &World) -> Vec<(&'static str, String)> {
     let mut out = Vec::new();
     let mut e = Enc::new();
     e.u64(w.seed);
@@ -277,6 +277,69 @@ fn chunks(w: &World) -> Vec<(&'static str, String)> {
     out
 }
 
+/// Every chunk this build reads. A save with any other came from a newer
+/// build: it is refused rather than opened without that part.
+pub const KNOWN_CHUNKS: [&str; 58] = [
+    "meta",
+    "geography",
+    "built",
+    "economy",
+    "folk",
+    "logistics",
+    "journal",
+    "events",
+    "construction",
+    "network",
+    "finance",
+    "life",
+    "transport",
+    "bus",
+    "traffic",
+    "walkers",
+    "contact",
+    "dogs",
+    "health",
+    "emergency",
+    "police",
+    "aid",
+    "detours",
+    "controls",
+    "weather",
+    "water",
+    "farm",
+    "sheep",
+    "damage",
+    "works",
+    "regional",
+    "funerals",
+    "calendar",
+    "condition",
+    "defences",
+    "winter",
+    "shared",
+    "fires",
+    "medical",
+    "rail",
+    "grants",
+    "tenure",
+    "gateway",
+    "visitors",
+    "utilities",
+    "lines",
+    "fidelity",
+    "packs",
+    "wildlife",
+    "wildjournal",
+    "housing",
+    "delegation",
+    "zoning",
+    "placement",
+    "jedit",
+    "redevelop",
+    "region",
+    "districts",
+];
+
 pub const CHUNK_ORDER: [&str; 8] = [
     "meta",
     "geography",
@@ -358,6 +421,12 @@ impl World {
                 .map_err(|_| DecodeError(format!("bad length in `{line}`")))?;
             let hash = u64::from_str_radix(parts[2], 16)
                 .map_err(|_| DecodeError(format!("bad hash in `{line}`")))?;
+            if !KNOWN_CHUNKS.contains(&parts[0]) {
+                return Err(DecodeError(format!(
+                    "this save has a part called `{}`, which this build does not know: it was made by a newer build. It was not opened, so nothing in it is lost",
+                    parts[0]
+                )));
+            }
             manifest.push((parts[0].to_string(), len, hash));
         }
         let mut bodies: BTreeMap<String, &str> = BTreeMap::new();
@@ -762,5 +831,27 @@ impl World {
     pub fn load_from_path(path: &Path) -> Result<World, String> {
         let s = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
         World::load_string(&s).map_err(|e| e.to_string())
+    }
+}
+
+#[cfg(test)]
+mod known_chunks {
+    use super::*;
+
+    /// Every chunk a world can write is one the loader knows.
+    #[test]
+    fn every_chunk_written_is_known() {
+        let (w, _) = crate::fixture::build(crate::ACCEPTANCE_SEED);
+        for (name, _) in chunks(&w) {
+            assert!(KNOWN_CHUNKS.contains(&name), "{name}");
+        }
+        let src = include_str!("persist.rs");
+        for line in src.lines() {
+            let t = line.trim_start();
+            if let Some(rest) = t.strip_prefix("out.push((\"") {
+                let name = rest.split('"').next().unwrap_or("");
+                assert!(KNOWN_CHUNKS.contains(&name), "{name}");
+            }
+        }
     }
 }

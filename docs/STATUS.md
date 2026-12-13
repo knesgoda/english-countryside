@@ -7,6 +7,27 @@ is `docs/decisions/G2_review.md`, also sent to Kevin as a Claude Doc. Kevin's an
 December): follow the recommendations and go through G3. T-11 (fresh players) and T-32 (held
 back) keep the gate open.
 
+## Section 55: damaged saves recovered, older saves migrated (G3, T-14): in review
+
+Design, sources, results and limits: `docs/sections/t14_recovery.md`.
+
+1. A game save carries a short envelope (build, platform, created, save version, seed, time,
+   villages, people, content packs, parts, size and checksum) that is no part of the world.
+2. Saves are written to a temporary file, read back and loaded, and only then renamed over the old
+   one, which becomes the `.bak` if it was sound. A failed save changes nothing. Three autosaves
+   rotate; the game writes one a game day after 03:00.
+3. A save that will not open is kept beside itself (never deleted), then rebuilt exactly from its
+   own journal (accepted only if every part matches what the save recorded), else the newest
+   backup opens and the message says how much game time that loses. Opening never moves time on.
+4. Saves from a newer build are refused with the reason, nothing lost; a part this build does not
+   know used to be dropped silently (fixed test-first). `saveinfo` looks at a save read-only.
+5. `migrate` (with `--dry-run`) converts older layouts, keeps a `.pre-migration` copy and is
+   idempotent. Diagnostics name the save file, never its folders.
+6. The game: `F5` checked save, `F9` recovering load, `Shift+F9` the newest autosave.
+7. `ec_headless recovery` 17 of 17 (1,000 random corruptions: no crash, no different world);
+   `crates/sim/tests/recovery.rs` 14; game `saves_tests` 3. All 159 saves in the repository and its
+   history load.
+
 ## Section 54: building works on lived-in homes (G3, T-23): merged (PR #58, 3832971)
 
 Design, sources, results and limits: `docs/sections/t23_redevelopment.md`.
