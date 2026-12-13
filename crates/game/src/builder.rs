@@ -3181,6 +3181,11 @@ fn spawn_new(
         let centre = to_bevy(b.centre()) + Vec3::Y * (h / 2.0);
         let colour = if b.is_shop {
             Color::srgb(0.86, 0.72, 0.45)
+        } else if v.w.building_address(b.id).is_some() {
+            // Houses in a row on their plots (Section 51): each a shade
+            // of its own, so the party walls show.
+            let k = [1.0, 0.92, 1.05, 0.96][b.id.index() % 4];
+            Color::srgb(0.80 * k, 0.74 * k, 0.62 * k)
         } else {
             Color::srgb(0.80, 0.74, 0.62)
         };
@@ -3858,6 +3863,12 @@ fn draw(v: Res<Village>, mut gizmos: Gizmos) {
                     _ => Color::srgb(0.2, 0.8, 0.3),
                 };
                 gizmos.sphere(Isometry3d::from_translation(mm3(p, 0.6)), 0.6, ac);
+            }
+        }
+        Tool::Zone(_) => {
+            gizmos.sphere(Isometry3d::from_translation(mm3(c, 0.4)), 0.6, colour);
+            if let Some(a) = v.road_start {
+                gizmos.line(mm3(a, 0.4), mm3(c, 0.4), colour.with_alpha(0.5));
             }
         }
         Tool::None => {}
@@ -5871,5 +5882,220 @@ mod placing_tests {
         // Grid off: the cursor in 10 cm steps.
         press(&mut v, &[], KeyCode::Backslash);
         assert!(!v.grid);
+    }
+}
+
+#[cfg(test)]
+mod zoning_tests {
+    use super::*;
+    use ec_sim::zoning::ZoneKind;
+    use ec_sim::zoning_report::{crescent_world, zone_crescent};
+
+    fn m(x: i64, y: i64) -> PosMm {
+        PosMm::new(x * 1000, y * 1000, 0)
+    }
+
+    fn keys(held: &[KeyCode], key: KeyCode) -> ButtonInput<KeyCode> {
+        let mut k = ButtonInput::<KeyCode>::default();
+        for h in held {
+            k.press(*h);
+        }
+        k.press(key);
+        k
+    }
+
+    /// The crescent zoned with two clicks of the Georgian tool: beside its
+    /// start outside the curve, then beside its end.
+    fn zoned(paused: bool) -> Village {
+        let mut v = Village::fresh(crescent_world(), PathBuf::from("/tmp"));
+        v.paused = paused;
+        v.tool = Tool::Zone(1);
+        zone_click(&mut v, 1, m(8, 0));
+        assert_eq!(v.road_start, Some(m(8, 0)));
+        let said = zone_preview(&mut v, 1, m(-124, 0)).expect("preview");
+        assert!(
+            said.starts_with(
+                "would zone 30 plots for a Georgian terrace along Road 2: numbers 1 to 59 (odd)"
+            ),
+            "{said}"
+        );
+        assert_eq!(v.zone_layout.as_ref().map(|l| l.plots.len()), Some(30));
+        zone_click(&mut v, 1, m(-124, 0));
+        v
+    }
+
+    #[test]
+    fn shift_z_takes_the_zoning_tool_and_goes_through_the_kinds() {
+        let mut v = Village::fresh(crescent_world(), PathBuf::from("/tmp"));
+        let mut seen = Vec::new();
+        for _ in 0..5 {
+            zone_tool_key(&keys(&[KeyCode::ShiftLeft], KeyCode::KeyZ), &mut v);
+            let Tool::Zone(k) = v.tool else {
+                panic!("zoning tool")
+            };
+            seen.push(zoning_view::kind(k));
+        }
+        assert_eq!(
+            seen,
+            [
+                ZoneKind::Terrace,
+                ZoneKind::Georgian,
+                ZoneKind::Semi,
+                ZoneKind::Detached,
+                ZoneKind::Terrace
+            ]
+        );
+        // Ctrl+Shift+Z is redo, Z alone a junction's crossing: not the tool.
+        v.tool = Tool::None;
+        zone_tool_key(
+            &keys(&[KeyCode::ShiftLeft, KeyCode::ControlLeft], KeyCode::KeyZ),
+            &mut v,
+        );
+        zone_tool_key(&keys(&[], KeyCode::KeyZ), &mut v);
+        assert!(v.tool == Tool::None);
+    }
+
+    #[test]
+    fn two_clicks_beside_a_curved_street_zone_the_side_clicked() {
+        let v = zoned(false);
+        let mut plain = crescent_world();
+        plain.submit(zone_crescent()).expect("zoned");
+        assert_eq!(v.w.zoning.zones, plain.zoning.zones);
+        assert!(v.inspect == Inspect::Plot(0, 0));
+        assert!(v.road_start.is_none() && v.zone_layout.is_none());
+        // Clicked inside the curve instead: the even side.
+        let mut v = Village::fresh(crescent_world(), PathBuf::from("/tmp"));
+        zone_click(&mut v, 0, m(-8, 0));
+        zone_click(&mut v, 0, m(-108, 0));
+        let z = &v.w.zoning.zones[0];
+        assert!(!z.left);
+        assert_eq!(z.plots[0].number, 2);
+    }
+
+    #[test]
+    fn on_a_plot_its_keys_build_it_and_the_rest_and_name_the_street() {
+        let mut v = zoned(false);
+        let panel = zoning_view::zone_text(&v.w, 0, 0, None);
+        assert!(panel.contains("Plot 1 Road 2: free"), "{panel}");
+        zone_keys(&keys(&[], KeyCode::Enter), &mut v);
+        let plots = &v.w.zoning.zones[0].plots;
+        assert!(plots[0].building.is_some() && plots[1].building.is_none());
+        zone_keys(&keys(&[KeyCode::ShiftLeft], KeyCode::Enter), &mut v);
+        assert!(v.w.zoning.zones[0]
+            .plots
+            .iter()
+            .all(|p| p.building.is_some()));
+        zone_keys(&keys(&[], KeyCode::Tab), &mut v);
+        assert!(!v.w.zoning.zones[0].auto);
+        zone_keys(&keys(&[], KeyCode::F2), &mut v);
+        assert_eq!(v.street_naming, Some((0, "Road 2".to_string())));
+        assert!(v.typing());
+        v.street_naming = None;
+        let said = name_street(&mut v, 0, "Royal Crescent");
+        assert_eq!(said, "Road 2 is now Royal Crescent");
+        let b = v.w.zoning.zones[0].plots[6].building.expect("built");
+        assert_eq!(v.w.buildings[b.index()].name, "13 Royal Crescent");
+        let text = building_text(&v.w, b.0);
+        assert!(text.contains("Address: 13 Royal Crescent"), "{text}");
+        assert!(
+            text.contains("Ground floor 0.90 m above the ground"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn shift_backspace_on_a_plot_unzones_its_free_plots() {
+        let mut v = zoned(false);
+        zone_keys(&keys(&[KeyCode::ShiftLeft], KeyCode::Backspace), &mut v);
+        assert!(v.w.zoning.zones[0].plots.iter().all(|p| p.removed));
+    }
+
+    #[test]
+    fn page_up_and_down_raise_and_lower_an_empty_house_s_floor() {
+        let mut v = zoned(false);
+        zone_keys(&keys(&[], KeyCode::Enter), &mut v);
+        let b = v.w.zoning.zones[0].plots[0].building.expect("built");
+        v.inspect = Inspect::Building(b.0);
+        zone_keys(&keys(&[], KeyCode::PageUp), &mut v);
+        assert_eq!(v.w.floor_raise(b), 1_050);
+        zone_keys(&keys(&[KeyCode::ShiftLeft], KeyCode::PageDown), &mut v);
+        assert_eq!(v.w.floor_raise(b), 1_000);
+        for _ in 0..20 {
+            zone_keys(&keys(&[], KeyCode::PageDown), &mut v);
+        }
+        assert_eq!(v.w.floor_raise(b), 0);
+    }
+
+    #[test]
+    fn a_click_on_a_garden_shows_its_plot() {
+        let mut v = zoned(false);
+        let p = &v.w.zoning.zones[0].plots[4];
+        // Between the back of the house and the end of the garden.
+        let (h, c) = (p.house_quad(), p.quad());
+        let mid = |a: PosMm, b: PosMm| PosMm::new((a.x + b.x) / 2, (a.y + b.y) / 2, 0);
+        let garden = mid(mid(h[2], h[3]), mid(c[2], c[3]));
+        v.tool = Tool::None;
+        pick(&mut v, garden);
+        assert!(v.inspect == Inspect::Plot(0, 4));
+    }
+
+    #[test]
+    fn undo_takes_back_the_zone_while_paused() {
+        let mut v = zoned(true);
+        assert_eq!(v.w.zoning.zones.len(), 1);
+        let mut k = ButtonInput::<KeyCode>::default();
+        k.press(KeyCode::ControlLeft);
+        k.press(KeyCode::KeyZ);
+        placing_keys(&k, &mut v);
+        assert!(v.w.zoning.zones.is_empty());
+        assert!(v.inspect == Inspect::Village);
+    }
+
+    #[test]
+    fn a_house_on_a_tapering_plot_is_drawn_on_its_own_corners() {
+        let mut v = zoned(false);
+        zone_keys(&keys(&[KeyCode::ShiftLeft], KeyCode::Enter), &mut v);
+        let (_, buildings, _) = scenery(&v.w);
+        let house = buildings
+            .iter()
+            .find(|b| v.w.building_address(b.id).is_some())
+            .expect("a house");
+        assert!(!zoning_view::is_rect(&house.corners));
+        let mesh = zoning_view::prism(&house.corners, 8.0);
+        let Some(bevy::mesh::VertexAttributeValues::Float32x3(pos)) =
+            mesh.attribute(Mesh::ATTRIBUTE_POSITION)
+        else {
+            panic!("positions")
+        };
+        assert_eq!(pos.len(), 20);
+        // The roof stands on the footprint's corners, 8 m up.
+        for c in &house.corners {
+            assert!(pos.iter().any(|p| {
+                (p[0] - c.x).abs() < 1e-3 && (p[1] - 8.0).abs() < 1e-6 && (p[2] + c.y).abs() < 1e-3
+            }));
+        }
+        // A turned rectangle is still a turned box.
+        let sq = |x: f32, y: f32| ec_placeholder_view::P3 { x, y, z: 0.0 };
+        let (s, c) = (0.5f32.sin(), 0.5f32.cos());
+        let turned = [
+            sq(0.0, 0.0),
+            sq(5.0 * c, 5.0 * s),
+            sq(5.0 * c - 9.0 * s, 5.0 * s + 9.0 * c),
+            sq(-9.0 * s, 9.0 * c),
+        ];
+        assert!(zoning_view::is_rect(&turned));
+        // The walls face out, the roof up.
+        let Some(bevy::mesh::VertexAttributeValues::Float32x3(n)) =
+            mesh.attribute(Mesh::ATTRIBUTE_NORMAL)
+        else {
+            panic!("normals")
+        };
+        assert!(n[16..].iter().all(|n| n[1] == 1.0));
+        let centre = house.centre();
+        for wall in 0..4 {
+            let (p, nn) = (pos[wall * 4], n[wall * 4]);
+            let out = Vec2::new(p[0] - centre.x, p[2] + centre.y);
+            assert!(out.dot(Vec2::new(nn[0], nn[2])) > 0.0, "wall {wall}");
+        }
     }
 }
