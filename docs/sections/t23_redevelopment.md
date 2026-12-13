@@ -21,7 +21,7 @@ ids.
 Before this section a built house could only be bulldozed. Plots (Section 51) were fixed once
 zoned, and no building changed after it was built.
 
-Status: in review. Evidence: `evidence/sec54_redevelop/redevelop_report.md` (20 of 20), the two
+Status: merged (PR #58, 3832971). Evidence: `evidence/sec54_redevelop/redevelop_report.md` (20 of 20), the two
 saves beside it, and `works_paused.png`. Tests: `crates/sim/tests/redevelop.rs` (19) and the game's
 `works_tests` (6). Run it: `cargo run --release -p ec_headless -- redevelop`.
 

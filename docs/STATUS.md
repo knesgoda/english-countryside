@@ -7,7 +7,7 @@ is `docs/decisions/G2_review.md`, also sent to Kevin as a Claude Doc. Kevin's an
 December): follow the recommendations and go through G3. T-11 (fresh players) and T-32 (held
 back) keep the gate open.
 
-## Section 54: building works on lived-in homes (G3, T-23): in review
+## Section 54: building works on lived-in homes (G3, T-23): merged (PR #58, 3832971)
 
 Design, sources, results and limits: `docs/sections/t23_redevelopment.md`.
 
