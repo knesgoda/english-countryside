@@ -7,7 +7,7 @@ is `docs/decisions/G2_review.md`, also sent to Kevin as a Claude Doc. Kevin's an
 December): follow the recommendations and go through G3. T-11 (fresh players) and T-32 (held
 back) keep the gate open.
 
-## Section 57: the high-street session at G3, and switching who pays through a preview (T-11): in review
+## Section 57: the high-street session at G3, and switching who pays through a preview (T-11): merged (PR #61, e81a3c5)
 
 Design, sources, results and limits: `docs/sections/t11_g3_session.md`. Kit for fresh players:
 `docs/playtest/T-11_G3_kit.md`. G3 review pack: `docs/decisions/G3_review.md` and the Claude Doc

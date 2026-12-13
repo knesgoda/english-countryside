@@ -16,7 +16,7 @@ public works free, and there was no way to change who pays during a game (only a
 `--creative`). G3's tools (exact placement and undo, curved and named streets, the street panel,
 checked saves) had each been tested on their own, not together in the session.
 
-Status: in review. Evidence: `evidence/t11_g3/t11g3_report.md` (27 of 27), each preset's session
+Status: merged (PR #61, e81a3c5). Evidence: `evidence/t11_g3/t11g3_report.md` (27 of 27), each preset's session
 record and save, and `switch_preview.png`. Tests: `crates/sim/tests/t11g3.rs` (8) and the game's
 `switch_tests` (2). Run it: `cargo run --release -p ec_headless -- t11g3`. The kit for fresh players:
 `docs/playtest/T-11_G3_kit.md`.
