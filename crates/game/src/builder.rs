@@ -19,6 +19,7 @@ use crate::sheep_view;
 use crate::sky;
 use crate::water_view;
 use crate::winter_view;
+use crate::works_view;
 use crate::zoning_view;
 use crate::{cursor_ground, to_bevy, MainCamera, SPEEDS, SPEED_NAMES};
 use bevy::input::mouse::AccumulatedMouseScroll;
@@ -223,6 +224,9 @@ struct Village {
     jredo: Vec<JEditStep>,
     /// The draft is "back to the automatic controls" (T).
     jauto: bool,
+    /// Building works drafted on the inspected house (6, 7), shown in its
+    /// panel until begun (8) (Section 54).
+    works_draft: Option<ec_sim::redevelop::Ask>,
     /// P key: the building whose people are being stepped through.
     people_of: Option<BuildingId>,
     messages: VecDeque<String>,
@@ -285,6 +289,7 @@ impl Village {
             jundo: Vec::new(),
             jredo: Vec::new(),
             jauto: false,
+            works_draft: None,
             people_of: None,
             messages: VecDeque::new(),
             out_dir,
@@ -307,6 +312,7 @@ impl Village {
         self.jundo.clear();
         self.jredo.clear();
         self.jauto = false;
+        self.works_draft = None;
     }
 
     /// A name box is open: the keys are its letters.
@@ -632,6 +638,19 @@ pub fn run(out_dir: PathBuf, start: Start) {
             qa_draft = Some((p, (w.tick, pv)));
         }
     }
+    // QA: EC_WORKS_DRAFT=extend|shop|move drafts works on the inspected
+    // building, as 6 or 7 do.
+    let works_draft = match (std::env::var("EC_WORKS_DRAFT").as_deref(), inspect) {
+        (Ok("extend"), Inspect::Building(b)) => {
+            Some(works_view::draft_extension(BuildingId(b), None))
+        }
+        (Ok("shop"), Inspect::Building(b)) => Some(works_view::draft_shop(BuildingId(b), None)),
+        (Ok("move"), Inspect::Building(b)) => {
+            let a = works_view::draft_shop(BuildingId(b), None);
+            Some(works_view::draft_shop(BuildingId(b), Some(&a)))
+        }
+        _ => None,
+    };
     // QA: EC_USE_PACKS=1 uses the content packs in the packs folder at
     // the start, as Shift+B does.
     let mut start_msgs = region_msgs;
@@ -690,6 +709,7 @@ pub fn run(out_dir: PathBuf, start: Start) {
             region,
             jdraft: qa_draft.as_ref().map(|x| x.0.clone()),
             jpreview: qa_draft.map(|x| x.1),
+            works_draft,
             ..Village::fresh(w, out_dir)
         })
         .add_systems(Startup, (crate::use_ui_font, setup))
@@ -1146,6 +1166,7 @@ fn input(
     }
     junction_keys(&keys, &mut v);
     zone_keys(&keys, &mut v);
+    works_keys(&keys, &mut v);
     field_keys(&keys, &mut v);
     animal_keys(&keys, &mut v);
     if keys.just_pressed(KeyCode::KeyP) {
@@ -1735,6 +1756,99 @@ fn zone_keys(keys: &ButtonInput<KeyCode>, v: &mut Village) {
     if shift && (keys.just_pressed(KeyCode::Backspace) || keys.just_pressed(KeyCode::Delete)) {
         let r = build(v, Command::Unzone { zone });
         let m = r.unwrap_or_else(|e| format!("Not unzoned: {e}"));
+        v.msg(m);
+    }
+}
+
+/// The works and plot keys (Section 54): 6 and 7 draft works on the
+/// inspected house, 8 begins them (Ctrl: the delegate decides), 9 pauses
+/// or resumes (Shift: cancels; Ctrl: as the delegate); 0 divides a plot,
+/// Shift+0 joins one.
+fn works_keys(keys: &ButtonInput<KeyCode>, v: &mut Village) {
+    let shift = keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight);
+    let ctrl = keys.pressed(KeyCode::ControlLeft) || keys.pressed(KeyCode::ControlRight);
+    let plot = match v.inspect {
+        Inspect::Plot(z, p) => Some((z, p)),
+        Inspect::Building(b) => {
+            v.w.plot_of_building(BuildingId(b))
+                .map(|(z, p)| (z as u32, p as u32))
+        }
+        _ => None,
+    };
+    if keys.just_pressed(KeyCode::Digit0) {
+        let m = match plot {
+            None => {
+                "Click a zoned plot or a house on one first, then 0 to divide it (Shift+0 to join)"
+                    .to_string()
+            }
+            Some((z, p)) => match works_view::plot_command(&v.w, z, p, shift) {
+                Ok(c) => build(v, c).unwrap_or_else(|e| format!("Not changed: {e}")),
+                Err(e) => format!("Not changed: {e}"),
+            },
+        };
+        v.msg(m);
+    }
+    let Inspect::Building(b) = v.inspect else {
+        return;
+    };
+    let b = BuildingId(b);
+    if keys.just_pressed(KeyCode::Digit6) {
+        let a = works_view::draft_extension(b, v.works_draft.as_ref());
+        v.works_draft = Some(a);
+        let m = format!(
+            "Drafted a rear extension {:.1} m deep: see the panel, 8 begins it",
+            a.size_mm as f64 / 1000.0
+        );
+        v.msg(m);
+    }
+    if keys.just_pressed(KeyCode::Digit7) {
+        let a = works_view::draft_shop(b, v.works_draft.as_ref());
+        v.works_draft = Some(a);
+        v.msg(if a.door_first {
+            "Drafted a shop below, their own door first: see the panel, 8 begins it"
+        } else {
+            "Drafted a shop below, moving the household out meanwhile: 8 begins it"
+        });
+    }
+    let alt = keys.pressed(KeyCode::AltLeft) || keys.pressed(KeyCode::AltRight);
+    if keys.just_pressed(KeyCode::Digit8) && alt {
+        let m = works_view::toggle_works_power(&mut v.w, b);
+        v.msg(m);
+    } else if keys.just_pressed(KeyCode::Digit8) {
+        let m = match v.works_draft.filter(|a| a.building == b) {
+            None => "Draft works first: 6 a rear extension, 7 a shop below".to_string(),
+            Some(mut a) => {
+                a.delegate = ctrl;
+                match build(v, Command::StartProject { ask: a }) {
+                    Ok(m) => {
+                        v.works_draft = None;
+                        m
+                    }
+                    Err(e) => format!("Not begun: {e}"),
+                }
+            }
+        };
+        v.msg(m);
+    }
+    if keys.just_pressed(KeyCode::Digit9) {
+        let m = match v.w.project_on(b).map(|p| (p.id, p.state)) {
+            None => "No works under way here".to_string(),
+            Some((project, state)) => {
+                let c = if shift {
+                    Command::CancelProject {
+                        project,
+                        delegate: ctrl,
+                    }
+                } else {
+                    Command::PauseProject {
+                        project,
+                        on: state == ec_sim::redevelop::ProjState::Running,
+                        delegate: ctrl,
+                    }
+                };
+                build(v, c).unwrap_or_else(|e| format!("Not changed: {e}"))
+            }
+        };
         v.msg(m);
     }
 }
@@ -4927,6 +5041,11 @@ fn village_text(w: &SimWorld) -> String {
         s.push_str(&l);
         s.push('\n');
     }
+    // Building works under way (Section 54).
+    for l in w.projects_lines() {
+        s.push_str(&l);
+        s.push('\n');
+    }
     // Heritage: the buildings' state and their upkeep.
     for l in w.condition_lines() {
         s.push_str(&l);
@@ -5624,7 +5743,10 @@ fn ui(
     if let Ok(mut t) = panel.single_mut() {
         let mut s = match v.inspect {
             Inspect::Village => village_text(w),
-            Inspect::Building(b) => building_text(w, b),
+            Inspect::Building(b) => {
+                building_text(w, b)
+                    + &works_view::works_text(w, BuildingId(b), v.works_draft.as_ref())
+            }
             Inspect::Resident(r) => {
                 let mut s = folk_ui::person_text(w, ResidentId(r));
                 if w.is_watched(ResidentId(r)) {
@@ -5665,7 +5787,12 @@ fn ui(
                     .as_ref()
                     .filter(|(n, _)| *n == z)
                     .map(|(_, t)| t.as_str());
-                zoning_view::zone_text(w, z, p, naming)
+                let mut s = zoning_view::zone_text(w, z, p, naming);
+                for h in w.parcel_history(z as usize, p as usize) {
+                    s.push_str(&format!("Plot: {h}\n"));
+                }
+                s.push_str("0 divide this plot in half, Shift+0 join it with one beside it\n");
+                s
             }
         };
         s.push_str("\nMessages:\n");
@@ -5679,7 +5806,7 @@ fn ui(
         t.0 = s;
     }
     if let Ok(mut t) = help.single_mut() {
-        t.0 = "BUILD A VILLAGE\nR road tool (again: street,\n  footpath, service lane)\nC curved road on/off\nV bridge on/off\nShift+R railway: click where the\n  line goes next (C curve, V bridge)\nB building tool (again: next type)\nShift+B use the content packs in\n  the packs folder (their buildings\n  join the B list)\nX turn building a quarter; , . a\n  degree (Shift: 15); / face the\n  street, ; ' its setback\nAlt+arrows nudge 10 cm (Shift: 1 m);\n  just placed: nudges and turns\n  move it; Backslash 1 m grid\nCtrl+Z undo, Ctrl+Shift+Z redo\n  (while paused: time moving on\n  ends the undo history)\nEsc/right-click stop\nBackspace bulldozer (remove a road)\nH field: click its corners near a\n  farmyard, Enter to finish\nField: G grass/arable, K buy ewes,\n  M move the flock there\nJ flood wall (again: bank): click\n  its line, Enter; [ ] lower/raise\nU flood guards on the building\nShift+U the council buys its\n  empty homes for social rent\nCtrl+U its council: Affordable\n  Rent or social rent on new lets\n  (Ctrl+Shift+U: homelessness\n  prevention service on/off)\nN newcomers welcome / closed\nShift+N shut the county road for\n  a day (again: open it)\nClick (no tool) inspect a building,\n  person, animal, handcart or\n  junction\nP people in a building / family\nF follow the person, animal or\n  handcart\n  (a person is watched: panning\n  away keeps them on the watch list)\nShift+F watch the person only\n  (again: stop watching)\nI the delivery for a shop or yard\nJunction: Tab arm, G sign,\n  Z crossing, T automatic,\n  L lights, K plan, M turn,\n  Y ban/allow turn: a draft;\n  Enter applies it, Shift+Enter\n  estimates it, Esc drops it;\n  Ctrl+Z undoes a junction edit\nO sky preview (look only)\nShift+O hold the weather / let go\nF6 grit the road you point at\n  (again: take it off the route)\nF7 found a new village here, with\n  its own council (Shift: looked\n  after by the first village's)\nF8 on a school: share 10 places\n  with the other village; again:\n  propose 30 more (Shift+F8 its\n  council agrees, Ctrl+F8 declines)\nF8 on a fire station: cover the\n  other village (it pays 40%);\n  again: stop\nF11 first responders for the\n  village you point at (again:\n  wind up); Shift+F11 they cover\n  the other village (it pays 40%)\nF12 on a metro station or tram\n  stop: add it to a new line;\n  Ctrl+F12 opens the line;\n  Shift+F12 stops it 30 min\n  (again: restarts it)\nF3 on a building: what a delegate\n  would do for its council (again:\n  hand it over, or take it back);\n  Shift+F3 approve the oldest\n  request, Ctrl+F3 decline it\nAnimal (out at night): Enter name\n  it, T follow in the journal,\n  Shift+T forget it\nF4 wildlife journal   Shift+F4\n  journal notes on/off\nShift+Z zone a street's frontage\n  (again: terraced, Georgian, semi-\n  detached, detached): click beside\n  the street, then where it ends\nPlot: Enter build its house,\n  Shift+Enter every free plot, Tab\n  build as homes are wanted, F2\n  name the street, Shift+Backspace\n  unzone\nPageUp/PageDown raise or lower a\n  building's ground floor 15 cm\nShift+F10 (a region started with\n  --region SEED): the next seed's\n  region, until you change this one\nSpace pause   1-4 speed\nWASD pan  Q/E rotate  wheel zoom\nF5 save   F9 load\n\nHow it works: the white ball in the\neast is the road to the region. New\nhouseholds arrive there on their\nown, on foot or in their own cars,\nfor an empty home they can reach.\nFront doors need a street within\n25 m. A shop's goods-in (orange)\nneeds a cart way behind it. A\nparish church holds the funerals;\nclick it to see its churchyard.".into();
+        t.0 = "BUILD A VILLAGE\nR road tool (again: street,\n  footpath, service lane)\nC curved road on/off\nV bridge on/off\nShift+R railway: click where the\n  line goes next (C curve, V bridge)\nB building tool (again: next type)\nShift+B use the content packs in\n  the packs folder (their buildings\n  join the B list)\nX turn building a quarter; , . a\n  degree (Shift: 15); / face the\n  street, ; ' its setback\nAlt+arrows nudge 10 cm (Shift: 1 m);\n  just placed: nudges and turns\n  move it; Backslash 1 m grid\nCtrl+Z undo, Ctrl+Shift+Z redo\n  (while paused: time moving on\n  ends the undo history)\nEsc/right-click stop\nBackspace bulldozer (remove a road)\nH field: click its corners near a\n  farmyard, Enter to finish\nField: G grass/arable, K buy ewes,\n  M move the flock there\nJ flood wall (again: bank): click\n  its line, Enter; [ ] lower/raise\nU flood guards on the building\nShift+U the council buys its\n  empty homes for social rent\nCtrl+U its council: Affordable\n  Rent or social rent on new lets\n  (Ctrl+Shift+U: homelessness\n  prevention service on/off)\nN newcomers welcome / closed\nShift+N shut the county road for\n  a day (again: open it)\nClick (no tool) inspect a building,\n  person, animal, handcart or\n  junction\nP people in a building / family\nF follow the person, animal or\n  handcart\n  (a person is watched: panning\n  away keeps them on the watch list)\nShift+F watch the person only\n  (again: stop watching)\nI the delivery for a shop or yard\nJunction: Tab arm, G sign,\n  Z crossing, T automatic,\n  L lights, K plan, M turn,\n  Y ban/allow turn: a draft;\n  Enter applies it, Shift+Enter\n  estimates it, Esc drops it;\n  Ctrl+Z undoes a junction edit\nO sky preview (look only)\nShift+O hold the weather / let go\nF6 grit the road you point at\n  (again: take it off the route)\nF7 found a new village here, with\n  its own council (Shift: looked\n  after by the first village's)\nF8 on a school: share 10 places\n  with the other village; again:\n  propose 30 more (Shift+F8 its\n  council agrees, Ctrl+F8 declines)\nF8 on a fire station: cover the\n  other village (it pays 40%);\n  again: stop\nF11 first responders for the\n  village you point at (again:\n  wind up); Shift+F11 they cover\n  the other village (it pays 40%)\nF12 on a metro station or tram\n  stop: add it to a new line;\n  Ctrl+F12 opens the line;\n  Shift+F12 stops it 30 min\n  (again: restarts it)\nF3 on a building: what a delegate\n  would do for its council (again:\n  hand it over, or take it back);\n  Shift+F3 approve the oldest\n  request, Ctrl+F3 decline it\nAnimal (out at night): Enter name\n  it, T follow in the journal,\n  Shift+T forget it\nF4 wildlife journal   Shift+F4\n  journal notes on/off\nShift+Z zone a street's frontage\n  (again: terraced, Georgian, semi-\n  detached, detached): click beside\n  the street, then where it ends\nPlot: Enter build its house,\n  Shift+Enter every free plot, Tab\n  build as homes are wanted, F2\n  name the street, Shift+Backspace\n  unzone\nHouse on a plot: 6 draft a rear\n  extension (again: deeper), 7 a\n  shop below (again: move them out\n  instead), 8 begin the works\n  (Ctrl+8: the delegate decides;\n  Alt+8 gives it that power),\n  9 pause/resume, Shift+9 cancel\n0 divide a plot in half, Shift+0\n  join it with one beside it\nPageUp/PageDown raise or lower a\n  building's ground floor 15 cm\nShift+F10 (a region started with\n  --region SEED): the next seed's\n  region, until you change this one\nSpace pause   1-4 speed\nWASD pan  Q/E rotate  wheel zoom\nF5 save   F9 load\n\nHow it works: the white ball in the\neast is the road to the region. New\nhouseholds arrive there on their\nown, on foot or in their own cars,\nfor an empty home they can reach.\nFront doors need a street within\n25 m. A shop's goods-in (orange)\nneeds a cart way behind it. A\nparish church holds the funerals;\nclick it to see its churchyard.".into();
     }
 }
 
@@ -7204,5 +7331,168 @@ mod jedit_tests {
         assert!(v.w.junction_reviews(j).is_empty());
         // No control changed, so there is no plan to put back.
         assert!(v.jundo.is_empty());
+    }
+}
+
+#[cfg(test)]
+mod works_tests {
+    use super::*;
+    use ec_sim::redevelop::{ProjState, WorkKind};
+    use ec_sim::redevelop_report::{house, street_world, DETACHED, TERRACE};
+    use ec_sim_core::ids::VillageId;
+
+    fn keys(held: &[KeyCode], key: KeyCode) -> ButtonInput<KeyCode> {
+        let mut k = ButtonInput::<KeyCode>::default();
+        for h in held {
+            k.press(*h);
+        }
+        k.press(key);
+        k
+    }
+
+    fn on_house(plot: u32) -> (Village, BuildingId) {
+        let w = street_world();
+        let b = house(&w, TERRACE, plot);
+        let mut v = Village::fresh(w, PathBuf::from("/tmp"));
+        v.paused = true;
+        v.inspect = Inspect::Building(b.0);
+        (v, b)
+    }
+
+    /// Review: Ctrl+8 could never work, as a council handed over with F3
+    /// gets the default powers, without building works. Alt+8 gives its
+    /// delegate that power (again: takes it away).
+    #[test]
+    fn alt_eight_gives_the_delegate_building_works_so_ctrl_eight_can_begin() {
+        let (mut v, _) = on_house(0);
+        works_keys(&keys(&[KeyCode::AltLeft], KeyCode::Digit8), &mut v);
+        assert!(v.messages[0].contains("F3"), "{}", v.messages[0]);
+        v.w.submit(Command::SetDelegate {
+            village: VillageId(0),
+            on: true,
+            assignment: None,
+        })
+        .expect("handed over under the defaults");
+        works_keys(&keys(&[], KeyCode::Digit6), &mut v);
+        works_keys(&keys(&[KeyCode::ControlLeft], KeyCode::Digit8), &mut v);
+        assert!(
+            v.messages[0].contains("not one of its powers"),
+            "{}",
+            v.messages[0]
+        );
+        works_keys(&keys(&[KeyCode::AltLeft], KeyCode::Digit8), &mut v);
+        assert!(
+            v.messages[0].contains("building works"),
+            "{}",
+            v.messages[0]
+        );
+        works_keys(&keys(&[KeyCode::ControlLeft], KeyCode::Digit8), &mut v);
+        assert!(v.messages[0].contains("Works begun"), "{}", v.messages[0]);
+        assert!(v.w.redevelop.projects[0].ask.delegate);
+        // Again: taken away.
+        works_keys(&keys(&[KeyCode::AltLeft], KeyCode::Digit8), &mut v);
+        let a =
+            v.w.delegate_of(v.w.council_of(VillageId(0)))
+                .expect("delegate");
+        assert_eq!(a.powers & ec_sim::delegation::REDEVELOP, 0);
+    }
+
+    #[test]
+    fn six_drafts_an_extension_deeper_each_press_and_eight_begins_it() {
+        let (mut v, b) = on_house(0);
+        works_keys(&keys(&[], KeyCode::Digit8), &mut v);
+        assert!(v.messages[0].contains("Draft works first"));
+        works_keys(&keys(&[], KeyCode::Digit6), &mut v);
+        assert_eq!(v.works_draft.map(|a| a.size_mm), Some(3_000));
+        works_keys(&keys(&[], KeyCode::Digit6), &mut v);
+        assert_eq!(v.works_draft.map(|a| a.size_mm), Some(3_500));
+        let text = works_view::works_text(&v.w, b, v.works_draft.as_ref());
+        assert!(
+            text.contains("WORKS DRAFT") && text.contains("stays in service"),
+            "{text}"
+        );
+        works_keys(&keys(&[], KeyCode::Digit8), &mut v);
+        assert!(v.messages[0].contains("Works begun"), "{}", v.messages[0]);
+        assert_eq!(v.works_draft, None);
+        assert_eq!(v.w.redevelop.projects.len(), 1);
+        assert_eq!(v.w.redevelop.projects[0].ask.size_mm, 3_500);
+        // Paused, it can be undone.
+        assert!(v.hist.undo(&mut v.w).is_ok());
+        assert!(v.w.redevelop.projects.is_empty());
+    }
+
+    #[test]
+    fn seven_toggles_their_own_door_and_moving_them_out() {
+        let (mut v, _) = on_house(3);
+        works_keys(&keys(&[], KeyCode::Digit7), &mut v);
+        let a = v.works_draft.expect("draft");
+        assert!(a.work == WorkKind::ShopBelow && a.door_first && !a.rehouse);
+        works_keys(&keys(&[], KeyCode::Digit7), &mut v);
+        let a = v.works_draft.expect("draft");
+        assert!(!a.door_first && a.rehouse);
+    }
+
+    #[test]
+    fn ctrl_eight_asks_the_delegate_who_lacks_the_power() {
+        let (mut v, _) = on_house(0);
+        v.w.submit(ec_sim::redevelop_report::delegate(
+            ec_sim::delegation::ALL_POWERS,
+        ))
+        .expect("delegate");
+        works_keys(&keys(&[], KeyCode::Digit6), &mut v);
+        works_keys(&keys(&[KeyCode::ControlLeft], KeyCode::Digit8), &mut v);
+        assert!(
+            v.messages[0].contains("building works is not one of its powers"),
+            "{}",
+            v.messages[0]
+        );
+        assert!(v.w.redevelop.projects.is_empty());
+        // The draft is kept for the player to begin.
+        assert!(v.works_draft.is_some());
+    }
+
+    #[test]
+    fn nine_pauses_and_resumes_and_shift_nine_cancels() {
+        let (mut v, b) = on_house(0);
+        works_keys(&keys(&[], KeyCode::Digit6), &mut v);
+        works_keys(&keys(&[], KeyCode::Digit8), &mut v);
+        works_keys(&keys(&[], KeyCode::Digit9), &mut v);
+        assert_eq!(v.w.redevelop.projects[0].state, ProjState::Paused);
+        works_keys(&keys(&[], KeyCode::Digit9), &mut v);
+        assert_eq!(v.w.redevelop.projects[0].state, ProjState::Running);
+        works_keys(&keys(&[KeyCode::ShiftLeft], KeyCode::Digit9), &mut v);
+        assert_eq!(v.w.redevelop.projects[0].state, ProjState::Cancelled);
+        let text = works_view::works_text(&v.w, b, None);
+        assert!(
+            text.contains("cancelled") && text.contains("6 draft"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn zero_joins_and_divides_plots_beside_a_house() {
+        let w = street_world();
+        let b = house(&w, DETACHED, 0);
+        let mut v = Village::fresh(w, PathBuf::from("/tmp"));
+        v.paused = true;
+        v.inspect = Inspect::Building(b.0);
+        // No room beside a detached house on its own plot.
+        works_keys(&keys(&[], KeyCode::Digit0), &mut v);
+        assert!(
+            v.messages[0].contains("no room beside the house"),
+            "{}",
+            v.messages[0]
+        );
+        works_keys(&keys(&[KeyCode::ShiftLeft], KeyCode::Digit0), &mut v);
+        assert!(v.messages[0].contains("Joined"), "{}", v.messages[0]);
+        works_keys(&keys(&[], KeyCode::Digit0), &mut v);
+        assert!(v.messages[0].contains("Divided"), "{}", v.messages[0]);
+        let z = &v.w.zoning.zones[DETACHED as usize];
+        assert!(z.plots.last().is_some_and(|p| p.free()));
+        assert!(v.w.check_invariants().is_empty());
+        // A free plot: 0 divides it in half (too narrow here, said so).
+        v.inspect = Inspect::Plot(DETACHED, 2);
+        works_keys(&keys(&[], KeyCode::Digit0), &mut v);
+        assert!(v.messages[0].contains("Not changed"), "{}", v.messages[0]);
     }
 }

@@ -264,6 +264,9 @@ fn chunks(w: &World) -> Vec<(&'static str, String)> {
     if crate::jedit::wanted(w) {
         out.push(("jedit", crate::jedit::save_chunk(w)));
     }
+    if crate::redevelop::wanted(w) {
+        out.push(("redevelop", crate::redevelop::save_chunk(w)));
+    }
     if crate::region::wanted(w) {
         out.push(("region", crate::region::save_chunk(w)));
     }
@@ -605,6 +608,10 @@ impl World {
             Some(body) => crate::jedit::load_chunk(body)?,
             None => Default::default(),
         };
+        let redevelop = match bodies.get("redevelop") {
+            Some(body) => crate::redevelop::load_chunk(body)?,
+            None => Default::default(),
+        };
         let (partitions, district_checks) = match bodies.get("districts") {
             Some(body) => crate::partition::load_chunk(body)?,
             None => (Default::default(), vec![]),
@@ -683,6 +690,7 @@ impl World {
             placement,
             zoning,
             jedits,
+            redevelop,
             trace: Vec::new(),
             trace_enabled: false,
             rejected_motion: 0,

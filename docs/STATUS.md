@@ -7,7 +7,37 @@ is `docs/decisions/G2_review.md`, also sent to Kevin as a Claude Doc. Kevin's an
 December): follow the recommendations and go through G3. T-11 (fresh players) and T-32 (held
 back) keep the gate open.
 
-## Section 53: the junction editor (G3, T-30 and T-31): in review
+## Section 54: building works on lived-in homes (G3, T-23): in review
+
+Design, sources, results and limits: `docs/sections/t23_redevelopment.md`.
+
+1. Plots divide (`SplitPlot`) and join (`JoinPlots`): the house keeps its plot's number, id and
+   history, the new plot takes a letter (`1A Market Street`) and every plot keeps a parcel
+   history. Refused through a house, or for a part too narrow.
+2. `StartProject` begins works at a council house in phases: a rear extension (2 to 6 m, the house
+   sleeps one more) or a shop below with rooms above, either building the household their own door
+   and stair first or moving them to a held council home and back. Closing the only way upstairs
+   with a household there is refused without one of the two.
+3. The preview shows each phase's days and price, what stays in service, what closes and the
+   access or move, who authorized it and who pays. Money is reserved, spent day by day through the
+   ledger (materials and labour), and every project reconciles; one builders' crew works one
+   project at a time and others wait, as does a council without the money.
+4. Pause keeps every closure and spends nothing; cancel keeps finished phases, makes good a fit-out
+   under way, brings a rehoused household home, writes off unused materials and releases the rest.
+   A save halfway reopens exactly. The shop opens with its staff and stock moved through the
+   inventory ledger.
+5. Authority (O-05 design call): Management works on council homes only; Creative overrides but
+   cannot move private tenants out; delegates need a new building works power (not a default) and
+   stay within their limits, and a refused delegate changes nothing.
+6. The game: `6` and `7` draft works on a house (preview in the panel), `8` begins (`Ctrl`: the
+   delegate), `9` pauses or resumes (`Shift+9` cancels), `0` divides a plot, `Shift+0` joins.
+7. `ec_headless redevelop` 20 of 20; `crates/sim/tests/redevelop.rs` 19; game `works_tests` 6.
+   Independent review: 7 findings, 5 reproduced by failing tests and fixed (a blocked last day
+   paid again daily, newcomers could move into a house to be shut, a cancel in a later year
+   refunded the delegate's new year, `Ctrl+8` could never work in the game, a 27th letter
+   repeated Z), one not reachable (now pinned by a test), one a speed fix.
+
+## Section 53: the junction editor (G3, T-30 and T-31): merged (PR #57, 290eedc)
 
 Design, sources, results and limits: `docs/sections/t30_junction_editor.md`.
 

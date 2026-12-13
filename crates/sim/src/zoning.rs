@@ -286,7 +286,7 @@ pub(crate) fn load_chunk(s: &str) -> Result<Zoning, DecodeError> {
 
 // ---------------------------------------------------------------- geometry
 
-fn cross(ax: i128, ay: i128, bx: i128, by: i128) -> i128 {
+pub(crate) fn cross(ax: i128, ay: i128, bx: i128, by: i128) -> i128 {
     ax * by - ay * bx
 }
 
@@ -324,7 +324,7 @@ pub fn outward(c: &[PosMm; 4]) -> (i64, i64) {
 }
 
 /// `(x, y)` scaled to length `U` (rounded); zero stays zero.
-fn unit(x: i128, y: i128) -> (i128, i128) {
+pub(crate) fn unit(x: i128, y: i128) -> (i128, i128) {
     let len = ec_sim_core::isqrt((x * x + y * y) as u128) as i128;
     if len == 0 {
         return (0, 0);
@@ -341,7 +341,7 @@ fn div_round(n: i128, d: i128) -> i128 {
 }
 
 /// `p` moved `mm` along unit direction `n`.
-fn step(p: PosMm, n: (i128, i128), mm: i64) -> PosMm {
+pub(crate) fn step(p: PosMm, n: (i128, i128), mm: i64) -> PosMm {
     PosMm::new(
         p.x + div_round(n.0 * mm as i128, U) as i64,
         p.y + div_round(n.1 * mm as i128, U) as i64,
@@ -350,7 +350,7 @@ fn step(p: PosMm, n: (i128, i128), mm: i64) -> PosMm {
 }
 
 /// `p` to `q`, `num / den` of the way.
-fn lerp(p: PosMm, q: PosMm, num: i128, den: i128) -> PosMm {
+pub(crate) fn lerp(p: PosMm, q: PosMm, num: i128, den: i128) -> PosMm {
     PosMm::new(
         p.x + div_round((q.x - p.x) as i128 * num, den) as i64,
         p.y + div_round((q.y - p.y) as i128 * num, den) as i64,
@@ -772,8 +772,12 @@ impl World {
     /// A plot's address: its number and street.
     pub fn address(&self, zone: usize, plot: usize) -> String {
         let z = &self.zoning.zones[zone];
+        let letter = self
+            .plot_letter(zone, plot)
+            .map(String::from)
+            .unwrap_or_default();
         format!(
-            "{} {}",
+            "{}{letter} {}",
             z.plots[plot].number,
             self.roads[z.road.index()].name
         )
@@ -1163,7 +1167,7 @@ impl World {
                 if p.removed {
                     continue;
                 }
-                if !numbers.insert((z.road, z.left, p.number)) {
+                if !numbers.insert((z.road, z.left, p.number, self.plot_letter(zi, pi))) {
                     v.push(format!("two plots are {}", self.address(zi, pi)));
                 }
                 if p.number % 2 != if z.left { 1 } else { 0 } {

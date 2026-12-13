@@ -468,7 +468,7 @@ fn saves_reload_exactly_with_a_request_waiting() {
 fn the_commands_refuse_what_makes_no_sense() {
     let mut w = school_world();
     assert!(delegate(&mut w, VillageId(9), None).is_err());
-    assert!(delegate(&mut w, NETHERBY, Some(assignment(8, 1, 1))).is_err());
+    assert!(delegate(&mut w, NETHERBY, Some(assignment(16, 1, 1))).is_err());
     assert!(delegate(&mut w, NETHERBY, Some(assignment(SCHOOL, -1, 1))).is_err());
     assert!(delegate(&mut w, NETHERBY, Some(assignment(SCHOOL, 1, -1))).is_err());
     assert!(w

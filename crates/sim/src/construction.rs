@@ -118,7 +118,7 @@ fn resolve(g: &Graph, p: PosMm) -> Anchor {
 
 /// Nearest point on a usable edge accepted by `filter`, within `reach`, whose
 /// connecting segment from `p` does not pass through any footprint.
-fn nearest_on_edges(
+pub(crate) fn nearest_on_edges(
     g: &Graph,
     p: PosMm,
     reach: i64,
@@ -1241,7 +1241,7 @@ impl World {
             .building_defs
             .get(b.id.index())
             .and_then(|d| self.def_ref(d));
-        match def {
+        let cap = match def {
             Some(def) => b
                 .units
                 .iter()
@@ -1250,7 +1250,9 @@ impl World {
                 .map(|u| u.capacity)
                 .unwrap_or(4),
             None => 4,
-        }
+        };
+        // A bedroom added by building works (Section 54).
+        cap + self.rooms_added(b.id)
     }
 }
 

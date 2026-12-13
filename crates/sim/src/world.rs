@@ -279,6 +279,10 @@ pub enum Event {
     ZoneDay {
         day: u64,
     },
+    /// 16:00: the builders' day on each project (Section 54).
+    ProjectDay {
+        day: u64,
+    },
 }
 
 impl Event {
@@ -340,6 +344,7 @@ impl Event {
             Event::VisitStep { .. } => "VisitStep",
             Event::WildDay { .. } => "WildDay",
             Event::ZoneDay { .. } => "ZoneDay",
+            Event::ProjectDay { .. } => "ProjectDay",
         }
     }
 }
@@ -511,6 +516,10 @@ impl Persist for Event {
             }
             Event::ZoneDay { day } => {
                 e.tag("zone_day");
+                e.u64(*day)
+            }
+            Event::ProjectDay { day } => {
+                e.tag("project_day");
                 e.u64(*day)
             }
             Event::FireStart { place } => {
@@ -690,6 +699,7 @@ impl Persist for Event {
             },
             "wild_day" => Event::WildDay { day: d.u64()? },
             "zone_day" => Event::ZoneDay { day: d.u64()? },
+            "project_day" => Event::ProjectDay { day: d.u64()? },
             "fire_start" => Event::FireStart { place: d.get()? },
             "fire_step" => Event::FireStep {
                 fire: d.u32()?,
@@ -828,6 +838,34 @@ pub enum Command {
     SetFloorRaise {
         building: BuildingId,
         mm: i64,
+    },
+    /// Divide a zoned plot `at_mm` along its front (Section 54).
+    SplitPlot {
+        zone: u32,
+        plot: u32,
+        at_mm: i64,
+    },
+    /// Put two zoned plots that share a side together as one.
+    JoinPlots {
+        zone: u32,
+        plot: u32,
+        other: u32,
+    },
+    /// Begin building works on a lived-in house (Section 54).
+    StartProject {
+        ask: crate::redevelop::Ask,
+    },
+    /// Pause building works (or resume them), as the player or the
+    /// council's delegate.
+    PauseProject {
+        project: u32,
+        on: bool,
+        delegate: bool,
+    },
+    /// Cancel building works: finished phases stay, the rest is made good.
+    CancelProject {
+        project: u32,
+        delegate: bool,
     },
     /// Remove a road the player built. Junctions it formed are updated.
     RemoveRoad {
@@ -1308,6 +1346,37 @@ impl Persist for Command {
                 e.tag("developzone");
                 e.u32(*zone)
             }
+            Command::SplitPlot { zone, plot, at_mm } => {
+                e.tag("splitplot");
+                e.u32(*zone);
+                e.u32(*plot);
+                e.i64(*at_mm)
+            }
+            Command::JoinPlots { zone, plot, other } => {
+                e.tag("joinplots");
+                e.u32(*zone);
+                e.u32(*plot);
+                e.u32(*other)
+            }
+            Command::StartProject { ask } => {
+                e.tag("project");
+                e.put(ask)
+            }
+            Command::PauseProject {
+                project,
+                on,
+                delegate,
+            } => {
+                e.tag("pauseproject");
+                e.u32(*project);
+                e.bool(*on);
+                e.bool(*delegate)
+            }
+            Command::CancelProject { project, delegate } => {
+                e.tag("cancelproject");
+                e.u32(*project);
+                e.bool(*delegate)
+            }
             Command::SetZoneAuto { zone, on } => {
                 e.tag("zoneauto");
                 e.u32(*zone);
@@ -1778,6 +1847,26 @@ impl Persist for Command {
                 plot: d.u32()?,
             },
             "developzone" => Command::DevelopZone { zone: d.u32()? },
+            "splitplot" => Command::SplitPlot {
+                zone: d.u32()?,
+                plot: d.u32()?,
+                at_mm: d.i64()?,
+            },
+            "joinplots" => Command::JoinPlots {
+                zone: d.u32()?,
+                plot: d.u32()?,
+                other: d.u32()?,
+            },
+            "project" => Command::StartProject { ask: d.get()? },
+            "pauseproject" => Command::PauseProject {
+                project: d.u32()?,
+                on: d.bool()?,
+                delegate: d.bool()?,
+            },
+            "cancelproject" => Command::CancelProject {
+                project: d.u32()?,
+                delegate: d.bool()?,
+            },
             "zoneauto" => Command::SetZoneAuto {
                 zone: d.u32()?,
                 on: d.bool()?,
@@ -2172,6 +2261,9 @@ pub struct World {
     /// Junctions edited as a whole, what needs a look after road edits, and
     /// what was seen before and after each edit (Section 53).
     pub jedits: crate::jedit::JEdits,
+    /// Building works on lived-in houses, and divided or joined plots
+    /// (Section 54).
+    pub redevelop: crate::redevelop::Redevelop,
     /// Transient human-readable trace. Not part of saved state or the hash.
     pub trace: Vec<String>,
     pub trace_enabled: bool,
@@ -2448,6 +2540,7 @@ impl World {
             Event::VisitStep { visit, step } => self.on_visit_step(visit, step),
             Event::WildDay { day } => self.on_wild_day(day),
             Event::ZoneDay { day } => self.on_zone_day(day),
+            Event::ProjectDay { day } => self.on_project_day(day),
             Event::FireStart { place } => self.on_fire_start(place),
             Event::FireStep { fire, step } => self.on_fire_step(fire, step),
             Event::FireDraw { day } => self.on_fire_draw(day),
@@ -2552,6 +2645,17 @@ impl World {
             }
             Command::DevelopPlot { zone, plot } => self.cmd_develop_plot(*zone, *plot),
             Command::DevelopZone { zone } => self.cmd_develop_zone(*zone),
+            Command::SplitPlot { zone, plot, at_mm } => self.cmd_split_plot(*zone, *plot, *at_mm),
+            Command::JoinPlots { zone, plot, other } => self.cmd_join_plots(*zone, *plot, *other),
+            Command::StartProject { ask } => self.cmd_start_project(ask),
+            Command::PauseProject {
+                project,
+                on,
+                delegate,
+            } => self.cmd_pause_project(*project, *on, *delegate),
+            Command::CancelProject { project, delegate } => {
+                self.cmd_cancel_project(*project, *delegate)
+            }
             Command::SetZoneAuto { zone, on } => self.cmd_zone_auto(*zone, *on),
             Command::Unzone { zone } => self.cmd_unzone(*zone),
             Command::NameStreet { road, name } => self.cmd_name_street(*road, name),
@@ -2892,6 +2996,7 @@ impl World {
             placement: Default::default(),
             zoning: Default::default(),
             jedits: Default::default(),
+            redevelop: Default::default(),
             trace: Vec::new(),
             trace_enabled: false,
             rejected_motion: 0,
@@ -3019,6 +3124,32 @@ pub fn command_label(c: &Command) -> String {
         ),
         Command::DevelopPlot { zone, plot } => format!("build plot {plot} of zone {zone}"),
         Command::DevelopZone { zone } => format!("build every free plot of zone {zone}"),
+        Command::SplitPlot { zone, plot, at_mm } => format!(
+            "divide plot {plot} of zone {zone} {:.1} m along its front",
+            *at_mm as f64 / 1000.0
+        ),
+        Command::JoinPlots { zone, plot, other } => {
+            format!("join plots {plot} and {other} of zone {zone}")
+        }
+        Command::StartProject { ask } => format!(
+            "begin {} at {}{}",
+            ask.work.label(),
+            ask.building,
+            if ask.delegate { " (the delegate)" } else { "" }
+        ),
+        Command::PauseProject {
+            project,
+            on,
+            delegate,
+        } => format!(
+            "{} works {project}{}",
+            if *on { "pause" } else { "resume" },
+            if *delegate { " (the delegate)" } else { "" }
+        ),
+        Command::CancelProject { project, delegate } => format!(
+            "cancel works {project}{}",
+            if *delegate { " (the delegate)" } else { "" }
+        ),
         Command::SetZoneAuto { zone, on: true } => {
             format!("let zone {zone} build as homes are wanted")
         }
