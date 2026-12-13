@@ -2368,6 +2368,8 @@ pub struct World {
     pub castles: crate::castle::Castles,
     /// Castles reopened to visitors, and their visitors (Section 59).
     pub landmarks: crate::landmark::Landmarks,
+    /// Wet roads and puddles (Section 60).
+    pub surface: crate::surface::Surface,
     /// Transient human-readable trace. Not part of saved state or the hash.
     pub trace: Vec<String>,
     pub trace_enabled: bool,
@@ -3115,6 +3117,7 @@ impl World {
             redevelop: Default::default(),
             castles: Default::default(),
             landmarks: Default::default(),
+            surface: Default::default(),
             trace: Vec::new(),
             trace_enabled: false,
             rejected_motion: 0,

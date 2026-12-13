@@ -22,26 +22,57 @@ fn flat(p: PosMm, y: f32) -> Vec3 {
 
 /// A flat ribbon `half` m each side of the line through `points`, at
 /// height `y`: one quad per stretch, with a round of extra triangles at
-/// each bend so the joins have no gaps.
+/// each bend so the joins have no gaps. Its texture coordinates run
+/// across the water (u, 0 to 1) and along it (v, one per
+/// `wet_view::FLOW_TILE_M` metres from the first point), for the
+/// moving-water pattern.
 pub fn ribbon(points: &[PosMm], half: f32, y: f32) -> Mesh {
+    let tile = crate::wet_view::FLOW_TILE_M;
     let mut pos: Vec<[f32; 3]> = Vec::new();
+    let mut uv: Vec<[f32; 2]> = Vec::new();
     let mut idx: Vec<u32> = Vec::new();
+    // Distance along the brook at each point, m.
+    let mut along = vec![0.0f32];
     for s in points.windows(2) {
+        let d = (flat(s[1], y) - flat(s[0], y)).length();
+        along.push(along.last().copied().unwrap_or(0.0) + d);
+    }
+    for (i, s) in points.windows(2).enumerate() {
         let (a, b) = (flat(s[0], y), flat(s[1], y));
         let side = (b - a).cross(Vec3::Y).normalize_or_zero() * half;
         let n = pos.len() as u32;
         pos.extend([a + side, a - side, b - side, b + side].map(|p| p.to_array()));
+        let (va, vb) = (along[i] / tile, along[i + 1] / tile);
+        uv.extend([[0.0, va], [1.0, va], [1.0, vb], [0.0, vb]]);
         idx.extend([n, n + 2, n + 1, n, n + 3, n + 2]);
     }
     // A fan round each inner point fills the outside of the bend.
-    for p in points.iter().skip(1).take(points.len().saturating_sub(2)) {
+    for (i, p) in points
+        .iter()
+        .enumerate()
+        .skip(1)
+        .take(points.len().saturating_sub(2))
+    {
         let c = flat(*p, y);
         let n = pos.len() as u32;
         pos.push(c.to_array());
+        let v = along[i] / tile;
+        uv.push([0.5, v]);
+        // The pattern is laid flat over the bend along the way the water
+        // turns (between the two stretches), so it meets both.
+        let dir = ((c - flat(points[i - 1], y)).normalize_or_zero()
+            + (flat(points[i + 1], y) - c).normalize_or_zero())
+        .normalize_or_zero();
+        let side = dir.cross(Vec3::Y);
         const K: u32 = 12;
         for k in 0..=K {
             let t = k as f32 / K as f32 * std::f32::consts::TAU;
-            pos.push((c + Vec3::new(t.cos() * half, 0.0, t.sin() * half)).to_array());
+            let o = Vec3::new(t.cos() * half, 0.0, t.sin() * half);
+            pos.push((c + o).to_array());
+            uv.push([
+                0.5 - 0.5 * o.dot(side) / half.max(1e-3),
+                v + o.dot(dir) / tile,
+            ]);
         }
         for k in 0..K {
             idx.extend([n, n + 2 + k, n + 1 + k]);
@@ -54,6 +85,7 @@ pub fn ribbon(points: &[PosMm], half: f32, y: f32) -> Mesh {
     )
     .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, pos)
     .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, normals)
+    .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uv)
     .with_inserted_indices(Indices::U32(idx))
 }
 
@@ -330,7 +362,32 @@ pub fn draw(w: &SimWorld, gizmos: &mut Gizmos) {
 
 #[cfg(test)]
 mod tests {
-    use super::sig_fold;
+    use super::{ribbon, sig_fold};
+    use bevy::mesh::{Mesh, VertexAttributeValues};
+    use ec_sim_core::PosMm;
+
+    #[test]
+    fn the_ribbon_runs_its_pattern_along_the_brook() {
+        let m = |x: i64, y: i64| PosMm::new(x * 1000, y * 1000, 0);
+        let mesh = ribbon(&[m(0, 0), m(6, 0), m(12, 3)], 1.25, 0.0);
+        let Some(VertexAttributeValues::Float32x2(uv)) = mesh.attribute(Mesh::ATTRIBUTE_UV_0)
+        else {
+            panic!("the ribbon has texture coordinates");
+        };
+        assert_eq!(uv.len(), mesh.count_vertices());
+        // The first stretch: across 0..1, along 0 to 6 m (two repeats of 3 m).
+        assert_eq!(uv[0], [0.0, 0.0]);
+        assert_eq!(uv[1], [1.0, 0.0]);
+        assert!((uv[2][1] - 2.0).abs() < 1e-5 && uv[2][0] == 1.0);
+        // The second starts where the first ended.
+        assert!((uv[4][1] - 2.0).abs() < 1e-5);
+        // The bend's middle is mid-stream at the bend.
+        assert_eq!(uv[8], [0.5, 2.0]);
+        // Every point of the bend lies within the water's width.
+        for c in &uv[8..] {
+            assert!((-0.01..=1.01).contains(&c[0]), "{c:?}");
+        }
+    }
 
     #[test]
     fn many_defences_fold_without_overflow() {

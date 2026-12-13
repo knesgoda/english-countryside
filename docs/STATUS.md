@@ -7,7 +7,16 @@ is `docs/decisions/G2_review.md`, also sent to Kevin as a Claude Doc. Kevin's an
 December): follow the recommendations and go through G3. T-11 (fresh players) and T-32 (held
 back) keep the gate open.
 
-## Section 59: a restored castle reopens and draws real visitors (T-10): in review
+## Section 60: flowing water and rain you can see (G4): open
+
+Rain now wets the roads: the village's paving holds up to a millimetre of water in its dips, fills
+in an hour of heavy rain, and dries by evening in daylight (slowly overnight). In the view, streets
+and footpaths have surfaces that go dark and glossy as they wet, puddles collect in fixed dips and
+grow and shrink, the brooks' water moves downstream at the speed the simulation gives, and rain
+makes rings on the water and in the puddles. Design, sources, design calls and limits:
+`docs/sections/g4_wet.md`. Evidence: `evidence/g4_wet/` (7 of 7 checks, five screenshots).
+
+## Section 59: a restored castle reopens and draws real visitors (T-10): merged (PR #63, ac378e4)
 
 A restored castle reopens as an open ruin, a museum, a heritage attraction or a community
 venue: a way in on the network, posts the village fills, a fit-out paid as public works. Each
