@@ -1,0 +1,482 @@
+//! Section 51: zoning along a street's frontage, plots, addresses and
+//! raised floors (T-02 part 2; SYS-03 zoning, SYS-04 crescent).
+
+use ec_sim::geo::{EdgeKind, Footprint};
+use ec_sim::placement::EditHistory;
+use ec_sim::world::{Command, World};
+use ec_sim::zoning::{spec, ZoneKind, EMPTY_WANTED};
+use ec_sim::zoning_report::{
+    crescent_world, on_crescent, village_world, zone_crescent, zone_lane, CRESCENT_A, CRESCENT_B,
+    CRESCENT_NAME,
+};
+use ec_sim_core::ids::*;
+use ec_sim_core::time::at;
+use ec_sim_core::PosMm;
+
+fn m(x: i64, y: i64) -> PosMm {
+    PosMm::new(x * 1000, y * 1000, 0)
+}
+
+fn zoned() -> World {
+    let mut w = crescent_world();
+    w.submit(zone_crescent()).expect("zoned");
+    w
+}
+
+fn built() -> World {
+    let mut w = zoned();
+    w.submit(Command::DevelopZone { zone: 0 }).expect("built");
+    w
+}
+
+fn fp(w: &World, b: BuildingId) -> Footprint {
+    w.graph
+        .footprints
+        .iter()
+        .find(|f| f.building == b)
+        .cloned()
+        .expect("footprint")
+}
+
+#[test]
+fn plots_and_houses_on_a_curve_share_their_lines_exactly() {
+    let w = built();
+    let plots = &w.zoning.zones[0].plots;
+    assert!(plots.len() >= 28, "{}", plots.len());
+    for k in 0..plots.len() - 1 {
+        let (a, b) = (&plots[k], &plots[k + 1]);
+        assert_eq!((a.corners[1], a.corners[2]), (b.corners[0], b.corners[3]));
+        assert_eq!((a.house[1], a.house[2]), (b.house[0], b.house[3]));
+        let (fa, fb) = (
+            fp(&w, a.building.expect("a")),
+            fp(&w, b.building.expect("b")),
+        );
+        assert!(!fa.overlaps(&fb), "{} and {} overlap", a.number, b.number);
+        assert_eq!(fa.corners(), a.house_quad());
+    }
+    // Behind the outside of the curve the plots widen.
+    for p in plots {
+        assert!(p.corners[2].dist_mm(p.corners[3]) > p.corners[0].dist_mm(p.corners[1]));
+    }
+    assert!(
+        w.check_invariants().is_empty(),
+        "{:?}",
+        w.check_invariants()
+    );
+}
+
+#[test]
+fn numbers_run_odd_on_the_left_even_on_the_right_and_carry_on() {
+    let mut w = zoned();
+    let z = &w.zoning.zones[0];
+    assert!(z.left);
+    assert_eq!(z.plots[0].number, 1);
+    assert_eq!(z.plots[1].number, 3);
+    // The inside of the curve: even numbers.
+    let r = w
+        .submit(Command::ZoneFrontage {
+            a: m(CRESCENT_A.0, CRESCENT_A.1),
+            b: m(CRESCENT_B.0, CRESCENT_B.1),
+            left: false,
+            kind: ZoneKind::Terrace,
+        })
+        .expect("inside");
+    assert!(r.contains("(even)"), "{r}");
+    assert_eq!(w.zoning.zones[1].plots[0].number, 2);
+    // Drawn the other way round, the left is the other side: the inside
+    // again is taken, so drawn backwards on the outside's side nothing fits.
+    let again = w.submit(Command::ZoneFrontage {
+        a: m(CRESCENT_B.0, CRESCENT_B.1),
+        b: m(CRESCENT_A.0, CRESCENT_A.1),
+        left: false,
+        kind: ZoneKind::Georgian,
+    });
+    assert!(
+        again.as_ref().is_err_and(|e| e.contains("zoned for 1 ")),
+        "{again:?}"
+    );
+}
+
+#[test]
+fn a_frontage_drawn_backwards_zones_the_same_plots() {
+    let mut a = crescent_world();
+    let mut b = crescent_world();
+    a.submit(zone_crescent()).expect("a");
+    b.submit(Command::ZoneFrontage {
+        a: m(CRESCENT_B.0, CRESCENT_B.1),
+        b: m(CRESCENT_A.0, CRESCENT_A.1),
+        left: false,
+        kind: ZoneKind::Georgian,
+    })
+    .expect("b");
+    assert_eq!(a.zoning, b.zoning);
+}
+
+#[test]
+fn plots_are_left_out_where_something_stands_and_the_reasons_given() {
+    let mut v = village_world();
+    let r = v.submit(zone_lane(ZoneKind::Semi)).expect("semis");
+    assert!(r.contains("left out"), "{r}");
+    assert!(r.contains("Cottage 1 stands there"), "{r}");
+    assert!(r.contains("Mill Lane runs through it"), "{r}");
+    let cottage = BuildingId(0);
+    let c = fp(
+        &v,
+        v.buildings
+            .iter()
+            .find(|b| b.name == "Cottage 1")
+            .unwrap()
+            .id,
+    );
+    let _ = cottage;
+    for p in &v.zoning.zones[0].plots {
+        assert!(!p.footprint().overlaps(&c));
+    }
+}
+
+#[test]
+fn semi_detached_pairs_share_one_wall_and_detached_houses_stand_apart() {
+    let mut v = village_world();
+    v.submit(zone_lane(ZoneKind::Semi)).expect("semis");
+    v.submit(zone_lane(ZoneKind::Detached)).expect("detached");
+    let gap = spec(ZoneKind::Semi).gap_mm;
+    let semi = &v.zoning.zones[0].plots;
+    let mut pairs = 0;
+    for k in 0..semi.len() - 1 {
+        let (a, b) = (&semi[k], &semi[k + 1]);
+        if a.house[0] == b.house[1] || a.house[1] == b.house[0] {
+            pairs += 1;
+        }
+    }
+    assert!(pairs > 0);
+    // Each house is in from one side of its plot (by the gap) and on the
+    // other.
+    for p in semi {
+        let left = p.house[0].dist_mm(p.corners[0]);
+        let right = p.house[1].dist_mm(p.corners[1]);
+        assert!(
+            (left == 0 && (right - gap).abs() <= 1) || (right == 0 && (left - gap).abs() <= 1),
+            "{left} {right}"
+        );
+    }
+    let det_gap = spec(ZoneKind::Detached).gap_mm;
+    for p in &v.zoning.zones[1].plots {
+        assert!((p.house[0].dist_mm(p.corners[0]) - det_gap).abs() <= 1);
+        assert!((p.house[1].dist_mm(p.corners[1]) - det_gap).abs() <= 1);
+    }
+    // Widths vary, the same every time.
+    let widths = |w: &World, z: usize| -> Vec<i64> {
+        w.zoning.zones[z]
+            .plots
+            .iter()
+            .map(|p| p.corners[0].dist_mm(p.corners[1]))
+            .collect()
+    };
+    let d = widths(&v, 1);
+    assert!(d.iter().max() > d.iter().min());
+    let mut again = village_world();
+    again.submit(zone_lane(ZoneKind::Semi)).expect("semis");
+    again
+        .submit(zone_lane(ZoneKind::Detached))
+        .expect("detached");
+    assert_eq!(again.zoning, v.zoning);
+}
+
+#[test]
+fn a_plot_s_house_is_fitted_to_it_named_by_its_address_with_its_door_in_front() {
+    let mut w = zoned();
+    let n = w.buildings.len();
+    let r = w
+        .submit(Command::DevelopPlot { zone: 0, plot: 3 })
+        .expect("built");
+    assert!(r.contains("7 Road 2"), "{r}");
+    let b = BuildingId(n as u32);
+    let p = w.zoning.zones[0].plots[3].clone();
+    assert_eq!(p.building, Some(b));
+    assert_eq!(w.buildings[b.index()].name, "7 Road 2");
+    assert_eq!(w.building_address(b).as_deref(), Some("7 Road 2"));
+    assert_eq!(fp(&w, b).corners(), p.house_quad());
+    let door = w.accesses[w.buildings[b.index()].accesses[0].index()].node;
+    let at = w.graph.node(door).pos;
+    let mid = PosMm::new(
+        (p.house[0].x + p.house[1].x) / 2,
+        (p.house[0].y + p.house[1].y) / 2,
+        0,
+    );
+    assert!(at.dist_mm(mid) <= 1, "door {at:?} front middle {mid:?}");
+    assert_eq!(w.floor_raise(b), spec(ZoneKind::Georgian).raise_mm);
+    // Built twice: no.
+    assert!(w.submit(Command::DevelopPlot { zone: 0, plot: 3 }).is_err());
+    assert!(w
+        .submit(Command::DevelopPlot { zone: 0, plot: 99 })
+        .is_err());
+    assert!(w.submit(Command::DevelopPlot { zone: 9, plot: 0 }).is_err());
+}
+
+#[test]
+fn zoned_land_is_kept_and_unzoning_frees_it() {
+    let mut w = zoned();
+    let p = w.zoning.zones[0].plots[10].clone();
+    let face = ec_sim::zoning::outward(&p.house_quad());
+    let mid = PosMm::new(
+        (p.house[0].x + p.house[1].x) / 2,
+        (p.house[0].y + p.house[1].y) / 2,
+        0,
+    );
+    let cottage = Command::PlaceBuildingAt {
+        def: "ec.cottage".into(),
+        front: mid,
+        face_x: face.0,
+        face_y: face.1,
+    };
+    let r = w.submit(cottage.clone());
+    assert!(r.as_ref().is_err_and(|e| e.contains("zoned for")), "{r:?}");
+    w.submit(Command::Unzone { zone: 0 }).expect("unzoned");
+    assert!(
+        w.submit(Command::Unzone { zone: 0 }).is_err(),
+        "nothing left"
+    );
+    w.submit(cottage).expect("free now");
+    assert!(w.check_invariants().is_empty());
+}
+
+#[test]
+fn a_road_may_cross_a_free_plot_but_not_a_built_garden() {
+    let mut free = zoned();
+    let mut done = built();
+    let p = free.zoning.zones[0].plots[5].clone();
+    let garden = |i: usize| {
+        PosMm::new(
+            (p.house[i].x + p.corners[i].x) / 2,
+            (p.house[i].y + p.corners[i].y) / 2,
+            0,
+        )
+    };
+    let path = Command::BuildRoad {
+        a: garden(3),
+        b: garden(2),
+        kind: EdgeKind::Footpath,
+        bend: None,
+        raised: false,
+    };
+    free.submit(path.clone()).expect("across a free plot");
+    let dev = free.submit(Command::DevelopPlot { zone: 0, plot: 5 });
+    assert!(
+        dev.as_ref().is_err_and(|e| e.contains("runs through it")),
+        "{dev:?}"
+    );
+    let r = done.submit(path);
+    assert!(r.as_ref().is_err_and(|e| e.contains("garden")), "{r:?}");
+}
+
+#[test]
+fn naming_a_street_renames_its_houses_places_and_doors() {
+    let mut w = built();
+    let r = w
+        .submit(Command::NameStreet {
+            at: on_crescent(),
+            name: CRESCENT_NAME.into(),
+        })
+        .expect("named");
+    assert_eq!(r, format!("Road 2 is now {CRESCENT_NAME}"));
+    let b = w.zoning.zones[0].plots[0].building.expect("built");
+    assert_eq!(w.buildings[b.index()].name, format!("1 {CRESCENT_NAME}"));
+    assert!(w
+        .places
+        .iter()
+        .filter(|p| p.building == b)
+        .all(|p| p.name.starts_with("1 Royal Crescent")));
+    assert!(w
+        .accesses
+        .iter()
+        .filter(|a| a.building == b)
+        .all(|a| a.label.starts_with("1 Royal Crescent")));
+    assert!(w
+        .graph
+        .edges
+        .iter()
+        .filter(|e| e.road == Some(RoadId(1)))
+        .all(|e| e.label == CRESCENT_NAME));
+    // Names are unique, and have a length.
+    for (at, name) in [
+        (m(150, 0), "royal crescent"),
+        (m(150, 0), " "),
+        (m(150, 300), "Far Lane"),
+    ] {
+        assert!(w
+            .submit(Command::NameStreet {
+                at,
+                name: name.into()
+            })
+            .is_err());
+    }
+    assert!(w.check_invariants().is_empty());
+}
+
+#[test]
+fn a_raised_floor_keeps_water_out_and_is_set_before_anyone_moves_in() {
+    use ec_sim::t09e::*;
+    let mut l = lane_world();
+    l.w.submit(Command::PlaceBuilding {
+        def: "ec.cottage".into(),
+        front: m(LANE_X - 5, 20),
+        rot: 1,
+    })
+    .expect("cottage");
+    let b = BuildingId(l.w.buildings.len() as u32 - 1);
+    assert!(l.w.at_flood_risk(b));
+    for bad in [-50, 1_550, 33] {
+        assert!(l
+            .w
+            .submit(Command::SetFloorRaise {
+                building: b,
+                mm: bad
+            })
+            .is_err());
+    }
+    let r =
+        l.w.submit(Command::SetFloorRaise {
+            building: b,
+            mm: 1_200,
+        })
+        .expect("raised");
+    assert!(r.contains("7 steps"), "{r}");
+    assert!(!l.w.at_flood_risk(b));
+    assert_eq!(l.w.floor_raise(b), 1_200);
+    // Back to the ground: no record kept.
+    let mut g = l.w.clone();
+    g.submit(Command::SetFloorRaise { building: b, mm: 0 })
+        .expect("lowered");
+    assert!(g.zoning.raised.is_empty());
+    // A lived-in home: no.
+    let home = l.buildings[0];
+    let r = l.w.submit(Command::SetFloorRaise {
+        building: home,
+        mm: 600,
+    });
+    assert!(r.as_ref().is_err_and(|e| e.contains("in use")), "{r:?}");
+}
+
+#[test]
+fn left_to_itself_a_zone_builds_only_while_homes_are_wanted() {
+    let mut v = village_world();
+    v.submit(zone_lane(ZoneKind::Detached)).expect("zoned");
+    let built = |w: &World| {
+        w.zoning.zones[0]
+            .plots
+            .iter()
+            .filter(|p| p.building.is_some())
+            .count()
+    };
+    // No newcomers: nothing built.
+    let mut quiet = v.clone();
+    quiet
+        .submit(Command::SetSettlement {
+            enabled: false,
+            max_households: 0,
+        })
+        .expect("no newcomers");
+    quiet.run_until(at(4, 0, 0));
+    assert_eq!(built(&quiet), 0);
+    // Newcomers welcome: a plot a morning while fewer than two homes stand
+    // empty.
+    v.submit(Command::SetSettlement {
+        enabled: true,
+        max_households: 500,
+    })
+    .expect("welcome");
+    for d in 1..6 {
+        v.run_until(at(d, 6, 59));
+        let (empty, b0) = (v.vacant_homes().len(), built(&v));
+        v.run_until(at(d, 7, 1));
+        let new = built(&v) - b0;
+        assert!(new <= 1);
+        if empty >= EMPTY_WANTED {
+            assert_eq!(new, 0, "day {d}");
+        }
+    }
+    assert!(built(&v) >= 3, "{}", built(&v));
+    // Left to the player: none more.
+    v.submit(Command::SetZoneAuto { zone: 0, on: false })
+        .expect("off");
+    let n = built(&v);
+    v.run_until(at(8, 0, 0));
+    assert_eq!(built(&v), n);
+    assert!(
+        v.check_invariants().is_empty(),
+        "{:?}",
+        v.check_invariants()
+    );
+}
+
+#[test]
+fn zoning_survives_a_save_and_a_bad_record_is_refused() {
+    let w = built();
+    let l = World::load_string(&w.save_string()).expect("loads");
+    assert_eq!(l.zoning, w.zoning);
+    assert_eq!(l.graph.footprints, w.graph.footprints);
+    assert_eq!(l.state_hash(), w.state_hash());
+    // A plot with three corners.
+    let mut t = w.clone();
+    t.zoning.zones[0].plots[0].corners.pop();
+    let Err(e) = World::load_string(&t.save_string()) else {
+        panic!("a plot with three corners loaded");
+    };
+    assert!(e.0.contains("plot 1"), "{e:?}");
+    // A world never zoned saves no zoning.
+    let plain = crescent_world();
+    assert!(!plain.save_string().contains("zoning"));
+}
+
+#[test]
+fn invariants_catch_a_house_off_its_plot_and_numbers_used_twice() {
+    let w = built();
+    let mut t = w.clone();
+    t.zoning.zones[0].plots[2].house[0].x += 500;
+    assert!(t
+        .check_invariants()
+        .iter()
+        .any(|v| v.contains("5 Road 2's house is not where its plot says")));
+    let mut t = w.clone();
+    t.zoning.zones[0].plots[2].number = 1;
+    assert!(t
+        .check_invariants()
+        .iter()
+        .any(|v| v.contains("two plots are 1 Road 2")));
+    let mut t = w.clone();
+    t.zoning.zones[0].plots[2].number = 6;
+    assert!(t
+        .check_invariants()
+        .iter()
+        .any(|v| v.contains("wrong side")));
+}
+
+#[test]
+fn undo_and_redo_take_back_zoning_exactly() {
+    let mut w = crescent_world();
+    let mut h = EditHistory::new();
+    let h0 = w.state_hash();
+    h.submit(&mut w, zone_crescent()).expect("zone");
+    let h1 = w.state_hash();
+    h.submit(&mut w, Command::DevelopZone { zone: 0 })
+        .expect("build");
+    h.undo(&mut w).expect("undo build");
+    assert_eq!(w.state_hash(), h1);
+    h.undo(&mut w).expect("undo zone");
+    assert_eq!(w.state_hash(), h0);
+    h.redo(&mut w).expect("redo");
+    assert_eq!(w.state_hash(), h1);
+}
+
+#[test]
+fn a_zone_s_houses_carry_their_era() {
+    use ec_sim::eras::{available_in, command_definition, EraMode};
+    assert_eq!(
+        command_definition(&zone_crescent()).as_deref(),
+        Some("ec.georgian_house")
+    );
+    let e = available_in("ec.georgian_house", 1700, EraMode::Historical);
+    assert!(e.as_ref().is_err_and(|e| e.contains("1714")), "{e:?}");
+    assert!(available_in("ec.semi_house", 1800, EraMode::Historical).is_err());
+    assert!(available_in("ec.semi_house", 1900, EraMode::Historical).is_ok());
+}

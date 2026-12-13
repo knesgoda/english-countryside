@@ -451,6 +451,20 @@ impl World {
                 REACH_MM / 1000
             ));
         };
+        // The street both ends are on (at a corner, either street is
+        // near the start).
+        let (road, pts) = self
+            .roads
+            .iter()
+            .filter(|r| !r.removed && !r.raised && r.kind == EdgeKind::Street)
+            .map(|r| {
+                let pts = road_points(r.a, r.b, r.bend, false);
+                let d = project(&pts, a).0.max(project(&pts, b).0);
+                (d, r.id, pts)
+            })
+            .filter(|(d, ..)| *d <= REACH_MM)
+            .min_by_key(|(d, r, _)| (*d, *r))
+            .map_or((road, pts), |(_, r, pts)| (r, pts));
         let name = self.roads[road.index()].name.clone();
         let (pa, pb) = (project(&pts, a), project(&pts, b));
         if pb.0 > REACH_MM {
@@ -769,10 +783,19 @@ impl World {
             spec(kind).name
         );
         if !lay.left_out.is_empty() {
+            // Each reason once, with how many plots it kept out.
+            let mut why: Vec<(String, usize)> = Vec::new();
+            for r in &lay.left_out {
+                match why.iter_mut().find(|(w, _)| w == r) {
+                    Some((_, n)) => *n += 1,
+                    None => why.push((r.clone(), 1)),
+                }
+            }
+            let list: Vec<String> = why.iter().map(|(w, n)| format!("{w}: {n}")).collect();
             msg.push_str(&format!(
                 "; {} left out ({})",
                 lay.left_out.len(),
-                lay.left_out[0]
+                list.join(", ")
             ));
         }
         Ok(msg)
