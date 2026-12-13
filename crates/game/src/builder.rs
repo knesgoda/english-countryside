@@ -115,6 +115,8 @@ pub enum Start {
     Playtest(Preset),
     /// T-01: the region a seed makes (Section 52).
     Region(u64),
+    /// T-12: the review scene, every shot taken in turn (Section 62).
+    Review,
 }
 
 /// The region the game started from, while it can still be made again
@@ -443,6 +445,7 @@ struct HelpText;
 pub fn run(out_dir: PathBuf, start: Start) {
     let families = !matches!(start, Start::Blank | Start::Region(_));
     let mut region = None;
+    let mut review = None;
     let mut region_msgs = Vec::new();
     let mut inspect = Inspect::Village;
     let mut recording = None;
@@ -469,6 +472,19 @@ pub fn run(out_dir: PathBuf, start: Start) {
             st.w
         }
         Start::Blank => SimWorld::blank(SEED),
+        Start::Review => {
+            // T-12 (Section 62): the scene in overcast daylight; wet dusk
+            // waits its turn.
+            let sc = ec_sim::review::scene();
+            let day = ec_sim::review::world_at(&sc, ec_sim::review::Light::Overcast);
+            let dusk = ec_sim::review::world_at(&sc, ec_sim::review::Light::WetDusk);
+            review = Some(crate::review_run::ReviewRun::new(
+                sc.shots,
+                dusk,
+                out_dir.join("review"),
+            ));
+            day
+        }
         Start::Region(seed) => match region_start(seed, RegionOptions::from_args()) {
             Ok((w, r, words)) => {
                 region = Some(r);
@@ -843,81 +859,88 @@ pub fn run(out_dir: PathBuf, start: Start) {
         .ok()
         .and_then(|id| defs.iter().position(|d| d.id == id))
         .map(Tool::Building);
-    App::new()
-        .add_plugins(DefaultPlugins.set(WindowPlugin {
-            primary_window: Some(Window {
-                title: match start {
-                    Start::Playtest(p) => format!(
-                        "English Countryside - first-session playtest, {} (PLACEHOLDER VIEW)",
-                        p.label()
-                    ),
-                    _ => "English Countryside - village from scratch (PLACEHOLDER VIEW)".into(),
-                },
-                resolution: WindowResolution::new(1600, 900),
-                ..default()
-            }),
+    let mut app = App::new();
+    app.add_plugins(DefaultPlugins.set(WindowPlugin {
+        primary_window: Some(Window {
+            title: match start {
+                Start::Playtest(p) => format!(
+                    "English Countryside - first-session playtest, {} (PLACEHOLDER VIEW)",
+                    p.label()
+                ),
+                Start::Review => "English Countryside - T-12 review run (PLACEHOLDER VIEW)".into(),
+                _ => "English Countryside - village from scratch (PLACEHOLDER VIEW)".into(),
+            },
+            resolution: WindowResolution::new(1600, 900),
             ..default()
-        }))
-        .insert_resource(ClearColor(Color::srgb(0.62, 0.72, 0.80)))
-        .init_resource::<wet_view::Puddles>()
-        .insert_resource(Village {
-            // QA: EC_PREVIEW_SKY=n shows sky n (0 clear .. 7 snow) for its look.
-            preview_sky: std::env::var("EC_PREVIEW_SKY")
-                .ok()
-                .and_then(|x| x.parse::<usize>().ok())
-                .and_then(|i| ec_sim::weather::Sky::ALL.get(i).copied()),
-            // QA: EC_SPEED picks a speed key (0 to 3).
-            speed: std::env::var("EC_SPEED")
-                .ok()
-                .and_then(|x| x.parse().ok())
-                .filter(|x: &usize| *x < SPEEDS.len())
-                .unwrap_or(1),
-            // QA: start paused for a still screenshot.
-            paused: std::env::var("EC_PAUSED").is_ok(),
-            tool: start_tool.unwrap_or(if families { Tool::None } else { Tool::Road(0) }),
-            follow: qa_follow,
-            recording,
-            inspect,
-            mode_preview: qa_switch,
-            castle_plan: qa_castle_plan,
-            castle_use: qa_castle_use,
-            // QA: pick a junction arm and one of its turns for a screenshot.
-            arm: qa_index("EC_ARM"),
-            turn: qa_index("EC_TURN"),
-            messages: start_msgs,
-            region,
-            jdraft: qa_draft.as_ref().map(|x| x.0.clone()),
-            jpreview: qa_draft.map(|x| x.1),
-            works_draft,
-            game: loaded_game.unwrap_or_else(crate::saves::new_game_id),
-            ..Village::fresh(w, out_dir)
-        })
-        .add_systems(Startup, (crate::use_ui_font, setup))
-        .add_systems(
-            Update,
-            (
-                name_entry,
-                input,
-                advance,
-                record,
-                spawn_new,
-                fit_ground,
-                brook_view,
-                wet_vis,
-                field_vis,
-                sheep_vis,
-                wild_vis,
-                damage_vis,
-                castle_vis,
-                sync,
-                draw,
-                camera,
-                weather_view,
-                ui,
-            )
-                .chain(),
+        }),
+        ..default()
+    }))
+    .insert_resource(ClearColor(Color::srgb(0.62, 0.72, 0.80)))
+    .init_resource::<wet_view::Puddles>()
+    .insert_resource(Village {
+        // QA: EC_PREVIEW_SKY=n shows sky n (0 clear .. 7 snow) for its look.
+        preview_sky: std::env::var("EC_PREVIEW_SKY")
+            .ok()
+            .and_then(|x| x.parse::<usize>().ok())
+            .and_then(|i| ec_sim::weather::Sky::ALL.get(i).copied()),
+        // QA: EC_SPEED picks a speed key (0 to 3).
+        speed: std::env::var("EC_SPEED")
+            .ok()
+            .and_then(|x| x.parse().ok())
+            .filter(|x: &usize| *x < SPEEDS.len())
+            .unwrap_or(1),
+        // QA: start paused for a still screenshot (the review run
+        // only moves the camera).
+        paused: std::env::var("EC_PAUSED").is_ok() || review.is_some(),
+        tool: start_tool.unwrap_or(if families { Tool::None } else { Tool::Road(0) }),
+        follow: qa_follow,
+        recording,
+        inspect,
+        mode_preview: qa_switch,
+        castle_plan: qa_castle_plan,
+        castle_use: qa_castle_use,
+        // QA: pick a junction arm and one of its turns for a screenshot.
+        arm: qa_index("EC_ARM"),
+        turn: qa_index("EC_TURN"),
+        messages: start_msgs,
+        region,
+        jdraft: qa_draft.as_ref().map(|x| x.0.clone()),
+        jpreview: qa_draft.map(|x| x.1),
+        works_draft,
+        game: loaded_game.unwrap_or_else(crate::saves::new_game_id),
+        ..Village::fresh(w, out_dir)
+    })
+    .add_systems(Startup, (crate::use_ui_font, setup))
+    .add_systems(
+        Update,
+        (
+            name_entry,
+            input,
+            review_drive,
+            advance,
+            record,
+            spawn_new,
+            fit_ground,
+            brook_view,
+            wet_vis,
+            field_vis,
+            sheep_vis,
+            wild_vis,
+            damage_vis,
+            castle_vis,
+            sync,
+            draw,
+            camera,
+            weather_view,
+            ui,
         )
-        .run();
+            .chain(),
+    );
+    // T-12 (Section 62): the review run drives the camera.
+    if let Some(r) = review {
+        app.insert_resource(r);
+    }
+    app.run();
 }
 
 /// QA only: a small index from the environment, 0 when unset.
@@ -4555,7 +4578,25 @@ fn arm_point(node: PosMm, dir: (i64, i64), along: f32, left: f32) -> Vec3 {
     )
 }
 
-fn draw_junctions(v: &Village, gizmos: &mut Gizmos) {
+/// A junction's ring on the map: its radius and colour. A planning mark,
+/// so at street level and from a seat (Section 61) only the junction being
+/// inspected keeps its ring (Section 62: the rings stood across the review
+/// pictures like hoops).
+fn junction_ring(selected: bool, manual: bool, aerial: bool) -> Option<(f32, Color)> {
+    if !aerial && !selected {
+        return None;
+    }
+    let ring = if selected {
+        Color::srgb(1.0, 0.9, 0.2)
+    } else if manual {
+        Color::srgb(0.6, 0.8, 1.0)
+    } else {
+        Color::srgba(1.0, 1.0, 1.0, 0.35)
+    };
+    Some((if selected { 8.0 } else { 5.0 }, ring))
+}
+
+fn draw_junctions(v: &Village, aerial: bool, gizmos: &mut Gizmos) {
     let js = &v.w.junctions;
     let flat = Quat::from_rotation_x(std::f32::consts::FRAC_PI_2);
     // People waiting at the kerb to cross: an amber ring at their feet.
@@ -4570,15 +4611,9 @@ fn draw_junctions(v: &Village, gizmos: &mut Gizmos) {
     for jn in js.junctions.iter().filter(|j| !j.removed) {
         let node = v.w.graph.node(jn.node).pos;
         let selected = v.inspect == Inspect::Junction(jn.id.0);
-        let ring = if selected {
-            Color::srgb(1.0, 0.9, 0.2)
-        } else if jn.manual {
-            Color::srgb(0.6, 0.8, 1.0)
-        } else {
-            Color::srgba(1.0, 1.0, 1.0, 0.35)
-        };
-        let r = if selected { 8.0 } else { 5.0 };
-        gizmos.circle(Isometry3d::new(mm3(node, 0.25), flat), r, ring);
+        if let Some((r, ring)) = junction_ring(selected, jn.manual, aerial) {
+            gizmos.circle(Isometry3d::new(mm3(node, 0.25), flat), r, ring);
+        }
         let lights = v.w.traffic.lights(jn.id);
         for (i, a) in jn.approaches.iter().enumerate() {
             let ap = js.approach(*a);
@@ -4711,7 +4746,7 @@ fn draw_junctions(v: &Village, gizmos: &mut Gizmos) {
     }
 }
 
-fn draw(v: Res<Village>, mut gizmos: Gizmos) {
+fn draw(v: Res<Village>, view: Res<Viewer>, mut gizmos: Gizmos) {
     let (edges, _, _) = scenery(&v.w);
     for e in edges {
         let c = match e.look {
@@ -4753,7 +4788,7 @@ fn draw(v: Res<Village>, mut gizmos: Gizmos) {
             Color::srgb(0.9, 0.9, 1.0),
         );
     }
-    draw_junctions(&v, &mut gizmos);
+    draw_junctions(&v, view.mode == ViewMode::Aerial, &mut gizmos);
     draw_animals(&v, &mut gizmos);
     castle_view::draw_unsafe(&mut gizmos, &v.w);
     castle_view::draw_draft(
@@ -5410,6 +5445,127 @@ fn follow_target(v: &Village) -> Option<PosMm> {
         // seen it (so opening it from the journal goes there).
         Some(Follow::Animal(a)) => v.w.animal_last_seen(AnimalId(a), v.w.tick).map(|(_, p)| p),
         _ => None,
+    }
+}
+
+/// T-12 review run (Section 62): put the camera where each shot says, wait
+/// for the view to settle, take the picture and note what was drawn; dusk's
+/// world after daylight's; then write the manifest and close.
+#[allow(clippy::too_many_arguments)]
+fn review_drive(
+    mut commands: Commands,
+    run: Option<ResMut<crate::review_run::ReviewRun>>,
+    mut v: ResMut<Village>,
+    mut view: ResMut<Viewer>,
+    mut cams: Query<&mut MainCamera>,
+    drawn: Query<(
+        &Mesh3d,
+        Option<&MeshMaterial3d<StandardMaterial>>,
+        &ViewVisibility,
+    )>,
+    meshes: Res<Assets<Mesh>>,
+    mut ui: Query<&mut Visibility, Or<(With<PanelText>, With<HelpText>)>>,
+    mut exit: MessageWriter<AppExit>,
+) {
+    use crate::review_run::{self as rr, Cam};
+    let Some(mut run) = run else {
+        return;
+    };
+    // No pointer: nothing under it is marked or previewed.
+    v.cursor = None;
+    v.hover_road = None;
+    // The pictures are of the place: the panels stay out of them.
+    for mut vis in &mut ui {
+        *vis = Visibility::Hidden;
+    }
+    if run.i >= run.steps.len() {
+        run.frames += 1;
+        if run.frames == rr::CLOSE {
+            let path = run.out.join("manifest.md");
+            let _ = std::fs::write(&path, rr::manifest(&run.rows, &crate::build_id()));
+            println!("Wrote {}", path.display());
+            exit.write(AppExit::Success);
+        }
+        return;
+    }
+    let (light, si) = run.steps[run.i];
+    if light != run.light {
+        // Wet dusk: its world in place of daylight's.
+        if let Some(w) = run.dusk.take() {
+            v.w = w;
+            v.reload = true;
+            v.world_no += 1;
+        }
+        run.light = light;
+        run.frames = 0;
+        run.wait = rr::WAIT_FIRST;
+    }
+    let shot = run.shots[si].clone();
+    let cam = rr::camera_for(&v.w, &shot.view);
+    view.world_no = v.world_no;
+    view.blend = None;
+    if let Ok(mut c) = cams.single_mut() {
+        match cam {
+            Some(Cam::Aerial { focus, dist, yaw }) => {
+                view.mode = ViewMode::Aerial;
+                c.focus = focus;
+                c.dist = dist;
+                c.yaw = yaw;
+            }
+            Some(Cam::Street(wk)) => {
+                view.mode = ViewMode::Street;
+                view.walker = wk;
+            }
+            Some(Cam::Ride(x, look)) => {
+                view.mode = ViewMode::Ride(x);
+                view.look = look;
+                view.look_pitch = -0.05;
+            }
+            None => {}
+        }
+    }
+    run.frames += 1;
+    if run.frames == run.wait {
+        let file = rr::file_name(light, &shot);
+        let when = rr::when(&v.w);
+        let missing = cam
+            .is_none()
+            .then(|| "no train at the platform".to_string());
+        let mut d = rr::Drawn::default();
+        let mut mats = std::collections::HashSet::new();
+        for (mesh, mat, vis) in &drawn {
+            d.meshes += 1;
+            if !vis.get() {
+                continue;
+            }
+            d.in_view += 1;
+            d.triangles += meshes.get(&mesh.0).map(rr::triangles).unwrap_or(0);
+            if let Some(m) = mat {
+                mats.insert(m.0.id());
+            }
+        }
+        d.materials = mats.len();
+        if missing.is_none() {
+            let _ = std::fs::create_dir_all(&run.out);
+            commands
+                .spawn(bevy::render::view::screenshot::Screenshot::primary_window())
+                .observe(bevy::render::view::screenshot::save_to_disk(
+                    run.out.join(&file),
+                ));
+        }
+        run.rows.push(rr::Row {
+            light,
+            shot,
+            file,
+            when,
+            drawn: d,
+            missing,
+        });
+    }
+    if run.frames >= run.wait + rr::AFTER {
+        run.i += 1;
+        run.frames = 0;
+        run.wait = rr::WAIT;
     }
 }
 
@@ -7928,6 +8084,18 @@ mod region_tests {
         let mut v = Village::fresh(w, PathBuf::from("/tmp"));
         v.region = Some(r);
         v
+    }
+
+    #[test]
+    fn junction_rings_are_for_the_map_not_the_street() {
+        // Section 62 review pictures: at eye height the rings stood across
+        // the view like hoops.
+        assert!(junction_ring(false, false, true).is_some(), "on the map");
+        assert!(junction_ring(false, true, true).is_some());
+        assert_eq!(junction_ring(false, false, false), None, "at street level");
+        assert_eq!(junction_ring(false, true, false), None);
+        // The one being looked at keeps its ring anywhere.
+        assert_eq!(junction_ring(true, false, false).map(|x| x.0), Some(8.0));
     }
 
     #[test]
