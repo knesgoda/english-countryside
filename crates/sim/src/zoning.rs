@@ -435,6 +435,77 @@ impl World {
         best.map(|(_, r, pts)| (r, pts))
     }
 
+    /// The street a frontage from `a` to `b` follows: the one both ends
+    /// are nearest (at a corner, either street is near the start), else
+    /// the one nearest `a`.
+    fn frontage_street(&self, a: PosMm, b: PosMm) -> Option<(RoadId, Vec<PosMm>)> {
+        let (road, pts) = self.frontage_road(a)?;
+        Some(
+            self.roads
+                .iter()
+                .filter(|r| !r.removed && !r.raised && r.kind == EdgeKind::Street)
+                .map(|r| {
+                    let pts = road_points(r.a, r.b, r.bend, false);
+                    let d = project(&pts, a).0.max(project(&pts, b).0);
+                    (d, r.id, pts)
+                })
+                .filter(|(d, ..)| *d <= REACH_MM)
+                .min_by_key(|(d, r, _)| (*d, *r))
+                .map_or((road, pts), |(_, r, pts)| (r, pts)),
+        )
+    }
+
+    /// Is `at` on the left of the street, going along it towards
+    /// `toward`? (A point on the street's middle line counts as the left.)
+    /// The zoning tool's first click is beside the street where the plots
+    /// go.
+    pub fn frontage_side(&self, at: PosMm, toward: PosMm) -> Option<bool> {
+        let (_, pts) = self.frontage_street(at, toward)?;
+        let (pa, pb) = (project(&pts, at), project(&pts, toward));
+        let (i, (num, den)) = (pa.2, pa.3);
+        let foot = lerp(pts[i], pts[i + 1], num, den);
+        let k = cross(
+            (pts[i + 1].x - pts[i].x) as i128,
+            (pts[i + 1].y - pts[i].y) as i128,
+            (at.x - foot.x) as i128,
+            (at.y - foot.y) as i128,
+        );
+        let forward = pb.1 >= pa.1;
+        Some((k >= 0) == forward)
+    }
+
+    /// What zoning a layout gives: how many plots, for what, along which
+    /// street, their numbers and any left out (and why).
+    pub fn frontage_note(&self, lay: &Layout, kind: ZoneKind) -> String {
+        let first = self.next_number(lay.road, lay.left);
+        let n = lay.plots.len();
+        let last = first + 2 * n.saturating_sub(1) as u32;
+        let name = &self.roads[lay.road.index()].name;
+        let side = if lay.left { "odd" } else { "even" };
+        let mut msg = format!(
+            "{n} plot{} for {} along {name}: numbers {first} to {last} ({side})",
+            if n == 1 { "" } else { "s" },
+            spec(kind).name
+        );
+        if !lay.left_out.is_empty() {
+            // Each reason once, with how many plots it kept out.
+            let mut why: Vec<(String, usize)> = Vec::new();
+            for r in &lay.left_out {
+                match why.iter_mut().find(|(w, _)| w == r) {
+                    Some((_, n)) => *n += 1,
+                    None => why.push((r.clone(), 1)),
+                }
+            }
+            let list: Vec<String> = why.iter().map(|(w, n)| format!("{w}: {n}")).collect();
+            msg.push_str(&format!(
+                "; {} left out ({})",
+                lay.left_out.len(),
+                list.join(", ")
+            ));
+        }
+        msg
+    }
+
     /// Plots of `kind` along the street from `a` to `b`, on the left of
     /// that way (`left`) or its right.
     pub fn layout_frontage(
@@ -445,26 +516,12 @@ impl World {
         kind: ZoneKind,
     ) -> Result<Layout, String> {
         let sp = spec(kind);
-        let Some((road, pts)) = self.frontage_road(a) else {
+        let Some((road, pts)) = self.frontage_street(a, b) else {
             return Err(format!(
                 "start the frontage on a street (within {} m of its middle)",
                 REACH_MM / 1000
             ));
         };
-        // The street both ends are on (at a corner, either street is
-        // near the start).
-        let (road, pts) = self
-            .roads
-            .iter()
-            .filter(|r| !r.removed && !r.raised && r.kind == EdgeKind::Street)
-            .map(|r| {
-                let pts = road_points(r.a, r.b, r.bend, false);
-                let d = project(&pts, a).0.max(project(&pts, b).0);
-                (d, r.id, pts)
-            })
-            .filter(|(d, ..)| *d <= REACH_MM)
-            .min_by_key(|(d, r, _)| (*d, *r))
-            .map_or((road, pts), |(_, r, pts)| (r, pts));
         let name = self.roads[road.index()].name.clone();
         let (pa, pb) = (project(&pts, a), project(&pts, b));
         if pb.0 > REACH_MM {
@@ -752,6 +809,7 @@ impl World {
         kind: ZoneKind,
     ) -> Result<String, String> {
         let lay = self.layout_frontage(a, b, left, kind)?;
+        let note = self.frontage_note(&lay, kind);
         let first = self.next_number(lay.road, lay.left);
         let plots: Vec<Plot> = lay
             .plots
@@ -765,8 +823,6 @@ impl World {
                 removed: false,
             })
             .collect();
-        let last = plots.last().map_or(first, |p| p.number);
-        let n = plots.len();
         self.zoning.zones.push(Zone {
             kind,
             road: lay.road,
@@ -775,30 +831,7 @@ impl World {
             plots,
         });
         self.zoning_ensure_ticking();
-        let name = self.roads[lay.road.index()].name.clone();
-        let side = if lay.left { "odd" } else { "even" };
-        let mut msg = format!(
-            "Zoned {n} plot{} for {} along {name}: numbers {first} to {last} ({side})",
-            if n == 1 { "" } else { "s" },
-            spec(kind).name
-        );
-        if !lay.left_out.is_empty() {
-            // Each reason once, with how many plots it kept out.
-            let mut why: Vec<(String, usize)> = Vec::new();
-            for r in &lay.left_out {
-                match why.iter_mut().find(|(w, _)| w == r) {
-                    Some((_, n)) => *n += 1,
-                    None => why.push((r.clone(), 1)),
-                }
-            }
-            let list: Vec<String> = why.iter().map(|(w, n)| format!("{w}: {n}")).collect();
-            msg.push_str(&format!(
-                "; {} left out ({})",
-                lay.left_out.len(),
-                list.join(", ")
-            ));
-        }
-        Ok(msg)
+        Ok(format!("Zoned {note}"))
     }
 
     pub(crate) fn cmd_develop_plot(&mut self, zone: u32, plot: u32) -> Result<String, String> {

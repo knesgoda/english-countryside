@@ -19,6 +19,7 @@ use crate::sheep_view;
 use crate::sky;
 use crate::water_view;
 use crate::winter_view;
+use crate::zoning_view;
 use crate::{cursor_ground, to_bevy, MainCamera, SPEEDS, SPEED_NAMES};
 use bevy::input::mouse::AccumulatedMouseScroll;
 use bevy::prelude::*;
@@ -57,6 +58,10 @@ enum Tool {
     Defence(DefenceKind),
     /// Extending the railway from its end (Section 35).
     Rail,
+    /// Zoning a street's frontage (Section 51): the kind, by its place in
+    /// `ZoneKind::ALL`. The first click is beside the street where the
+    /// plots go, the second where they end.
+    Zone(usize),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -73,6 +78,8 @@ enum Inspect {
     Animal(u32),
     /// The wildlife journal (F4).
     Journal,
+    /// A plot along a zoned street, and its zone (Section 51).
+    Plot(u32, u32),
 }
 
 /// What the camera follows (F).
@@ -179,6 +186,10 @@ struct Village {
     delegate_pending: Option<DelegatePreview>,
     /// Naming an animal (Enter on one): its number and the name so far.
     naming: Option<(u32, String)>,
+    /// Naming a zoned street (F2 on a plot): its zone and the name so far.
+    street_naming: Option<(u32, String)>,
+    /// Zoning tool: the plots the frontage would get.
+    zone_layout: Option<ec_sim::zoning::Layout>,
     /// Set by the name box when it used this frame's keys.
     keys_eaten: bool,
     /// Road under the cursor for the bulldozer.
@@ -234,6 +245,8 @@ impl Village {
             line_stops: Vec::new(),
             delegate_pending: None,
             naming: None,
+            street_naming: None,
+            zone_layout: None,
             keys_eaten: false,
             hover_road: None,
             cursor: None,
@@ -253,6 +266,11 @@ impl Village {
             follow: None,
             recording: None,
         }
+    }
+
+    /// A name box is open: the keys are its letters.
+    fn typing(&self) -> bool {
+        self.naming.is_some() || self.street_naming.is_some()
     }
 
     fn msg(&mut self, m: impl Into<String>) {
@@ -902,7 +920,7 @@ fn input(
         }
     }
     // Typing an animal's name: the keys are the name box's.
-    if v.keys_eaten || v.naming.is_some() {
+    if v.keys_eaten || v.typing() {
         return;
     }
     if keys.just_pressed(KeyCode::Space) {
@@ -1010,9 +1028,13 @@ fn input(
     {
         finish_field(&mut v);
     }
+    zone_tool_key(&keys, &mut v);
     defence_keys(&keys, &mut v);
     placing_keys(&keys, &mut v);
-    if keys.just_pressed(KeyCode::Backspace) || keys.just_pressed(KeyCode::Delete) {
+    // Shift+Backspace on a plot unzones it (zone_keys), not the bulldozer.
+    let unzoning = matches!(v.inspect, Inspect::Plot(..))
+        && (keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight));
+    if !unzoning && (keys.just_pressed(KeyCode::Backspace) || keys.just_pressed(KeyCode::Delete)) {
         v.tool = Tool::Bulldoze;
         v.road_start = None;
         v.road_bend = None;
@@ -1038,6 +1060,7 @@ fn input(
         }
     }
     junction_keys(&keys, &mut v);
+    zone_keys(&keys, &mut v);
     field_keys(&keys, &mut v);
     animal_keys(&keys, &mut v);
     if keys.just_pressed(KeyCode::KeyP) {
@@ -1362,6 +1385,7 @@ fn input(
     });
     if key != v.preview_key {
         v.preview_key = key;
+        v.zone_layout = None;
         v.preview = match (v.tool, v.cursor) {
             (Tool::Road(k), Some(c)) => match (v.road_start, v.curve, v.road_bend) {
                 (Some(s), false, _) | (Some(s), true, Some(_)) => Some(
@@ -1426,6 +1450,7 @@ fn input(
                 }
                 Some(v.w.preview_defence(kind, &pts, v.crest_mm))
             }
+            (Tool::Zone(k), Some(c)) if v.road_start.is_some() => Some(zone_preview(&mut v, k, c)),
             _ => None,
         };
     }
@@ -1495,6 +1520,7 @@ fn input(
                 v.field_gen += 1;
             }
         }
+        Tool::Zone(k) => zone_click(&mut v, k, c),
         Tool::Rail => {
             if v.curve && v.road_bend.is_none() {
                 v.road_bend = Some(c);
@@ -1514,6 +1540,142 @@ fn input(
             }
         }
         Tool::None => pick(&mut v, c),
+    }
+}
+
+/// Shift+Z: the zoning tool (again: the next kind of house).
+fn zone_tool_key(keys: &ButtonInput<KeyCode>, v: &mut Village) {
+    let shift = keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight);
+    let ctrl = [
+        KeyCode::ControlLeft,
+        KeyCode::ControlRight,
+        KeyCode::SuperLeft,
+        KeyCode::SuperRight,
+    ]
+    .iter()
+    .any(|k| keys.pressed(*k));
+    if !(shift && !ctrl && keys.just_pressed(KeyCode::KeyZ)) {
+        return;
+    }
+    let k = match v.tool {
+        Tool::Zone(k) => (k + 1) % ec_sim::zoning::ZoneKind::ALL.len(),
+        _ => 0,
+    };
+    // A frontage already started keeps its start.
+    if !matches!(v.tool, Tool::Zone(_)) {
+        v.road_start = None;
+    }
+    v.tool = Tool::Zone(k);
+    v.road_bend = None;
+    let m = zoning_view::tool_words(k);
+    v.msg(format!(
+        "{m}. Click beside a street where the plots go, then where they end"
+    ));
+}
+
+/// The zoning tool's preview: the plots from the first click to the
+/// cursor, kept for drawing, and what zoning them would do.
+fn zone_preview(v: &mut Village, k: usize, c: PosMm) -> Result<String, String> {
+    let a = v.road_start.ok_or("click beside a street first")?;
+    let kind = zoning_view::kind(k);
+    let left = v.w.frontage_side(a, c).unwrap_or(true);
+    let lay = v.w.layout_frontage(a, c, left, kind)?;
+    let note = v.w.frontage_note(&lay, kind);
+    v.zone_layout = Some(lay);
+    Ok(format!("would zone {note}"))
+}
+
+/// A click with the zoning tool: the frontage's start, or its end (and
+/// the zone is made).
+fn zone_click(v: &mut Village, k: usize, c: PosMm) {
+    let Some(a) = v.road_start else {
+        v.road_start = Some(c);
+        v.msg("Now click where the plots should end (Esc: start again)");
+        return;
+    };
+    let kind = zoning_view::kind(k);
+    let left = v.w.frontage_side(a, c).unwrap_or(true);
+    match build(
+        v,
+        Command::ZoneFrontage {
+            a,
+            b: c,
+            left,
+            kind,
+        },
+    ) {
+        Ok(m) => {
+            v.msg(m);
+            v.road_start = None;
+            v.zone_layout = None;
+            v.preview_key = None;
+            let z = v.w.zoning.zones.len().saturating_sub(1) as u32;
+            v.inspect = Inspect::Plot(z, 0);
+        }
+        Err(e) => v.msg(format!("Not zoned: {e}")),
+    }
+}
+
+/// On a plot: Enter builds its house, Shift+Enter every free plot in the
+/// zone, Tab lets the zone build as homes are wanted (or stops it), F2
+/// names the street, Shift+Backspace unzones its free plots. On a
+/// building: PageUp and PageDown raise and lower its ground floor 15 cm
+/// (Shift: 5 cm).
+fn zone_keys(keys: &ButtonInput<KeyCode>, v: &mut Village) {
+    let shift = keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight);
+    if let Inspect::Building(b) = v.inspect {
+        let step = if shift { 50 } else { 150 };
+        let by = if keys.just_pressed(KeyCode::PageUp) {
+            step
+        } else if keys.just_pressed(KeyCode::PageDown) {
+            -step
+        } else {
+            0
+        };
+        if by != 0 {
+            let building = BuildingId(b);
+            let now = v.w.floor_raise(building);
+            let mm = (now + by).clamp(0, ec_sim::zoning::RAISE_MAX_MM);
+            let r = build(v, Command::SetFloorRaise { building, mm });
+            let m = r.unwrap_or_else(|e| format!("Not raised: {e}"));
+            v.msg(m);
+        }
+        return;
+    }
+    let Inspect::Plot(zone, plot) = v.inspect else {
+        return;
+    };
+    if v.w.zoning.zones.get(zone as usize).is_none() {
+        return;
+    }
+    // Enter finishes a field or a flood defence while those tools are out.
+    let enter = matches!(v.tool, Tool::None | Tool::Zone(_))
+        && (keys.just_pressed(KeyCode::Enter) || keys.just_pressed(KeyCode::NumpadEnter));
+    if enter {
+        let cmd = if shift {
+            Command::DevelopZone { zone }
+        } else {
+            Command::DevelopPlot { zone, plot }
+        };
+        let r = build(v, cmd);
+        let m = r.unwrap_or_else(|e| format!("Not built: {e}"));
+        v.msg(m);
+    }
+    if keys.just_pressed(KeyCode::Tab) {
+        let on = !v.w.zoning.zones[zone as usize].auto;
+        let r = build(v, Command::SetZoneAuto { zone, on });
+        let m = r.unwrap_or_else(|e| format!("Not changed: {e}"));
+        v.msg(m);
+    }
+    if keys.just_pressed(KeyCode::F2) {
+        let z = &v.w.zoning.zones[zone as usize];
+        let name = v.w.roads[z.road.index()].name.clone();
+        v.street_naming = Some((zone, name));
+    }
+    if shift && (keys.just_pressed(KeyCode::Backspace) || keys.just_pressed(KeyCode::Delete)) {
+        let r = build(v, Command::Unzone { zone });
+        let m = r.unwrap_or_else(|e| format!("Not unzoned: {e}"));
+        v.msg(m);
     }
 }
 
@@ -1860,6 +2022,12 @@ fn world_swapped(v: &mut Village) {
                 .is_none_or(|x| x.removed)
         }
         Inspect::Field(f) => f as usize >= v.w.farm.fields.len(),
+        Inspect::Plot(z, p) => {
+            v.w.zoning
+                .zones
+                .get(z as usize)
+                .is_none_or(|zn| p as usize >= zn.plots.len())
+        }
         _ => false,
     };
     if gone {
@@ -2178,6 +2346,10 @@ fn pick(v: &mut Village, c: PosMm) {
         .position(|f| ec_sim::farm::inside(&f.corners, c));
     if let Some(i) = field {
         v.inspect = Inspect::Field(i as u32);
+        return;
+    }
+    if let Some((z, p)) = zoning_view::plot_at(w, c) {
+        v.inspect = Inspect::Plot(z, p);
         return;
     }
     v.inspect = Inspect::Village;
@@ -2503,7 +2675,8 @@ fn junction_keys(keys: &ButtonInput<KeyCode>, v: &mut Village) {
         };
         v.msg(m);
     }
-    if keys.just_pressed(KeyCode::KeyZ) && !ctrl {
+    let shift = keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight);
+    if keys.just_pressed(KeyCode::KeyZ) && !ctrl && !shift {
         let x =
             v.w.junctions
                 .crossings
@@ -2899,7 +3072,7 @@ fn draw_animals(v: &Village, gizmos: &mut Gizmos) {
 }
 
 fn advance(time: Res<Time>, mut v: ResMut<Village>) {
-    if v.paused || v.naming.is_some() {
+    if v.paused || v.typing() {
         return;
     }
     v.acc += time.delta_secs_f64().min(0.25) * SPEEDS[v.speed];
@@ -3011,10 +3184,23 @@ fn spawn_new(
         } else {
             Color::srgb(0.80, 0.74, 0.62)
         };
+        // A house fitted to a tapering plot (Section 51) stands on its own
+        // four corners; any other is a turned box.
+        let (mesh, at) = if zoning_view::is_rect(&b.corners) {
+            (
+                meshes.add(Cuboid::from_size(size)),
+                Transform::from_translation(centre).with_rotation(Quat::from_rotation_y(b.yaw())),
+            )
+        } else {
+            (
+                meshes.add(zoning_view::prism(&b.corners, h)),
+                Transform::IDENTITY,
+            )
+        };
         commands.spawn((
-            Mesh3d(meshes.add(Cuboid::from_size(size))),
+            Mesh3d(mesh),
             MeshMaterial3d(mat(colour)),
-            Transform::from_translation(centre).with_rotation(Quat::from_rotation_y(b.yaw())),
+            at,
             SceneryVis,
             BuildingVis {
                 id: b.id,
@@ -3314,6 +3500,18 @@ fn draw(v: Res<Village>, mut gizmos: Gizmos) {
     winter_view::draw(&v.w, &mut gizmos);
     region_view::draw(&v.w, &mut gizmos);
     field_view::draw(&v.w, &mut gizmos);
+    let looked_at = match v.inspect {
+        Inspect::Plot(z, _) => Some(z as usize),
+        _ => None,
+    };
+    let zoning = matches!(v.tool, Tool::Zone(_));
+    zoning_view::draw(
+        &v.w,
+        &mut gizmos,
+        looked_at,
+        v.zone_layout.as_ref().filter(|_| zoning),
+        v.road_start.filter(|_| zoning),
+    );
     // Carts, and crates on their way (placeholder boxes).
     let f = frame(&v.w, v.acc as f32);
     for (_, p) in &f.carts {
@@ -3668,7 +3866,8 @@ fn draw(v: Res<Village>, mut gizmos: Gizmos) {
 
 /// The name box: letters typed while naming an animal. Enter keeps the
 /// name, Esc lets it go, Backspace takes a letter back. The village waits
-/// while the box is open, so the animal cannot slip away mid-name.
+/// while the box is open, so the animal cannot slip away mid-name. The
+/// same box names a zoned street (F2 on a plot).
 fn name_entry(
     mut typed: MessageReader<bevy::input::keyboard::KeyboardInput>,
     mut v: ResMut<Village>,
@@ -3676,9 +3875,13 @@ fn name_entry(
     use bevy::input::keyboard::Key;
     use bevy::input::ButtonState;
     v.keys_eaten = false;
-    let Some((id, mut text)) = v.naming.clone() else {
-        typed.clear();
-        return;
+    let (street, id, mut text) = match (v.naming.clone(), v.street_naming.clone()) {
+        (Some((id, t)), _) => (false, id, t),
+        (None, Some((z, t))) => (true, z, t),
+        (None, None) => {
+            typed.clear();
+            return;
+        }
     };
     v.keys_eaten = true;
     let mut done = None;
@@ -3708,15 +3911,38 @@ fn name_entry(
     match done {
         Some(true) => {
             v.naming = None;
-            let m = name_animal(&mut v.w, id, &text);
+            v.street_naming = None;
+            let m = if street {
+                name_street(&mut v, id, &text)
+            } else {
+                name_animal(&mut v.w, id, &text)
+            };
             v.msg(m);
         }
         Some(false) => {
             v.naming = None;
+            v.street_naming = None;
             v.msg("Name let go");
         }
+        None if street => v.street_naming = Some((id, text)),
         None => v.naming = Some((id, text)),
     }
+}
+
+/// Names the street zone `zone` fronts (its houses take their new
+/// addresses): what the village says.
+fn name_street(v: &mut Village, zone: u32, name: &str) -> String {
+    let Some(at) = zoning_view::street_point(&v.w, zone as usize) else {
+        return "That zone is gone".into();
+    };
+    let r = build(
+        v,
+        Command::NameStreet {
+            at,
+            name: name.to_string(),
+        },
+    );
+    r.unwrap_or_else(|e| format!("Not named: {e}"))
 }
 
 /// Letters typed into the name box (no control characters, at most the
@@ -3887,7 +4113,7 @@ fn camera(
     let right = Vec3::new(c, 0.0, -s);
     let mut mv = Vec3::ZERO;
     // While an animal is being named the letters are the name's.
-    let typing = v.naming.is_some();
+    let typing = v.typing();
     let held = |k: KeyCode| !typing && keys.pressed(k);
     // Alt+arrows nudge a building (Section 50), not the camera.
     let alt = keys.pressed(KeyCode::AltLeft) || keys.pressed(KeyCode::AltRight);
@@ -4495,6 +4721,8 @@ fn building_text(w: &SimWorld, b: u32) -> String {
     if let Some(l) = w.building_village_line(b.id) {
         s.push_str(&format!(" {l}\n"));
     }
+    // Its address and raised floor (Section 51).
+    s.push_str(&zoning_view::building_lines(w, b.id));
     // Heritage: when it was built, its condition and its history.
     for l in w.record_lines(b.id) {
         s.push_str(&format!(" {l}\n"));
@@ -4751,6 +4979,15 @@ fn ui(
                 }
             ),
             Tool::Bulldoze => "TOOL: bulldozer (click a road you built to remove it)".to_string(),
+            Tool::Zone(k) => format!(
+                "TOOL: zone {} ({}; Shift+Z next kind)",
+                ec_sim::zoning::spec(zoning_view::kind(k)).name,
+                if v.road_start.is_none() {
+                    "click beside a street where the plots go"
+                } else {
+                    "click where the plots end; Esc starts again"
+                }
+            ),
             Tool::Rail => format!(
                 "TOOL: {}railway{} ({})",
                 if v.curve { "curved " } else { "" },
@@ -4880,6 +5117,14 @@ fn ui(
             }
             Inspect::Animal(a) => animal_text(w, a, v.naming.as_ref()),
             Inspect::Journal => journal_text(w),
+            Inspect::Plot(z, p) => {
+                let naming = v
+                    .street_naming
+                    .as_ref()
+                    .filter(|(n, _)| *n == z)
+                    .map(|(_, t)| t.as_str());
+                zoning_view::zone_text(w, z, p, naming)
+            }
         };
         s.push_str("\nMessages:\n");
         for m in &v.messages {
@@ -4892,7 +5137,7 @@ fn ui(
         t.0 = s;
     }
     if let Ok(mut t) = help.single_mut() {
-        t.0 = "BUILD A VILLAGE\nR road tool (again: street,\n  footpath, service lane)\nC curved road on/off\nV bridge on/off\nShift+R railway: click where the\n  line goes next (C curve, V bridge)\nB building tool (again: next type)\nShift+B use the content packs in\n  the packs folder (their buildings\n  join the B list)\nX turn building a quarter; , . a\n  degree (Shift: 15); / face the\n  street, ; ' its setback\nAlt+arrows nudge 10 cm (Shift: 1 m);\n  just placed: nudges and turns\n  move it; Backslash 1 m grid\nCtrl+Z undo, Ctrl+Shift+Z redo\n  (while paused: time moving on\n  ends the undo history)\nEsc/right-click stop\nBackspace bulldozer (remove a road)\nH field: click its corners near a\n  farmyard, Enter to finish\nField: G grass/arable, K buy ewes,\n  M move the flock there\nJ flood wall (again: bank): click\n  its line, Enter; [ ] lower/raise\nU flood guards on the building\nShift+U the council buys its\n  empty homes for social rent\nCtrl+U its council: Affordable\n  Rent or social rent on new lets\n  (Ctrl+Shift+U: homelessness\n  prevention service on/off)\nN newcomers welcome / closed\nShift+N shut the county road for\n  a day (again: open it)\nClick (no tool) inspect a building,\n  person, animal, handcart or\n  junction\nP people in a building / family\nF follow the person, animal or\n  handcart\n  (a person is watched: panning\n  away keeps them on the watch list)\nShift+F watch the person only\n  (again: stop watching)\nI the delivery for a shop or yard\nJunction: Tab arm, G sign,\n  Z crossing, T automatic,\n  L lights, K plan, M turn,\n  Y ban/allow turn\nO sky preview (look only)\nShift+O hold the weather / let go\nF6 grit the road you point at\n  (again: take it off the route)\nF7 found a new village here, with\n  its own council (Shift: looked\n  after by the first village's)\nF8 on a school: share 10 places\n  with the other village; again:\n  propose 30 more (Shift+F8 its\n  council agrees, Ctrl+F8 declines)\nF8 on a fire station: cover the\n  other village (it pays 40%);\n  again: stop\nF11 first responders for the\n  village you point at (again:\n  wind up); Shift+F11 they cover\n  the other village (it pays 40%)\nF12 on a metro station or tram\n  stop: add it to a new line;\n  Ctrl+F12 opens the line;\n  Shift+F12 stops it 30 min\n  (again: restarts it)\nF3 on a building: what a delegate\n  would do for its council (again:\n  hand it over, or take it back);\n  Shift+F3 approve the oldest\n  request, Ctrl+F3 decline it\nAnimal (out at night): Enter name\n  it, T follow in the journal,\n  Shift+T forget it\nF4 wildlife journal   Shift+F4\n  journal notes on/off\nSpace pause   1-4 speed\nWASD pan  Q/E rotate  wheel zoom\nF5 save   F9 load\n\nHow it works: the white ball in the\neast is the road to the region. New\nhouseholds arrive there on their\nown, on foot or in their own cars,\nfor an empty home they can reach.\nFront doors need a street within\n25 m. A shop's goods-in (orange)\nneeds a cart way behind it. A\nparish church holds the funerals;\nclick it to see its churchyard.".into();
+        t.0 = "BUILD A VILLAGE\nR road tool (again: street,\n  footpath, service lane)\nC curved road on/off\nV bridge on/off\nShift+R railway: click where the\n  line goes next (C curve, V bridge)\nB building tool (again: next type)\nShift+B use the content packs in\n  the packs folder (their buildings\n  join the B list)\nX turn building a quarter; , . a\n  degree (Shift: 15); / face the\n  street, ; ' its setback\nAlt+arrows nudge 10 cm (Shift: 1 m);\n  just placed: nudges and turns\n  move it; Backslash 1 m grid\nCtrl+Z undo, Ctrl+Shift+Z redo\n  (while paused: time moving on\n  ends the undo history)\nEsc/right-click stop\nBackspace bulldozer (remove a road)\nH field: click its corners near a\n  farmyard, Enter to finish\nField: G grass/arable, K buy ewes,\n  M move the flock there\nJ flood wall (again: bank): click\n  its line, Enter; [ ] lower/raise\nU flood guards on the building\nShift+U the council buys its\n  empty homes for social rent\nCtrl+U its council: Affordable\n  Rent or social rent on new lets\n  (Ctrl+Shift+U: homelessness\n  prevention service on/off)\nN newcomers welcome / closed\nShift+N shut the county road for\n  a day (again: open it)\nClick (no tool) inspect a building,\n  person, animal, handcart or\n  junction\nP people in a building / family\nF follow the person, animal or\n  handcart\n  (a person is watched: panning\n  away keeps them on the watch list)\nShift+F watch the person only\n  (again: stop watching)\nI the delivery for a shop or yard\nJunction: Tab arm, G sign,\n  Z crossing, T automatic,\n  L lights, K plan, M turn,\n  Y ban/allow turn\nO sky preview (look only)\nShift+O hold the weather / let go\nF6 grit the road you point at\n  (again: take it off the route)\nF7 found a new village here, with\n  its own council (Shift: looked\n  after by the first village's)\nF8 on a school: share 10 places\n  with the other village; again:\n  propose 30 more (Shift+F8 its\n  council agrees, Ctrl+F8 declines)\nF8 on a fire station: cover the\n  other village (it pays 40%);\n  again: stop\nF11 first responders for the\n  village you point at (again:\n  wind up); Shift+F11 they cover\n  the other village (it pays 40%)\nF12 on a metro station or tram\n  stop: add it to a new line;\n  Ctrl+F12 opens the line;\n  Shift+F12 stops it 30 min\n  (again: restarts it)\nF3 on a building: what a delegate\n  would do for its council (again:\n  hand it over, or take it back);\n  Shift+F3 approve the oldest\n  request, Ctrl+F3 decline it\nAnimal (out at night): Enter name\n  it, T follow in the journal,\n  Shift+T forget it\nF4 wildlife journal   Shift+F4\n  journal notes on/off\nShift+Z zone a street's frontage\n  (again: terraced, Georgian, semi-\n  detached, detached): click beside\n  the street, then where it ends\nPlot: Enter build its house,\n  Shift+Enter every free plot, Tab\n  build as homes are wanted, F2\n  name the street, Shift+Backspace\n  unzone\nPageUp/PageDown raise or lower a\n  building's ground floor 15 cm\nSpace pause   1-4 speed\nWASD pan  Q/E rotate  wheel zoom\nF5 save   F9 load\n\nHow it works: the white ball in the\neast is the road to the region. New\nhouseholds arrive there on their\nown, on foot or in their own cars,\nfor an empty home they can reach.\nFront doors need a street within\n25 m. A shop's goods-in (orange)\nneeds a cart way behind it. A\nparish church holds the funerals;\nclick it to see its churchyard.".into();
     }
 }
 

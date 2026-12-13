@@ -1,10 +1,11 @@
 //! Section 51: zoning along a street's frontage, plots, addresses and
 //! raised floors (T-02 part 2; SYS-03 zoning, SYS-04 crescent).
 
+use ec_sim::construction::road_points;
 use ec_sim::geo::{EdgeKind, Footprint};
 use ec_sim::placement::EditHistory;
 use ec_sim::world::{Command, World};
-use ec_sim::zoning::{spec, ZoneKind, EMPTY_WANTED};
+use ec_sim::zoning::{convex, spec, ZoneKind, EMPTY_WANTED};
 use ec_sim::zoning_report::{
     crescent_world, on_crescent, village_world, zone_crescent, zone_lane, CRESCENT_A, CRESCENT_B,
     CRESCENT_NAME,
@@ -104,6 +105,123 @@ fn numbers_run_odd_on_the_left_even_on_the_right_and_carry_on() {
         again.as_ref().is_err_and(|e| e.contains("zoned for 1 ")),
         "{again:?}"
     );
+    // A second stretch on the same side carries the numbers on.
+    let mut w = crescent_world();
+    let mid = crescent_middle(&w);
+    w.submit(Command::ZoneFrontage {
+        a: m(CRESCENT_A.0, CRESCENT_A.1),
+        b: mid,
+        left: true,
+        kind: ZoneKind::Georgian,
+    })
+    .expect("first half");
+    let last = w.zoning.zones[0].plots.last().expect("plots").number;
+    let r = w
+        .submit(Command::ZoneFrontage {
+            a: mid,
+            b: m(CRESCENT_B.0, CRESCENT_B.1),
+            left: true,
+            kind: ZoneKind::Georgian,
+        })
+        .expect("second half");
+    let first = w.zoning.zones[1].plots[0].number;
+    assert_eq!(first, last + 2, "{r}");
+    assert!(r.contains(&format!("numbers {first} to")), "{r}");
+    assert!(
+        w.check_invariants().is_empty(),
+        "{:?}",
+        w.check_invariants()
+    );
+}
+
+/// A point on the middle of the crescent's street.
+fn crescent_middle(w: &World) -> PosMm {
+    let r = w
+        .roads
+        .iter()
+        .find(|r| !r.removed && r.bend.is_some())
+        .expect("the crescent");
+    let pts = road_points(r.a, r.b, r.bend, false);
+    pts[pts.len() / 2]
+}
+
+#[test]
+fn the_side_a_frontage_takes_is_the_side_its_first_click_is_on() {
+    let w = crescent_world();
+    // Beside the start, outside the curve, going along it: the left.
+    assert_eq!(
+        w.frontage_side(m(8, 0), m(CRESCENT_B.0, CRESCENT_B.1)),
+        Some(true)
+    );
+    // Inside the curve: the right.
+    assert_eq!(
+        w.frontage_side(m(-8, 0), m(CRESCENT_B.0, CRESCENT_B.1)),
+        Some(false)
+    );
+    // Outside the curve at the far end, going back: the right.
+    assert_eq!(
+        w.frontage_side(m(CRESCENT_B.0 - 8, 0), m(CRESCENT_A.0, CRESCENT_A.1)),
+        Some(false)
+    );
+    // Nowhere near a street.
+    assert_eq!(w.frontage_side(m(500, 500), m(0, 0)), None);
+}
+
+#[test]
+fn a_plot_and_its_house_are_convex_with_every_side_two_metres_or_more() {
+    let sq = [m(0, 0), m(10, 0), m(10, 10), m(0, 10)];
+    assert!(convex(&sq));
+    let mut back = sq;
+    back.reverse();
+    assert!(convex(&back), "either way round");
+    // A dart: one corner pushed in past the others.
+    assert!(!convex(&[m(0, 0), m(10, 0), m(4, 4), m(0, 10)]));
+    // Three corners in a line.
+    assert!(!convex(&[m(0, 0), m(5, 0), m(10, 0), m(5, 10)]));
+    // A side of 1.5 m is too short; 2 m will do.
+    assert!(!convex(&[
+        m(0, 0),
+        m(10, 0),
+        m(10, 10),
+        PosMm::new(8_500, 10_000, 0)
+    ]));
+    assert!(convex(&[m(0, 0), m(10, 0), m(10, 10), m(8, 10)]));
+}
+
+#[test]
+fn a_plot_is_built_on_once() {
+    let mut w = zoned();
+    w.submit(Command::DevelopPlot { zone: 0, plot: 0 })
+        .expect("built");
+    let again = w.submit(Command::DevelopPlot { zone: 0, plot: 0 });
+    assert!(
+        again
+            .as_ref()
+            .is_err_and(|e| e.ends_with("1 Road 2 is built already")),
+        "{again:?}"
+    );
+}
+
+#[test]
+fn homes_are_wanted_while_fewer_than_two_stand_empty() {
+    let mut v = village_world();
+    v.submit(Command::SetSettlement {
+        enabled: true,
+        max_households: 500,
+    })
+    .expect("welcome");
+    v.submit(zone_lane(ZoneKind::Detached)).expect("zoned");
+    // Nobody moves in while time stands still: each house built is one
+    // more home standing empty.
+    let mut seen = Vec::new();
+    for plot in 0..4 {
+        let empty = v.vacant_homes().len();
+        seen.push(empty);
+        assert_eq!(v.homes_wanted(0), empty < EMPTY_WANTED, "{empty} empty");
+        v.submit(Command::DevelopPlot { zone: 0, plot })
+            .expect("built");
+    }
+    assert!(seen.contains(&EMPTY_WANTED), "{seen:?}");
 }
 
 #[test]
