@@ -959,11 +959,14 @@ impl Planner<'_> {
         }
         let window = back - out;
         let goal = goal_mm.min(window as i64 * w.speed * 6 / 10);
+        // Young playing near home take short steps: no leg longer than the
+        // range allows.
+        let leg = (w.leg_mm.0.min(range / 2), w.leg_mm.1.min(range));
         let mut pts = vec![home];
         let mut moved = 0;
         while pts.len() < 80 {
             let cur = *pts.last().expect("home");
-            let Some(p) = self.next(rng, cur, home, range, w.leg_mm, &w.likes, None) else {
+            let Some(p) = self.next(rng, cur, home, range, leg, &w.likes, None) else {
                 break;
             };
             let d = dist(cur, p);
@@ -2513,7 +2516,7 @@ impl World {
                 }
             ));
         } else {
-            v.push("Not in the journal: N names it, T follows it".into());
+            v.push("Not in the journal: Enter names it, T follows it".into());
         }
         if let Some(m) = a.mother {
             v.push(format!("Mother: {}", self.animal_label(m)));
