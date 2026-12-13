@@ -3,8 +3,10 @@
 //! Section 46).
 //!
 //! **Stations and stops.** An underground station (`ec.metro_station`) is
-//! a street entrance with its platform 20 m below, the depth of the Tyne
-//! and Wear Metro's city-centre stations. Between them run 40 m of
+//! a street entrance with its platform 20 m below (a design call: deep
+//! enough to pass under cellars, services and foundations; no published
+//! depth for the Tyne and Wear Metro's city-centre stations was found).
+//! Between them run 40 m of
 //! escalator (20 m at 30 degrees, at London Underground's 0.75 m/s) and
 //! 50 m of passages and stairs: a timed way in the network, walked down
 //! and up like any other, about a minute and a half each way. A tram stop
@@ -58,7 +60,9 @@
 //! a change between operators is a new fare. A change is made on foot,
 //! between a metro station and a tram stop at most 5 minutes' walk apart
 //! (an interchange, listed on each line). Left on the platform by a full
-//! train, they decide again: the next one, another way, or walking.
+//! train, they decide again: the next one, another way, or walking,
+//! counting the people ahead of them in the queue (with more ahead than a
+//! train holds, they expect to wait for a later one).
 //! Nobody is moved anywhere a train, a tram or their feet did not take
 //! them.
 
@@ -738,9 +742,8 @@ impl World {
             match l.mode {
                 LineMode::Metro => g.pts.push(self.graph.node(n).pos),
                 LineMode::Tram => {
-                    let t = tram_point(&self.graph, n).ok_or_else(|| {
-                        format!("{} is not beside a street", self.place(*s).name)
-                    })?;
+                    let t = tram_point(&self.graph, n)
+                        .ok_or_else(|| format!("{} is not beside a street", self.place(*s).name))?;
                     tram_nodes.push(t);
                     g.pts.push(self.graph.node(t).pos);
                 }
@@ -953,7 +956,10 @@ impl World {
             return Err("no such line".into());
         }
         if minutes > MAX_SUSPEND_MIN {
-            return Err(format!("a line can be stopped for at most {} hours", MAX_SUSPEND_MIN / 60));
+            return Err(format!(
+                "a line can be stopped for at most {} hours",
+                MAX_SUSPEND_MIN / 60
+            ));
         }
         let now = self.tick;
         let name = self.line(id).name.clone();
@@ -973,7 +979,13 @@ impl World {
             }
             l.suspended_until = until;
         }
-        self.schedule(until, Event::LineResume { line: id, at: until });
+        self.schedule(
+            until,
+            Event::LineResume {
+                line: id,
+                at: until,
+            },
+        );
         self.log(format!(
             "the {name} line is suspended until {}",
             fmt_clock(until)
@@ -1091,7 +1103,14 @@ impl World {
 
     /// The first run going `dir` due at its call `c` at or after `t`:
     /// (when it left its first stop, due at the call).
-    fn next_call(&self, l: &Line, g: &LineGeom, dir: u8, c: usize, t: Tick) -> Option<(Tick, Tick)> {
+    fn next_call(
+        &self,
+        l: &Line,
+        g: &LineGeom,
+        dir: u8,
+        c: usize,
+        t: Tick,
+    ) -> Option<(Tick, Tick)> {
         let off = g.order(dir)[c].1;
         let mut d = self.next_leaves(t.saturating_sub(off))?;
         for _ in 0..300 {
@@ -1143,7 +1162,8 @@ impl World {
                     // the end of the line, where it leaves as it comes in),
                     // and a minute before if there is time.
                     let early = if s == a { 0 } else { PLATFORM_EARLY };
-                    let Some((d, due)) = self.next_call(l, g, dir, c, dep + wa + Tick::from(c == 0))
+                    let Some((d, due)) =
+                        self.next_call(l, g, dir, c, dep + wa + Tick::from(c == 0))
                     else {
                         continue;
                     };
@@ -1171,14 +1191,17 @@ impl World {
                             }
                         }
                         // One change, on foot.
-                        for ic in cache.interchanges.iter().filter(|i| i.0 == l.id && i.1 == x) {
+                        for ic in cache
+                            .interchanges
+                            .iter()
+                            .filter(|i| i.0 == l.id && i.1 == x)
+                        {
                             let l2 = self.line(ic.2);
                             let g2 = &cache.geoms[l2.id as usize];
                             let at_y = off_at + ic.4;
                             for dir2 in 0..2u8 {
                                 let o2 = g2.order(dir2);
-                                let Some(c2) = o2.iter().position(|q| l2.stops[q.0] == ic.3)
-                                else {
+                                let Some(c2) = o2.iter().position(|q| l2.stops[q.0] == ic.3) else {
                                     continue;
                                 };
                                 let Some((d2, due2)) =
@@ -1344,7 +1367,14 @@ impl World {
             return;
         }
         if let Some(t) = self.line_departures_from(id, leaves + 1).first().copied() {
-            self.schedule(t, Event::LineLeave { line: id, dir, leaves: t });
+            self.schedule(
+                t,
+                Event::LineLeave {
+                    line: id,
+                    dir,
+                    leaves: t,
+                },
+            );
         }
         let cache = self.lines_cache();
         let g = &cache.geoms[id as usize];
@@ -1414,7 +1444,10 @@ impl World {
                 .runs
                 .iter()
                 .filter(|r| {
-                    r.line == id && r.dir == end && r.phase == RunPhase::Waiting && r.vehicle.is_none()
+                    r.line == id
+                        && r.dir == end
+                        && r.phase == RunPhase::Waiting
+                        && r.vehicle.is_none()
                 })
                 .map(|r| (r.leaves, r.id))
                 .collect();
@@ -1658,10 +1691,7 @@ impl World {
         }
         let (when, word) = {
             let r = self.line_run(id);
-            (
-                fmt_clock(r.calls[k].due),
-                self.line(r.line).mode.vehicle(),
-            )
+            (fmt_clock(r.calls[k].due), self.line(r.line).mode.vehicle())
         };
         for who in left {
             if self.lines.waiting.iter().any(|w| w.who == who) {
@@ -1688,7 +1718,11 @@ impl World {
         let h = self.resident(w.who).household;
         if self.finance.enabled && self.households[h.index()].cash_p < fare {
             self.leave_line_queue(w.who);
-            self.line_walk_instead(w.who, w.at, &format!("could not pay the {} fare", mode.word()));
+            self.line_walk_instead(
+                w.who,
+                w.at,
+                &format!("could not pay the {} fare", mode.word()),
+            );
             return true;
         }
         self.lines.waiting.retain(|x| x.who != w.who);
@@ -1699,11 +1733,7 @@ impl World {
             .find(|j| j.who == w.who)
             .map(|j| j.purpose)
             .unwrap_or(Purpose::Home);
-        let note = format!(
-            "on the {} to {}",
-            mode.vehicle(),
-            self.place(w.to).name
-        );
+        let note = format!("on the {} to {}", mode.vehicle(), self.place(w.to).name);
         {
             let r = &mut self.residents[w.who.index()];
             r.trip_seq += 1;
@@ -1733,7 +1763,8 @@ impl World {
                 LineMode::Metro => "metro fare",
                 LineMode::Tram => "tram fare",
             };
-            let paid = self.move_money(Account::Household(h), Account::External, fare, reason, None);
+            let paid =
+                self.move_money(Account::Household(h), Account::External, fare, reason, None);
             self.lines.stats.fares_p += paid;
         }
         true
@@ -1773,7 +1804,13 @@ impl World {
     }
 
     /// Set off on `act` by line, as planned.
-    pub(crate) fn line_depart(&mut self, rid: ResidentId, here: PlaceId, act: &Activity, plan: LinePlan) {
+    pub(crate) fn line_depart(
+        &mut self,
+        rid: ResidentId,
+        here: PlaceId,
+        act: &Activity,
+        plan: LinePlan,
+    ) {
         let now = self.tick;
         let (gen, idx) = {
             let r = self.resident(rid);
@@ -2098,7 +2135,13 @@ impl World {
         let Some(j) = self.live_journey(rid).cloned() else {
             return;
         };
-        let Some(x) = self.line_run(id).riders.iter().find(|x| x.who == rid).cloned() else {
+        let Some(x) = self
+            .line_run(id)
+            .riders
+            .iter()
+            .find(|x| x.who == rid)
+            .cloned()
+        else {
             return;
         };
         let now = self.tick;
@@ -2112,15 +2155,17 @@ impl World {
         // Staying on: off where they meant to get off once it goes again,
         // then the rest as planned.
         let restart = l.suspended_until.max(now);
-        let stay = off_c.map(|e| restart + (order[e].1 - order[k].2)).and_then(|t| {
-            if (j.k as usize) + 1 < j.legs.len() {
-                self.line_plan_from(x.to, j.dest, t).map(|p| p.arrive)
-            } else {
-                cache
-                    .walk_from(x.to, self.place(j.dest).node)
-                    .map(|w| t + w)
-            }
-        });
+        let stay = off_c
+            .map(|e| restart + (order[e].1 - order[k].2))
+            .and_then(|t| {
+                if (j.k as usize) + 1 < j.legs.len() {
+                    self.line_plan_from(x.to, j.dest, t).map(|p| p.arrive)
+                } else {
+                    cache
+                        .walk_from(x.to, self.place(j.dest).node)
+                        .map(|w| t + w)
+                }
+            });
         let walk = cache
             .walk_from(stop, self.place(j.dest).node)
             .map(|t| now + t);
@@ -2158,7 +2203,10 @@ impl World {
                 off: now,
             });
         }
-        let why = format!("held at {}: the {name} line is suspended", self.place(stop).name);
+        let why = format!(
+            "held at {}: the {name} line is suspended",
+            self.place(stop).name
+        );
         let walk_first = match (&other, walk) {
             (Some(p), Some(w)) => w <= p.arrive,
             (None, _) => true,
@@ -2190,7 +2238,9 @@ impl World {
         let k = r.next as usize;
         match r.phase {
             RunPhase::Waiting => g.pts.get(order[0].0).copied(),
-            RunPhase::AtStop | RunPhase::Held => g.pts.get(order[k.min(order.len() - 1)].0).copied(),
+            RunPhase::AtStop | RunPhase::Held => {
+                g.pts.get(order[k.min(order.len() - 1)].0).copied()
+            }
             RunPhase::Running => {
                 let from = r.calls[k - 1].departed?;
                 let s = order[k - 1].0;
@@ -2316,7 +2366,12 @@ impl World {
     pub fn line_summary_lines(&self) -> Vec<String> {
         let mut v = Vec::new();
         for l in &self.lines.lines {
-            let fleet = self.lines.vehicles.iter().filter(|x| x.line == l.id).count();
+            let fleet = self
+                .lines
+                .vehicles
+                .iter()
+                .filter(|x| x.line == l.id)
+                .count();
             let out = self
                 .lines
                 .runs
@@ -2368,7 +2423,12 @@ impl World {
         let mut used: BTreeMap<u32, u32> = BTreeMap::new();
         for r in &self.lines.runs {
             if r.riders.len() as u32 > r.places {
-                v.push(format!("line run {} carries {} with {} places", r.id, r.riders.len(), r.places));
+                v.push(format!(
+                    "line run {} carries {} with {} places",
+                    r.id,
+                    r.riders.len(),
+                    r.places
+                ));
             }
             for x in &r.riders {
                 if aboard.insert(x.who, r.id).is_some() {
@@ -2376,7 +2436,10 @@ impl World {
                 }
                 match &self.resident(x.who).state {
                     ResState::Line { run, to, .. } if *run == r.id && *to == x.to => {}
-                    s => v.push(format!("{} is aboard line run {} but is {:?}", x.who, r.id, s)),
+                    s => v.push(format!(
+                        "{} is aboard line run {} but is {:?}",
+                        x.who, r.id, s
+                    )),
                 }
             }
             if let Some(veh) = r.vehicle {
@@ -2384,7 +2447,10 @@ impl World {
                     v.push(format!("vehicle {veh} is on runs {o} and {}", r.id));
                 }
                 if self.lines.vehicles[veh as usize].run != Some(r.id) {
-                    v.push(format!("line run {} has vehicle {veh}, which is not on it", r.id));
+                    v.push(format!(
+                        "line run {} has vehicle {veh}, which is not on it",
+                        r.id
+                    ));
                 }
             } else if r.phase != RunPhase::Waiting {
                 v.push(format!("line run {} is out with no train or tram", r.id));
@@ -2393,7 +2459,10 @@ impl World {
         for r in &self.residents {
             if let ResState::Line { run, .. } = r.state {
                 if aboard.get(&r.id) != Some(&run) {
-                    v.push(format!("{} is on line run {run} but not among its riders", r.id));
+                    v.push(format!(
+                        "{} is on line run {run} but not among its riders",
+                        r.id
+                    ));
                 }
             }
         }

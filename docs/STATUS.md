@@ -1,5 +1,25 @@
 # Status
 
+## Section 46: metro and tram with changes between them (T-22 G2 part 2; SYS-02/04/10/21): open
+
+Design, sources, results, fixes and limits: `docs/sections/t22_transit.md`.
+
+1. Metro stations (platform 20 m down, reached by a timed way of escalators) and tram stops (beside
+   a street) are buildings; `BuildLine` joins 2 to 12 of one kind into a line, and `SuspendLine`
+   stops one for up to a day. Metro tunnels pass under everything and never cross each other; trams
+   run along the roads and meet other ways only at existing junctions.
+2. Trains (600 places, 80 km/h) and trams (202 places, 40 km/h) every 10 minutes from each end,
+   06:00 to 23:30 (Sundays every 15, 08:00 to 23:00), each run needing a train or tram at its end
+   and ready; late ones leave late or are cancelled to get back to time.
+3. Adults on their own take a line when it is 5 minutes quicker than walking door to door, with at
+   most one change on foot, planned to the second; they pay £2.50 (metro) or £3.50 (tram) a ride.
+   When a line stops or a train is full they decide again from where they are (counting the queue
+   ahead of them): wait, another line, or walk.
+4. `ec_headless transit` 22 of 22 in a test city built on the dense district: all 748 journeys of a
+   clean weekday arrive exactly as planned; a 40-minute stoppage in the rush (33 riders get off a held
+   train and walk); trams of six places; save and reload with riders aboard.
+   `crates/sim/tests/lines.rs` 14, all 18 deliberate faults caught.
+
 ## Section 45: water, sewers, power, gas and broadband (T-22 G2 part 1; SYS-07): merged (PR #48, 4c214f1)
 
 Design, sources, results, findings and limits: `docs/sections/t22_utilities.md`.

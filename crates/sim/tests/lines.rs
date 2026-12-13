@@ -133,13 +133,53 @@ fn the_planner_takes_a_line_only_when_it_is_five_minutes_quicker() {
     let w = &t.p.w;
     let dep = at(t.day, 8, 0);
     let (home, work) = (north_home(&t), workshop(w));
-    let p = w.town_line(home, work, dep).expect("Northfield to Westworks by line");
+    let p = w
+        .town_line(home, work, dep)
+        .expect("Northfield to Westworks by line");
     assert!(p.arrive + LINE_MARGIN <= dep + w.walk_est(home, work));
     // Market station to the stop beside the district's bus stop: there is
     // a way by line (the metro to Spine North and a walk), but walking is
     // quicker, so nobody takes it.
     assert!(w.line_plan_from(t.market, t.market_cross, dep).is_some());
     assert!(w.town_line(t.market, t.market_cross, dep).is_none());
+}
+
+/// When the run on leg `i` of `p` reaches where they get off.
+fn off_at(w: &World, p: &LinePlan, i: usize) -> u64 {
+    let c = w.lines_cache();
+    let leg = &p.legs[i];
+    let l = w.line(leg.line);
+    let order = c.geoms[leg.line as usize].order(leg.dir);
+    let at = |s: PlaceId| order.iter().find(|q| l.stops[q.0] == s).unwrap().1;
+    p.boards[i] - at(leg.board) + at(leg.alight)
+}
+
+fn change_walk(w: &World, p: &LinePlan) -> u64 {
+    w.lines_cache()
+        .interchanges
+        .iter()
+        .find(|i| i.1 == p.legs[0].alight && i.3 == p.legs[1].board)
+        .expect("a change on foot")
+        .4
+}
+
+fn street(w: &mut World, a: (i64, i64), b: (i64, i64)) {
+    let n = ((b.0 - a.0).abs().max((b.1 - a.1).abs()) + 199) / 200;
+    for i in 0..n {
+        let p = (a.0 + (b.0 - a.0) * i / n, a.1 + (b.1 - a.1) * i / n);
+        let q = (
+            a.0 + (b.0 - a.0) * (i + 1) / n,
+            a.1 + (b.1 - a.1) * (i + 1) / n,
+        );
+        w.submit(Command::BuildRoad {
+            a: m(p.0, p.1),
+            b: m(q.0, q.1),
+            kind: EdgeKind::Street,
+            bend: None,
+            raised: false,
+        })
+        .expect("a street");
+    }
 }
 
 #[test]
@@ -154,30 +194,61 @@ fn a_change_leaves_time_to_walk_between_the_stops() {
         assert_eq!(p.legs.len(), 2, "tram, then metro");
         assert_eq!(p.legs[0].line, t.tram);
         assert_eq!(p.legs[1].line, t.metro);
-        let c = w.lines_cache();
-        let walk = c
-            .interchanges
-            .iter()
-            .find(|i| i.1 == p.legs[0].alight && i.3 == p.legs[1].board)
-            .expect("a change on foot")
-            .4;
-        let g = &c.geoms[t.tram as usize];
-        let off = g
-            .order(p.legs[0].dir)
-            .iter()
-            .find(|q| w.line(t.tram).stops[q.0] == p.legs[0].alight)
-            .unwrap()
-            .1;
-        let tram_off = p.boards[0] - g.order(p.legs[0].dir)[0].2 + off;
-        // The tram leaves Northfield (its first stop) when it is due there.
+        assert!(p.boards[1] >= off_at(w, &p, 0) + change_walk(w, &p));
+    }
+}
+
+#[test]
+fn a_change_late_in_the_timetable_waits_for_the_next_train() {
+    // A long tram line from the east reaches the North Road late in each
+    // ten minutes; the walk to the metro at Spine North then misses the
+    // train leaving soon after, so the plan is for the one after.
+    let t = lr::transit_city();
+    let mut w = t.p.w.clone();
+    street(&mut w, (280, 400), (5_000, 400));
+    for x in [4_900, 2_600, 320] {
+        w.submit(Command::PlaceBuilding {
+            def: TRAM_DEF.into(),
+            front: m(x, 405),
+            rot: 0,
+        })
+        .expect("a tram stop on the east street");
+    }
+    let east: Vec<PlaceId> = w
+        .places
+        .iter()
+        .filter(|p| p.kind == PlaceKind::TramStop && w.graph.node(p.node).pos.y > 300_000)
+        .filter(|p| w.graph.node(p.node).pos.y < 500_000)
+        .map(|p| p.id)
+        .collect();
+    assert_eq!(east.len(), 3);
+    w.submit(Command::BuildLine {
+        mode: LineMode::Tram,
+        name: "Eastway".into(),
+        stops: east.clone(),
+    })
+    .expect("the Eastway line");
+    let mut binding = 0;
+    for min in (0..60).step_by(5) {
+        let p = w
+            .line_plan_from(east[0], workshop(&w), at(t.day, 9, min))
+            .expect("Eastway, then the metro");
+        assert_eq!(p.legs.len(), 2);
+        let (off, walk) = (off_at(&w, &p, 0), change_walk(&w, &p));
         assert!(
-            p.boards[1] >= tram_off + walk,
-            "metro due {} but off the tram {} and {} s to walk",
+            p.boards[1] >= off + walk,
+            "due {} off {} walk {}",
             p.boards[1],
-            tram_off,
+            off,
             walk
         );
+        // A train left before they could walk there: it is not the one
+        // planned for.
+        if p.boards[1] >= off + walk && p.boards[1] - off > 10 * MIN - walk {
+            binding += 1;
+        }
     }
+    assert!(binding > 0, "the walk decided which tram they catch");
 }
 
 #[test]
@@ -253,9 +324,37 @@ fn a_stopped_line_holds_its_trains_and_riders_decide_again() {
         .runs
         .iter()
         .filter(|r| r.line == t.metro)
-        .all(|r| r.riders.is_empty() && matches!(r.phase, ec_sim::lines::RunPhase::Waiting | ec_sim::lines::RunPhase::Held)));
+        .all(|r| r.riders.is_empty()
+            && matches!(
+                r.phase,
+                ec_sim::lines::RunPhase::Waiting | ec_sim::lines::RunPhase::Held
+            )));
     let s = &w.lines.stats;
     assert!(s.held > s0.held);
+    // The 08:20, 08:30 and 08:40 each way do not run, and no train leaves
+    // any station while the line is stopped.
+    assert!(
+        s.cancelled >= s0.cancelled + 6,
+        "{} cancelled",
+        s.cancelled - s0.cancelled
+    );
+    for r in w
+        .lines
+        .runs
+        .iter()
+        .chain(&w.lines.past)
+        .filter(|r| r.line == t.metro)
+    {
+        for c in &r.calls {
+            assert!(
+                c.departed.is_none_or(|d| d < from || d >= from + 40 * MIN),
+                "the {} left {:?} at {:?}",
+                r.leaves,
+                c.stop,
+                c.departed
+            );
+        }
+    }
     // Market to Westworks is about 25 minutes on foot: quicker than waiting.
     assert!(s.got_off >= aboard.len() as u64);
     w.run_until(at(t.day, 10, 0));
@@ -285,7 +384,11 @@ fn people_far_back_in_a_queue_for_a_full_tram_walk() {
     assert!(!late.is_empty());
     assert!(w.lines.stats.walked > 0);
     let mean = late.iter().sum::<u64>() / late.len() as u64;
-    assert!(mean < 20 * MIN, "left behind and {} min late on average", mean / MIN);
+    assert!(
+        mean < 20 * MIN,
+        "left behind and {} min late on average",
+        mean / MIN
+    );
     assert!(w
         .lines
         .past
@@ -334,7 +437,10 @@ fn a_save_with_riders_aboard_loads_and_runs_on_the_same() {
     let t = lr::transit_city();
     let mut w = t.p.w.clone();
     w.run_until(at(t.day, 8, 10) + 30);
-    assert!(w.residents.iter().any(|r| matches!(r.state, ResState::Line { .. })));
+    assert!(w
+        .residents
+        .iter()
+        .any(|r| matches!(r.state, ResState::Line { .. })));
     let mut l = World::load_string(&w.save_string()).expect("load");
     assert_eq!(l.state_hash(), w.state_hash());
     let end = at(t.day, 9, 0);

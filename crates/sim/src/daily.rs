@@ -199,10 +199,7 @@ impl Tl {
                 self.go(w, dest, purpose, set, carry);
                 return;
             }
-            if let Some((set, _)) = w
-                .town_line_by(self.at, dest, by)
-                .filter(|x| x.0 >= self.t)
-            {
+            if let Some((set, _)) = w.town_line_by(self.at, dest, by).filter(|x| x.0 >= self.t) {
                 self.go(w, dest, purpose, set, carry);
                 return;
             }

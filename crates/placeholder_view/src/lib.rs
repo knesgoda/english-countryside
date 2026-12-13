@@ -467,7 +467,10 @@ pub fn frame(w: &World, alpha: f32) -> VisualFrame {
                 ResState::At(p) if w.place(p).kind == PlaceKind::BusStop => ResidentLook::Waiting,
                 ResState::At(p) if w.place(p).kind == PlaceKind::Station => ResidentLook::Waiting,
                 ResState::At(p)
-                    if matches!(w.place(p).kind, PlaceKind::MetroStation | PlaceKind::TramStop) =>
+                    if matches!(
+                        w.place(p).kind,
+                        PlaceKind::MetroStation | PlaceKind::TramStop
+                    ) =>
                 {
                     ResidentLook::Waiting
                 }

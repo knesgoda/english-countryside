@@ -195,12 +195,27 @@ pub fn transit_city() -> Transit {
     // Market station at the district's west end.
     place(&mut out, crate::lines::METRO_DEF, -345, 6, 0);
     // The North Road and Northfield.
-    road(&mut out, (SPINE_X, NORTH_FROM), (SPINE_X, NORTH_TO), EdgeKind::Street);
+    road(
+        &mut out,
+        (SPINE_X, NORTH_FROM),
+        (SPINE_X, NORTH_TO),
+        EdgeKind::Street,
+    );
     for y in ESTATE_STREETS {
-        road(&mut out, (SPINE_X, y), (SPINE_X - ESTATE_LEN, y), EdgeKind::Street);
+        road(
+            &mut out,
+            (SPINE_X, y),
+            (SPINE_X - ESTATE_LEN, y),
+            EdgeKind::Street,
+        );
     }
     for ly in [1_370, 1_430, 1_490] {
-        road(&mut out, (SPINE_X, ly), (SPINE_X - ESTATE_LEN, ly), EdgeKind::ServiceLane);
+        road(
+            &mut out,
+            (SPINE_X, ly),
+            (SPINE_X - ESTATE_LEN, ly),
+            EdgeKind::ServiceLane,
+        );
     }
     for y in ESTATE_STREETS {
         plots(
@@ -274,7 +289,10 @@ pub fn transit_city() -> Transit {
     w.submit(Command::InviteHousehold {
         home,
         surname: "Okafor".into(),
-        members: vec![member("Chidi", 38, Some("Joiner")), member("Ngozi", 36, None)],
+        members: vec![
+            member("Chidi", 38, Some("Joiner")),
+            member("Ngozi", 36, None),
+        ],
         kin: None,
     })
     .expect("transit city: invite the Okafors");
@@ -443,8 +461,12 @@ fn watch(w: &mut World, start: Tick, end: Tick, mut act: Option<(Tick, Command)>
                     // Platforms and tunnels lie at the depth below street
                     // level (the streets here are level, at 0).
                     if z != -METRO_DEPTH_MM && day.depth_misses.len() < 10 {
-                        day.depth_misses
-                            .push(format!("{} aboard at {} m, {}", r.name, z / 1000, fmt_tick(now)));
+                        day.depth_misses.push(format!(
+                            "{} aboard at {} m, {}",
+                            r.name,
+                            z / 1000,
+                            fmt_tick(now)
+                        ));
                     }
                 }
             }
@@ -483,7 +505,11 @@ fn watch(w: &mut World, start: Tick, end: Tick, mut act: Option<(Tick, Command)>
                     // nearer its start.
                     let first = t.route.nodes[t.route.edges.iter().position(|x| x == e).unwrap()];
                     let down = w.graph.node(first).pos.z == za.max(zb);
-                    let want = if down { -depth } else { -METRO_DEPTH_MM + depth };
+                    let want = if down {
+                        -depth
+                    } else {
+                        -METRO_DEPTH_MM + depth
+                    };
                     let what = if down {
                         "half way down the escalators"
                     } else {
@@ -540,6 +566,10 @@ fn watch(w: &mut World, start: Tick, end: Tick, mut act: Option<(Tick, Command)>
 
 // ------------------------------------------------------------ as built
 
+/// A line as built: (name, mode, stops, length m, end to end s, sections
+/// s, trains or trams).
+pub type LineRow = (String, String, Vec<String>, i64, Tick, Vec<Tick>, usize);
+
 /// The transit city as built: what the lines are and how they lie.
 #[derive(Clone, Debug, Default)]
 pub struct Built {
@@ -552,7 +582,7 @@ pub struct Built {
     pub westworks_jobs: usize,
     pub westworks_held: usize,
     /// (name, mode, stops, length m, end to end s, sections s, fleet).
-    pub lines: Vec<(String, String, Vec<String>, i64, Tick, Vec<Tick>, usize)>,
+    pub lines: Vec<LineRow>,
     /// "Spine North station to Spine North stop, 122 s".
     pub interchanges: Vec<String>,
     /// Each stop's panel.
@@ -618,7 +648,8 @@ fn built(t: &Transit, build_s: f64) -> Built {
             fleet,
         ));
         for s in &l.stops {
-            b.panels.push((w.place(*s).name.clone(), w.line_stop_lines(*s)));
+            b.panels
+                .push((w.place(*s).name.clone(), w.line_stop_lines(*s)));
         }
     }
     for ic in &cache.interchanges {
@@ -659,7 +690,11 @@ fn built(t: &Transit, build_s: f64) -> Built {
         let own: BTreeSet<BuildingId> = l.stops.iter().map(|s| w.place(*s).building).collect();
         for sec in &lg.secs {
             let (p, q) = (sec[0], sec[1]);
-            for e in g.edges.iter().filter(|e| !e.removed && e.kind != EdgeKind::Stair) {
+            for e in g
+                .edges
+                .iter()
+                .filter(|e| !e.removed && e.kind != EdgeKind::Stair)
+            {
                 let (a, c) = (g.node(e.a).pos, g.node(e.b).pos);
                 if !crate::lines::plan_cross(p, q, a, c) {
                     continue;
@@ -668,10 +703,8 @@ fn built(t: &Transit, build_s: f64) -> Built {
                 let clear = a.z.min(c.z) - p.z.max(q.z);
                 b.tunnel_clear_mm = b.tunnel_clear_mm.min(clear);
                 if clear < crate::construction::CLEARANCE_MM {
-                    b.tunnel_problems.push(format!(
-                        "{} passes {} mm under {}",
-                        l.name, clear, e.label
-                    ));
+                    b.tunnel_problems
+                        .push(format!("{} passes {} mm under {}", l.name, clear, e.label));
                 }
             }
             let (lo_x, hi_x) = (p.x.min(q.x), p.x.max(q.x));
@@ -704,7 +737,8 @@ fn built(t: &Transit, build_s: f64) -> Built {
             .collect();
         for k in 0..pts.len().saturating_sub(1) {
             let Some(way) = crate::lines::tram_way(g, pts[k], pts[k + 1]) else {
-                b.tram_off_road.push(format!("{}: section {} has no way", l.name, k + 1));
+                b.tram_off_road
+                    .push(format!("{}: section {} has no way", l.name, k + 1));
                 continue;
             };
             for (i, pair) in way.windows(2).enumerate() {
@@ -748,7 +782,13 @@ fn refusals(t: &Transit) -> Vec<(String, bool, String)> {
     let mut w = t.p.w.clone();
     let mut v = Vec::new();
     /// Refused, for the reason expected?
-    fn tryit(v: &mut Vec<(String, bool, String)>, w: &mut World, what: &str, why: &str, c: Command) {
+    fn tryit(
+        v: &mut Vec<(String, bool, String)>,
+        w: &mut World,
+        what: &str,
+        why: &str,
+        c: Command,
+    ) {
         let r = w.submit(c);
         let refused = r.as_ref().is_err_and(|e| e.contains(why));
         v.push((what.to_string(), refused, r.unwrap_or_else(|e| e)));
@@ -808,10 +848,17 @@ fn refusals(t: &Transit) -> Vec<(String, bool, String)> {
     place(&mut out, crate::lines::METRO_DEF, -994, -250, 3);
     for c in out {
         if let Err(e) = w.submit(c.clone()) {
-            v.push((format!("setting up: {}", crate::world::command_label(&c)), false, e));
+            v.push((
+                format!("setting up: {}", crate::world::command_label(&c)),
+                false,
+                e,
+            ));
         }
     }
-    let close = (find(&w, crate::lines::TRAM_DEF, 3), find(&w, crate::lines::TRAM_DEF, 4));
+    let close = (
+        find(&w, crate::lines::TRAM_DEF, 3),
+        find(&w, crate::lines::TRAM_DEF, 4),
+    );
     tryit(
         &mut v,
         &mut w,
@@ -823,7 +870,10 @@ fn refusals(t: &Transit) -> Vec<(String, bool, String)> {
             stops: vec![close.0, close.1],
         },
     );
-    let across = (find(&w, crate::lines::METRO_DEF, 3), find(&w, crate::lines::METRO_DEF, 4));
+    let across = (
+        find(&w, crate::lines::METRO_DEF, 3),
+        find(&w, crate::lines::METRO_DEF, 4),
+    );
     tryit(
         &mut v,
         &mut w,
@@ -936,8 +986,12 @@ fn runs_checked(w: &World, runs: &[LineRun], c: &mut Clean, from_on: Tick) {
         let l = w.line(r.line);
         let g = &cache.geoms[r.line as usize];
         let Some(v) = r.vehicle else {
-            c.vehicle_bad
-                .push(format!("{} {} ran with no {}", l.name, fmt_tick(r.leaves), l.mode.vehicle()));
+            c.vehicle_bad.push(format!(
+                "{} {} ran with no {}",
+                l.name,
+                fmt_tick(r.leaves),
+                l.mode.vehicle()
+            ));
             continue;
         };
         by_vehicle.entry(v).or_default().push(r);
@@ -1048,10 +1102,16 @@ fn clean_day(t: &Transit) -> (Clean, World) {
             ));
         }
         saved.push((d.set_off + walk).saturating_sub(d.arrived));
-        if d.rides.iter().any(|r| w.line(r.line).mode == LineMode::Metro) {
+        if d.rides
+            .iter()
+            .any(|r| w.line(r.line).mode == LineMode::Metro)
+        {
             c.by_metro += 1;
         }
-        if d.rides.iter().any(|r| w.line(r.line).mode == LineMode::Tram) {
+        if d.rides
+            .iter()
+            .any(|r| w.line(r.line).mode == LineMode::Tram)
+        {
             c.by_tram += 1;
         }
         if d.rides.len() == 2 {
@@ -1063,7 +1123,8 @@ fn clean_day(t: &Transit) -> (Clean, World) {
                 .find(|i| i.0 == a.line && i.1 == a.to && i.2 == b.line && i.3 == b.from);
             let ok = ic.is_some_and(|i| b.on >= a.off + i.4);
             if !ok && c.change_bad.len() < 10 {
-                c.change_bad.push(format!("{}: {}", who.name, rides_text(&w, d)));
+                c.change_bad
+                    .push(format!("{}: {}", who.name, rides_text(&w, d)));
             }
         }
         if !d.disrupted && d.left_behind == 0 && !d.walked {
@@ -1087,7 +1148,11 @@ fn clean_day(t: &Transit) -> (Clean, World) {
     }
     // The Okafors' joiner: to work and home again.
     let chidi = t.invited.1[0];
-    let work = w.jobs.iter().find(|j| j.holder == Some(chidi)).map(|j| j.place);
+    let work = w
+        .jobs
+        .iter()
+        .find(|j| j.holder == Some(chidi))
+        .map(|j| j.place);
     let home = t.invited.0;
     let mut to_work = false;
     let mut back = false;
@@ -1114,13 +1179,15 @@ fn clean_day(t: &Transit) -> (Clean, World) {
             back = true;
         }
     }
-    let far = work.is_some_and(|p| w.graph.node(w.place(p).node).pos.x < WORKS_FROM * 1000 + 100_000);
+    let far =
+        work.is_some_and(|p| w.graph.node(w.place(p).node).pos.x < WORKS_FROM * 1000 + 100_000);
     c.story_ok = to_work && back && far;
     if !far {
         c.story.push(format!(
             "{} works at {}.",
             w.resident(chidi).name,
-            work.map(|p| w.place(p).name.clone()).unwrap_or("no job".into())
+            work.map(|p| w.place(p).name.clone())
+                .unwrap_or("no job".into())
         ));
     }
     c.day = day;
@@ -1217,13 +1284,21 @@ fn disrupted_day(t: &Transit) -> Disrupted {
     for j in &done {
         for r in &j.rides {
             if r.line == t.metro && r.on >= from && r.on < until && d.boarded_in_window.len() < 10 {
-                d.boarded_in_window
-                    .push(format!("{} at {}", w.resident(j.who).name, fmt_clock(r.on)));
+                d.boarded_in_window.push(format!(
+                    "{} at {}",
+                    w.resident(j.who).name,
+                    fmt_clock(r.on)
+                ));
             }
         }
     }
     let mut c = Clean::default();
-    let metro_runs: Vec<LineRun> = day.runs.iter().filter(|r| r.line == t.metro).cloned().collect();
+    let metro_runs: Vec<LineRun> = day
+        .runs
+        .iter()
+        .filter(|r| r.line == t.metro)
+        .cloned()
+        .collect();
     for r in metro_runs.iter().filter(|r| r.ran()) {
         for call in &r.calls {
             if let Some(x) = call.departed {
@@ -1251,7 +1326,10 @@ fn disrupted_day(t: &Transit) -> Disrupted {
                 waited / MIN,
                 r.calls
                     .iter()
-                    .find(|x| x.departed.zip(x.arrived).is_some_and(|(o, i)| o - i == waited))
+                    .find(|x| x
+                        .departed
+                        .zip(x.arrived)
+                        .is_some_and(|(o, i)| o - i == waited))
                     .map(|x| w.place(x.stop).name.clone())
                     .unwrap_or_default()
             ));
@@ -1321,7 +1399,8 @@ fn crowded_day(t: &Transit) -> Crowded {
     for r in day.runs.iter().filter(|r| r.line == t.tram && r.ran()) {
         c.peak = c.peak.max(r.peak);
         if r.peak > CROWDED_PLACES && c.over.len() < 10 {
-            c.over.push(format!("the {}: {} aboard", fmt_clock(r.leaves), r.peak));
+            c.over
+                .push(format!("the {}: {} aboard", fmt_clock(r.leaves), r.peak));
         }
     }
     w.run_until(end + 2 * HOUR);
@@ -1414,7 +1493,17 @@ fn checks(r: &TransitReport, t: &Transit) -> Vec<Check> {
     let fleets: Vec<String> = b
         .lines
         .iter()
-        .map(|l| format!("{} line ({}): {}, {} m, {} s end to end, {} in service", l.0, l.1, l.2.join(", "), l.3, l.4, l.6))
+        .map(|l| {
+            format!(
+                "{} line ({}): {}, {} m, {} s end to end, {} in service",
+                l.0,
+                l.1,
+                l.2.join(", "),
+                l.3,
+                l.4,
+                l.6
+            )
+        })
         .collect();
     v.push(check(
         "the transit city is built with ordinary commands",
@@ -1488,7 +1577,14 @@ fn checks(r: &TransitReport, t: &Transit) -> Vec<Check> {
         r.refusals.len() == 9 && r.refusals.iter().all(|x| x.1),
         r.refusals
             .iter()
-            .map(|x| format!("{}: {} ({})", x.0, if x.1 { "refused" } else { "ALLOWED" }, x.2))
+            .map(|x| {
+                format!(
+                    "{}: {} ({})",
+                    x.0,
+                    if x.1 { "refused" } else { "ALLOWED" },
+                    x.2
+                )
+            })
             .collect::<Vec<_>>()
             .join("; "),
     ));
@@ -1542,7 +1638,11 @@ fn checks(r: &TransitReport, t: &Transit) -> Vec<Check> {
     v.push(check(
         "each train or tram makes one run at a time and lays over at the end it reached",
         c.vehicle_bad.is_empty() && c.ran > 0,
-        format!("layover {} min; problems: {}", LAYOVER / MIN, list(&c.vehicle_bad)),
+        format!(
+            "layover {} min; problems: {}",
+            LAYOVER / MIN,
+            list(&c.vehicle_bad)
+        ),
     ));
     let d = &c.day;
     v.push(check(
@@ -1578,7 +1678,8 @@ fn checks(r: &TransitReport, t: &Transit) -> Vec<Check> {
     ));
     let delta_fares = d.stats_after.fares_p - d.stats_before.fares_p;
     let delta_board = d.stats_after.boardings - d.stats_before.boardings;
-    let want = c.boardings.0 as i64 * crate::lines::METRO_FARE_P + c.boardings.1 as i64 * crate::lines::TRAM_FARE_P;
+    let want = c.boardings.0 as i64 * crate::lines::METRO_FARE_P
+        + c.boardings.1 as i64 * crate::lines::TRAM_FARE_P;
     v.push(check(
         "fares in the books match the boardings",
         d.fares.0 + d.fares.1 == delta_fares
@@ -1618,7 +1719,12 @@ fn checks(r: &TransitReport, t: &Transit) -> Vec<Check> {
         list(&c.story),
     ));
     let x = &r.disrupted;
-    let acted = x.day.acted.clone().map(|a| a.unwrap_or_else(|e| format!("refused: {e}"))).unwrap_or_default();
+    let acted = x
+        .day
+        .acted
+        .clone()
+        .map(|a| a.unwrap_or_else(|e| format!("refused: {e}")))
+        .unwrap_or_default();
     v.push(check(
         "when the metro stops, trains wait at stations and people decide again",
         x.day.acted.as_ref().is_some_and(|a| a.is_ok())
@@ -1740,7 +1846,10 @@ pub fn markdown(r: &TransitReport, build: &str, wall: &str) -> String {
             l.2.join(", "),
             l.3 as f64 / 1000.0,
             l.4,
-            l.5.iter().map(|s| format!("{s} s")).collect::<Vec<_>>().join(", "),
+            l.5.iter()
+                .map(|s| format!("{s} s"))
+                .collect::<Vec<_>>()
+                .join(", "),
             l.6
         ));
     }
