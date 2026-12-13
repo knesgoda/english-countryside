@@ -90,6 +90,8 @@ pub struct WildView {
     pub marks: Vec<WildMark>,
     pub counts: Vec<WildCount>,
     pub last_seen: Vec<LastSeenPin>,
+    /// Every journal animal's tag (worked out once for the view).
+    pub tags: BTreeMap<AnimalId, String>,
 }
 
 /// How everything out is drawn for `eye` (journal animals are never only
@@ -236,6 +238,7 @@ pub fn wild_view(w: &World, eye: Eye) -> WildView {
             status,
         });
     }
+    v.tags = tags;
     v
 }
 
@@ -260,11 +263,19 @@ pub fn compass(dx: f32, dy: f32) -> &'static str {
 /// north-east, out in a garden at ...", or why it cannot be seen and where
 /// it was last seen.
 pub fn whereabouts(w: &World, id: AnimalId, from: P3) -> String {
+    whereabouts_tagged(w, id, from, &tags(w))
+}
+
+/// [`whereabouts`] with the tags already worked out (a view's `tags`), so
+/// a frame that names several animals works them out once.
+pub fn whereabouts_tagged(
+    w: &World,
+    id: AnimalId,
+    from: P3,
+    tags: &BTreeMap<AnimalId, String>,
+) -> String {
     let t = w.tick;
-    let tag = tags(w)
-        .get(&id)
-        .cloned()
-        .unwrap_or_else(|| w.animal_label(id));
+    let tag = tags.get(&id).cloned().unwrap_or_else(|| w.animal_label(id));
     let status = w.animal_status(id, t);
     let at = match w.animal_seen(id, t) {
         Seen::Out { pos, .. } => Some(pos),
@@ -292,18 +303,17 @@ pub fn whereabouts(w: &World, id: AnimalId, from: P3) -> String {
 
 /// Journal notes made since `after` (the last one already told: when,
 /// which animal, what), oldest first. Notes are kept to a limited number,
-/// so the last one told is looked for from the end; if it has gone, every
-/// note made after its time is new.
+/// so the last one told is looked for from the end; if it has been trimmed
+/// away, every note still kept came after it and is new.
 pub fn new_notes<'a>(w: &'a World, after: Option<&Note>) -> Vec<&'a Note> {
     let notes = &w.wild_journal.notes;
     let from = match after {
         None => 0,
         Some(last) => match notes.iter().rposition(|n| n == last) {
             Some(i) => i + 1,
-            None => notes
-                .iter()
-                .position(|n| n.at > last.at)
-                .unwrap_or(notes.len()),
+            // Trimmed away (only the newest are kept): every note still
+            // kept came after it (notes are only ever added at the end).
+            None => 0,
         },
     };
     notes[from..].iter().collect()

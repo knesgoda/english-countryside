@@ -275,7 +275,8 @@ struct Village {
     /// which world), and how near a click must be to pick an animal (the
     /// marker's size from far up).
     notes_told: crate::wildlife_view::NotesTold,
-    wild_pick_mm: i64,
+    /// Section 64: where the drawn markers can be clicked (`None` up close).
+    wild_hits: Option<Vec<crate::wildlife_view::MarkerHit>>,
     /// P key: the building whose people are being stepped through.
     people_of: Option<BuildingId>,
     messages: VecDeque<String>,
@@ -357,7 +358,7 @@ impl Village {
             },
             cases_told: None,
             notes_told: None,
-            wild_pick_mm: PICK_ANIMAL_MM,
+            wild_hits: None,
             people_of: None,
             messages: VecDeque::new(),
             out_dir,
@@ -2969,7 +2970,21 @@ fn pick(v: &mut Village, c: PosMm) {
         v.inspect = Inspect::Resident(r);
         return;
     }
-    if let Some(a) = animal_at(w, c, v.wild_pick_mm) {
+    // Up close each animal is itself (4 m); further up only a drawn marker
+    // can be clicked (an animal only counted is not drawn on its own).
+    let a = match &v.wild_hits {
+        None => animal_at(w, c, PICK_ANIMAL_MM),
+        Some(hits) => crate::wildlife_view::pick_marker(
+            hits,
+            ec_placeholder_view::P3 {
+                x: c.x as f32 / 1000.0,
+                y: c.y as f32 / 1000.0,
+                z: 0.0,
+            },
+        )
+        .map(|a| a.0),
+    };
+    if let Some(a) = a {
         v.inspect = Inspect::Animal(a);
         return;
     }
@@ -4449,16 +4464,16 @@ fn draw_animals(v: &Village, now: &crate::wildlife_view::WildNow, gizmos: &mut G
 fn wild_now(
     mut v: ResMut<Village>,
     view: Res<Viewer>,
-    cams: Query<&MainCamera>,
+    cams: Query<(&MainCamera, &Transform)>,
     mut now: ResMut<crate::wildlife_view::WildNow>,
 ) {
-    let Ok(cam) = cams.single() else {
+    let Ok((cam, t)) = cams.single() else {
         return;
     };
     let eye = crate::wildlife_view::eye(&view, cam.focus, cam.dist);
     now.view = ec_placeholder_view::wildview::wild_view(&v.w, eye);
     now.eye = Some(eye);
-    v.wild_pick_mm = crate::wildlife_view::pick_mm(Some(eye));
+    v.wild_hits = crate::wildlife_view::marker_hits(&now.view, Some(eye), t.translation);
 }
 
 /// Section 64: tags, pins and counts written beside their places.
@@ -7397,7 +7412,7 @@ fn ui(
         };
         // Section 64: where the followed animals are, from here.
         let mut mode = mode;
-        for l in crate::wildlife_view::whereabouts_lines(w, wild.eye) {
+        for l in crate::wildlife_view::whereabouts_lines(w, wild.eye, &wild.view) {
             mode.push('\n');
             mode.push_str(&l);
         }
@@ -8009,16 +8024,22 @@ mod wildlife_tests {
             animal_at(&w, PosMm::new(p.x + 60_000, p.y + 60_000, 0), 0).filter(|a| *a == id.0),
             None
         );
-        // Section 64: from far up a click picks within a marker's size.
-        let far = Some(ec_placeholder_view::wildview::Eye {
+        // Review: from far up an animal only counted by its district (not
+        // drawn on its own) is never picked, wherever the click is.
+        let far = ec_placeholder_view::wildview::Eye {
             at: ec_placeholder_view::P3::default(),
             dist_m: 1_200.0,
             street: false,
-        });
-        let wide = crate::wildlife_view::pick_mm(far);
-        let off = PosMm::new(p.x + 10_000, p.y, 0);
-        assert_eq!(animal_at(&w, off, 0).filter(|a| *a == id.0), None);
-        assert!(animal_at(&w, off, wide).is_some(), "a marker 10 m off");
+        };
+        let seen = ec_placeholder_view::wildview::wild_view(&w, far);
+        assert!(seen.marks.iter().all(|m| m.id != id), "only counted");
+        let mut v = Village::fresh(w.clone(), std::env::temp_dir());
+        v.wild_hits =
+            crate::wildlife_view::marker_hits(&seen, Some(far), Vec3::new(0.0, 1_000.0, 600.0));
+        for dx in [0, 5_000, 10_000] {
+            pick(&mut v, PosMm::new(p.x + dx, p.y, 0));
+            assert_ne!(v.inspect, Inspect::Animal(id.0), "counted, {dx} mm off");
+        }
         let panel = animal_text(&w, id.0, None);
         assert!(
             panel.contains("Not in the journal") && panel.contains("Enter name it"),

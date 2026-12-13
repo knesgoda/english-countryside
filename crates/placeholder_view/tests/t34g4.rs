@@ -54,3 +54,26 @@ fn a_night_watched_from_four_eyes_every_minute() {
         assert!(rep.snaps.iter().any(|s| s.0 == n), "no {n} save");
     }
 }
+
+/// Review: when the last note told has been trimmed from the journal
+/// (only the newest are kept), every note still there came after it, even
+/// one made in the same minute.
+#[test]
+fn notes_after_one_trimmed_away_are_all_new() {
+    use ec_placeholder_view::wildview::new_notes;
+    use ec_sim::wildlife::Note;
+    use ec_sim_core::ids::AnimalId;
+    let mut w = ec_sim::World::blank(7);
+    let note = |at, text: &str| Note {
+        at,
+        animal: AnimalId(1),
+        text: text.into(),
+    };
+    let told = note(100, "told");
+    w.wild_journal.notes = vec![note(100, "born the same minute"), note(90, "seen again")];
+    let fresh: Vec<&str> = new_notes(&w, Some(&told))
+        .into_iter()
+        .map(|n| n.text.as_str())
+        .collect();
+    assert_eq!(fresh, vec!["born the same minute", "seen again"]);
+}

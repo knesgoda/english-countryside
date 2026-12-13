@@ -8,8 +8,8 @@ and reduced-motion camera behavior; do not force notifications." GP-096, FD-29.
 
 Status: in review. Checks: `ec_headless t34g4` (14 of 14: a night watched every minute from
 four eyes, 3,364 views). Evidence: `evidence/t34_g4/` (`report.md`, six pictures and
-`contact_sheet.png`). Tests: `crates/placeholder_view/tests/t34g4.rs` (3) and the game's
-`wildlife_view` tests (8), plus a wider pick added to the game's animal test.
+`contact_sheet.png`). Tests: `crates/placeholder_view/tests/t34g4.rs` (4) and the game's
+`wildlife_view` tests (8), plus marker picking added to the game's animal test.
 
 The simulation is unchanged. The G2 sections (47 and 56) already keep the animals, the journal
 (names, follows, first and last sightings, notes) and the truthful "where is it" status. This
@@ -48,8 +48,8 @@ world's hash before and after drawing every ten minutes.
     a panel.
   - At street level (walking or riding) the clock box lists where the first three followed
     animals are, in words.
-  - A click picks an animal within 4 m up close, or within a marker's size from further up (a
-    marker 1.2 km out is about 22 m across).
+  - A click picks an animal within 4 m up close; from further up only a drawn marker can be
+    clicked (on its ring or at the foot of its post), so an animal only counted cannot be.
   - **Larger text** (Ctrl+F4): normal, larger (1.3x), largest (1.6x). The clock, panels, help
     and tags all grow; the panels widen with it.
   - **Reduced motion** (Ctrl+Shift+F4): the camera following an animal (or a person or a
@@ -98,6 +98,27 @@ Each fix has a test (`labels_close_together_are_written_one_under_another`):
 
 The first counts picture was taken from a save the report wrote while a fault was put in by
 hand (the hedgehogs were missing from it). The report was run again and the pictures retaken.
+
+## Independent review
+
+`/code-review medium 68` (Codex out of credit) found 5: one important, three nits and one older
+problem. All are fixed; three were shown by a failing test first:
+
+1. Important: from far up, a click picked any animal within up to 27 m, even one only counted
+   in its district (not drawn on its own), and took clicks meant for junctions and buildings
+   (failing test: a counted hedgehog picked by a click on it). Now from further up only a drawn
+   marker can be clicked: on its ring (worked out where the ring, up its post, is seen on the
+   ground from the camera) or at the foot of its post. Up close each animal is still picked
+   within 4 m.
+2. When the last note told had been trimmed from the journal (only the newest 200 are kept), a
+   note made in the same minute was never told (failing test). Every note still kept is now new.
+3. The street view listed the first three followed animals even if they had died or left,
+   leaving out living ones (failing test). The living now come first.
+4. Each frame worked out every journal animal's tag once per followed animal named in the clock
+   box; the view now works the tags out once and passes them on (no behaviour change, no test).
+5. Older than this section: "seen again" notes were added to the journal without the 200 limit
+   the other notes keep. Both now go through one place that keeps the limit (a unit test; the
+   path itself needs more than 200 animals seen again to show).
 
 ## Design calls
 

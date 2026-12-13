@@ -517,6 +517,40 @@ pub struct WildJournal {
     /// Entries taken out.
     pub forgotten: u32,
 }
+
+impl WildJournal {
+    /// Adds a note, keeping only the newest [`NOTES_KEPT`] (every note,
+    /// "seen again" ones too).
+    pub(crate) fn note(&mut self, n: Note) {
+        self.notes.push(n);
+        if self.notes.len() > NOTES_KEPT {
+            let cut = self.notes.len() - NOTES_KEPT;
+            self.notes.drain(..cut);
+        }
+    }
+}
+
+#[cfg(test)]
+mod journal_notes_tests {
+    use super::*;
+
+    /// Review (Section 64): "seen again" notes were added without the
+    /// limit the other notes keep.
+    #[test]
+    fn only_the_newest_notes_are_kept() {
+        let mut j = WildJournal::default();
+        for k in 0..(NOTES_KEPT as u64 + 50) {
+            j.note(Note {
+                at: k,
+                animal: AnimalId(0),
+                text: format!("{k}"),
+            });
+        }
+        assert_eq!(j.notes.len(), NOTES_KEPT);
+        assert_eq!(j.notes[0].at, 50);
+        assert_eq!(j.notes.last().map(|n| n.at), Some(NOTES_KEPT as u64 + 49));
+    }
+}
 persist_struct!(WildJournal {
     entries,
     notify,
@@ -1610,15 +1644,11 @@ impl World {
         // Notes only while the player has asked for them.
         if self.wild_journal.notify && (named(id) || also.is_some_and(named)) {
             let text = format!("{}: {what}", self.animal_label(id));
-            self.wild_journal.notes.push(Note {
+            self.wild_journal.note(Note {
                 at,
                 animal: id,
                 text,
             });
-            if self.wild_journal.notes.len() > NOTES_KEPT {
-                let cut = self.wild_journal.notes.len() - NOTES_KEPT;
-                self.wild_journal.notes.drain(..cut);
-            }
         }
     }
 
@@ -2874,7 +2904,7 @@ impl World {
                 "{}: seen again after {days} days out of sight",
                 self.animal_label(id)
             );
-            self.wild_journal.notes.push(Note {
+            self.wild_journal.note(Note {
                 at: now,
                 animal: id,
                 text,

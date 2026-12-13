@@ -12,6 +12,7 @@ use crate::street_view::{Mode, Viewer};
 use bevy::prelude::*;
 use ec_placeholder_view::wildview::{self, Eye, Tier, WildView};
 use ec_placeholder_view::P3;
+use ec_sim_core::ids::AnimalId;
 
 /// How big the text is: normal, larger, largest (Ctrl+F4).
 pub const TEXT_SCALES: [f32; 3] = [1.0, 1.3, 1.6];
@@ -97,17 +98,27 @@ pub const WHEREABOUTS: usize = 3;
 
 /// At street level, where the followed animals are from here, in words
 /// ("Ember (fox): 40 m north-east; out hunting"), the first few in the
-/// journal's order. Nothing from the air (the map shows them there).
-pub fn whereabouts_lines(w: &ec_sim::World, eye: Option<Eye>) -> Vec<String> {
+/// journal's order, those still living first. Nothing from the air (the
+/// map shows them there).
+pub fn whereabouts_lines(w: &ec_sim::World, eye: Option<Eye>, view: &WildView) -> Vec<String> {
     let Some(e) = eye.filter(|e| e.street) else {
         return Vec::new();
     };
-    w.wild_journal
+    // The living first (those that died or left after), each in journal
+    // order.
+    let t = w.tick;
+    let mut followed: Vec<AnimalId> = w
+        .wild_journal
         .entries
         .iter()
         .filter(|x| x.tracked)
+        .map(|x| x.animal)
+        .collect();
+    followed.sort_by_key(|id| !w.animal(*id).is_some_and(|a| a.here_at(t)));
+    followed
+        .into_iter()
         .take(WHEREABOUTS)
-        .map(|x| wildview::whereabouts(w, x.animal, e.at))
+        .map(|id| wildview::whereabouts_tagged(w, id, e.at, &view.tags))
         .collect()
 }
 
@@ -117,14 +128,55 @@ pub fn marker_m(dist_m: f32) -> f32 {
     (dist_m * 0.012).max(1.0)
 }
 
-/// How near a click must be to pick an animal (mm): 4 m up close, the
-/// marker's size from further up.
-pub fn pick_mm(eye: Option<Eye>) -> i64 {
-    let m = match eye {
-        Some(e) if !e.street && wildview::tier(e) != Tier::Body => marker_m(e.dist_m) * 1.5,
-        _ => 4.0,
-    };
-    (m.max(4.0) * 1000.0) as i64
+/// A marker as a click finds it: the animal, the ground point under the
+/// middle of its ring as seen from the camera (map m), the foot of its post
+/// (where the animal is) and the ring's radius there.
+pub type MarkerHit = (AnimalId, P3, P3, f32);
+
+/// Where each drawn marker can be clicked, for a camera at `cam` (world
+/// m) and markers of `size` m. Only markers: an animal counted in its
+/// district is not drawn on its own and cannot be clicked. `None` up close,
+/// where each animal is drawn as itself and picked within 4 m.
+pub fn marker_hits(view: &WildView, eye: Option<Eye>, cam: Vec3) -> Option<Vec<MarkerHit>> {
+    let e = eye?;
+    if wildview::tier(e) == Tier::Body {
+        return None;
+    }
+    let size = marker_m(e.dist_m);
+    let mut out = Vec::new();
+    for m in view.marks.iter().filter(|m| m.tier != Tier::Body) {
+        // The ring sits on a post 3 sizes tall (as drawn).
+        let top = Vec3::new(m.pos.x, m.pos.z + size * 3.0, -m.pos.y);
+        if cam.y <= top.y + 0.1 {
+            continue;
+        }
+        let k = cam.y / (cam.y - top.y);
+        let g = cam + (top - cam) * k;
+        out.push((
+            m.id,
+            P3 {
+                x: g.x,
+                y: -g.z,
+                z: 0.0,
+            },
+            m.pos,
+            size * k,
+        ));
+    }
+    Some(out)
+}
+
+/// The marker a click on the ground at `c` (map m) is on: the nearest
+/// whose ring (or the foot of whose post) is within its radius.
+pub fn pick_marker(hits: &[MarkerHit], c: P3) -> Option<AnimalId> {
+    let d = |a: P3| ((a.x - c.x).powi(2) + (a.y - c.y).powi(2)).sqrt();
+    hits.iter()
+        .filter_map(|(id, ring, foot, r)| {
+            let near = d(*ring).min(d(*foot));
+            (near <= *r).then_some((near, *id))
+        })
+        .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)))
+        .map(|(_, id)| id)
 }
 
 /// One line written on the screen beside a place on the map.
@@ -261,7 +313,7 @@ mod tests {
     }
 
     #[test]
-    fn markers_stay_the_same_size_on_the_screen_and_are_as_easy_to_click() {
+    fn markers_stay_the_same_size_on_the_screen_and_a_click_on_one_picks_it() {
         assert!((marker_m(400.0) / 400.0 - marker_m(1200.0) / 1200.0).abs() < 1e-6);
         let e = |d: f32| {
             Some(Eye {
@@ -270,9 +322,46 @@ mod tests {
                 street: false,
             })
         };
-        assert_eq!(pick_mm(e(100.0)), 4_000, "itself: 4 m");
-        assert!(pick_mm(e(1200.0)) > 20_000, "a marker far up: its size");
-        assert_eq!(pick_mm(None), 4_000);
+        let at = |x: f32, y: f32| P3 { x, y, z: 0.0 };
+        let mark = |id: u32, pos: P3| WildMark {
+            id: AnimalId(id),
+            species: Species::Hedgehog,
+            pos,
+            tier: Tier::Marker,
+            journal: false,
+            followed: false,
+            tag: None,
+        };
+        let v = WildView {
+            marks: vec![mark(1, at(100.0, 50.0)), mark(2, at(300.0, 50.0))],
+            counts: vec![WildCount {
+                cell: (0, 0),
+                pos: at(125.0, 125.0),
+                counts: vec![(Species::Fox, 1)],
+                text: "1 fox".into(),
+            }],
+            last_seen: vec![],
+            ..Default::default()
+        };
+        // Up close each is itself (picked within 4 m elsewhere).
+        assert_eq!(marker_hits(&v, e(100.0), Vec3::new(100.0, 80.0, 0.0)), None);
+        // 400 m out, south of them, looking north.
+        let cam = Vec3::new(100.0, 400.0, 250.0);
+        let hits = marker_hits(&v, e(400.0), cam).expect("markers");
+        assert_eq!(hits.len(), 2);
+        let (_, ring, _, r) = hits[0];
+        // The ring is up its post, so it is seen further north on the ground.
+        assert!(ring.y > 55.0 && (ring.x - 100.0).abs() < 1e-3, "{ring:?}");
+        assert!(r > marker_m(400.0));
+        assert_eq!(pick_marker(&hits, ring), Some(AnimalId(1)));
+        assert_eq!(
+            pick_marker(&hits, at(100.0, 50.0)),
+            Some(AnimalId(1)),
+            "the post's foot"
+        );
+        assert_eq!(pick_marker(&hits, at(200.0, 50.0)), None, "between them");
+        // The district's count is not a marker: nothing to pick there.
+        assert_eq!(pick_marker(&hits, at(125.0, 125.0)), None);
     }
 
     #[test]
@@ -311,6 +400,7 @@ mod tests {
                 tag: "Willow (roe deer)".into(),
                 status: "lying up in cover".into(),
             }],
+            ..Default::default()
         };
         let ls = labels(&v);
         let texts: Vec<&str> = ls.iter().map(|l| l.text.as_str()).collect();
@@ -340,7 +430,11 @@ mod tests {
             dist_m: 0.0,
             street: true,
         });
-        let lines = whereabouts_lines(&w, street);
+        let seen = |w: &ec_sim::World, e: Option<Eye>| match e {
+            Some(e) => wildview::wild_view(w, e),
+            None => WildView::default(),
+        };
+        let lines = whereabouts_lines(&w, street, &seen(&w, street));
         let followed = w.wild_journal.entries.iter().filter(|e| e.tracked).count();
         assert_eq!(lines.len(), followed.min(WHEREABOUTS));
         assert!(!lines.is_empty());
@@ -352,8 +446,34 @@ mod tests {
             dist_m: 400.0,
             street: false,
         });
-        assert!(whereabouts_lines(&w, above).is_empty());
-        assert!(whereabouts_lines(&w, None).is_empty());
+        assert!(whereabouts_lines(&w, above, &seen(&w, above)).is_empty());
+        assert!(whereabouts_lines(&w, None, &WildView::default()).is_empty());
+        // Review: animals that died or left come after the living. Three
+        // followed first in the journal die; the living are still named.
+        let mut w = w;
+        let t = w.tick;
+        let dead: Vec<AnimalId> = (0..w.wildlife.animals.len() as u32)
+            .map(AnimalId)
+            .filter(|id| {
+                w.journal_entry(*id).is_none() && w.animal(*id).is_some_and(|a| a.here_at(t))
+            })
+            .take(WHEREABOUTS)
+            .collect();
+        for (k, id) in dead.iter().enumerate() {
+            let a = &mut w.wildlife.animals[id.index()];
+            a.fate = ec_sim::wildlife::Fate::Died;
+            a.fate_at = t - 60;
+            let mut e = w.wild_journal.entries[0].clone();
+            e.animal = *id;
+            e.name = format!("Gone{k}");
+            e.tracked = true;
+            w.wild_journal.entries.insert(0, e);
+        }
+        let lines = whereabouts_lines(&w, street, &seen(&w, street));
+        assert_eq!(lines.len(), WHEREABOUTS);
+        for l in &lines {
+            assert!(!l.starts_with("Gone"), "the living first: {lines:?}");
+        }
     }
 
     #[test]
