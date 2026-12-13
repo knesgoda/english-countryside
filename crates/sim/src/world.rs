@@ -772,6 +772,15 @@ pub enum Command {
         front: PosMm,
         rot: u32,
     },
+    /// Place a building with its front centre at `front`, its front facing
+    /// the direction (`face_x`, `face_y`): at any angle (SYS-03). Facing
+    /// south, (0, -1), is `PlaceBuilding` with no turn.
+    PlaceBuildingAt {
+        def: String,
+        front: PosMm,
+        face_x: i64,
+        face_y: i64,
+    },
     /// Remove a road the player built. Junctions it formed are updated.
     RemoveRoad {
         road: RoadId,
@@ -1217,6 +1226,18 @@ impl Persist for Command {
                 e.put(front);
                 e.u32(*rot)
             }
+            Command::PlaceBuildingAt {
+                def,
+                front,
+                face_x,
+                face_y,
+            } => {
+                e.tag("buildingat");
+                e.str(def);
+                e.put(front);
+                e.i64(*face_x);
+                e.i64(*face_y)
+            }
             Command::RemoveRoad { road } => {
                 e.tag("unroad");
                 e.put(road)
@@ -1647,6 +1668,12 @@ impl Persist for Command {
                 front: d.get()?,
                 rot: d.u32()?,
             },
+            "buildingat" => Command::PlaceBuildingAt {
+                def: d.str()?,
+                front: d.get()?,
+                face_x: d.i64()?,
+                face_y: d.i64()?,
+            },
             "unroad" => Command::RemoveRoad { road: d.get()? },
             "sign" => Command::SetApproachSign {
                 approach: d.get()?,
@@ -2020,6 +2047,8 @@ pub struct World {
     /// Delegates who run councils (Section 49). None, with nothing
     /// recorded (no `delegation` chunk), until a world hands one over.
     pub delegation: crate::delegation::Delegation,
+    /// Where buildings placed at any angle stand (SYS-03).
+    pub placement: crate::placement::Placement,
     /// Transient human-readable trace. Not part of saved state or the hash.
     pub trace: Vec<String>,
     pub trace_enabled: bool,
@@ -2394,9 +2423,8 @@ impl World {
                 bend,
                 raised,
             } => self.cmd_build_road(*a, *b, *kind, *bend, *raised),
-            Command::PlaceBuilding { def, front, rot } => {
-                let def = def.clone();
-                self.cmd_place_building(&def, *front, *rot)
+            Command::PlaceBuilding { .. } | Command::PlaceBuildingAt { .. } => {
+                self.cmd_place_building(command)
             }
             Command::RemoveRoad { road } => self.cmd_remove_road(*road),
             Command::SetApproachSign { approach, sign } => {
@@ -2706,6 +2734,7 @@ impl World {
             wild_journal: Default::default(),
             housing: Default::default(),
             delegation: Default::default(),
+            placement: Default::default(),
             trace: Vec::new(),
             trace_enabled: false,
             rejected_motion: 0,
@@ -2809,6 +2838,16 @@ pub fn command_label(c: &Command) -> String {
         ),
         Command::PlaceBuilding { def, front, rot } => format!(
             "place {def} at ({:.1}, {:.1}) turned {rot}",
+            front.x as f64 / 1000.0,
+            front.y as f64 / 1000.0
+        ),
+        Command::PlaceBuildingAt {
+            def,
+            front,
+            face_x,
+            face_y,
+        } => format!(
+            "place {def} at ({:.1}, {:.1}) facing ({face_x}, {face_y})",
             front.x as f64 / 1000.0,
             front.y as f64 / 1000.0
         ),

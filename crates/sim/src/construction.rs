@@ -234,11 +234,157 @@ pub fn access_pos(a: &content::AccessDef, front: PosMm, rot: u32) -> PosMm {
     PosMm::new(front.x + x, front.y + y, 0)
 }
 
+/// The largest facing component a command may give (a thousand kilometres
+/// in mm).
+pub const MAX_FACE: i64 = 1_000_000_000;
+
+/// Where a building stands (SYS-03): its front centre, and the way its front
+/// faces as a direction on the ground. Only the direction counts, not its
+/// length, and the sim turns it with whole numbers only.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Pose {
+    pub front: PosMm,
+    pub face: (i64, i64),
+}
+
+impl Pose {
+    /// A quarter-turn placement (`rot` counter-clockwise turns from facing
+    /// south, the way `PlaceBuilding` places).
+    pub fn quarter(front: PosMm, rot: u32) -> Pose {
+        let face = match rot % 4 {
+            0 => (0, -1),
+            1 => (1, 0),
+            2 => (0, 1),
+            _ => (-1, 0),
+        };
+        Pose { front, face }
+    }
+
+    /// Why this pose cannot be used, if it cannot.
+    pub fn check(&self) -> Result<(), String> {
+        let (x, y) = self.face;
+        if x == 0 && y == 0 {
+            return Err("a building must face some way (its facing was nil)".into());
+        }
+        if x.abs() > MAX_FACE || y.abs() > MAX_FACE {
+            return Err(format!(
+                "its facing is given with numbers too large (at most {MAX_FACE} each)"
+            ));
+        }
+        Ok(())
+    }
+
+    /// Facing off the square (not along an axis).
+    pub fn turned(&self) -> bool {
+        self.face.0 != 0 && self.face.1 != 0
+    }
+
+    /// The facing's length times a million, the divisor that turns it into
+    /// a unit direction.
+    fn scale(&self) -> i128 {
+        let (x, y) = (self.face.0 as i128, self.face.1 as i128);
+        (ec_sim_core::isqrt(((x * x + y * y) as u128) * 1_000_000_000_000) as i128).max(1)
+    }
+
+    /// The world position of a local offset: `x` across the front (to the
+    /// right of someone facing the building), `y` back from the front into
+    /// the building. Exact for quarter turns; otherwise rounded to the
+    /// nearest millimetre.
+    pub fn at(&self, x: i64, y: i64) -> PosMm {
+        let (fx, fy) = (self.face.0 as i128, self.face.1 as i128);
+        let n = self.scale();
+        let (x, y) = (x as i128 * 1_000_000, y as i128 * 1_000_000);
+        let dx = div_round(-x * fy - y * fx, n);
+        let dy = div_round(x * fx - y * fy, n);
+        PosMm::new(self.front.x + dx as i64, self.front.y + dy as i64, 0)
+    }
+
+    /// The corners of a definition's footprint, in order round it (front
+    /// left, front right, back right, back left).
+    pub fn corners(&self, def: &BuildingDef) -> [PosMm; 4] {
+        let (w, d) = (def.width_mm / 2, def.depth_mm);
+        [self.at(-w, 0), self.at(w, 0), self.at(w, d), self.at(-w, d)]
+    }
+
+    /// The footprint a definition would have here.
+    pub fn footprint(&self, def: &BuildingDef, building: BuildingId) -> Footprint {
+        if self.turned() {
+            Footprint::from_corners(building, self.corners(def))
+        } else {
+            let c = self.corners(def);
+            let min = PosMm::new(c[0].x.min(c[2].x), c[0].y.min(c[2].y), 0);
+            let max = PosMm::new(c[0].x.max(c[2].x), c[0].y.max(c[2].y), 0);
+            Footprint::square(building, min, max)
+        }
+    }
+
+    pub fn access(&self, a: &content::AccessDef) -> PosMm {
+        self.at(a.x, a.y)
+    }
+}
+
+/// `n / d` rounded to the nearest whole number (halves away from zero),
+/// for `d > 0`.
+fn div_round(n: i128, d: i128) -> i128 {
+    if n >= 0 {
+        (n + d / 2) / d
+    } else {
+        -((-n + d / 2) / d)
+    }
+}
+
+/// The pose that faces the street nearest `near` (within `reach` mm) and
+/// stands back from its middle line by `setback` mm, with the front centre
+/// opposite `near`. None if no street is that close.
+pub fn street_pose(g: &Graph, near: PosMm, setback: i64, reach: i64) -> Option<Pose> {
+    let mut best: Option<(i64, EdgeId, PosMm)> = None;
+    for e in &g.edges {
+        // A street shut for works cannot take a front door (as when placing).
+        if e.removed || e.closed_by.is_some() || e.kind != EdgeKind::Street {
+            continue;
+        }
+        let (a, b) = (g.node(e.a).pos, g.node(e.b).pos);
+        let (q, _, _) = closest_on_segment(PosMm::new(near.x, near.y, a.z), a, b);
+        let q = PosMm::new(q.x, q.y, 0);
+        let d = q.dist_mm(PosMm::new(near.x, near.y, 0));
+        if d > reach || best.is_some_and(|(bd, _, _)| d >= bd) {
+            continue;
+        }
+        best = Some((d, e.id, q));
+    }
+    let (_, e, q) = best?;
+    let (a, b) = (g.node(g.edge(e).a).pos, g.node(g.edge(e).b).pos);
+    let (dx, dy) = (b.x - a.x, b.y - a.y);
+    // A side of the street: the one `near` is on (the left of a-b if it is
+    // on the line itself).
+    let (mut nx, mut ny) = (-dy, dx);
+    let side = (near.x - q.x) as i128 * nx as i128 + (near.y - q.y) as i128 * ny as i128;
+    if side < 0 {
+        (nx, ny) = (dy, -dx);
+    }
+    // Facing the street: from the building towards the line.
+    let face = (-nx, -ny);
+    let len = (ec_sim_core::isqrt((nx as i128 * nx as i128 + ny as i128 * ny as i128) as u128)
+        as i128)
+        .max(1);
+    let front = PosMm::new(
+        q.x + div_round(nx as i128 * setback as i128, len) as i64,
+        q.y + div_round(ny as i128 * setback as i128, len) as i64,
+        0,
+    );
+    let pose = Pose { front, face };
+    pose.check().ok()?;
+    Some(pose)
+}
+
 /// What a building placement would do, for the preview and the command.
 #[derive(Clone, Debug)]
 pub struct BuildingPreview {
     pub min: PosMm,
     pub max: PosMm,
+    /// Its corners in order round it (front left, front right, back right,
+    /// back left): a turned building's true shape.
+    pub corners: [PosMm; 4],
     pub ok: bool,
     pub reason: Option<String>,
     pub warnings: Vec<String>,
@@ -566,64 +712,84 @@ impl World {
     // ------------------------------------------------------------ buildings
 
     pub fn preview_building(&self, def_id: &str, front: PosMm, rot: u32) -> BuildingPreview {
-        match self.find_def(def_id) {
-            None => BuildingPreview {
-                min: front,
-                max: front,
-                ok: false,
-                reason: Some(format!("unknown building `{def_id}`")),
-                warnings: vec![],
-                cost_p: 0,
-                levy_p: 0,
-                grant: None,
-            },
-            Some(def) => {
-                let (min, max) = footprint_of(&def, front, rot);
-                let mut g = self.graph.clone();
-                let q = self.works_quote(&Command::PlaceBuilding {
-                    def: def_id.to_string(),
-                    front,
-                    rot,
-                });
-                let cost_p = q.as_ref().map_or(0, |q| q.p);
-                let grant = q.as_ref().and_then(|q| q.grant.clone());
-                let levy_p = if self.works.mode == crate::works::WorksMode::Off {
-                    0
-                } else {
-                    crate::works::building_levy(&def)
-                };
-                // Nothing before its time (SYS-15), then the site, then the
-                // money.
-                let planned = self
-                    .available_now(def_id)
-                    .and_then(|_| self.plan_building(&mut g, &def, front, rot))
-                    .and_then(|(_, warnings)| match self.works_refusal(&q) {
-                        Some(why) => Err(why),
-                        None => Ok(warnings),
-                    });
-                match planned {
-                    Ok(warnings) => BuildingPreview {
-                        min,
-                        max,
-                        ok: true,
-                        reason: None,
-                        warnings,
-                        cost_p,
-                        levy_p,
-                        grant: grant.clone(),
-                    },
-                    Err(r) => BuildingPreview {
-                        min,
-                        max,
-                        ok: false,
-                        reason: Some(r),
-                        warnings: vec![],
-                        cost_p,
-                        levy_p,
-                        grant: grant.clone(),
-                    },
-                }
-            }
+        self.preview_place(&Command::PlaceBuilding {
+            def: def_id.to_string(),
+            front,
+            rot,
+        })
+    }
+
+    /// What placing a building at any angle would do (SYS-03).
+    pub fn preview_building_at(&self, def_id: &str, pose: Pose) -> BuildingPreview {
+        self.preview_place(&Command::PlaceBuildingAt {
+            def: def_id.to_string(),
+            front: pose.front,
+            face_x: pose.face.0,
+            face_y: pose.face.1,
+        })
+    }
+
+    /// The preview of a `PlaceBuilding` or `PlaceBuildingAt` command.
+    pub(crate) fn preview_place(&self, c: &Command) -> BuildingPreview {
+        let Some((def_id, pose)) = placing(c) else {
+            unreachable!("only placing commands are previewed here")
+        };
+        let at = match &pose {
+            Ok(p) => p.front,
+            Err(_) => c.placed_front().unwrap_or_default(),
+        };
+        let refused = |reason: String| BuildingPreview {
+            min: at,
+            max: at,
+            corners: [at; 4],
+            ok: false,
+            reason: Some(reason),
+            warnings: vec![],
+            cost_p: 0,
+            levy_p: 0,
+            grant: None,
+        };
+        let Some(def) = self.find_def(def_id) else {
+            return refused(format!("unknown building `{def_id}`"));
+        };
+        let pose = match pose {
+            Ok(p) => p,
+            Err(e) => return refused(e),
+        };
+        let fp = pose.footprint(&def, BuildingId(self.buildings.len() as u32));
+        let (min, max, corners) = (fp.min, fp.max, fp.corners());
+        let mut g = self.graph.clone();
+        let q = self.works_quote(c);
+        let cost_p = q.as_ref().map_or(0, |q| q.p);
+        let grant = q.as_ref().and_then(|q| q.grant.clone());
+        let levy_p = if self.works.mode == crate::works::WorksMode::Off {
+            0
+        } else {
+            crate::works::building_levy(&def)
+        };
+        // Nothing before its time (SYS-15), then the site, then the
+        // money.
+        let planned = self
+            .available_now(def_id)
+            .and_then(|_| self.plan_building(&mut g, &def, pose))
+            .and_then(|(_, warnings)| match self.works_refusal(&q) {
+                Some(why) => Err(why),
+                None => Ok(warnings),
+            });
+        let (ok, reason, warnings) = match planned {
+            Ok(w) => (true, None, w),
+            Err(r) => (false, Some(r), vec![]),
+        };
+        BuildingPreview {
+            min,
+            max,
+            corners,
+            ok,
+            reason,
+            warnings,
+            cost_p,
+            levy_p,
+            grant,
         }
     }
 
@@ -633,23 +799,11 @@ impl World {
         &self,
         g: &mut Graph,
         def: &BuildingDef,
-        front: PosMm,
-        rot: u32,
+        pose: Pose,
     ) -> Result<(Vec<NodeId>, Vec<String>), String> {
-        if rot > 3 {
-            return Err("rotation must be 0 to 3 quarter turns".into());
-        }
-        let (min, max) = footprint_of(def, front, rot);
-        let fp = Footprint {
-            building: BuildingId(self.buildings.len() as u32),
-            min,
-            max,
-        };
-        if let Some(o) = g
-            .footprints
-            .iter()
-            .find(|f| f.min.x < max.x && f.max.x > min.x && f.min.y < max.y && f.max.y > min.y)
-        {
+        pose.check()?;
+        let fp = pose.footprint(def, BuildingId(self.buildings.len() as u32));
+        if let Some(o) = g.footprints.iter().find(|f| f.overlaps(&fp)) {
             return Err(format!(
                 "overlaps {}",
                 self.buildings[o.building.index()].name
@@ -667,13 +821,13 @@ impl World {
         if let Some(b) = self.brook_under(&fp) {
             return Err(format!("would stand in {b}"));
         }
-        if let Some(f) = self.field_under(min, max) {
+        if let Some(f) = self.field_under(&fp) {
             return Err(format!("would stand in {f}"));
         }
         if let Some(d) = self.defence_under(&fp) {
             return Err(format!("would stand on {d}"));
         }
-        if let Some(why) = self.rail_under(min, max) {
+        if let Some(why) = self.rail_under(&fp) {
             return Err(why);
         }
         g.footprints.push(fp);
@@ -682,7 +836,7 @@ impl World {
         // Door and landing nodes by (x, y, floor), shared by doors at one spot.
         let mut spots: std::collections::BTreeMap<(i64, i64, u32), NodeId> = Default::default();
         for a in &def.accesses {
-            let p = access_pos(a, front, rot);
+            let p = pose.access(a);
             if a.floor > 0 {
                 let Some(&ground) = spots.get(&(a.x, a.y, 0)) else {
                     return Err(format!("{}: upper door has no stair door below it", def.id));
@@ -782,17 +936,19 @@ impl World {
         format!("{} {}", def.name, same + 1)
     }
 
-    pub(crate) fn cmd_place_building(
-        &mut self,
-        def_id: &str,
-        front: PosMm,
-        rot: u32,
-    ) -> Result<String, String> {
+    /// `PlaceBuilding` and `PlaceBuildingAt`.
+    pub(crate) fn cmd_place_building(&mut self, c: &Command) -> Result<String, String> {
+        let Some((def_id, pose)) = placing(c) else {
+            unreachable!("only placing commands are placed here")
+        };
+        let def_id = def_id.to_string();
         let def = self
-            .find_def(def_id)
+            .find_def(&def_id)
             .ok_or_else(|| format!("unknown building `{def_id}`"))?;
+        let pose = pose?;
+        let front = pose.front;
         let mut g = self.graph.clone();
-        let (nodes, warnings) = self.plan_building(&mut g, &def, front, rot)?;
+        let (nodes, warnings) = self.plan_building(&mut g, &def, pose)?;
         self.graph = g;
         let bid = BuildingId(self.buildings.len() as u32);
         let same = self.building_defs.iter().filter(|d| *d == def.id).count();
@@ -829,6 +985,15 @@ impl World {
             accesses: accesses.clone(),
         });
         self.building_defs.push(def.id.to_string());
+        if matches!(c, Command::PlaceBuildingAt { .. }) {
+            // Where and which way it stands (SYS-03).
+            self.placement.placed.push(crate::placement::Placed {
+                building: bid,
+                front,
+                face: pose.face,
+                corners: pose.corners(&def).to_vec(),
+            });
+        }
         // Heritage: its record starts today.
         self.condition_built(bid);
         let mut unit_places = Vec::new();
@@ -1506,5 +1671,50 @@ impl WaysOut {
     /// Does the bus call at a stop within a walk of `home`?
     pub(crate) fn by_bus(&self, home: NodeId) -> bool {
         self.served.contains(&self.walk[home.index()])
+    }
+}
+
+/// The definition and pose a placing command asks for (None for any other
+/// command).
+pub(crate) fn placing(c: &Command) -> Option<(&str, Result<Pose, String>)> {
+    match c {
+        Command::PlaceBuilding { def, front, rot } => Some((
+            def.as_str(),
+            if *rot > 3 {
+                Err("rotation must be 0 to 3 quarter turns".into())
+            } else {
+                Ok(Pose::quarter(*front, *rot))
+            },
+        )),
+        Command::PlaceBuildingAt {
+            def,
+            front,
+            face_x,
+            face_y,
+        } => {
+            let pose = Pose {
+                front: *front,
+                face: (*face_x, *face_y),
+            };
+            Some((def.as_str(), pose.check().map(|_| pose)))
+        }
+        _ => None,
+    }
+}
+
+impl Command {
+    /// The definition a placing command builds.
+    pub fn placed_def(&self) -> Option<&str> {
+        placing(self).map(|(d, _)| d)
+    }
+
+    /// Where a placing command puts the building's front centre.
+    pub fn placed_front(&self) -> Option<PosMm> {
+        match self {
+            Command::PlaceBuilding { front, .. } | Command::PlaceBuildingAt { front, .. } => {
+                Some(*front)
+            }
+            _ => None,
+        }
     }
 }

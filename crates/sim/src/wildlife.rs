@@ -610,7 +610,7 @@ fn rect_gap(p: PosMm, f: &Footprint) -> i64 {
 }
 
 fn inside_fp(p: PosMm, f: &Footprint) -> bool {
-    p.x > f.min.x && p.x < f.max.x && p.y > f.min.y && p.y < f.max.y
+    f.inside(p)
 }
 
 /// Whether nothing built stands between p and q.

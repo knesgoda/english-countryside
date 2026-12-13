@@ -224,12 +224,7 @@ impl World {
         else {
             return 0;
         };
-        let corners = [
-            f.min,
-            ec_sim_core::PosMm::new(f.max.x, f.min.y, 0),
-            f.max,
-            ec_sim_core::PosMm::new(f.min.x, f.max.y, 0),
-        ];
+        let corners = f.corners();
         let water = corners.iter().map(|c| self.water_at(*c)).max().unwrap_or(0);
         // Flood guards keep it out until it comes over them.
         if water <= crate::defences::GUARD_MM && self.defences.guarded(place) {
@@ -250,7 +245,7 @@ impl World {
         else {
             return 0;
         };
-        let area = (f.max.x - f.min.x) * (f.max.y - f.min.y) / 1_000_000;
+        let area = (f.area_mm2() / 1_000_000) as i64;
         let ground = self
             .places
             .iter()

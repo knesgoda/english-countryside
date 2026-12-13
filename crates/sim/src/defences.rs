@@ -281,14 +281,9 @@ fn crossings(a: PosMm, c: PosMm, line: &[PosMm]) -> u32 {
     n
 }
 
-/// A footprint's four corners.
+/// A footprint's four corners: its own, turned or not (not its box's).
 fn corners_of(f: &crate::geo::Footprint) -> [PosMm; 4] {
-    [
-        f.min,
-        PosMm::new(f.max.x, f.min.y, 0),
-        f.max,
-        PosMm::new(f.min.x, f.max.y, 0),
-    ]
+    f.corners()
 }
 
 /// Is `p` behind the line, from brook `b`?
@@ -445,11 +440,7 @@ impl World {
             return Err("too far from any brook to hold its water back (up on the plain)".into());
         }
         for f in &self.graph.footprints {
-            let wide = crate::geo::Footprint {
-                building: f.building,
-                min: PosMm::new(f.min.x - half, f.min.y - half, 0),
-                max: PosMm::new(f.max.x + half, f.max.y + half, 0),
-            };
+            let wide = f.grown(half);
             if points.windows(2).any(|s| {
                 crate::geo::bbox_overlaps(s[0], s[1], &wide) && wide.blocks_segment(s[0], s[1])
             }) {
@@ -928,11 +919,7 @@ impl World {
     pub(crate) fn defence_under(&self, f: &crate::geo::Footprint) -> Option<String> {
         self.defences.standing().find_map(|(_, d)| {
             let half = d.kind.half_width_mm(d.crest_mm);
-            let wide = crate::geo::Footprint {
-                building: f.building,
-                min: PosMm::new(f.min.x - half, f.min.y - half, 0),
-                max: PosMm::new(f.max.x + half, f.max.y + half, 0),
-            };
+            let wide = f.grown(half);
             d.points
                 .windows(2)
                 .any(|s| {
@@ -967,6 +954,16 @@ mod tests {
 
     fn m(x: i64, y: i64) -> PosMm {
         PosMm::new(x * 1000, y * 1000, 0)
+    }
+
+    #[test]
+    fn a_turned_building_s_corners_are_its_own_not_its_box_s() {
+        // A square turned 45 degrees: its corners are mid-way along its
+        // box's sides, and the box's corners are open ground.
+        let c = [m(10, 0), m(20, 10), m(10, 20), m(0, 10)];
+        let f = crate::geo::Footprint::from_corners(BuildingId(0), c);
+        assert!(f.turn.is_some());
+        assert_eq!(corners_of(&f), c);
     }
 
     #[test]

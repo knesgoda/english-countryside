@@ -1,10 +1,31 @@
 # Status
 
-## G2 review (13 December): every G2 item built; answers waiting
+## G2 review (13 December): every G2 item built; Kevin accepted all eight recommendations
 
 The review pack (gate row, every G2 test with its evidence, eight questions with recommendations)
-is `docs/decisions/G2_review.md`, also sent to Kevin as a Claude Doc. Building carries on into G3
-on the recommended answers. T-11 (fresh players) and T-32 (held back) keep the gate open.
+is `docs/decisions/G2_review.md`, also sent to Kevin as a Claude Doc. Kevin's answer (13
+December): follow the recommendations and go through G3. T-11 (fresh players) and T-32 (held
+back) keep the gate open.
+
+## Section 50: place a building at any angle, nudge it, undo and redo (G3, T-02 part 1): in review
+
+Design, results and limits: `docs/sections/sys03_placement.md`. Kevin accepted all eight G2
+recommendations (13 December): G3 goes on.
+
+1. `PlaceBuildingAt` places a building with its front facing any direction, given as whole
+   numbers; facing along an axis it is exactly the old quarter turn. Its true corners are kept
+   (a `placement` chunk, only once something is placed this way) and every check that matters
+   uses the true shape: other buildings (touching and shared walls allowed), roads, the railway,
+   fields, brooks and defences, and paths to its doors.
+2. Undo and redo (`EditHistory`, the game's Ctrl+Z and Ctrl+Shift+Z) put the world back exactly
+   as it was before a build and build it again; a building just placed can be nudged and turned.
+   Only while nothing else has happened: once the clock moves, or anything else changes, the
+   history ends.
+3. The game: `,` `.` turn by a degree, Alt+arrows nudge by 10 cm, `/` faces the nearest street
+   with a setback, Backslash turns the grid off; turned buildings are drawn turned.
+4. `ec_headless placement` 10 of 10. `crates/sim/tests/placement.rs` 20, every key branch checked
+   against a deliberate fault; the game's `placing_tests` 10. Independent review: 8 findings, each
+   reproduced by a failing test, then fixed.
 
 ## Section 49: delegates who run a council within limits you set (SYS-16): merged (PR #52, 48d61a2)
 

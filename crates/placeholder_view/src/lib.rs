@@ -58,11 +58,40 @@ pub struct BuildingVisual {
     pub id: BuildingId,
     pub min: P3,
     pub max: P3,
+    /// Its corners in order round it (front left, front right, back right,
+    /// back left): turned off the square if it was placed at an angle.
+    pub corners: [P3; 4],
     pub name: String,
     pub storeys: u32,
     /// A railway platform: drawn as a low slab people stand on.
     pub platform: bool,
     pub is_shop: bool,
+}
+
+impl BuildingVisual {
+    /// Its width (front left to front right) and depth, metres.
+    pub fn width_depth(&self) -> (f32, f32) {
+        let d = |a: P3, b: P3| ((b.x - a.x).powi(2) + (b.y - a.y).powi(2)).sqrt();
+        let c = &self.corners;
+        (d(c[0], c[1]), d(c[0], c[3]))
+    }
+
+    /// The turn of its front from the east-west line, radians
+    /// counter-clockwise (seen from above, north up).
+    pub fn yaw(&self) -> f32 {
+        let c = &self.corners;
+        (c[1].y - c[0].y).atan2(c[1].x - c[0].x)
+    }
+
+    /// The middle of its footprint.
+    pub fn centre(&self) -> P3 {
+        let c = &self.corners;
+        P3 {
+            x: (c[0].x + c[2].x) / 2.0,
+            y: (c[0].y + c[2].y) / 2.0,
+            z: 0.0,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -249,6 +278,7 @@ pub fn scenery(w: &World) -> (Vec<EdgeVisual>, Vec<BuildingVisual>, Vec<AccessVi
                 id: b.id,
                 min: p3(f.min),
                 max: p3(f.max),
+                corners: f.corners().map(p3),
                 name: b.name.clone(),
                 storeys: b
                     .units

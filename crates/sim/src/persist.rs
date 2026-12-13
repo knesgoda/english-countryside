@@ -255,6 +255,9 @@ fn chunks(w: &World) -> Vec<(&'static str, String)> {
     if crate::delegation::wanted(w) {
         out.push(("delegation", crate::delegation::save_chunk(w)));
     }
+    if crate::placement::wanted(w) {
+        out.push(("placement", crate::placement::save_chunk(w)));
+    }
     if crate::region::wanted(w) {
         out.push(("region", crate::region::save_chunk(w)));
     }
@@ -584,6 +587,10 @@ impl World {
             Some(body) => crate::delegation::load_chunk(body)?,
             None => Default::default(),
         };
+        let placement = match bodies.get("placement") {
+            Some(body) => crate::placement::load_chunk(body)?,
+            None => Default::default(),
+        };
         let (partitions, district_checks) = match bodies.get("districts") {
             Some(body) => crate::partition::load_chunk(body)?,
             None => (Default::default(), vec![]),
@@ -659,6 +666,7 @@ impl World {
             wild_journal,
             housing,
             delegation,
+            placement,
             trace: Vec::new(),
             trace_enabled: false,
             rejected_motion: 0,
@@ -683,6 +691,7 @@ impl World {
             w.refresh_junctions();
         }
         w.sync_turn_bans();
+        w.placement_after_load()?;
         w.water_after_load();
         if !had_walkers {
             // Saves from before crossings acted on people: turn them on if
