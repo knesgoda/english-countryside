@@ -7,7 +7,7 @@ is `docs/decisions/G2_review.md`, also sent to Kevin as a Claude Doc. Kevin's an
 December): follow the recommendations and go through G3. T-11 (fresh players) and T-32 (held
 back) keep the gate open.
 
-## Section 63: collisions shown without injury (T-31 at G4): in review
+## Section 63: collisions shown without injury (T-31 at G4): PR #67
 
 A collision scene is now drawn from the case record, with nothing graphic: someone hurt a little
 sits up, someone badly hurt lies until the paramedics have them on the stretcher, someone killed
@@ -16,7 +16,9 @@ person they came for, the police tape off the road, ambulance doors open while t
 at work, and blue lights show on the way and at the scene. A short fall and getting up are
 shown once, live; Ctrl+F6 switches to a gentle presentation with no falls and a blanket over
 anyone lying. A notice says where the collision is without saying what happened. The simulation
-is unchanged. `ec_headless t31g4` watches seven scenes every second (19 of 19). Suite 778, game 128. Design:
+is unchanged. `ec_headless t31g4` watches seven scenes every second (19 of 19). An independent review found 8 (five important,
+such as a dog drawn twice and people moving when the car was loaded), all handled, seven with
+failing tests first. Suite 779, game 132. Design:
 `docs/sections/t31_g4_scene.md`; evidence: `evidence/t31_g4/`.
 
 ## Section 62: the T-12 visual review kit (G4): merged (PR #66, 7274e07)

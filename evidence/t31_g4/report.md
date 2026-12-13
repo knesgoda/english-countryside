@@ -1,6 +1,6 @@
 # T-31 at G4: the collision scene, drawn as the case goes
 
-Build ec_headless 0.1.0 (daa4492, release, linux x86_64); seed 0xec0000310001; 842.77ms. `cargo run --release -p ec_headless -- t31g4`. The G2 street's collisions run a second at a time; at every second the scene as drawn (`ec_placeholder_view::scene`, and the frame's people, dogs and emergency vehicles) is checked against the case record. Non-graphic: people sit, lie, kneel, go onto the stretcher or are covered; no injury is drawn.
+Build ec_headless 0.1.0 (6f9cfc2, release, linux x86_64); seed 0xec0000310001; 750.17ms. `cargo run --release -p ec_headless -- t31g4`. The G2 street's collisions run a second at a time; at every second the scene as drawn (`ec_placeholder_view::scene`, and the frame's people, dogs and emergency vehicles) is checked against the case record. Non-graphic: people sit, lie, kneel, go onto the stretcher or are covered; no injury is drawn.
 
 **19 of 19 checks pass.**
 
@@ -11,7 +11,7 @@ Build ec_headless 0.1.0 (daa4492, release, linux x86_64); seed 0xec0000310001; 8
 - **PASS** Dog hurt: drawn from the moment of impact as the case goes (A dog gets out of its garden as the car arrives and is badly hurt): lying where they fell; the scene cleared Day 1 05:12:24; afterwards: at the vet; 3106 seconds watched
 - **PASS** Dog killed: drawn from the moment of impact as the case goes (The same, and the dog is killed): lying where they fell, then covered; the scene cleared Day 1 05:17:24; afterwards: gone; 3406 seconds watched
 - **PASS** Harm off: drawn from the moment of impact as the case goes (The minor-injury step-out with harm off): nothing drawn; the scene cleared never; afterwards: Indoors; 1800 seconds watched
-- **PASS** At every second: everyone at the scene drawn once, near where they stopped, clear of the vehicle and of each other, and no one else: 26984 seconds checked across the seven scenes
+- **PASS** At every second: everyone at the scene drawn once, in one place near where they stopped, clear of the vehicle and of each other, and no one else: 26984 seconds checked across the seven scenes
 - **PASS** At every second: each drawn as their state says: 26984 seconds checked across the seven scenes
 - **PASS** At every second: nobody hurt also drawn standing or walking: 26984 seconds checked across the seven scenes
 - **PASS** At every second: crews out only while at work, beside who they see to: 26984 seconds checked across the seven scenes

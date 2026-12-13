@@ -198,7 +198,7 @@ placement, recovery time and rejected attempts.
 - Wet roads, puddles, moving water and rain rings (Section 60, G4): `evidence/g4_wet/wet_report.md` (7 checks), `street_dry.png`, `street_heavy_rain.png`, `street_drying_after_rain.png`, `brook_drizzle_moving.png`, `brook_flood_rings.png`, `crates/sim/tests/wet.rs`, `docs/sections/g4_wet.md`.
 - Street level and riding the train (Section 61, G4): `evidence/g4_street/` `street_level_heavy_rain.png`, `street_level_wet_dusk.png`, `train_window_alderfield.png`, `train_window_brackford.png`, the game's `street_view` tests, `docs/sections/g4_street.md`.
 - T-12 visual review kit (Section 62, G4): `docs/playtest/T-12_G4_kit.md`, `evidence/g4_review/` (`review_report.md` 11 checks, 24 pictures, `contact_sheet.png`, `manifest.md`), `crates/sim/tests/review.rs`, `docs/sections/g4_review.md`. Take the pictures again with `cargo run --release -p ec_game -- --review` (written to `out/review/`).
-- Collisions shown without injury (Section 63, T-31 at G4): `evidence/t31_g4/` (`report.md` 19 checks, seven pictures, `contact_sheet.png`), `crates/placeholder_view/tests/t31g4.rs`, `docs/sections/t31_g4_scene.md`.
+- Collisions shown without injury (Section 63, T-31 at G4): `evidence/t31_g4/` (`report.md` 19 checks, seven pictures, `contact_sheet.png`), `crates/placeholder_view/tests/t31g4.rs` (7), the game's `scene_view` tests (12), `docs/sections/t31_g4_scene.md`.
 - First-session playtest (T-11 G1): `evidence/t11/` (rehearsal report, 23 checks; the session records both presets would write; `playtest_start.png`, `playtest_delivery_held.png`, `playtest_follow_cart.png`), `crates/sim/tests/playtest.rs`.
 
 See `docs/STATUS.md` for what is done, what is not and the open questions.

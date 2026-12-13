@@ -7,10 +7,10 @@ default"), COL-02 (outcome classes with no clinical detail or gore), COL-03 (the
 state and may not create extra deaths or cases) and COL-06 ("Show gentle/non-graphic notification
 and allow skipping close-up impact visuals").
 
-Status: built on branch `g4/incidents`. Checks: `ec_headless t31g4` (19 of 19, about 27,000
+Status: PR #67 (branch `g4/incidents`). Checks: `ec_headless t31g4` (19 of 19, about 27,000
 seconds of seven scenes checked every second). Evidence: `evidence/t31_g4/` (`report.md`, seven
-pictures and `contact_sheet.png`). Tests: `crates/placeholder_view/tests/t31g4.rs` (6) and the
-game's `scene_view` tests (8).
+pictures and `contact_sheet.png`). Tests: `crates/placeholder_view/tests/t31g4.rs` (7) and the
+game's `scene_view` tests (12).
 
 The simulation is unchanged. Everything here reads the case record the G2 sections already keep
 (each casualty's state and outcome, each need's service, state and arrival, each responder's
@@ -30,21 +30,28 @@ and after drawing every minute.
     hospital, at the vet or home is not at the scene.
   - Crews: ambulance and police crews of two, the animal rescue driver and recovery truck
     driver alone. Paramedics kneel either side of the person their ambulance came for (not
-    once covered); the animal rescue driver beside the dog. Police: one at the scene, one at
+    once covered); the animal rescue driver (one van a case sees to every dog) beside a hurt
+    dog first. Police: one at the scene, one at
     the tape. Others stand at the back of their vehicle. Crews are out only while their need is
     being worked and the vehicle has pulled up.
   - Tape: blue and white across the road at the cordon either side, while the police are there.
-  - People hit together stop at almost the same spot, and the car can stop over where someone
-    fell. Each is drawn where they stopped if that is clear of the car and of the others,
-    otherwise moved along the road to the first clear spot (at most about 7.6 m away). In the
-    game they fall from where they stopped to that spot.
+  - People hit together stop at almost the same spot, and the car stops over or beside where
+    someone fell (and may later be loaded onto a truck). So each is drawn out of the lanes (a
+    street's lanes are 2 m either side of the middle; they are moved to 1.5 m clear of them,
+    the kerb side unless already nearer the middle) and, if someone before them in the case is
+    there, a step along the road to the first clear spot. Only what never changes in a case is
+    used (where each stopped, their order in the case, the road), so each is drawn in one place
+    for as long as they are at the scene, wherever the car is and whoever else has left. The way
+    they lie (the way the vehicle was going) comes from which side of the street the contact
+    was, as vehicles keep left. In the game they fall from where they stopped to that spot.
 - **`ec_game` `scene_view`**: draws it. A short fall (0.7 s, slow then quick) the first time a
   fresh collision is seen, getting up (1 s) when someone sitting or kneeling is helped up and
   walks on, a stumble when a contact was harmless. People at a scene are drawn life-size beside
   their crews. Stretchers with legs, wire crews with a hi-vis band, the cover (grey), the tape
   on posts. Blue lights flash on the way under blue lights and while pulled up at the scene, not
-  on the way back. An ambulance whose crew are with someone has its back doors open. Incident
-  rings (a map mark) are drawn only from above.
+  on the way back; the animal rescue van and recovery truck do not keep them on at the scene.
+  An ambulance whose crew are with someone has its back doors open. Incident rings and the
+  ring under a vehicle pulled up at a scene (marks for the map) are drawn only from above.
 - **Gentle presentation** (Ctrl+F6, or `EC_PRESENT=gentle`): no falls, stumbles or getting up,
   and anyone lying is under a blanket. Both presentations show the same scene from the same case
   record, so the crews, tape and lights still match the case.
@@ -55,7 +62,8 @@ and after drawing every minute.
   a dog hurt, a dog killed, and the same contact with harm off), each watched every second until
   ten minutes after the scene is cleared. At every second: everyone at the scene drawn once, near
   where they stopped, clear of the car and of each other; each drawn as their state says; nobody
-  hurt also drawn walking; crews out only while at work and beside who they see to; tape only
+  hurt also drawn walking; each in one place and lying the way the vehicle went; crews out only
+  while at work and beside who they see to; tape only
   while the police are there; doors and lights by stage; nothing left once cleared. Every minute
   the world is drawn and its hash compared; at every change of the scene a save is reopened and
   drawn the same. Saves of each look go to `out/t31g4_*.ecsave` for pictures.
@@ -67,11 +75,38 @@ Each was shown with a failing test first:
 1. The three hurt at once were drawn on top of each other (one shape for three people). Now
    spread along the road; a check at every second keeps people at one scene 1.8 m apart.
 2. A dog (and, at the moment of impact, a person) was drawn under the car that had stopped over
-   it. Now drawn clear of the car; checked every second.
+   it. Now drawn out of the lanes; checked every second against where the car is.
 3. The "crew" picture was saved when the police first pulled up, before the paramedics. It is
    now saved once a crew is beside the one hit.
 4. The street tool's cursor (a yellow wire ball) stood in the screenshots. `EC_NO_PANELS=1`
    now hides it with the panels.
+
+## Independent review
+
+`/code-review medium 67` (Codex out of credit) found 8: five important, three nits. Seven were
+shown by a failing test first, then fixed:
+
+1. A save opened at the start of the game (`EC_LOAD`) replayed the stumbles of every harmless
+   contact in it, and a fall if the save was within a minute of a collision: the view's memory
+   began as if it were already watching world 0. It now starts empty and its first frame is
+   treated like opening a save.
+2. The animal rescue van and the recovery truck kept blue lights on at the scene. Only
+   ambulances and police do now.
+3. A dog kept at a scene unhurt was drawn twice (by the scene, and at heel).
+4. Where people were drawn depended on where the car was at that moment, so they moved as it
+   braked, when it was loaded onto the truck and when someone else left the scene. A check at
+   every second (failing first: seven moves in three scenes) now keeps each in one place; the
+   placement uses only what never changes (above).
+5. The animal rescue driver knelt by the first dog in the case. The simulation sends one van a
+   case for every dog, so there is one driver; they now kneel by a hurt dog before an unhurt one.
+6. Switching to gentle during a fall let the fall finish. Gentle now stops any fall, stumble or
+   getting up under way.
+7. From above, nothing marked a vehicle pulled up at a scene (the ring was taken away for the
+   street view). The ring is back from above only.
+
+One without a test, as it changes no behaviour: the view looked through every contact ever made
+each frame and worked the scenes out twice; it now looks only at contacts since the last frame
+and works the scenes out once.
 
 ## Design calls
 
@@ -86,6 +121,10 @@ Each was shown with a failing test first:
 - The scene is drawn the same whether it was watched from the start, come upon later or opened
   from a save, except that a fall is shown only for a collision first seen within a minute of
   it happening (nothing is replayed).
+- People are drawn up to 8.5 m from where they stopped (out of the lane, then apart along the
+  road): a little away from the truth so that each can be seen and nobody is under a vehicle.
+- Only ambulances and police keep blue lights on at a scene; the van and the truck do not come
+  on blue lights.
 
 ## Limits
 
