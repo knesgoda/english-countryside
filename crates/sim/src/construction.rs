@@ -118,7 +118,7 @@ fn resolve(g: &Graph, p: PosMm) -> Anchor {
 
 /// Nearest point on a usable edge accepted by `filter`, within `reach`, whose
 /// connecting segment from `p` does not pass through any footprint.
-fn nearest_on_edges(
+pub(crate) fn nearest_on_edges(
     g: &Graph,
     p: PosMm,
     reach: i64,
