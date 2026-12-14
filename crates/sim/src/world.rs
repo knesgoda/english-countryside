@@ -1138,6 +1138,12 @@ pub enum Command {
         village: VillageId,
         name: String,
     },
+    /// Name villages that have grown into one built-up area (Section 66);
+    /// an empty name takes the name off.
+    NameConurbation {
+        conurbation: u32,
+        name: String,
+    },
     /// Keep places at a school for another village's children, paid for
     /// by its council each week (T-08). `charge_p` per place a week; None
     /// for the usual charge.
@@ -1692,6 +1698,11 @@ impl Persist for Command {
                 e.put(village);
                 e.put(name)
             }
+            Command::NameConurbation { conurbation, name } => {
+                e.tag("metroname");
+                e.put(conurbation);
+                e.put(name)
+            }
             Command::ShareSchool {
                 school,
                 partner,
@@ -2083,6 +2094,10 @@ impl Persist for Command {
                 village: d.get()?,
                 name: d.get()?,
             },
+            "metroname" => Command::NameConurbation {
+                conurbation: d.get()?,
+                name: d.get()?,
+            },
             "shareschool" => Command::ShareSchool {
                 school: d.get()?,
                 partner: d.get()?,
@@ -2370,6 +2385,8 @@ pub struct World {
     pub landmarks: crate::landmark::Landmarks,
     /// Wet roads and puddles (Section 60).
     pub surface: crate::surface::Surface,
+    /// Villages grown into one another (Section 66).
+    pub conurbs: crate::conurbation::Conurbations,
     /// Transient human-readable trace. Not part of saved state or the hash.
     pub trace: Vec<String>,
     pub trace_enabled: bool,
@@ -2710,6 +2727,7 @@ impl World {
         let refusal = self
             .era_refusal(command)
             .or_else(|| self.works_refusal(&quote));
+        let lens = self.conurb_log_lens();
         let result = match refusal {
             Some(why) => Err(why),
             None => self.run_command(command),
@@ -2718,10 +2736,13 @@ impl World {
             // New buildings and roads take their village before they are
             // paid for.
             self.region_catch_up();
+            // Villages that have grown into one another (Section 66).
+            self.conurb_catch_up();
+            let grown = self.conurb_news(&lens);
             // Wild animals keep clear of new buildings.
             self.wild_after_build();
             let note = self.works_settle(command, quote);
-            m + &note
+            m + &note + &grown
         })
     }
 
@@ -2921,6 +2942,9 @@ impl World {
                 own_council,
             } => self.cmd_found_village(name, *centre, *own_council),
             Command::RenameVillage { village, name } => self.cmd_rename_village(*village, name),
+            Command::NameConurbation { conurbation, name } => {
+                self.cmd_name_conurbation(*conurbation, name)
+            }
             Command::ShareSchool {
                 school,
                 partner,
@@ -3118,6 +3142,7 @@ impl World {
             castles: Default::default(),
             landmarks: Default::default(),
             surface: Default::default(),
+            conurbs: Default::default(),
             trace: Vec::new(),
             trace_enabled: false,
             rejected_motion: 0,
@@ -3413,6 +3438,12 @@ pub fn command_label(c: &Command) -> String {
         } => format!("found {name} with its own council"),
         Command::FoundVillage { name, .. } => format!("found {name}"),
         Command::RenameVillage { village, name } => format!("rename {village} {name}"),
+        Command::NameConurbation { conurbation, name } if name.trim().is_empty() => {
+            format!("take the name off conurbation {conurbation}")
+        }
+        Command::NameConurbation { conurbation, name } => {
+            format!("name conurbation {conurbation} {name}")
+        }
         Command::ShareSchool {
             school,
             partner,

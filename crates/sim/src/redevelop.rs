@@ -1892,6 +1892,8 @@ impl World {
         if let Some(f) = self.graph.footprints.iter_mut().find(|f| f.building == b) {
             *f = fp.clone();
         }
+        // A bigger house may bring two villages within reach (Section 66).
+        self.conurb_catch_up();
         if let Some(p) = self.placement.placed.iter_mut().find(|p| p.building == b) {
             p.corners = n.to_vec();
         } else if fp.turn.is_some() {
