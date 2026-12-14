@@ -709,6 +709,7 @@ impl World {
             Some(body) => crate::surface::load_chunk(body)?,
             None => Default::default(),
         };
+        let had_conurbs = bodies.contains_key("conurbations");
         let conurbs = match bodies.get("conurbations") {
             Some(body) => crate::conurbation::load_chunk(body)?,
             None => Default::default(),
@@ -822,6 +823,10 @@ impl World {
         w.sync_turn_bans();
         w.placement_after_load()?;
         w.landmarks_after_load()?;
+        if !had_conurbs {
+            // Saves from before villages growing together were recorded.
+            w.conurb_after_load();
+        }
         w.water_after_load();
         if !had_walkers {
             // Saves from before crossings acted on people: turn them on if

@@ -416,3 +416,198 @@ fn a_finished_extension_brings_the_record_up_to_date() {
     assert!(w.conurbs.list[0].parted.is_some(), "{:?}", w.conurbs.list);
     assert!(w.conurbation_violations().is_empty());
 }
+
+// ------------------------------------------------------------ review
+
+/// A blank map with villages V0.. and footprints, each with its village.
+fn villages_world(n: u32, fps: &[(u32, i64)]) -> World {
+    let mut w = World::blank(1);
+    w.region.villages = (0..n)
+        .map(|i| crate::region::Village {
+            id: VillageId(i),
+            name: format!("V{i}"),
+            founded: 0,
+            centre: m(i as i64 * 1000, 500),
+            council: None,
+        })
+        .collect();
+    set_footprints(&mut w, fps);
+    w
+}
+
+/// Footprints (10 m square) at `x` metres, each belonging to its village.
+fn set_footprints(w: &mut World, fps: &[(u32, i64)]) {
+    w.region.building_of = fps.iter().map(|(v, _)| VillageId(*v)).collect();
+    w.graph.footprints = fps
+        .iter()
+        .enumerate()
+        .map(|(i, (_, x))| fp(i as u32, x * 1000, 0, 10_000, 10_000))
+        .collect();
+}
+
+#[test]
+fn two_conurbations_growing_together_merge_rather_than_come_apart() {
+    // V0-V1 and V2-V3, each pair joined, each named.
+    let pairs = [(0, 0), (1, 100), (2, 1000), (3, 1100)];
+    let mut w = villages_world(4, &pairs);
+    w.conurb_catch_up();
+    assert_eq!(w.live_conurbations(), vec![0, 1]);
+    w.cmd_name_conurbation(0, "Xvale").unwrap();
+    w.cmd_name_conurbation(1, "Yvale").unwrap();
+    // V0's houses fill the gap between them.
+    let mut all = pairs.to_vec();
+    all.extend([(0, 300), (0, 500), (0, 700), (0, 900)]);
+    set_footprints(&mut w, &all);
+    w.conurb_catch_up();
+    assert_eq!(w.live_conurbations(), vec![0]);
+    let kept = &w.conurbs.list[0];
+    assert_eq!(
+        kept.villages,
+        vec![VillageId(0), VillageId(1), VillageId(2), VillageId(3)]
+    );
+    assert_eq!(kept.name, "Xvale");
+    let merged = &w.conurbs.list[1];
+    assert!(merged.parted.is_some());
+    let said = merged.log.last().unwrap();
+    assert!(
+        !said.contains("no longer one built-up area") && said.contains("Xvale"),
+        "{said}"
+    );
+    assert!(
+        kept.log.last().unwrap().contains("V2 and V3"),
+        "{:?}",
+        kept.log
+    );
+    assert!(w.conurbation_violations().is_empty());
+}
+
+#[test]
+fn a_conurbation_that_splits_stays_with_the_most_of_its_villages() {
+    // V0-V1-V2 in a line, named; V4 far off.
+    let mut w = villages_world(5, &[(0, 0), (1, 150), (2, 300), (4, 3000)]);
+    w.conurb_catch_up();
+    w.cmd_name_conurbation(0, "Vale").unwrap();
+    // V0's house is now beside V4's, far from V1 and V2.
+    set_footprints(&mut w, &[(0, 2850), (1, 150), (2, 300), (4, 3000)]);
+    w.conurb_catch_up();
+    let first = &w.conurbs.list[0];
+    assert_eq!(
+        first.villages,
+        vec![VillageId(1), VillageId(2)],
+        "{first:?}"
+    );
+    assert_eq!(first.name, "Vale");
+    assert!(first.log.last().unwrap().contains("V0 came apart from it"));
+    let second = &w.conurbs.list[1];
+    assert_eq!(second.villages, vec![VillageId(0), VillageId(4)]);
+    assert_eq!(second.name, "");
+    assert!(w.conurbation_violations().is_empty());
+}
+
+#[test]
+fn a_save_from_before_villages_were_recorded_as_joined_opens_with_the_record() {
+    let mut w = two_villages();
+    grow_together(&mut w);
+    // As a save from before this section would have it: no record.
+    w.conurbs.list.clear();
+    let again = World::load_string(&w.save_string()).unwrap();
+    assert_eq!(again.live_conurbations(), vec![0]);
+    assert!(again.conurbation_violations().is_empty());
+    assert!(
+        again.conurbs.list[0].log[0].contains("opened"),
+        "{:?}",
+        again.conurbs.list[0].log
+    );
+    // Opened again, the same.
+    let twice = World::load_string(&again.save_string()).unwrap();
+    assert_eq!(twice.state_hash(), again.state_hash());
+}
+
+#[test]
+fn naming_says_so_once() {
+    let mut w = two_villages();
+    grow_together(&mut w);
+    let said = w
+        .submit(Command::NameConurbation {
+            conurbation: 0,
+            name: "Brookby Vale".into(),
+        })
+        .unwrap();
+    assert_eq!(said.matches("Brookby Vale").count(), 1, "{said}");
+}
+
+#[test]
+fn a_conurbation_is_not_named_after_one_of_its_villages_in_any_case() {
+    let mut w = two_villages();
+    grow_together(&mut w);
+    assert!(w
+        .submit(Command::NameConurbation {
+            conurbation: 0,
+            name: "NETHERBY".into()
+        })
+        .is_err());
+    w.submit(Command::RenameVillage {
+        village: VillageId(1),
+        name: "Ælfby".into(),
+    })
+    .unwrap();
+    assert!(w
+        .submit(Command::NameConurbation {
+            conurbation: 0,
+            name: "ælfby".into()
+        })
+        .is_err());
+}
+
+#[test]
+fn the_gap_between_villages_is_the_nearest_pair_of_buildings() {
+    // Against every pair worked out the long way.
+    let mut fps = Vec::new();
+    for i in 0..60i64 {
+        let v = (i % 3) as u32;
+        let x = (i * 7_919) % 900 - 450;
+        let y = (i * 104_729) % 700 - 350;
+        fps.push((v, x, y));
+    }
+    let mut w = villages_world(3, &[]);
+    w.region.building_of = fps.iter().map(|(v, _, _)| VillageId(*v)).collect();
+    w.graph.footprints = fps
+        .iter()
+        .enumerate()
+        .map(|(i, (_, x, y))| {
+            fp(
+                i as u32,
+                x * 1000,
+                y * 1000,
+                6_000 + (i as i64 % 5) * 3_000,
+                8_000,
+            )
+        })
+        .collect();
+    for a in 0..3 {
+        for b in 0..3 {
+            if a == b {
+                continue;
+            }
+            let long = w
+                .graph
+                .footprints
+                .iter()
+                .filter(|f| w.village_of_building(f.building) == VillageId(a))
+                .flat_map(|x| {
+                    w.graph
+                        .footprints
+                        .iter()
+                        .filter(|f| w.village_of_building(f.building) == VillageId(b))
+                        .map(move |y| gap_sq(x, y))
+                })
+                .min()
+                .map(|g| ec_sim_core::isqrt(g as u128) as i64);
+            assert_eq!(
+                w.village_gap_mm(VillageId(a), VillageId(b)),
+                long,
+                "{a} {b}"
+            );
+        }
+    }
+}

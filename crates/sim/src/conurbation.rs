@@ -279,16 +279,38 @@ impl World {
     /// either has none).
     pub fn village_gap_mm(&self, a: VillageId, b: VillageId) -> Option<i64> {
         let fps = &self.graph.footprints;
-        let of = |v: VillageId| -> Vec<&Footprint> {
-            fps.iter()
-                .filter(|f| self.village_of_building(f.building) == v)
-                .collect()
-        };
-        let (xs, ys) = (of(a), of(b));
-        let best = xs
+        let xs: Vec<&Footprint> = fps
             .iter()
-            .flat_map(|x| ys.iter().map(move |y| gap_sq(x, y)))
-            .min()?;
+            .filter(|f| self.village_of_building(f.building) == a)
+            .collect();
+        let mut ys: Vec<&Footprint> = fps
+            .iter()
+            .filter(|f| self.village_of_building(f.building) == b)
+            .collect();
+        if xs.is_empty() || ys.is_empty() {
+            return None;
+        }
+        // A sweep along x: only buildings of `b` whose left edge is within
+        // the best gap so far (and the widest of them) need looking at.
+        ys.sort_by_key(|f| (f.min.x, f.building));
+        let widest = ys.iter().map(|f| f.max.x - f.min.x).max().unwrap_or(0);
+        let mut best = i128::MAX;
+        for x in xs {
+            let reach = if best == i128::MAX {
+                i64::MAX / 4
+            } else {
+                ec_sim_core::isqrt(best as u128) as i64 + 1
+            };
+            let lo = x.min.x.saturating_sub(reach.saturating_add(widest));
+            let hi = x.max.x.saturating_add(reach);
+            let from = ys.partition_point(|f| f.min.x < lo);
+            for y in &ys[from..] {
+                if y.min.x > hi {
+                    break;
+                }
+                best = best.min(gap_sq(x, y));
+            }
+        }
         Some(ec_sim_core::isqrt(best as u128) as i64)
     }
 
@@ -297,85 +319,135 @@ impl World {
     /// Bring the record of conurbations up to date with the ground (after
     /// every command and when a building is extended).
     pub(crate) fn conurb_catch_up(&mut self) {
+        self.conurb_update(false);
+    }
+
+    /// The same when a save is opened that has no record (one made before
+    /// villages growing together were recorded): villages already one
+    /// built-up area are recorded from now, and say so.
+    pub(crate) fn conurb_after_load(&mut self) {
+        self.conurb_update(true);
+    }
+
+    fn names_of(&self, vs: &[VillageId]) -> String {
+        let names: Vec<String> = vs.iter().map(|v| self.village_name(*v)).collect();
+        and_list(&names)
+    }
+
+    fn conurb_update(&mut self, opening: bool) {
         if self.region.villages.len() < 2 {
             return;
         }
         let groups = self.joined_villages();
         let now = self.tick;
         let when = self.when(now);
-        let before = self.conurbs.list.len();
-        let mut kept = vec![false; before];
-        let mut fresh: Vec<Vec<VillageId>> = Vec::new();
-        for g in &groups {
-            let best = self
-                .conurbs
-                .list
-                .iter()
-                .enumerate()
-                .filter(|(i, c)| c.parted.is_none() && !kept[*i])
-                .map(|(i, c)| (c.villages.iter().filter(|v| g.contains(v)).count(), i))
-                .filter(|(k, _)| *k > 0)
-                .max_by_key(|(k, i)| (*k, std::cmp::Reverse(*i)));
-            match best {
-                Some((_, i)) => {
-                    kept[i] = true;
-                    if self.conurbs.list[i].villages != *g {
-                        let was = self.conurbs.list[i].villages.clone();
-                        let came: Vec<String> = g
-                            .iter()
-                            .filter(|v| !was.contains(v))
-                            .map(|v| self.village_name(*v))
-                            .collect();
-                        let went: Vec<String> = was
-                            .iter()
-                            .filter(|v| !g.contains(v))
-                            .map(|v| self.village_name(*v))
-                            .collect();
-                        let mut said = Vec::new();
-                        if !came.is_empty() {
-                            said.push(format!("{} grew into it", and_list(&came)));
-                        }
-                        if !went.is_empty() {
-                            said.push(format!("{} came apart from it", and_list(&went)));
-                        }
-                        let c = &mut self.conurbs.list[i];
-                        c.villages = g.clone();
-                        c.log.push(format!("{when}: {}", said.join("; ")));
-                    }
+        let live: Vec<usize> = (0..self.conurbs.list.len())
+            .filter(|i| self.conurbs.list[*i].parted.is_none())
+            .collect();
+        // Each record goes on as the group holding most of its villages
+        // (largest overlaps first; ties to the older record, then the
+        // first group), each group taking at most one record.
+        let mut pairs: Vec<(usize, usize, usize)> = Vec::new();
+        for &r in &live {
+            for (gi, g) in groups.iter().enumerate() {
+                let k = self.conurbs.list[r]
+                    .villages
+                    .iter()
+                    .filter(|v| g.contains(v))
+                    .count();
+                if k > 0 {
+                    pairs.push((k, r, gi));
                 }
-                None => fresh.push(g.clone()),
             }
         }
-        for (i, k) in kept.iter().enumerate() {
-            if *k || self.conurbs.list[i].parted.is_some() {
+        pairs.sort_by_key(|(k, r, gi)| (std::cmp::Reverse(*k), *r, *gi));
+        let mut rec_of_group: Vec<Option<usize>> = vec![None; groups.len()];
+        let mut group_of_rec: BTreeMap<usize, usize> = BTreeMap::new();
+        for (_, r, gi) in pairs {
+            if rec_of_group[gi].is_none() && !group_of_rec.contains_key(&r) {
+                rec_of_group[gi] = Some(r);
+                group_of_rec.insert(r, gi);
+            }
+        }
+        // Records that go on: villages that came and went.
+        for (&r, &gi) in &group_of_rec {
+            let g = &groups[gi];
+            let was = self.conurbs.list[r].villages.clone();
+            if was == *g {
                 continue;
             }
-            let names: Vec<String> = self.conurbs.list[i]
-                .villages
-                .iter()
-                .map(|v| self.village_name(*v))
-                .collect();
-            let c = &mut self.conurbs.list[i];
-            c.parted = Some(now);
-            c.log.push(format!(
-                "{when}: {} are no longer one built-up area",
-                and_list(&names)
-            ));
+            let came: Vec<VillageId> = g.iter().filter(|v| !was.contains(v)).copied().collect();
+            let went: Vec<VillageId> = was.iter().filter(|v| !g.contains(v)).copied().collect();
+            let mut said = Vec::new();
+            if !came.is_empty() {
+                said.push(format!("{} grew into it", self.names_of(&came)));
+            }
+            if !went.is_empty() {
+                said.push(format!("{} came apart from it", self.names_of(&went)));
+            }
+            let c = &mut self.conurbs.list[r];
+            c.villages = g.clone();
+            c.log.push(format!("{when}: {}", said.join("; ")));
         }
-        for g in fresh {
-            let names: Vec<String> = g.iter().map(|v| self.village_name(*v)).collect();
+        // Records that do not go on: grown into another, or come apart.
+        for &r in &live {
+            if group_of_rec.contains_key(&r) {
+                continue;
+            }
+            let mine = self.conurbs.list[r].villages.clone();
+            let into: Vec<usize> = mine
+                .iter()
+                .filter_map(|v| groups.iter().position(|g| g.contains(v)))
+                .filter_map(|gi| rec_of_group[gi])
+                .collect();
+            let line = match into.first() {
+                Some(&o) => {
+                    // A name carries over to a record that has none.
+                    let name = self.conurbs.list[r].name.clone();
+                    if !name.is_empty() && self.conurbs.list[o].name.is_empty() {
+                        let from = self.names_of(&mine);
+                        let c = &mut self.conurbs.list[o];
+                        c.name = name.clone();
+                        c.log
+                            .push(format!("{when}: took the name {name} from {from}"));
+                    }
+                    format!(
+                        "{} grew together with {}: carried on in its record",
+                        self.names_of(&mine),
+                        self.conurbation_name(o as u32)
+                    )
+                }
+                None => format!("{} are no longer one built-up area", self.names_of(&mine)),
+            };
+            let c = &mut self.conurbs.list[r];
+            c.parted = Some(now);
+            c.log.push(format!("{when}: {line}"));
+        }
+        // Groups with no record: a new one.
+        for (gi, g) in groups.iter().enumerate() {
+            if rec_of_group[gi].is_some() {
+                continue;
+            }
+            let names = self.names_of(g);
+            let first = if opening {
+                format!(
+                    "{names} were already one built-up area (buildings less than {} m apart) when this save, made before villages growing together were recorded, was opened; each keeps its own council, people and money",
+                    LINK_MM / 1000
+                )
+            } else {
+                format!(
+                    "{names} grew into one built-up area (buildings less than {} m apart); each keeps its own council, people and money",
+                    LINK_MM / 1000
+                )
+            };
             let id = self.conurbs.list.len() as u32;
             self.conurbs.list.push(Conurbation {
                 id,
-                villages: g,
+                villages: g.clone(),
                 formed: now,
                 name: String::new(),
                 parted: None,
-                log: vec![format!(
-                    "{when}: {} grew into one built-up area (buildings less than {} m apart); each keeps its own council, people and money",
-                    and_list(&names),
-                    LINK_MM / 1000
-                )],
+                log: vec![format!("{when}: {first}")],
             });
         }
     }
@@ -414,14 +486,26 @@ impl World {
                 "a conurbation's name is at most {NAME_MAX} letters"
             ));
         }
+        let low = name.to_lowercase();
         if !name.is_empty()
-            && self
-                .conurbs
-                .list
-                .iter()
-                .any(|o| o.id != id && o.parted.is_none() && o.name.eq_ignore_ascii_case(name))
+            && self.conurbs.list.iter().any(|o| {
+                o.id != id
+                    && o.parted.is_none()
+                    && self.conurbation_name(o.id).to_lowercase() == low
+            })
         {
             return Err(format!("there is already a conurbation called {name}"));
+        }
+        if let Some(v) = self
+            .region
+            .villages
+            .iter()
+            .find(|v| !name.is_empty() && v.name.to_lowercase() == low)
+        {
+            return Err(format!(
+                "{} is a village's name: the villages grown together need a name of their own",
+                v.name
+            ));
         }
         let villages: Vec<String> = c.villages.iter().map(|v| self.village_name(*v)).collect();
         let villages = and_list(&villages);

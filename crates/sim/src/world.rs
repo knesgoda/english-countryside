@@ -2727,7 +2727,12 @@ impl World {
         let refusal = self
             .era_refusal(command)
             .or_else(|| self.works_refusal(&quote));
-        let lens = self.conurb_log_lens();
+        // What the conurbations' history gains, for the message (naming
+        // says so itself).
+        let lens = match command {
+            Command::NameConurbation { .. } => None,
+            _ => Some(self.conurb_log_lens()),
+        };
         let result = match refusal {
             Some(why) => Err(why),
             None => self.run_command(command),
@@ -2738,7 +2743,7 @@ impl World {
             self.region_catch_up();
             // Villages that have grown into one another (Section 66).
             self.conurb_catch_up();
-            let grown = self.conurb_news(&lens);
+            let grown = lens.map_or(String::new(), |l| self.conurb_news(&l));
             // Wild animals keep clear of new buildings.
             self.wild_after_build();
             let note = self.works_settle(command, quote);
