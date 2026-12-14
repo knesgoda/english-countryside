@@ -708,8 +708,12 @@ impl World {
             let shared = mine
                 .iter()
                 .flatten()
-                .any(|p| places.iter().flatten().any(|q| q == p));
-            if !shared || l.ends <= starts || ends <= l.starts {
+                .copied()
+                .find(|p| places.iter().flatten().any(|q| q == p));
+            let Some(shared) = shared else {
+                continue;
+            };
+            if l.ends <= starts || ends <= l.starts {
                 continue;
             }
             // Do they ever fall on the same day (within a year of weeks)?
@@ -720,9 +724,24 @@ impl World {
                 })
                 .any(|d| l.falls_on(d) && !l.off_days.contains(&d));
             if clash {
+                // Name the place they share, and whose wet-weather venue
+                // it is when it is one.
+                let whose = if shared != venue {
+                    " (its wet-weather venue)"
+                } else {
+                    ""
+                };
+                let theirs = if l.venue != shared {
+                    format!(
+                        " (moving there in the rain from {})",
+                        self.place(l.venue).name
+                    )
+                } else {
+                    String::new()
+                };
                 return Err(format!(
-                    "{} already has {} then",
-                    self.place(venue).name,
+                    "{}{whose} already has {}{theirs} then",
+                    self.place(shared).name,
                     l.name
                 ));
             }
@@ -805,6 +824,17 @@ impl World {
         }
         if l.off_days.contains(&day) {
             return Err(format!("{name} is already called off on day {day}"));
+        }
+        if let Some(oi) = self.occasion_index(listing, day) {
+            if !self.community.days[oi].state.live() {
+                return Err(format!(
+                    "{name} is over for day {day}: {}",
+                    match self.community.days[oi].state {
+                        State::Over => "it has been held".to_string(),
+                        _ => self.community.days[oi].note.clone(),
+                    }
+                ));
+            }
         }
         self.community.list[li].off_days.push(day);
         let open = self
@@ -1427,18 +1457,19 @@ impl World {
             .expect("a listing")
             .clone();
         let was = self.community.days[oi].venue;
-        // Already moved under cover: it stays there unless that shuts.
-        let probe = if self.community.days[oi].moved {
-            Listing {
-                venue: was,
-                wet_venue: None,
-                kind: Kind::Market,
-                ..l.clone()
+        // Already moved under cover: it stays there, whatever the weather,
+        // unless that place shuts too.
+        let now = if self.community.days[oi].moved {
+            if self.shut_now(was) {
+                let why = self.shut_reason(was).unwrap_or_default();
+                Err(format!("{} {why}", self.place(was).name))
+            } else {
+                Ok((was, true, String::new()))
             }
         } else {
-            l.clone()
+            self.venue_now(&l)
         };
-        match self.venue_now(&probe) {
+        match now {
             Err(why) => self.call_off(oi, &why),
             Ok((v, moved, note)) if v != was => {
                 let o = &mut self.community.days[oi];
@@ -1641,9 +1672,11 @@ impl World {
                 && self
                     .listing(o.listing)
                     .is_some_and(|l| l.kind == Kind::Market)
-                && o.going
-                    .iter()
-                    .any(|g| g.household == h && g.state == GoState::Planned)
+                && o.going.iter().any(|g| {
+                    g.household == h
+                        && g.state == GoState::Planned
+                        && is_adult(self.resident(g.who).age)
+                })
         })
     }
 
@@ -1872,9 +1905,14 @@ impl World {
                 "market sale",
                 None,
             );
-            if let Some(sh) = shop {
-                self.shops[sh.index()].sales_units += qty as u64;
-                self.book_sale(sh, hid, qty, pay);
+            match shop {
+                Some(sh) => {
+                    self.shops[sh.index()].sales_units += qty as u64;
+                    self.book_sale(sh, hid, qty, pay);
+                }
+                // A trader's: the household's food spending all the same.
+                None if self.finance.enabled => self.budget_mut(hid).week.food_p += pay,
+                None => {}
             }
             let b = &mut self.community.days[oi].book;
             b.sales_units += qty;

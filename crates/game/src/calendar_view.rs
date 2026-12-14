@@ -171,24 +171,42 @@ fn view(x: i64, y: i64) -> Vec3 {
 pub fn stall_spots(w: &SimWorld) -> Vec<StallSpot> {
     let today = day_of(w.tick);
     let mut out = vec![];
-    for o in w.community.days.iter().filter(|o| o.day == today) {
-        let Some(l) = w.listing(o.listing) else {
-            continue;
-        };
-        let mut row: Vec<(u32, bool, bool)> = o
-            .stalls
+    // One row a venue: a market packing up as a fête opens there share it.
+    let mut venues: Vec<PlaceId> = w
+        .community
+        .days
+        .iter()
+        .filter(|o| o.day == today)
+        .map(|o| o.venue)
+        .collect();
+    venues.sort();
+    venues.dedup();
+    for venue in venues {
+        let mut row: Vec<((u32, u64, u32), bool, bool)> = vec![];
+        for o in w
+            .community
+            .days
             .iter()
-            .filter(|s| s.phase == StallPhase::Trading)
-            .map(|s| (s.n, s.shop.is_some(), false))
-            .collect();
-        // Moved in out of the rain, it is held indoors: no tent.
-        if l.kind == Kind::Fete && o.state == ec_sim::calendar::State::Open && !o.moved {
-            row.push((0, false, true));
+            .filter(|o| o.day == today && o.venue == venue)
+        {
+            let Some(l) = w.listing(o.listing) else {
+                continue;
+            };
+            row.extend(
+                o.stalls
+                    .iter()
+                    .filter(|s| s.phase == StallPhase::Trading)
+                    .map(|s| ((o.listing, o.day, s.n), s.shop.is_some(), false)),
+            );
+            // Moved in out of the rain, it is held indoors: no tent.
+            if l.kind == Kind::Fete && o.state == ec_sim::calendar::State::Open && !o.moved {
+                row.push(((o.listing, o.day, 0), false, true));
+            }
         }
         if row.is_empty() {
             continue;
         }
-        let place = w.place(o.venue);
+        let place = w.place(venue);
         let Some(f) = w
             .graph
             .footprints
@@ -316,7 +334,7 @@ pub fn stall_spots(w: &SimWorld) -> Vec<StallSpot> {
             // side runs along it.
             let along_x = if down_side { front_x } else { !front_x };
             out.push(StallSpot {
-                key: (o.listing, o.day, k),
+                key: k,
                 at: view(x, y),
                 along_x,
                 shop,
@@ -325,6 +343,19 @@ pub fn stall_spots(w: &SimWorld) -> Vec<StallSpot> {
         }
     }
     out
+}
+
+/// What to take down and put up so the map shows `wanted`: indexes into
+/// `have` no longer wanted exactly as drawn (moved along the row as others
+/// come and go, or gone), and indexes into `wanted` not yet drawn there.
+pub fn redraw(have: &[StallSpot], wanted: &[StallSpot]) -> (Vec<usize>, Vec<usize>) {
+    let down = (0..have.len())
+        .filter(|i| !wanted.contains(&have[*i]))
+        .collect();
+    let up = (0..wanted.len())
+        .filter(|i| !have.contains(&wanted[*i]))
+        .collect();
+    (down, up)
 }
 
 #[cfg(test)]
@@ -500,5 +531,56 @@ mod tests {
         let o = w.occasion(1, 6).expect("held");
         assert!(o.moved, "{}", o.note);
         assert!(stall_spots(&w).iter().all(|s| !s.tent));
+    }
+
+    /// Review 3: a market packing up while a fête opens at the same venue
+    /// laid out two rows on top of each other.
+    #[test]
+    fn two_things_at_one_venue_share_one_row() {
+        let mut w = brookside();
+        let pub_ = venue_in(&w, building_of(&w, PlaceKind::Pub)).expect("the pub");
+        w.submit(draft_market(&w, pub_)).expect("market");
+        w.submit(draft_fete(&w, pub_)).expect("fête");
+        w.run_until(at(6, 10, 0));
+        // The fête open early, while the market trades.
+        let oi = w
+            .community
+            .days
+            .iter()
+            .position(|o| o.listing == 2 && o.day == 6)
+            .expect("the fête arranged");
+        w.community.days[oi].state = ec_sim::calendar::State::Open;
+        let spots = stall_spots(&w);
+        assert!(spots.iter().any(|s| s.tent) && spots.iter().any(|s| !s.tent));
+        let half = |s: &StallSpot| {
+            if s.tent {
+                TENT_WIDE / 2.0
+            } else {
+                STALL_WIDE / 2.0
+            }
+        };
+        for (i, a) in spots.iter().enumerate() {
+            for b in &spots[i + 1..] {
+                assert!(a.at.distance(b.at) >= half(a) + half(b), "{a:?} {b:?}");
+            }
+        }
+    }
+
+    /// Review 3: a stall already drawn stayed where it was when the row
+    /// was laid out again (another stall setting up), overlapping the new.
+    #[test]
+    fn a_stall_moved_along_the_row_is_drawn_again_where_it_now_stands() {
+        let spot = |n: u32, x: f32| StallSpot {
+            key: (1, 6, n),
+            at: Vec3::new(x, 0.0, 0.0),
+            along_x: true,
+            shop: true,
+            tent: false,
+        };
+        let have = vec![spot(1, 0.0)];
+        let wanted = vec![spot(1, -2.0), spot(2, 2.0)];
+        assert_eq!(redraw(&have, &wanted), (vec![0], vec![0, 1]));
+        assert_eq!(redraw(&wanted, &wanted), (vec![], vec![]));
+        assert_eq!(redraw(&wanted, &[]), (vec![0, 1], vec![]));
     }
 }

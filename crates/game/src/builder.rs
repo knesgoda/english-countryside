@@ -425,9 +425,9 @@ struct BuildingVis {
 /// A household's caravan on the drive while its home is repaired.
 #[derive(Component)]
 struct CaravanVis(ec_sim_core::ids::PlaceId);
-/// A market stall or fête tent (Section 68): (listing, day, stall).
+/// A market stall or fête tent (Section 68), as drawn.
 #[derive(Component)]
-struct StallVis((u32, u64, u32));
+struct StallVis(calendar_view::StallSpot);
 /// A sheep in the view (SYS-12): its number and what it is (a lamb grown
 /// into a ewe would be drawn afresh).
 #[derive(Component)]
@@ -4401,15 +4401,15 @@ fn stall_vis(
         *cache = (minute, v.world_no, calendar_view::stall_spots(&v.w));
     }
     let wanted = &cache.2;
-    let mut kept = Vec::new();
-    for (e, s) in &have {
-        if wanted.iter().any(|x| x.key == s.0) {
-            kept.push(s.0);
-        } else {
-            commands.entity(e).despawn();
-        }
+    // Anything not drawn exactly where it now stands is drawn again (a
+    // row is laid out afresh as stalls come and go).
+    let (ents, drawn): (Vec<Entity>, Vec<calendar_view::StallSpot>) =
+        have.iter().map(|(e, s)| (e, s.0.clone())).unzip();
+    let (down, up) = calendar_view::redraw(&drawn, wanted);
+    for i in down {
+        commands.entity(ents[i]).despawn();
     }
-    for s in wanted.iter().filter(|s| !kept.contains(&s.key)) {
+    for s in up.into_iter().map(|i| &wanted[i]) {
         let (wide, deep) = if s.tent {
             (calendar_view::TENT_WIDE, calendar_view::TENT_DEEP)
         } else {
@@ -4436,7 +4436,7 @@ fn stall_vis(
                 MeshMaterial3d(tent),
                 Transform::from_translation(s.at + Vec3::Y * 1.3),
                 SceneryVis,
-                StallVis(s.key),
+                StallVis(s.clone()),
             ));
             continue;
         }
@@ -4453,7 +4453,7 @@ fn stall_vis(
                 MeshMaterial3d(counter),
                 Transform::from_translation(s.at + Vec3::Y * 0.45),
                 SceneryVis,
-                StallVis(s.key),
+                StallVis(s.clone()),
             ))
             .with_children(|p| {
                 // The awning over it, a white stripe across.

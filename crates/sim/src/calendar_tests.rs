@@ -453,3 +453,145 @@ fn the_village_panel_says_today_then_next_week() {
     w.run_until(at_time(6, 14, 0));
     assert!(line(&w).contains("next Saturday (day 13)"), "{}", line(&w));
 }
+
+// ---- review of PR 73
+
+/// Review 1: a fête moved indoors at 03:30 for rain was called off at its
+/// gate check when the rain turned heavy (re-checked as if a market).
+#[test]
+fn a_fete_moved_indoors_is_not_called_off_when_the_rain_gets_heavier() {
+    let mut w = brookside();
+    let pub_ = place_of(&w, PlaceKind::Pub);
+    let school = place_of(&w, PlaceKind::School);
+    w.submit(Command::SetWeather { on: true })
+        .expect("weather on");
+    w.submit(fete(school, Some(pub_), SAT, 0)).expect("listed");
+    run_checked(&mut w, at_time(SAT - 1, 20, 0));
+    w.submit(Command::HoldWeather {
+        sky: Some(Sky::Rain),
+    })
+    .expect("held");
+    run_checked(&mut w, at_time(SAT, 4, 0));
+    assert!(
+        w.occasion(1, SAT).expect("arranged").moved,
+        "moved at 03:30"
+    );
+    w.submit(Command::HoldWeather {
+        sky: Some(Sky::HeavyRain),
+    })
+    .expect("held");
+    run_checked(&mut w, at_time(SAT, 15, 0));
+    let o = w.occasion(1, SAT).expect("arranged");
+    assert_ne!(o.state, State::CalledOff, "{}", o.note);
+    assert_eq!(o.venue, pub_);
+}
+
+/// Review 2: a household sending only a teenager to the market was not
+/// sent to the shop, though only grown-ups buy at the stalls.
+#[test]
+fn only_a_grown_up_going_to_market_does_the_shopping_there() {
+    let mut w = brookside();
+    let pub_ = place_of(&w, PlaceKind::Pub);
+    w.submit(market(pub_, SAT, false)).expect("listed");
+    run_checked(&mut w, at_time(SAT, 3, 31));
+    let (h, teen, adult) = w
+        .households
+        .iter()
+        .find_map(|hh| {
+            let teen = hh.members.iter().copied().find(|m| {
+                let r = w.resident(*m);
+                !is_adult(r.age) && !needs_escort(r.age)
+            })?;
+            let adult = hh
+                .members
+                .iter()
+                .copied()
+                .find(|m| is_adult(w.resident(*m).age))?;
+            Some((hh.id, teen, adult))
+        })
+        .expect("a household with a teenager");
+    let goer = |who| Goer {
+        who,
+        household: h,
+        arrive: at_time(SAT, 9, 0),
+        leave: at_time(SAT, 9, 30),
+        state: GoState::Planned,
+        note: String::new(),
+    };
+    let oi = w.occasion_index(1, SAT).expect("arranged");
+    w.community.days[oi].going = vec![goer(teen)];
+    assert!(!w.shops_at_market(h, SAT), "a teenager alone does not shop");
+    w.community.days[oi].going.push(goer(adult));
+    assert!(w.shops_at_market(h, SAT));
+}
+
+/// Review 4: a clash on a wet-weather venue named the wrong place.
+#[test]
+fn a_clash_names_the_place_shared() {
+    let mut w = brookside();
+    let pub_ = place_of(&w, PlaceKind::Pub);
+    let school = place_of(&w, PlaceKind::School);
+    w.submit(fete(pub_, None, SAT, 0))
+        .expect("a fête at the pub");
+    refused(
+        w.submit(fete(school, Some(pub_), SAT, 0)),
+        "Pub 1 (its wet-weather venue) already has",
+    );
+}
+
+/// Review 5: calling off today's market once it was over said it had been
+/// called off.
+#[test]
+fn a_day_over_cannot_be_called_off() {
+    let mut w = brookside();
+    let pub_ = place_of(&w, PlaceKind::Pub);
+    w.submit(market(pub_, SAT, true)).expect("weekly");
+    run_checked(&mut w, at_time(SAT, 15, 0));
+    refused(
+        w.submit(Command::CancelEvent {
+            listing: 1,
+            day: SAT,
+        }),
+        "is over",
+    );
+    assert!(w.listing(1).expect("listed").off_days.is_empty());
+}
+
+/// Review 6: money spent at a trader's stall was left out of the
+/// household's food spending.
+#[test]
+fn spending_at_any_stall_counts_as_food() {
+    let mut w = brookside();
+    let pub_ = place_of(&w, PlaceKind::Pub);
+    w.submit(market(pub_, SAT, false)).expect("listed");
+    run_checked(&mut w, at_time(SAT, 7, 59));
+    let before: Vec<i64> = w
+        .households
+        .iter()
+        .map(|h| w.budget(h.id).week.food_p)
+        .collect();
+    run_checked(&mut w, at_time(SAT, 13, 30));
+    let mut traders = 0;
+    for h in &w.households {
+        let spent: i64 = w
+            .ledger
+            .iter()
+            .filter(|e| day_of(e.tick) == SAT && e.reason == "market sale")
+            .filter(|e| e.from == Account::Household(h.id))
+            .map(|e| e.amount)
+            .sum();
+        traders += w
+            .ledger
+            .iter()
+            .filter(|e| day_of(e.tick) == SAT && e.reason == "market sale")
+            .filter(|e| e.from == Account::Household(h.id) && e.to == Account::External)
+            .count();
+        let gained = w.budget(h.id).week.food_p - before[h.id.index()];
+        assert!(
+            gained >= spent,
+            "{}: spent {spent} at stalls, food up {gained}",
+            h.name
+        );
+    }
+    assert!(traders > 0, "someone bought from a trader");
+}
