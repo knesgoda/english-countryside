@@ -5618,6 +5618,7 @@ fn name_entry(
     use bevy::input::keyboard::Key;
     use bevy::input::ButtonState;
     v.keys_eaten = false;
+    metro_box_kept(&mut v);
     let (what, id, mut text) = match (
         v.naming.clone(),
         v.street_naming.clone(),
@@ -5693,6 +5694,16 @@ fn name_metro(v: &mut Village, id: u32, name: &str) -> String {
         },
     );
     r.unwrap_or_else(|e| format!("Not named: {e}"))
+}
+
+/// The box naming villages grown together is shown on the village panel
+/// only: when another panel opens (a click on a building), it is let go
+/// rather than left taking keys out of sight.
+fn metro_box_kept(v: &mut Village) {
+    if v.metro_naming.is_some() && v.inspect != Inspect::Village {
+        v.metro_naming = None;
+        v.msg("Name let go");
+    }
 }
 
 /// Ctrl+F2 on the village panel: name the villages that have grown into
@@ -10120,5 +10131,21 @@ mod metro_tests {
         assert_eq!(v.metro_naming, Some((0, "Brookby Vale".to_string())));
         let refused = name_metro(&mut v, 0, &"x".repeat(41));
         assert!(refused.starts_with("Not named:"), "{refused}");
+    }
+
+    #[test]
+    fn the_name_box_closes_when_the_village_panel_does() {
+        let mut v = Village::fresh(joined(), PathBuf::from("/tmp"));
+        metro_keys(&keys(&[KeyCode::ControlLeft], KeyCode::F2), &mut v);
+        assert!(v.metro_naming.is_some());
+        metro_box_kept(&mut v);
+        assert!(v.metro_naming.is_some(), "still on the village panel");
+        // A click on a building: the box would be out of sight, typing
+        // into nothing the player can see.
+        v.inspect = Inspect::Building(0);
+        metro_box_kept(&mut v);
+        assert_eq!(v.metro_naming, None);
+        assert!(!v.typing());
+        assert!(v.messages[0].contains("Name let go"), "{:?}", v.messages);
     }
 }
