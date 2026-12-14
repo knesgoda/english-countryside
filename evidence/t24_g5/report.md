@@ -1,6 +1,6 @@
 # Section 67: masterplan, kept land and phased building (T-24 at G5)
 
-Build ec_headless 0.1.0 (nogit, release, linux x86_64), 72.28s. 14/14 checks pass.
+Build ec_headless 0.1.0 (nogit, release, linux x86_64), 76.11s. 14/14 checks pass.
 
 - [x] Land kept three ways: a green belt, a conservation area and a corridor kept free; nothing on the map changes: Kept Linnet Meadows as green belt, about 24 ha: no new buildings there but farm buildings, bus stops and stations; Kept Brackford Old Town as conservation area, about 2 ha: zones left to themselves will not build there; 65 buildings already there stay as they are; Kept Pump Lane link as land kept free, about 1 ha: no new buildings there but the plan's own; 2 buildings already there stay as they are. The 65 buildings already in Brackford Old Town stay; the map is the same (hash of every part but the plan and the journal unchanged)
 - [x] A masterplan drawn: drafts in groups and phases, the map left exactly as it was: 54 drafts in 5 groups (Linnet Fields, By the lane, Linnet Fields North, Pump Lane link, Alderfield civic street) over phases 1 to 4; refused while drawing: []. Every part of the save but the plan and the journal is byte for byte as before (40 parts)

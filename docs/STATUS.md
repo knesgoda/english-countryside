@@ -28,8 +28,13 @@ or nothing, now or on a day at 06:30, waiting with the reason when they cannot. 
 as green belt (no new buildings but farm buildings, bus stops and stations, after the NPPF
 December 2024 para 154), land kept free (the plan's own works only) or a conservation area
 (automation keeps out); zones left to themselves hold their plots there. `ec_headless
-masterplan` passes 14 of 14 on seed 52. Design: `docs/sections/t24_g5_masterplan.md`; evidence:
-`evidence/t24_g5/`.
+masterplan` passes 14 of 14 on seed 52. The report found the preview counting a council's money
+wrongly (it left out grants and the levy each house brings as it goes up); the preview now builds
+on a copy with the real money checks. An independent review found 10 (3 important: zones held
+by kept land never building again once it was lifted, a phase left with nothing to build waiting
+forever, and frontage the plan zoned on its own kept land being held); all fixed, each first
+shown by a failing test. Suite 830, game 154. Design: `docs/sections/t24_g5_masterplan.md`;
+evidence: `evidence/t24_g5/`.
 
 ## Section 66: two settlements grow until they touch (T-21 at G5): merged (PR #71, ba1ac14)
 
