@@ -522,6 +522,73 @@ impl World {
 
     /// Replan after a care trip failed: the household and all its relatives,
     /// from where everyone is now.
+    /// A young child at home with no school place may be taken along by
+    /// more than one grown-up of the household (to the doctor, the school
+    /// run, the shop). Where two such outings overlap, the child goes on
+    /// one only: an outing to an appointment of the child's own first, then
+    /// the earlier one; the other grown-up goes without them (Section 65
+    /// review).
+    fn one_leader_at_a_time(
+        &self,
+        plans: &mut BTreeMap<ResidentId, Vec<Activity>>,
+        members: &[ResidentId],
+        appts: &[(ResidentId, PlaceId, Tick, bool)],
+    ) {
+        let kids: Vec<ResidentId> = members
+            .iter()
+            .copied()
+            .filter(|k| {
+                let kr = self.resident(*k);
+                needs_escort(kr.age)
+                    && !needs_constant_care(kr.age)
+                    && kr.school.is_none()
+                    && kr.state != ResState::Gone
+            })
+            .collect();
+        if kids.is_empty() {
+            return;
+        }
+        // (own appointment, start, who, kid, first leg, last leg, end)
+        let mut outs: Vec<(bool, Tick, ResidentId, ResidentId, usize, usize, Tick)> = vec![];
+        for (m, legs) in plans.iter() {
+            for k in &kids {
+                let mut i = 0;
+                while i < legs.len() {
+                    if !legs[i].carry.contains(k) {
+                        i += 1;
+                        continue;
+                    }
+                    let mut j = i;
+                    while j + 1 < legs.len() && legs[j + 1].carry.contains(k) {
+                        j += 1;
+                    }
+                    let own = legs[i..=j]
+                        .iter()
+                        .any(|a| appts.iter().any(|x| x.0 == *k && x.1 == a.dest));
+                    let end = legs[j].depart_at + HOUR;
+                    outs.push((!own, legs[i].depart_at, *m, *k, i, j, end));
+                    i = j + 1;
+                }
+            }
+        }
+        outs.sort();
+        let mut kept: Vec<(ResidentId, ResidentId, Tick, Tick)> = vec![];
+        for (_, start, m, k, i, j, end) in outs {
+            let clash = kept
+                .iter()
+                .any(|(kk, who, s, e)| *kk == k && *who != m && *s < end && start < *e);
+            if clash {
+                if let Some(legs) = plans.get_mut(&m) {
+                    for a in &mut legs[i..=j] {
+                        a.carry.retain(|c| *c != k);
+                    }
+                }
+            } else {
+                kept.push((k, m, start, end));
+            }
+        }
+    }
+
     pub(crate) fn on_replan(&mut self, h: HouseholdId) {
         let hh = &self.households[h.index()];
         let day = self.tick / TICKS_PER_DAY + 1;
@@ -1710,10 +1777,19 @@ impl World {
                         let by = come_by.map_or(by, |c| by.min(c.saturating_sub(15 * MIN)));
                         tl.arrive_by(self, *from, Purpose::Visit, by, with(&[]));
                     }
-                    tl.arrive_by(self, *school, Purpose::Escort, *arr, with(kids));
-                    let late_start = job.is_some_and(|w| w.1 > tl.t + 2 * HOUR);
-                    if job.is_none() || day_off || late_start {
-                        tl.go(self, r.home, Purpose::Home, tl.t, with(&[]));
+                    // Back home after: the children at home with no school
+                    // place come along too (as to a collection, above).
+                    let late_start = job.is_some_and(|w| w.1 > *arr + 2 * HOUR);
+                    let back_home = job.is_none() || day_off || late_start;
+                    let along: Vec<ResidentId> = if back_home && tl.at == r.home {
+                        homebound.clone()
+                    } else {
+                        vec![]
+                    };
+                    let taken: Vec<ResidentId> = kids.iter().chain(along.iter()).copied().collect();
+                    tl.arrive_by(self, *school, Purpose::Escort, *arr, with(&taken));
+                    if back_home {
+                        tl.go(self, r.home, Purpose::Home, tl.t, with(&along));
                     }
                 }
             }
@@ -1774,7 +1850,18 @@ impl World {
                                c: &(Vec<ResidentId>, PlaceId, Tick, PlaceId),
                                shopped: &mut bool| {
                 let (kids, school, at, to) = c;
-                tl.arrive_by(self, *school, Purpose::Collect, *at, with(&[]));
+                // Children at home with no school place come along rather
+                // than be left alone (Section 65: a mother at home with her
+                // three-year-old could not leave him to fetch his brother and
+                // sister, who waited at school until late care had closed).
+                let along: Vec<ResidentId> = if tl.at == r.home {
+                    homebound.clone()
+                } else {
+                    vec![]
+                };
+                tl.arrive_by(self, *school, Purpose::Collect, *at, with(&along));
+                let kids: Vec<ResidentId> = kids.iter().chain(along.iter()).copied().collect();
+                let kids = &kids;
                 tl.stay(at + 5 * MIN);
                 if let Some(gi) = after_collect.iter().position(|x| *x == Some(ci)) {
                     let g = &groups[gi];
@@ -1993,6 +2080,10 @@ impl World {
             tl.go(self, r.home, Purpose::Home, tl.t, with(&[]));
             plans.insert(m, tl.legs);
         }
+
+        // A young child at home with no school place goes out with one
+        // grown-up at a time (Section 65 review).
+        self.one_leader_at_a_time(&mut plans, &members, &appts);
 
         // ---- commit plans, itineraries, wake times; schedule departures
         let leaders: Vec<(ResidentId, Activity)> = plans

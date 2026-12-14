@@ -7,7 +7,24 @@ is `docs/decisions/G2_review.md`, also sent to Kevin as a Claude Doc. Kevin's an
 December): follow the recommendations and go through G3. T-11 (fresh players) and T-32 (held
 back) keep the gate open.
 
-## Section 64: wild animals at every distance, with their names (T-34 at G4): in review
+## Section 65: the G4 region played through, and the launch register brought up to date (T-33 at G4): in review
+
+Everything G3 and G4 built, done together in the G4 region as a player would (the castle
+restored, a path to its gate and opened as a museum, a cottage placed exactly and raised, a rear
+extension on a lived-in house, two animals named, a wet afternoon, public works switched to
+Management after a preview) and then lived in for 14 days: every invariant every ten minutes,
+the view's drawing every hour, saved and reopened every day and matched against a twin never
+reopened and against the journal replayed. `ec_headless t33g4` passes 13 of 13. The run found
+three real defects, each made a failing test and fixed: a child at home with no school place
+held up the school run; a water main dug up on a school afternoon left 59 children at school
+overnight (people now wait for a way shut for now and the school keeps the children); and a
+child treated at a collision scene walked on alone (the crew now take them to their family).
+The register now names each item's SYS-28 workstream (L1 to L4), refuses a started item with
+the placeholder next step or any item leaning on a post-launch addition, and has GP-024 and
+GP-089 partial from G4's street level and review pictures: 59 not started, 14 partial, 2 built.
+Design: `docs/sections/t33_g4_register.md`; evidence: `evidence/t33_g4/`.
+
+## Section 64: wild animals at every distance, with their names (T-34 at G4): merged (PR #68, 3072c76)
 
 Wild animals are now drawn by how far up the camera is: as themselves close up, as markers
 further up, and counted by district from far up, with every named or followed animal always
@@ -16,7 +33,9 @@ A followed animal out of sight has a pin where it was last seen; at street level
 says where each followed animal is from where you stand. Journal notes show as notices only if
 asked for. Ctrl+F4 makes all text larger; Ctrl+Shift+F4 is reduced motion for the following
 camera. The simulation is unchanged. `ec_headless t34g4` watches a night every minute from four
-eyes (14 of 14). Design: `docs/sections/t34_g4_journal.md`; evidence: `evidence/t34_g4/`.
+eyes (14 of 14). An independent review found 5 (one important: from far up a click could
+pick an animal only counted by district), all handled, three with failing tests first. Suite
+784, game 140. Design: `docs/sections/t34_g4_journal.md`; evidence: `evidence/t34_g4/`.
 
 ## Section 63: collisions shown without injury (T-31 at G4): merged (PR #67, 12083c0)
 

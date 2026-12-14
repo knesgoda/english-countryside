@@ -8,6 +8,7 @@
 pub mod scene;
 pub mod seam;
 pub mod t31g4;
+pub mod t33g4;
 pub mod t34g4;
 pub mod wildview;
 

@@ -6,7 +6,7 @@ overhead ... G3–G6 integrated UI and acceptance". The wildlife journal line of
 "Journal navigation and map markers must work with keyboard alternatives, readable status labels
 and reduced-motion camera behavior; do not force notifications." GP-096, FD-29.
 
-Status: in review. Checks: `ec_headless t34g4` (14 of 14: a night watched every minute from
+Status: merged (PR #68, 3072c76). Checks: `ec_headless t34g4` (14 of 14: a night watched every minute from
 four eyes, 3,364 views). Evidence: `evidence/t34_g4/` (`report.md`, six pictures and
 `contact_sheet.png`). Tests: `crates/placeholder_view/tests/t34g4.rs` (4) and the game's
 `wildlife_view` tests (8), plus marker picking added to the game's animal test.

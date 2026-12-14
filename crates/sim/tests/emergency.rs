@@ -187,3 +187,68 @@ fn a_dog_with_someone_badly_hurt_is_collected_and_the_scene_clears() {
     assert!(matches!(w.resident(owner).state, ResState::Care { .. }));
     assert!(run.violations.is_empty(), "{:?}", run.violations);
 }
+
+/// Section 65 (found by the G4 integrated run, day 15: Sidney Ellery and
+/// Ivy, 8, hit on the way to the shop): a parent badly hurt and their
+/// child slightly, with the other parent at home. The crew treat the child
+/// at the scene, but do not let them walk on alone while their parent is
+/// taken to hospital: they take the child to the family, and the child is
+/// never without a grown-up.
+#[test]
+fn a_child_treated_at_the_scene_is_taken_to_their_family() {
+    let g = t31g2::build(t31g2::SEED);
+    let (parent, other, child) = (g.family[0], g.family[1], g.family[2]);
+    let plan = Plan {
+        name: "parent serious, child minor",
+        what: "",
+        harm: true,
+        scripted: vec![Hurt::Serious, Hurt::Minor],
+        acts: vec![(
+            g.family_t,
+            Act::StepOut(vec![Actor::Resident(parent), Actor::Resident(child)]),
+        )],
+        peek: None,
+        end: g.family_t + 4 * 60 * MIN,
+    };
+    let run = t31g2::play(&g, &plan, &t31g2::Split::Seconds);
+    let w = &run.w;
+    let c = &w.emergency.cases[0];
+    let hurt = |r| {
+        c.casualties
+            .iter()
+            .find(|x| x.actor == Actor::Resident(r))
+            .map(|x| x.hurt)
+    };
+    assert_eq!(hurt(parent), Some(Hurt::Serious), "{:?}", c.notes);
+    assert_eq!(hurt(child), Some(Hurt::Minor), "{:?}", c.notes);
+    assert!(matches!(w.resident(parent).state, ResState::Care { .. }));
+    // Not sent on their way alone while their parent was still down: the
+    // crew took them to the family.
+    let name = &w.resident(child).name;
+    assert!(
+        !c.notes.iter().any(|n| n
+            .text
+            .contains(&format!("{name} at the scene; they went on their way"))),
+        "{:?}",
+        c.notes
+    );
+    assert!(
+        c.notes
+            .iter()
+            .any(|n| n.text.contains(&format!("took {name} to their family"))),
+        "{:?}",
+        c.notes
+    );
+    assert!(
+        c.notes
+            .iter()
+            .any(|n| n.text.contains(&format!("{name} handed to their family"))),
+        "{:?}",
+        c.notes
+    );
+    assert!(run.violations.is_empty(), "{:?}", run.violations);
+    // With the other parent, at home.
+    let home = w.resident(child).home;
+    assert_eq!(w.resident(child).state, ResState::At(home), "{:?}", c.notes);
+    assert_eq!(w.resident(other).state, ResState::At(home));
+}

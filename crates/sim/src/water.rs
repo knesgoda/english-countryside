@@ -1000,6 +1000,24 @@ impl World {
         ))
     }
 
+    /// Why a way shut for now is shut, when not by water: "Pump Lane is
+    /// closed for Water main repair until 19:15".
+    pub fn closed_reason(&self, edges: &[EdgeId]) -> String {
+        edges
+            .iter()
+            .find_map(|e| {
+                let ed = self.graph.edge(*e);
+                let r = self.repairs.get(ed.closed_by?.index())?;
+                Some(format!(
+                    "{} is closed for {} until {}",
+                    ed.label,
+                    r.label,
+                    ec_sim_core::time::fmt_hm(r.end)
+                ))
+            })
+            .unwrap_or_else(|| "the way is closed".into())
+    }
+
     /// How fast each brook runs, for the view's panel: "Mill Brook runs at
     /// 0.4 m/s".
     pub fn water_speed_lines(&self) -> Vec<String> {

@@ -1162,6 +1162,56 @@ impl World {
             || (self.rail.running && self.station_near(home).is_some())
     }
 
+    /// As `transit_near`, over every way built: a stop or station cut off
+    /// from home only for now (works, flood water, deep snow) still counts.
+    pub fn transit_near_built(&self, home: PlaceId) -> bool {
+        let reach = self.walk_reach_built(self.place(home).node);
+        let near = |p: PlaceId| p == home || reach[self.place(p).node.index()];
+        (self.bus.enabled && self.bus_times().stops.iter().any(|s| near(s.0)))
+            || (self.rail.running && self.rail_times().stations.iter().any(|s| near(s.0)))
+    }
+
+    /// Is a station the trains call at within walking reach of `place`
+    /// over every way built (cut off only for now still counts)?
+    fn station_near_built(&self, place: PlaceId) -> bool {
+        if !self.rail.running {
+            return false;
+        }
+        let reach = self.walk_reach_built(self.place(place).node);
+        self.rail_times()
+            .stations
+            .iter()
+            .any(|s| s.0 == place || reach[self.place(s.0).node.index()])
+    }
+
+    /// Why the walk from the nearest station to `place` is shut for now
+    /// (the nearest as the crow flies of those reached over ways built:
+    /// Section 65 review, not the first in the timetable).
+    fn station_cut_reason(&mut self, place: PlaceId) -> String {
+        let times = self.rail_times();
+        let to = self.place(place).node;
+        let reach = self.walk_reach_built(to);
+        let at = self.graph.node(to).pos;
+        let mut near: Vec<PlaceId> = times
+            .stations
+            .iter()
+            .map(|s| s.0)
+            .filter(|s| reach[self.place(*s).node.index()])
+            .collect();
+        near.sort_by_key(|s| (self.graph.node(self.place(*s).node).pos.dist_mm(at), *s));
+        for s in near {
+            if let Err(crate::geo::RouteFail::Closed { closed_edges }) =
+                self.graph
+                    .route(self.place(s).node, to, crate::geo::Mode::Walk)
+            {
+                return self
+                    .flooded_reason(&closed_edges, crate::geo::Mode::Walk)
+                    .unwrap_or_else(|| self.closed_reason(&closed_edges));
+            }
+        }
+        "the way from the station is closed".into()
+    }
+
     /// Can someone living at `home` with `cash` get to the towns by bus or
     /// train, with a week of fares in hand?
     pub(crate) fn transit_with_fares(&self, home: PlaceId, cash: i64) -> bool {
@@ -1650,6 +1700,33 @@ impl World {
     pub(crate) fn rail_depart(&mut self, rid: ResidentId, here: PlaceId, act: &Activity) {
         let dest = act.dest;
         let Some((from, to)) = self.rail_ends(here, dest) else {
+            // In the towns, with the way from the station shut only for
+            // now (works, flood water, deep snow): they wait there and try
+            // again, as drivers do, rather than staying the night (Section
+            // 65: parents kept in the towns by a water main dug up in Pump
+            // Lane never came for their children).
+            if self.is_region(here) && self.station_near_built(dest) {
+                let why = self.station_cut_reason(dest);
+                let note = format!("{}: {why}", crate::folk::HELD_UP[2]);
+                let now = self.tick;
+                if self.residents[rid.index()].last_note != note {
+                    self.log(format!("{rid} {note}"));
+                    let r = &mut self.residents[rid.index()];
+                    r.exception(now, note.clone());
+                    r.last_note = note;
+                }
+                let r = &self.residents[rid.index()];
+                let (stamp, idx) = (r.plan_gen, r.plan_idx);
+                self.schedule(
+                    now + 15 * MIN,
+                    Event::Depart {
+                        resident: rid,
+                        stamp,
+                        idx,
+                    },
+                );
+                return;
+            }
             self.rail_give_up(rid, "no train goes there");
             return;
         };

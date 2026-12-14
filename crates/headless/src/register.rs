@@ -4,6 +4,13 @@
 //! performance, save and reload, and status. This checks the register is
 //! whole and honest: every launch item there once, none deferred, and
 //! every item past "not started" pointing at files that exist.
+//!
+//! Section 65 (T-33 at G4): each item carries its SYS-28 workstream (L1
+//! tools, L2 mobility and safety, L3 management, L4 places and visitor
+//! economy; L5 launch readiness is the pass over all 75), checked against
+//! the PRD; an item started says what is left rather than the placeholder;
+//! and no item leans on a post-launch addition (GP-064 to GP-085: "check
+//! deferred additions are not required for Core or launch behaviour").
 
 /// The 75 launch items: GP-001 to GP-063, GP-010A, GP-086 to GP-096.
 pub fn launch_ids() -> Vec<String> {
@@ -18,9 +25,10 @@ pub fn launch_ids() -> Vec<String> {
     v
 }
 
-pub const COLUMNS: [&str; 12] = [
+pub const COLUMNS: [&str; 13] = [
     "id",
     "feature",
+    "workstream",
     "systems",
     "minimum acceptance (PRD v0.18)",
     "owner",
@@ -35,10 +43,62 @@ pub const COLUMNS: [&str; 12] = [
 
 pub const STATUSES: [&str; 4] = ["not started", "partial", "built", "passing"];
 
+/// What an item not started says it needs next.
+pub const NOT_STARTED_NEXT: &str = "design and build before G6";
+
+/// The SYS-28 workstreams (PRD v0.18, launch workstreams table).
+pub const WORKSTREAMS: [(&str, &str); 4] = [
+    ("L1", "tools"),
+    ("L2", "mobility and safety"),
+    ("L3", "management"),
+    ("L4", "places and visitor economy"),
+];
+
+/// The workstream the PRD puts a launch item in: L1 GP-001 to 010, 010A
+/// and 086 to 095; L2 GP-011 to 024 and 054 to 063; L3 GP-035 to 053; L4
+/// GP-025 to 034 and 096.
+pub fn workstream_of(id: &str) -> Option<&'static str> {
+    if id == "GP-010A" {
+        return Some("L1");
+    }
+    let n: u32 = id.strip_prefix("GP-")?.parse().ok()?;
+    Some(match n {
+        1..=10 | 86..=95 => "L1",
+        11..=24 | 54..=63 => "L2",
+        35..=53 => "L3",
+        25..=34 | 96 => "L4",
+        _ => return None,
+    })
+}
+
+/// Post-launch additions (GP-064 to GP-085) a field names.
+fn post_launch_ids(field: &str) -> Vec<String> {
+    let b = field.as_bytes();
+    let mut v = Vec::new();
+    let mut i = 0;
+    while let Some(k) = field[i..].find("GP-") {
+        let at = i + k + 3;
+        let digits: String = field[at..]
+            .chars()
+            .take_while(|c| c.is_ascii_digit())
+            .collect();
+        if digits.len() == 3 && b.get(at + 3) != Some(&b'A') {
+            if let Ok(n) = digits.parse::<u32>() {
+                if (64..=85).contains(&n) {
+                    v.push(format!("GP-{digits}"));
+                }
+            }
+        }
+        i = at;
+    }
+    v
+}
+
 #[derive(Clone, Debug)]
 pub struct Item {
     pub id: String,
     pub feature: String,
+    pub workstream: String,
     pub status: String,
     pub next: String,
     pub evidence: String,
@@ -96,7 +156,27 @@ pub fn check(text: &str, exists: &dyn Fn(&str) -> bool) -> Checked {
                 c.problems.push(format!("{id}: no {}", COLUMNS[i]));
             }
         }
-        let status = f[10];
+        let ws = f[2];
+        if let Some(want) = workstream_of(id) {
+            if ws != want {
+                let name = WORKSTREAMS
+                    .iter()
+                    .find(|w| w.0 == want)
+                    .map(|w| w.1)
+                    .unwrap_or("");
+                c.problems.push(format!(
+                    "{id}: workstream `{ws}`, but the PRD puts it in {want} ({name})"
+                ));
+            }
+        }
+        for field in f.iter().skip(1) {
+            for gp in post_launch_ids(field) {
+                c.problems.push(format!(
+                    "{id}: names {gp}, a post-launch addition; launch behaviour must not need it"
+                ));
+            }
+        }
+        let status = f[11];
         if !STATUSES.contains(&status) {
             c.problems.push(if status.contains("defer") {
                 format!("{id}: launch items are never deferred (no silent deferrals); it says `{status}`")
@@ -105,7 +185,7 @@ pub fn check(text: &str, exists: &dyn Fn(&str) -> bool) -> Checked {
             });
         }
         if status != "not started" {
-            for (col, field) in [(5, f[5]), (6, f[6]), (7, f[7])] {
+            for (col, field) in [(6, f[6]), (7, f[7]), (8, f[8])] {
                 let ps = paths(field);
                 if ps.is_empty() {
                     c.problems.push(format!(
@@ -122,14 +202,19 @@ pub fn check(text: &str, exists: &dyn Fn(&str) -> bool) -> Checked {
                     }
                 }
             }
+            if f[12] == NOT_STARTED_NEXT {
+                c.problems.push(format!(
+                    "{id}: {status}, but its next step is still `{NOT_STARTED_NEXT}`: name what is left"
+                ));
+            }
         }
         if status == "passing" {
-            if f[8] == "not measured" {
+            if f[9] == "not measured" {
                 c.problems.push(format!(
                     "{id}: passing, but its performance is not measured"
                 ));
             }
-            if f[9] == "not yet" {
+            if f[10] == "not yet" {
                 c.problems
                     .push(format!("{id}: passing, but save and reload is not tested"));
             }
@@ -137,9 +222,10 @@ pub fn check(text: &str, exists: &dyn Fn(&str) -> bool) -> Checked {
         c.items.push(Item {
             id: id.into(),
             feature: f[1].into(),
+            workstream: ws.into(),
             status: status.into(),
-            next: f[11].into(),
-            evidence: f[7].into(),
+            next: f[12].into(),
+            evidence: f[8].into(),
         });
     }
     let want = launch_ids();
@@ -171,6 +257,27 @@ pub fn markdown(c: &Checked, build: &str) -> String {
     for st in STATUSES {
         s.push_str(&format!("- {st}: {}\n", c.count(st)));
     }
+    s.push_str("\n## By workstream\n\n| Workstream | Items |");
+    for st in STATUSES {
+        s.push_str(&format!(" {st} |"));
+    }
+    s.push_str("\n|---|---|");
+    for _ in STATUSES {
+        s.push_str("---|");
+    }
+    s.push('\n');
+    for (w, name) in WORKSTREAMS {
+        let of: Vec<&Item> = c.items.iter().filter(|i| i.workstream == w).collect();
+        s.push_str(&format!("| {w} {name} | {} |", of.len()));
+        for st in STATUSES {
+            s.push_str(&format!(
+                " {} |",
+                of.iter().filter(|i| i.status == st).count()
+            ));
+        }
+        s.push('\n');
+    }
+    s.push_str("\nL5 launch readiness is the pass over all 75 (integrated tests, assets, rights, accessibility, Mac budgets, saves, defects).\n");
     if !c.problems.is_empty() {
         s.push_str("\n## Problems\n\n");
         for p in &c.problems {
@@ -178,12 +285,12 @@ pub fn markdown(c: &Checked, build: &str) -> String {
         }
     }
     s.push_str(
-        "\n## Started\n\n| ID | Feature | Status | Evidence | Next |\n|---|---|---|---|---|\n",
+        "\n## Started\n\n| ID | Feature | Workstream | Status | Evidence | Next |\n|---|---|---|---|---|---|\n",
     );
     for i in c.items.iter().filter(|i| i.status != "not started") {
         s.push_str(&format!(
-            "| {} | {} | {} | {} | {} |\n",
-            i.id, i.feature, i.status, i.evidence, i.next
+            "| {} | {} | {} | {} | {} | {} |\n",
+            i.id, i.feature, i.workstream, i.status, i.evidence, i.next
         ));
     }
     s.push_str("\n## Not started\n\n");
@@ -213,7 +320,13 @@ mod tests {
         } else {
             "crates/x.rs"
         };
-        format!("{id}\tF\tSYS-01\tdo it\tClaude\t{design}\t{imp}\t{evidence}\tnot measured\tnot yet\t{status}\tnext")
+        let ws = workstream_of(id).unwrap_or("L1");
+        let next = if status == "not started" {
+            NOT_STARTED_NEXT
+        } else {
+            "the rest"
+        };
+        format!("{id}\tF\t{ws}\tSYS-01\tdo it\tClaude\t{design}\t{imp}\t{evidence}\tnot measured\tnot yet\t{status}\t{next}")
     }
 
     fn register(rows: &[String]) -> String {
@@ -304,6 +417,53 @@ mod tests {
                 && p.contains("save and reload is not tested"),
             "{p}"
         );
+    }
+
+    #[test]
+    fn every_item_is_in_its_prd_workstream() {
+        let n = |w| {
+            launch_ids()
+                .iter()
+                .filter(|i| workstream_of(i) == Some(w))
+                .count()
+        };
+        assert_eq!((n("L1"), n("L2"), n("L3"), n("L4")), (21, 24, 19, 11));
+        let mut rows = all("not started");
+        rows[11] = rows[11].replacen("\tL2\t", "\tL4\t", 1);
+        let c = check(&register(&rows), &|_| true);
+        assert!(
+            c.problems
+                .iter()
+                .any(|p| p.contains("GP-011: workstream `L4`, but the PRD puts it in L2")),
+            "{:?}",
+            c.problems
+        );
+    }
+
+    #[test]
+    fn a_started_item_says_what_is_left() {
+        let mut rows = all("not started");
+        rows[0] = row("GP-001", "partial", "evidence/x.md")
+            .replace("\tthe rest", &format!("\t{NOT_STARTED_NEXT}"));
+        let c = check(&register(&rows), &|_| true);
+        assert!(
+            c.problems
+                .iter()
+                .any(|p| p.contains("GP-001: partial, but its next step is still")),
+            "{:?}",
+            c.problems
+        );
+    }
+
+    #[test]
+    fn no_item_leans_on_a_post_launch_addition() {
+        let mut rows = all("not started");
+        rows[20] = rows[20].replace("SYS-01", "SYS-01; needs GP-071 first");
+        rows[21] = rows[21].replace("SYS-01", "SYS-01, GP-010A, GP-063, GP-086");
+        let c = check(&register(&rows), &|_| true);
+        let p = c.problems.join(" | ");
+        assert!(p.contains("names GP-071, a post-launch addition"), "{p}");
+        assert_eq!(c.problems.len(), 1, "{p}");
     }
 
     #[test]
