@@ -7,6 +7,14 @@ is `docs/decisions/G2_review.md`, also sent to Kevin as a Claude Doc. Kevin's an
 December): follow the recommendations and go through G3. T-11 (fresh players) and T-32 (held
 back) keep the gate open.
 
+## G4 review (14 December): every G4 item built; questions to Kevin
+
+The review pack (gate row, every G4 test with its evidence, eight questions with recommendations)
+is `docs/decisions/G4_review.md`, also sent to Kevin as a Claude Doc. G4's engineering is built
+(Sections 58 to 65); the gate stays open for the visual review (needs approved art, T-12), Mac
+performance (one run on the reference Mac) and usability (fresh players). Building carries on
+into G5 on the recommended answers.
+
 ## Section 65: the G4 region played through, and the launch register brought up to date (T-33 at G4): merged (PR #69, 2803cb9)
 
 Everything G3 and G4 built, done together in the G4 region as a player would (the castle
@@ -26,8 +34,6 @@ An independent review found 10 (8 important, all on the new child-care rules: fo
 hurt parent let out at home with their child); 9 fixed, six with failing tests first, and one
 declined with a reason. Suite 797, game 140. Design: `docs/sections/t33_g4_register.md`;
 evidence: `evidence/t33_g4/`.
-
-Next: the G4 review pack (gate row, evidence, questions with recommendations).
 
 ## Section 64: wild animals at every distance, with their names (T-34 at G4): merged (PR #68, 3072c76)
 
