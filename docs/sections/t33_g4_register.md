@@ -11,8 +11,9 @@ each gate.
 Status: in review. Checks: `ec_headless t33g4` (13 of 13: the G4 region played through and lived
 in for 14 days) and `ec_headless register` (75 items, no problems). Evidence: `evidence/t33_g4/`
 (`t33g4_report.md`, `register_report.md`, two pictures of the slice at the end). Tests:
-`crates/placeholder_view/tests/t33g4.rs` (the whole run), `crates/sim/tests/integrated.rs` (2),
-one new test in `crates/sim/tests/emergency.rs`, three new register tests.
+`crates/placeholder_view/tests/t33g4.rs` (the whole run), `crates/sim/tests/integrated.rs` (3),
+one new test in `crates/sim/tests/emergency.rs`, three new register tests, and five tests from
+the review (`emergency::section65_review*`, `folk::section65_review`).
 
 ## The integrated run
 
@@ -61,7 +62,8 @@ collision scene cleared; the extension finished; the Management switch; the regi
      and tries again, as drivers already did.
    - The school keeps a child past its hours while a grown-up of theirs, held up today by a way
      shut for now, is still to fetch them (as a school does with a child not yet collected).
-     This is the only new excuse in the care check, and it needs a held-up record from today.
+     This is the only new excuse in the care check, and it needs a hold-up on the way to this
+     fetch (since they were due to set out for it, less two hours).
    - The check that everyone working in the towns has a car, bus or train now counts a stop or
      station cut off only for now, as school places already did (Section 33).
    Test: `a_lane_dug_up_on_a_school_afternoon_leaves_no_child_behind` (no invariant problem to
@@ -78,6 +80,49 @@ collision scene cleared; the extension finished; the Management switch; the regi
    `a_child_treated_at_the_scene_is_taken_to_their_family`. In the final run it happened once:
    "Ambulance 2 took Mabel Ingram to their family at Parish church 1", handed over five minutes
    later.
+
+## The independent review: ten findings
+
+`/code-review medium 69` (Codex is still out of credit) gave eight important findings and two
+nits. Each was shown first by a failing test where one could be built, then fixed (six of
+them); one was declined:
+
+1. A crew stopping at a family's door on the way from a scene let out anyone living there, so a
+   badly hurt parent aboard with their child was left at home "home from hospital". Now only a
+   crew bringing someone home lets people out without a drop. Test
+   `the_badly_hurt_parent_stays_aboard_at_their_childs_door`.
+2. With every grown-up of the child's in hospital, the crew waited at the door for ever. Now
+   they leave the child at home, where others look after them (the care rule's provisional
+   carer), and while they wait they follow a grown-up who turns up elsewhere in the villages.
+   Test `the_crew_do_not_wait_forever_when_the_family_are_in_hospital`.
+3. A child was taken from a slightly hurt parent who was about to be seen to. Now only a
+   grown-up taken away (badly hurt, aboard, in hospital or dead) counts, and a slightly hurt
+   child and grown-up go on together: whoever is seen to first waits for the other. Test
+   `a_slightly_hurt_child_stays_with_their_slightly_hurt_parent`.
+4. Declined: "the ambulance that treated a slightly hurt child should hand them to the police
+   if they are there." That ambulance has nobody else aboard and leaves at once; the police stay
+   at the scene to investigate, so the child would wait in the police car for 20 minutes or so.
+   The police take a child only when the ambulance is taking a badly hurt grown-up.
+5. A blocked fetch only waited. Now the family also plan again, once, so a relative who can get
+   there may go instead (in the lane test seven grown-ups were handed a fetch this way and
+   three of them got through without waiting); no separate test.
+6. The school's keeping a child was excused by any hold-up in the last 24 hours. Now only one on
+   the way to this fetch counts. Test `only_the_wait_now_excuses_a_child_kept_at_school`.
+7. A parent waiting for the crew to bring a child would not leave even to fetch other children.
+   Now fetching or taking children is never held, nor is anyone when another grown-up of the
+   child's is in, and the wait lasts at most half an hour. Test
+   `a_parent_still_goes_to_fetch_another_child`.
+8. A young child at home with no school place could be put on two grown-ups' outings at the
+   same time (to the doctor with one, on the school run with the other). No such case turned up
+   in eight days of the region or 28 days of the dense district, so there is no failing test; the
+   planner now keeps the child on one outing where two overlap (an appointment of the child's
+   own first, then the earlier), and `a_child_at_home_is_led_by_one_grown_up_at_a_time` watches
+   for it. (A first try, one grown-up per household taking such children out, made a parent in
+   the dense district miss a GP appointment, and was dropped.)
+9. Nit: the reason given in the towns named the first station in the timetable whose walk was
+   shut, not the nearest. Now the nearest.
+10. Nit: the rain picture was taken a day after the rain; now as it stops (Day 3 18:00). The
+   extension's depth (3 m) is in the report.
 
 ## The register
 
@@ -100,7 +145,9 @@ collision scene cleared; the extension finished; the Management switch; the regi
   chains, optional government and coastal leisure are for later integrated fixtures as their
   launch items are built (G5, G6).
 - A child taken to their family by an ambulance carrying a badly hurt parent rides along on the
-  way out of the village (provisional; the police take them when they are there).
-- A crew with no grown-up of the child's to hand over to waits at the door, however long.
+  way out of the village, a short detour with the patient aboard (provisional; the police take
+  them when they are there).
+- With every grown-up of theirs in hospital, a child left at home is looked after by "others",
+  as the care rule already had it; no neighbour or social worker is modelled yet.
 - The school keeping a child past its hours is not costed or noted on the school.
 - The run's pictures are of placeholder art (G4 art waits on the G3 pack's answer).

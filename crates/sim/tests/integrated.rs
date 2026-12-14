@@ -88,9 +88,10 @@ fn a_lane_dug_up_on_a_school_afternoon_leaves_no_child_behind() {
 
 /// Section 65 review: a young child at home with no school place goes out
 /// with one grown-up at a time. When two grown-ups of the household each
-/// have an outing from home, the child is not on both plans (where the two
-/// overlap, one would set off expecting to lead a child who is with the
-/// other).
+/// have an outing from home at about the same time, the child is not on
+/// both plans (one would set off expecting to lead a child who is with the
+/// other). Raised by the review; no such case has turned up yet, so this
+/// watches for one.
 #[test]
 fn a_child_at_home_is_led_by_one_grown_up_at_a_time() {
     use ec_sim::model::{is_adult, needs_escort, ResState};
@@ -125,8 +126,25 @@ fn a_child_at_home_is_led_by_one_grown_up_at_a_time() {
                 })
                 .collect();
             checked += 1;
+            // Two of them leading the child out within the same hour.
+            let times = |m: &ec_sim_core::ids::ResidentId| -> Vec<u64> {
+                let r = w.resident(*m);
+                r.plan
+                    .iter()
+                    .skip(r.plan_idx as usize)
+                    .filter(|a| a.carry.contains(&k.id))
+                    .map(|a| a.depart_at)
+                    .collect()
+            };
+            let clash = leaders.iter().enumerate().any(|(i, a)| {
+                leaders[i + 1..].iter().any(|b| {
+                    times(a)
+                        .iter()
+                        .any(|x| times(b).iter().any(|y| x.abs_diff(*y) < 3_600))
+                })
+            });
             assert!(
-                leaders.len() <= 1,
+                !clash,
                 "{} at {}: {} is on the plans of {:?}",
                 w.tick,
                 fmt_hm(w.tick),

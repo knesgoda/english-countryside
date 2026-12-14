@@ -1,6 +1,6 @@
 # T-33 at G4: the built features together in one region
 
-Build ec_headless 0.1.0 (6d951be, release, linux x86_64); 26.95s. `cargo run --release -p ec_headless -- t33g4`. The G4 region (seed 52 with Waterside, the T-12 review scene) given a play-through of what G3 and G4 built, then lived in for 14 days: invariants every ten minutes, what the view draws every hour, saved and reopened every day. 1.60 s a game day.
+Build ec_headless 0.1.0 (c272041, release, linux x86_64); 29.85s. `cargo run --release -p ec_headless -- t33g4`. The G4 region (seed 52 with Waterside, the T-12 review scene) given a play-through of what G3 and G4 built, then lived in for 14 days: invariants every ten minutes, what the view draws every hour, saved and reopened every day. 1.77 s a game day.
 
 **13 of 13 checks pass.**
 
@@ -41,7 +41,7 @@ Build ec_headless 0.1.0 (6d951be, release, linux x86_64); 26.95s. `cargo run --r
 - GP-022 vehicle ownership: households drove their own cars to the towns (5996 fuel payments)
 - GP-096 named wild animals: 2 named on the first evening, the same names and numbers after 14 reopenings; 2 journal notes
 - T-03 castle restoration and T-10 visitors: the ruin restored, a footpath to its gate, open as a museum: 1600 visitors in
-- T-23 occupied redevelopment: a two-storey rear extension built while the family lived there (finished: true)
+- T-23 occupied redevelopment: a two-storey rear extension, 3 m deep, built while the family lived there (finished: true)
 - T-31 collisions and emergency response: 6 case(s) in the region, 6 cleared
 - T-14 saves: saved and reopened 14 times, the same world as a twin never reopened (true) and as the journal replayed (true)
 - Rain and wet roads (G4): heavy rain held six hours, the roads at most 1000 µm wet, dry again Day 4 11:40:00
@@ -106,7 +106,7 @@ Build ec_headless 0.1.0 (6d951be, release, linux x86_64); 26.95s. `cargo run --r
 - CASE-0004 Day 12 10:03:56: Ambulance 2 sent from the towns
 - CASE-0004 Day 12 10:20:39: Ambulance 1 arrived, 16 min after the call
 - CASE-0004 Day 12 10:20:41: Ambulance 2 arrived, 16 min after the call
-- CASE-0004 Day 12 10:40:39: Ambulance 1's crew treated Imogen Ingram at the scene; they went on their way
+- CASE-0004 Day 12 10:40:39: Ambulance 1's crew treated Imogen Ingram at the scene; they wait for Leonard Ingram
 - CASE-0004 Day 12 10:40:41: Ambulance 2's crew treated Leonard Ingram at the scene; they went on their way
 - CASE-0004 Day 12 10:40:41: scene cleared; Nell Orchard's car drove on
 - CASE-0005 Day 15 10:03:12: Ernest Tarrant's car stopped after the collision
@@ -117,11 +117,11 @@ Build ec_headless 0.1.0 (6d951be, release, linux x86_64); 26.95s. `cargo run --r
 - CASE-0005 Day 15 10:04:11: Ambulance 2 sent from the towns
 - CASE-0005 Day 15 10:20:54: Ambulance 1 arrived, 16 min after the call
 - CASE-0005 Day 15 10:20:56: Ambulance 2 arrived, 16 min after the call
-- CASE-0005 Day 15 10:40:54: Ambulance 1's crew treated Sidney Ellery at the scene; they went on their way
+- CASE-0005 Day 15 10:40:54: Ambulance 1's crew treated Sidney Ellery at the scene; they wait for Ivy Ellery
 - CASE-0005 Day 15 10:40:56: Ambulance 2's crew treated Ivy Ellery at the scene; they went on their way
 - CASE-0005 Day 15 10:40:56: scene cleared; Ernest Tarrant's car drove on
 
 ## Saves for pictures
 
-- `t33g4_castle_after_rain.ecsave` at Day 4 18:10:00, look at (0.0, 40.0) m
+- `t33g4_castle_after_rain.ecsave` at Day 3 18:00:00, look at (0.0, 40.0) m
 - `t33g4_slice_end.ecsave` at Day 15 18:10:00, look at (0.0, 40.0) m
