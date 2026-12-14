@@ -535,6 +535,7 @@ impl World {
         }
         v.extend(self.region_violations());
         v.extend(self.conurbation_violations());
+        v.extend(self.masterplan_violations());
         v.extend(self.shared_violations());
         v.extend(self.fire_violations());
         v.extend(self.medical_violations());

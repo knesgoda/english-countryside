@@ -1096,10 +1096,13 @@ impl World {
     /// 07:00: each zone left to itself builds its next plot, if homes are
     /// wanted in its village.
     pub(crate) fn on_zone_day(&mut self, day: u64) {
+        // Plots on kept land, conservation areas too, are left alone
+        // (Section 67).
         let open: Vec<usize> = (0..self.zoning.zones.len())
-            .filter(|z| {
-                let z = &self.zoning.zones[*z];
-                z.auto && z.plots.iter().any(|p| p.free())
+            .filter(|zi| {
+                let z = &self.zoning.zones[*zi];
+                z.auto
+                    && (0..z.plots.len()).any(|p| z.plots[p].free() && !self.plot_held_auto(*zi, p))
             })
             .filter(|z| self.zone_street_open(*z))
             .collect();
@@ -1116,7 +1119,7 @@ impl World {
                 continue;
             }
             let free: Vec<u32> = (0..self.zoning.zones[zi].plots.len())
-                .filter(|i| self.zoning.zones[zi].plots[*i].free())
+                .filter(|i| self.zoning.zones[zi].plots[*i].free() && !self.plot_held_auto(zi, *i))
                 .map(|i| i as u32)
                 .collect();
             for i in free {

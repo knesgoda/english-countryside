@@ -172,7 +172,7 @@ fn cell(v: i64) -> i64 {
 }
 
 /// "Brackford and Alderfield", "A, B and C".
-fn and_list(names: &[String]) -> String {
+pub(crate) fn and_list(names: &[String]) -> String {
     match names {
         [] => String::new(),
         [a] => a.clone(),
