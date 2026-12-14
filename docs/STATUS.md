@@ -15,6 +15,23 @@ is `docs/decisions/G4_review.md`, also sent to Kevin as a Claude Doc. G4's engin
 performance (one run on the reference Mac) and usability (fresh players). Building carries on
 into G5 on the recommended answers.
 
+## Section 66: two settlements grow until they touch (T-21 at G5): in review (PR #71)
+
+The seeded region's two villages, Brackford and Alderfield, can now grow into one another and the
+map knows when they have. Buildings less than 200 m apart are one built-up area (the ONS 2011
+rule); villages sharing one are recorded as a conurbation from that moment, with its history and
+an optional name (Ctrl+F2 on the village panel). Joining moves nothing: every building, road,
+household and pound stays with its village, and each council keeps its villages and books; the
+conurbation's totals are its villages' added up, each council counted once. In the report, seed
+52 is grown a step a day (the lane, two new streets, one of them along the line halfway between
+the villages with houses of both facing each other) until the villages touch on day 7, then lived
+to day 16 with totals and invariants checked every hour and saved and reopened every day; a
+green-gap version keeps the land by the brook open and stays two places. `ec_headless
+conurbation` passes 14 of 14. An independent review found 7 (3 important, all on keeping the
+record up to date as groups merge and split, and old saves); all fixed, 6 with failing tests
+first. Suite 812, game 142. Design: `docs/sections/t21_g5_conurbation.md`; evidence:
+`evidence/t21_g5/`.
+
 ## Section 65: the G4 region played through, and the launch register brought up to date (T-33 at G4): merged (PR #69, 2803cb9)
 
 Everything G3 and G4 built, done together in the G4 region as a player would (the castle

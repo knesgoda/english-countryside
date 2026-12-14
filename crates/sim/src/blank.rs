@@ -93,6 +93,7 @@ impl World {
             castles: Default::default(),
             landmarks: Default::default(),
             surface: Default::default(),
+            conurbs: Default::default(),
             trace: vec![],
             trace_enabled: false,
             rejected_motion: 0,

@@ -16,6 +16,8 @@ pub mod construction;
 pub mod contact;
 pub mod content;
 pub mod controls;
+pub mod conurbation;
+pub mod conurbation_report;
 pub mod crossings;
 pub mod daily;
 pub mod damage;

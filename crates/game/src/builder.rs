@@ -234,6 +234,9 @@ struct Village {
     castle_sig: u64,
     /// Naming a zoned street (F2 on a plot): its zone and the name so far.
     street_naming: Option<(u32, String)>,
+    /// Naming villages grown together (Ctrl+F2 on the village panel): the
+    /// conurbation and the name so far.
+    metro_naming: Option<(u32, String)>,
     /// Zoning tool: the plots the frontage would get.
     zone_layout: Option<ec_sim::zoning::Layout>,
     /// Set by the name box when it used this frame's keys.
@@ -334,6 +337,7 @@ impl Village {
             castle_use: None,
             castle_sig: 0,
             street_naming: None,
+            metro_naming: None,
             zone_layout: None,
             keys_eaten: false,
             hover_road: None,
@@ -386,7 +390,7 @@ impl Village {
 
     /// A name box is open: the keys are its letters.
     fn typing(&self) -> bool {
-        self.naming.is_some() || self.street_naming.is_some()
+        self.naming.is_some() || self.street_naming.is_some() || self.metro_naming.is_some()
     }
 
     fn msg(&mut self, m: impl Into<String>) {
@@ -1437,6 +1441,7 @@ fn input(
     );
     junction_keys(&keys, &mut v);
     zone_keys(&keys, &mut v);
+    metro_keys(&keys, &mut v);
     works_keys(&keys, &mut v);
     field_keys(&keys, &mut v);
     animal_keys(&keys, &mut v);
@@ -2631,6 +2636,7 @@ fn next_region(v: &mut Village) -> String {
     v.ghost = None;
     v.naming = None;
     v.street_naming = None;
+    v.metro_naming = None;
     v.people_of = None;
     v.forget_junction_edits();
     world_swapped(v);
@@ -5592,10 +5598,19 @@ fn draw(
     }
 }
 
+/// What the name box is naming.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Naming {
+    Animal,
+    Street,
+    Metro,
+}
+
 /// The name box: letters typed while naming an animal. Enter keeps the
 /// name, Esc lets it go, Backspace takes a letter back. The village waits
 /// while the box is open, so the animal cannot slip away mid-name. The
-/// same box names a zoned street (F2 on a plot).
+/// same box names a zoned street (F2 on a plot) and villages grown
+/// together (Ctrl+F2 on the village panel).
 fn name_entry(
     mut typed: MessageReader<bevy::input::keyboard::KeyboardInput>,
     mut v: ResMut<Village>,
@@ -5603,10 +5618,16 @@ fn name_entry(
     use bevy::input::keyboard::Key;
     use bevy::input::ButtonState;
     v.keys_eaten = false;
-    let (street, id, mut text) = match (v.naming.clone(), v.street_naming.clone()) {
-        (Some((id, t)), _) => (false, id, t),
-        (None, Some((z, t))) => (true, z, t),
-        (None, None) => {
+    metro_box_kept(&mut v);
+    let (what, id, mut text) = match (
+        v.naming.clone(),
+        v.street_naming.clone(),
+        v.metro_naming.clone(),
+    ) {
+        (Some((id, t)), _, _) => (Naming::Animal, id, t),
+        (None, Some((z, t)), _) => (Naming::Street, z, t),
+        (None, None, Some((c, t))) => (Naming::Metro, c, t),
+        (None, None, None) => {
             typed.clear();
             return;
         }
@@ -5640,20 +5661,70 @@ fn name_entry(
         Some(true) => {
             v.naming = None;
             v.street_naming = None;
-            let m = if street {
-                name_street(&mut v, id, &text)
-            } else {
-                name_animal(&mut v.w, id, &text)
+            v.metro_naming = None;
+            let m = match what {
+                Naming::Street => name_street(&mut v, id, &text),
+                Naming::Animal => name_animal(&mut v.w, id, &text),
+                Naming::Metro => name_metro(&mut v, id, &text),
             };
             v.msg(m);
         }
         Some(false) => {
             v.naming = None;
             v.street_naming = None;
+            v.metro_naming = None;
             v.msg("Name let go");
         }
-        None if street => v.street_naming = Some((id, text)),
-        None => v.naming = Some((id, text)),
+        None => match what {
+            Naming::Street => v.street_naming = Some((id, text)),
+            Naming::Animal => v.naming = Some((id, text)),
+            Naming::Metro => v.metro_naming = Some((id, text)),
+        },
+    }
+}
+
+/// Names villages grown together (empty takes the name off): what the
+/// village says.
+fn name_metro(v: &mut Village, id: u32, name: &str) -> String {
+    let r = build(
+        v,
+        Command::NameConurbation {
+            conurbation: id,
+            name: name.to_string(),
+        },
+    );
+    r.unwrap_or_else(|e| format!("Not named: {e}"))
+}
+
+/// The box naming villages grown together is shown on the village panel
+/// only: when another panel opens (a click on a building), it is let go
+/// rather than left taking keys out of sight.
+fn metro_box_kept(v: &mut Village) {
+    if v.metro_naming.is_some() && v.inspect != Inspect::Village {
+        v.metro_naming = None;
+        v.msg("Name let go");
+    }
+}
+
+/// Ctrl+F2 on the village panel: name the villages that have grown into
+/// one built-up area (the first such, if more than one).
+fn metro_keys(keys: &ButtonInput<KeyCode>, v: &mut Village) {
+    let ctrl = keys.pressed(KeyCode::ControlLeft) || keys.pressed(KeyCode::ControlRight);
+    if v.inspect != Inspect::Village || !ctrl || !keys.just_pressed(KeyCode::F2) {
+        return;
+    }
+    match v.w.live_conurbations().first().copied() {
+        Some(id) => {
+            let name = v.w.conurbs.list[id as usize].name.clone();
+            let label = v.w.conurbation_name(id);
+            v.metro_naming = Some((id, name));
+            v.msg(format!(
+                "Naming {label}: type, Enter keeps it (an empty name takes it off), Esc lets it go"
+            ));
+        }
+        None => v.msg(
+            "No villages have grown into one another yet: their buildings must come within 200 m",
+        ),
     }
 }
 
@@ -6720,6 +6791,11 @@ fn village_text(w: &SimWorld) -> String {
     for l in w
         .region_lines()
         .into_iter()
+        .chain(w.conurbation_lines())
+        .chain(
+            (!w.live_conurbations().is_empty())
+                .then(|| "Ctrl+F2 name the villages grown together".to_string()),
+        )
         .chain(w.weather_lines())
         .chain(w.water_lines())
         .chain(wet_view::panel_lines(w))
@@ -7428,7 +7504,14 @@ fn ui(
     }
     if let Ok(mut t) = panel.single_mut() {
         let mut s = match v.inspect {
-            Inspect::Village => village_text(w),
+            Inspect::Village => match &v.metro_naming {
+                Some((id, text)) => format!(
+                    "Naming {}: {text}_\n(Enter keeps it, Esc lets it go)\n{}",
+                    w.conurbation_name(*id),
+                    village_text(w)
+                ),
+                None => village_text(w),
+            },
             Inspect::Building(b) => {
                 building_text(w, b)
                     + &works_view::works_text(w, BuildingId(b), v.works_draft.as_ref())
@@ -9970,5 +10053,99 @@ mod review_tests {
         assert_eq!(world.resource::<AccumulatedMouseScroll>().delta, Vec2::ZERO);
         assert_eq!(world.get::<Visibility>(clock), Some(&Visibility::Hidden));
         assert_eq!(world.get::<Visibility>(panel), Some(&Visibility::Hidden));
+    }
+}
+
+#[cfg(test)]
+mod metro_tests {
+    use super::*;
+
+    fn keys(held: &[KeyCode], key: KeyCode) -> ButtonInput<KeyCode> {
+        let mut k = ButtonInput::<KeyCode>::default();
+        for h in held {
+            k.press(*h);
+        }
+        k.press(key);
+        k
+    }
+
+    /// Brookside and Netherby (Section 31), apart.
+    fn apart() -> SimWorld {
+        let (mut w, _) = ec_sim::villages_report::brookside_managed();
+        ec_sim::villages_report::found_netherby(&mut w);
+        ec_sim::villages_report::build_netherby(&mut w);
+        w
+    }
+
+    /// Cottages up the street between them until they have grown together.
+    fn joined() -> SimWorld {
+        let mut w = apart();
+        for y in (60..=380).step_by(20) {
+            let _ = w.submit(Command::PlaceBuilding {
+                def: "ec.cottage".into(),
+                front: PosMm::new(273_000, y * 1000, 0),
+                rot: 1,
+            });
+            if !w.live_conurbations().is_empty() {
+                break;
+            }
+        }
+        assert_eq!(w.live_conurbations(), vec![0]);
+        w
+    }
+
+    #[test]
+    fn ctrl_f2_on_the_village_panel_names_the_villages_grown_together() {
+        let mut v = Village::fresh(apart(), PathBuf::from("/tmp"));
+        let ctrl_f2 = keys(&[KeyCode::ControlLeft], KeyCode::F2);
+        metro_keys(&ctrl_f2, &mut v);
+        assert_eq!(v.metro_naming, None);
+        assert!(v.messages[0].contains("No villages have grown into one another yet"));
+        let text = village_text(&v.w);
+        assert!(text.contains("Brookside and Netherby: "), "{text}");
+        assert!(text.contains("m of open land between their nearest buildings"));
+        assert!(!text.contains("Ctrl+F2"));
+
+        let mut v = Village::fresh(joined(), PathBuf::from("/tmp"));
+        // Only on the village panel, and only with Ctrl.
+        v.inspect = Inspect::Building(0);
+        metro_keys(&ctrl_f2, &mut v);
+        assert_eq!(v.metro_naming, None);
+        v.inspect = Inspect::Village;
+        metro_keys(&keys(&[], KeyCode::F2), &mut v);
+        assert_eq!(v.metro_naming, None);
+        metro_keys(&ctrl_f2, &mut v);
+        assert_eq!(v.metro_naming, Some((0, String::new())));
+        assert!(v.typing());
+        let said = name_metro(&mut v, 0, "Brookby Vale");
+        assert!(said.contains("together called Brookby Vale"), "{said}");
+        let text = village_text(&v.w);
+        assert!(
+            text.contains("Brookby Vale (Brookside and Netherby): one built-up area since"),
+            "{text}"
+        );
+        assert!(text.contains("Ctrl+F2 name the villages grown together"));
+        // The box starts from the name it has.
+        v.metro_naming = None;
+        metro_keys(&ctrl_f2, &mut v);
+        assert_eq!(v.metro_naming, Some((0, "Brookby Vale".to_string())));
+        let refused = name_metro(&mut v, 0, &"x".repeat(41));
+        assert!(refused.starts_with("Not named:"), "{refused}");
+    }
+
+    #[test]
+    fn the_name_box_closes_when_the_village_panel_does() {
+        let mut v = Village::fresh(joined(), PathBuf::from("/tmp"));
+        metro_keys(&keys(&[KeyCode::ControlLeft], KeyCode::F2), &mut v);
+        assert!(v.metro_naming.is_some());
+        metro_box_kept(&mut v);
+        assert!(v.metro_naming.is_some(), "still on the village panel");
+        // A click on a building: the box would be out of sight, typing
+        // into nothing the player can see.
+        v.inspect = Inspect::Building(0);
+        metro_box_kept(&mut v);
+        assert_eq!(v.metro_naming, None);
+        assert!(!v.typing());
+        assert!(v.messages[0].contains("Name let go"), "{:?}", v.messages);
     }
 }
