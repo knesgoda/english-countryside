@@ -187,6 +187,8 @@ pub struct Draft {
     pub items: Vec<Item>,
     pub groups: Vec<Group>,
     pub reserves: Vec<Reserve>,
+    /// The last id given to a draft, a group and kept land (ids start at
+    /// 1; the next one made is one more).
     pub next_item: u32,
     pub next_group: u32,
     pub next_reserve: u32,
@@ -1315,8 +1317,11 @@ impl World {
                         .iter_mut()
                         .find(|s| s.phase == phase)
                         .expect("still scheduled");
-                    if s.waiting != why {
-                        s.waiting = why.clone();
+                    // The panel shows the latest figures; the history
+                    // says so again only when the reason itself changes.
+                    let again = gist(&s.waiting) == gist(&why);
+                    s.waiting = why.clone();
+                    if !again {
                         self.plan_log(format!("phase {phase} waits: {why}"));
                     }
                 }
@@ -1432,8 +1437,28 @@ impl World {
         let start_places = c.places.len();
         let mut pv = PlanPreview {
             upto,
+            management: self.works.mode == crate::works::WorksMode::Management,
             ..Default::default()
         };
+        // The account's line, started with what it has now.
+        fn payer<'a>(v: &'a mut Vec<PayerPreview>, a: Account, w: &World) -> &'a mut PayerPreview {
+            let i = match v.iter().position(|p| p.account == a) {
+                Some(i) => i,
+                None => {
+                    let has = w.balance(a);
+                    v.push(PayerPreview {
+                        account: a,
+                        works_p: 0,
+                        grants_p: 0,
+                        levy_p: 0,
+                        has_p: has,
+                        after_p: has,
+                    });
+                    v.len() - 1
+                }
+            };
+            &mut v[i]
+        }
         for phase in 1..=upto.min(PHASES) {
             let todo: Vec<(u32, u32, Command)> = c
                 .phase_drafts(phase)
@@ -1448,31 +1473,45 @@ impl World {
                 ..Default::default()
             };
             for (id, group, work) in todo {
+                // Priced, checked and paid exactly as building it would be:
+                // a grant offered now counts, and so does the levy each
+                // house built earlier in the order has brought in.
                 let q = c.works_quote(&work);
+                let short = c.works_refusal(&q).is_some();
                 let label = self.draft_label(&work);
+                let built_before = c.buildings.len();
                 let r = c.act(&work);
                 let (ok, reason) = match &r {
                     Ok(_) => (true, None),
                     Err(e) => (false, Some(e.clone())),
                 };
                 let price_p = if ok { q.as_ref().map_or(0, |q| q.p) } else { 0 };
-                let levy_p = match (&work, ok) {
+                let levy = match (&work, ok) {
                     (Command::PlaceBuilding { def, .. }, true)
-                    | (Command::PlaceBuildingAt { def, .. }, true) => self
-                        .find_def(def)
-                        .map_or(0, |d| crate::works::building_levy(&d)),
-                    _ => 0,
+                    | (Command::PlaceBuildingAt { def, .. }, true)
+                        if c.buildings.len() > built_before =>
+                    {
+                        let b = c.buildings[c.buildings.len() - 1].id;
+                        let p = self
+                            .find_def(def)
+                            .map_or(0, |d| crate::works::building_levy(&d));
+                        Some((c.council_of_building(b), p))
+                    }
+                    _ => None,
                 };
                 if let (Some(q), true) = (&q, ok) {
-                    match pv.payers.iter_mut().find(|p| p.0 == q.payer) {
-                        Some(p) => p.1 += q.p,
-                        None => pv.payers.push((q.payer, q.p, self.balance(q.payer))),
-                    }
+                    let grant = q.grant.as_ref().map_or(0, |g| g.p);
+                    let p = payer(&mut pv.payers, q.payer, self);
+                    p.works_p += q.p;
+                    p.grants_p += grant;
+                }
+                if let Some((a, l)) = levy.filter(|x| x.1 > 0 && pv.management) {
+                    payer(&mut pv.payers, a, self).levy_p += l;
                 }
                 t.works += 1;
                 t.ok += usize::from(ok);
                 t.price_p += price_p;
-                t.levy_p += levy_p;
+                t.levy_p += levy.map_or(0, |x| x.1);
                 pv.items.push(ItemPreview {
                     id,
                     group,
@@ -1481,13 +1520,16 @@ impl World {
                     ok,
                     reason,
                     price_p,
+                    short: short && !ok,
                 });
             }
             pv.phases.push(t);
         }
         pv.ok = !pv.items.is_empty() && pv.items.iter().all(|i| i.ok);
-        pv.payers.sort_by_key(|p| p.0);
-        pv.management = self.works.mode == crate::works::WorksMode::Management;
+        for p in pv.payers.iter_mut() {
+            p.after_p = c.balance(p.account);
+        }
+        pv.payers.sort_by_key(|p| p.account);
         // The new homes and what they would bring.
         let homes: Vec<PlaceId> = c.places[start_places..]
             .iter()
@@ -1507,10 +1549,9 @@ impl World {
                     .count() as u64;
                 (h + 1, p + x.members.len() as u64, k + kids)
             });
-        if hh > 0 {
-            pv.people = ((pv.homes as u64 * people + hh / 2) / hh) as u32;
-            pv.children = ((pv.homes as u64 * kids + hh / 2) / hh) as u32;
-        }
+        let per = |n: u64| (pv.homes as u64 * n + hh / 2).checked_div(hh).unwrap_or(0) as u32;
+        pv.people = per(people);
+        pv.children = per(kids);
         pv.school_free = self
             .places
             .iter()
@@ -1713,6 +1754,13 @@ impl World {
     }
 }
 
+/// A reason without its figures: the same reason whatever the money.
+fn gist(s: &str) -> String {
+    s.chars()
+        .filter(|c| !c.is_ascii_digit() && !matches!(c, ',' | '.' | '£'))
+        .collect()
+}
+
 /// May a green belt have a building of this kind (farm buildings and
 /// local transport only)?
 fn green_belt_allows(w: &World, def: &str) -> bool {
@@ -1758,6 +1806,24 @@ pub struct ItemPreview {
     pub reason: Option<String>,
     /// Its public works' price, if it could be built.
     pub price_p: i64,
+    /// Not built because whoever pays could not afford it then.
+    pub short: bool,
+}
+
+/// One account's money in a preview (Management: the council's own
+/// money; Creative: what the subsidy pays).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PayerPreview {
+    pub account: Account,
+    /// The public works it pays for (the whole price).
+    pub works_p: i64,
+    /// Grants paid in towards them.
+    pub grants_p: i64,
+    /// Levies on the new homes and shops it takes (Management).
+    pub levy_p: i64,
+    /// Its money now, and after the phases are built.
+    pub has_p: i64,
+    pub after_p: i64,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -1787,8 +1853,8 @@ pub struct PlanPreview {
     pub upto: u32,
     pub items: Vec<ItemPreview>,
     pub phases: Vec<PhaseTotal>,
-    /// Who pays: the account, what it would pay, what it has now.
-    pub payers: Vec<(Account, i64, i64)>,
+    /// Who pays and takes the levies, and their money.
+    pub payers: Vec<PayerPreview>,
     pub management: bool,
     pub ok: bool,
     pub homes: u32,
@@ -1807,9 +1873,10 @@ impl PlanPreview {
         self.phases.iter().map(|p| p.price_p).sum()
     }
 
-    /// Can every payer pay (always, outside Management)?
+    /// Could every payer pay for each draft when its turn came (always,
+    /// outside Management)?
     pub fn affordable(&self) -> bool {
-        !self.management || self.payers.iter().all(|(_, need, has)| need <= has)
+        !self.items.iter().any(|i| i.short)
     }
 
     /// The preview in lines, for a panel or a report.
@@ -1837,18 +1904,34 @@ impl PlanPreview {
                 i.reason.clone().unwrap_or_default()
             ));
         }
-        for (a, need, has) in &self.payers {
+        for p in &self.payers {
+            let who = w.council_label(p.account);
+            let who = match who.chars().next() {
+                Some(f) => f.to_uppercase().chain(who.chars().skip(1)).collect(),
+                None => who,
+            };
+            if !self.management {
+                out.push(format!(
+                    "{who}: public works {} (the Creative subsidy pays)",
+                    w.pounds_of_day(p.works_p)
+                ));
+                continue;
+            }
+            let grants = if p.grants_p > 0 {
+                format!(" ({} of it from grants)", w.pounds_of_day(p.grants_p))
+            } else {
+                String::new()
+            };
+            let levies = if p.levy_p > 0 {
+                format!(" and takes {} in levies", w.pounds_of_day(p.levy_p))
+            } else {
+                String::new()
+            };
             out.push(format!(
-                "{} would pay {}{}",
-                w.council_label(*a),
-                w.pounds_of_day(*need),
-                if !self.management {
-                    " (the Creative subsidy pays)".to_string()
-                } else if need <= has {
-                    format!(" of the {} it has", w.pounds_of_day(*has))
-                } else {
-                    format!(" and has only {}", w.pounds_of_day(*has))
-                }
+                "{who} pays {} in public works{grants}{levies}: {} now, {} after",
+                w.pounds_of_day(p.works_p),
+                w.pounds_of_day(p.has_p),
+                w.pounds_of_day(p.after_p),
             ));
         }
         if self.homes > 0 {

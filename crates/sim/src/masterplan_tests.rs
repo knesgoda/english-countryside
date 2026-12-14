@@ -221,9 +221,13 @@ fn a_phase_is_built_whole_and_costs_what_the_preview_said() {
         "{:?}",
         pv.access
     );
-    let (payer, need, _) = pv.payers[0];
-    assert_eq!(need, total);
+    let payer = pv.payers[0].account;
+    assert_eq!(pv.payers[0].works_p, total);
+    assert_eq!(pv.payers[0].levy_p, levy);
+    assert_eq!(pv.payers[0].grants_p, 0);
     let has = w.balance(payer);
+    assert_eq!(pv.payers[0].has_p, has);
+    assert_eq!(pv.payers[0].after_p, has - total + levy);
     let (roads, buildings) = (w.roads.len(), w.buildings.len());
     let msg = w.submit(Command::BuildPhase { phase: 1 }).expect("built");
     assert!(
@@ -300,6 +304,76 @@ fn phases_are_built_in_order() {
     assert_eq!(pv.phases.len(), 2);
     assert!(pv.ok, "{:?}", pv.lines(&w));
     assert_eq!(pv.homes, 7);
+}
+
+/// The council's money set to `p` (pence).
+fn council_has(w: &mut World, p: i64) {
+    let has = w.balance(Account::Parish);
+    if has > p {
+        w.move_money(Account::Parish, Account::External, has - p, "test", None);
+    } else {
+        w.move_money(Account::External, Account::Parish, p - has, "test", None);
+    }
+    assert_eq!(w.balance(Account::Parish), p);
+}
+
+#[test]
+fn the_preview_counts_levies_as_they_come_in_and_says_when_a_council_cannot_pay() {
+    let mut w = planned();
+    let pv = w.plan_preview(2);
+    let price = |pv: &PlanPreview, phase: u32| {
+        pv.items
+            .iter()
+            .find(|i| i.phase == phase && i.label.contains("street"))
+            .map(|i| i.price_p)
+            .unwrap()
+    };
+    let (r1, r2) = (price(&pv, 1), price(&pv, 2));
+    let levy1 = pv.phases[0].levy_p;
+    assert!(r1 > 0 && r2 > 0 && levy1 > 0, "{:?}", pv.lines(&w));
+    let one_levy = levy1 / 3;
+    // Enough for the first street and, with the first houses' levies, the
+    // second; not enough for both streets from what it has now.
+    let money = r1 + r2 - one_levy;
+    council_has(&mut w, money);
+    let pv = w.plan_preview(2);
+    assert!(pv.ok && pv.affordable(), "{:?}", pv.lines(&w));
+    let p = &pv.payers[0];
+    assert_eq!((p.has_p, p.works_p), (money, r1 + r2));
+    assert_eq!(p.after_p, money - r1 - r2 + p.levy_p);
+    let lines = pv.lines(&w).join("\n");
+    assert!(lines.contains("The parish pays "), "{lines}");
+    assert!(lines.contains(" in levies: "), "{lines}");
+    // And so it is: both phases build.
+    let mut b = w.clone();
+    b.submit(Command::BuildPhase { phase: 1 }).expect("phase 1");
+    b.submit(Command::BuildPhase { phase: 2 }).expect("phase 2");
+    assert_eq!(b.balance(Account::Parish), p.after_p);
+
+    // A penny short of the first street: the preview says so, and building
+    // it is refused the same way, leaving the map as it was.
+    council_has(&mut w, r1 - 1);
+    let pv = w.plan_preview(1);
+    assert!(!pv.ok && !pv.affordable());
+    let short: Vec<&ItemPreview> = pv.items.iter().filter(|i| i.short).collect();
+    assert_eq!(short.len(), 1, "{:?}", pv.lines(&w));
+    let why = short[0].reason.clone().unwrap();
+    assert!(why.contains("cannot afford it"), "{why}");
+    let lines = pv.lines(&w).join("\n");
+    assert!(
+        lines.contains(&format!("Cannot build {}", short[0].label)),
+        "{lines}"
+    );
+    let before = map_hash(&w);
+    let e = w.submit(Command::BuildPhase { phase: 1 }).unwrap_err();
+    assert!(e.contains(&why), "{e}");
+    assert_eq!(map_hash(&w), before);
+    // Refused only for money: a house that could not stand is not short.
+    assert!(pv
+        .items
+        .iter()
+        .filter(|i| !i.ok)
+        .all(|i| i.short || !i.reason.as_ref().unwrap().contains("afford")));
 }
 
 #[test]
