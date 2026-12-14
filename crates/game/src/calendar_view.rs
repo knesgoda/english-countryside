@@ -181,7 +181,8 @@ pub fn stall_spots(w: &SimWorld) -> Vec<StallSpot> {
             .filter(|s| s.phase == StallPhase::Trading)
             .map(|s| (s.n, s.shop.is_some(), false))
             .collect();
-        if l.kind == Kind::Fete && o.state == ec_sim::calendar::State::Open {
+        // Moved in out of the rain, it is held indoors: no tent.
+        if l.kind == Kind::Fete && o.state == ec_sim::calendar::State::Open && !o.moved {
             row.push((0, false, true));
         }
         if row.is_empty() {
@@ -482,5 +483,22 @@ mod tests {
         }
         w.run_until(at(6, 18, 0));
         assert!(stall_spots(&w).is_empty(), "taken down after");
+    }
+
+    #[test]
+    fn a_fete_moved_indoors_for_the_rain_puts_up_no_tent() {
+        let mut w = brookside();
+        let school = venue_in(&w, building_of(&w, PlaceKind::School)).expect("the school");
+        w.submit(Command::SetWeather { on: true }).expect("weather");
+        w.submit(draft_fete(&w, school)).expect("listed");
+        w.run_until(at(6, 9, 0));
+        w.submit(Command::HoldWeather {
+            sky: Some(ec_sim::weather::Sky::Rain),
+        })
+        .expect("held");
+        w.run_until(at(6, 15, 0));
+        let o = w.occasion(1, 6).expect("held");
+        assert!(o.moved, "{}", o.note);
+        assert!(stall_spots(&w).iter().all(|s| !s.tent));
     }
 }

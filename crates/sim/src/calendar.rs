@@ -51,12 +51,15 @@
 //! and the tombola; at a market they buy their household's shopping from
 //! the stalls (the household is not also sent to the shop that day), and
 //! at a fête may buy from a stall. Money and goods move through the ledger
-//! like any sale. Going out counts as a social day.
+//! like any sale. Going out counts as a social day. When their visit is
+//! over they go home (not wait there for their next errand), and when a
+//! day closes early everyone there goes home.
 //!
 //! **Fallback.** Market-goers whose market is called off, who are turned
 //! away, or who find the stalls empty re-plan and shop at a village shop
 //! instead. Fête-goers re-plan their day (the pub, family, home). A fête
-//! in the rain puts some off at the door, as the pub does. The organiser's
+//! in the rain puts some off at the door, as the pub does; moved somewhere
+//! smaller, it holds only what that place holds. The organiser's
 //! takings (admissions, teas and tombola, pitch fees) go to the council of
 //! the venue's village.
 //!
