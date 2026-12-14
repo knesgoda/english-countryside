@@ -279,6 +279,11 @@ pub enum Event {
     ZoneDay {
         day: u64,
     },
+    /// 06:30: phases of the masterplan whose day has come are built if
+    /// they can be (Section 67).
+    MasterplanDay {
+        day: u64,
+    },
     /// 16:00: the builders' day on each project (Section 54).
     ProjectDay {
         day: u64,
@@ -358,6 +363,7 @@ impl Event {
             Event::VisitStep { .. } => "VisitStep",
             Event::WildDay { .. } => "WildDay",
             Event::ZoneDay { .. } => "ZoneDay",
+            Event::MasterplanDay { .. } => "MasterplanDay",
             Event::ProjectDay { .. } => "ProjectDay",
             Event::CastleDay { .. } => "CastleDay",
             Event::LandmarkDraw { .. } => "LandmarkDraw",
@@ -533,6 +539,10 @@ impl Persist for Event {
             }
             Event::ZoneDay { day } => {
                 e.tag("zone_day");
+                e.u64(*day)
+            }
+            Event::MasterplanDay { day } => {
+                e.tag("masterplan_day");
                 e.u64(*day)
             }
             Event::ProjectDay { day } => {
@@ -729,6 +739,7 @@ impl Persist for Event {
             },
             "wild_day" => Event::WildDay { day: d.u64()? },
             "zone_day" => Event::ZoneDay { day: d.u64()? },
+            "masterplan_day" => Event::MasterplanDay { day: d.u64()? },
             "project_day" => Event::ProjectDay { day: d.u64()? },
             "castle_day" => Event::CastleDay { day: d.u64()? },
             "landmark_draw" => Event::LandmarkDraw { at: d.u64()? },
@@ -1137,6 +1148,37 @@ pub enum Command {
     RenameVillage {
         village: VillageId,
         name: String,
+    },
+    /// Draw a road, building or zoned frontage on the masterplan: in a
+    /// group (0: a new one) and a phase (Section 67). Nothing is built.
+    PlanWork {
+        group: u32,
+        phase: u32,
+        work: Box<Command>,
+    },
+    /// Keep land: green belt, land kept free or a conservation area.
+    Reserve {
+        kind: crate::masterplan::ReserveKind,
+        name: String,
+        area: Vec<PosMm>,
+    },
+    /// Lift kept land (its record stays).
+    LiftReserve {
+        reserve: u32,
+    },
+    /// Move, turn, copy, rephase, name or remove a group of drafts; undo
+    /// or redo plan edits.
+    EditPlan {
+        edit: crate::masterplan::PlanEdit,
+    },
+    /// Build a phase of the plan now, all or nothing.
+    BuildPhase {
+        phase: u32,
+    },
+    /// Build a phase on a day (0: no longer).
+    SchedulePhase {
+        phase: u32,
+        day: u64,
     },
     /// Name villages that have grown into one built-up area (Section 66);
     /// an empty name takes the name off.
@@ -1703,6 +1745,35 @@ impl Persist for Command {
                 e.put(conurbation);
                 e.put(name)
             }
+            Command::PlanWork { group, phase, work } => {
+                e.tag("plan");
+                e.u32(*group);
+                e.u32(*phase);
+                e.put(&**work)
+            }
+            Command::Reserve { kind, name, area } => {
+                e.tag("reserve");
+                e.put(kind);
+                e.put(name);
+                e.put(area)
+            }
+            Command::LiftReserve { reserve } => {
+                e.tag("unreserve");
+                e.u32(*reserve)
+            }
+            Command::EditPlan { edit } => {
+                e.tag("planedit");
+                e.put(edit)
+            }
+            Command::BuildPhase { phase } => {
+                e.tag("buildphase");
+                e.u32(*phase)
+            }
+            Command::SchedulePhase { phase, day } => {
+                e.tag("phaseday");
+                e.u32(*phase);
+                e.u64(*day)
+            }
             Command::ShareSchool {
                 school,
                 partner,
@@ -2098,6 +2169,23 @@ impl Persist for Command {
                 conurbation: d.get()?,
                 name: d.get()?,
             },
+            "plan" => Command::PlanWork {
+                group: d.u32()?,
+                phase: d.u32()?,
+                work: Box::new(d.get()?),
+            },
+            "reserve" => Command::Reserve {
+                kind: d.get()?,
+                name: d.get()?,
+                area: d.get()?,
+            },
+            "unreserve" => Command::LiftReserve { reserve: d.u32()? },
+            "planedit" => Command::EditPlan { edit: d.get()? },
+            "buildphase" => Command::BuildPhase { phase: d.u32()? },
+            "phaseday" => Command::SchedulePhase {
+                phase: d.u32()?,
+                day: d.u64()?,
+            },
             "shareschool" => Command::ShareSchool {
                 school: d.get()?,
                 partner: d.get()?,
@@ -2387,6 +2475,8 @@ pub struct World {
     pub surface: crate::surface::Surface,
     /// Villages grown into one another (Section 66).
     pub conurbs: crate::conurbation::Conurbations,
+    /// The masterplan and land kept (Section 67).
+    pub masterplan: crate::masterplan::Masterplan,
     /// Transient human-readable trace. Not part of saved state or the hash.
     pub trace: Vec<String>,
     pub trace_enabled: bool,
@@ -2663,6 +2753,7 @@ impl World {
             Event::VisitStep { visit, step } => self.on_visit_step(visit, step),
             Event::WildDay { day } => self.on_wild_day(day),
             Event::ZoneDay { day } => self.on_zone_day(day),
+            Event::MasterplanDay { day } => self.on_plan_day(day),
             Event::ProjectDay { day } => self.on_project_day(day),
             Event::CastleDay { day } => self.on_castle_day(day),
             Event::LandmarkDraw { at } => self.on_landmark_draw(at),
@@ -2717,6 +2808,18 @@ impl World {
     /// inside the simulation, so replays reproduce it without a journal
     /// entry).
     pub(crate) fn act(&mut self, command: &Command) -> Result<String, String> {
+        // Drawing on the masterplan changes nothing on the map: no price,
+        // no village, nothing grown (Section 67).
+        if matches!(
+            command,
+            Command::PlanWork { .. }
+                | Command::Reserve { .. }
+                | Command::LiftReserve { .. }
+                | Command::EditPlan { .. }
+                | Command::SchedulePhase { .. }
+        ) {
+            return self.run_command(command);
+        }
         // Any command may change roads or junctions.
         self.walk_kerb_cache.clear();
         // Public works are priced first and refused whole if the parish
@@ -2726,11 +2829,12 @@ impl World {
         // Nothing is built before its time (heritage part 2, SYS-15).
         let refusal = self
             .era_refusal(command)
+            .or_else(|| self.reserve_refusal(command))
             .or_else(|| self.works_refusal(&quote));
         // What the conurbations' history gains, for the message (naming
-        // says so itself).
+        // says so itself, and so does each draft of a phase).
         let lens = match command {
-            Command::NameConurbation { .. } => None,
+            Command::NameConurbation { .. } | Command::BuildPhase { .. } => None,
             _ => Some(self.conurb_log_lens()),
         };
         let result = match refusal {
@@ -2747,7 +2851,11 @@ impl World {
             // Wild animals keep clear of new buildings.
             self.wild_after_build();
             let note = self.works_settle(command, quote);
-            m + &note + &grown
+            let held = match command {
+                Command::ZoneFrontage { .. } => self.zone_held_note(),
+                _ => String::new(),
+            };
+            m + &note + &grown + &held
         })
     }
 
@@ -2947,6 +3055,12 @@ impl World {
                 own_council,
             } => self.cmd_found_village(name, *centre, *own_council),
             Command::RenameVillage { village, name } => self.cmd_rename_village(*village, name),
+            Command::PlanWork { group, phase, work } => self.cmd_plan_work(*group, *phase, work),
+            Command::Reserve { kind, name, area } => self.cmd_reserve(*kind, name, area),
+            Command::LiftReserve { reserve } => self.cmd_lift_reserve(*reserve),
+            Command::EditPlan { edit } => self.cmd_edit_plan(edit),
+            Command::BuildPhase { phase } => self.build_phase(*phase, false),
+            Command::SchedulePhase { phase, day } => self.cmd_schedule_phase(*phase, *day),
             Command::NameConurbation { conurbation, name } => {
                 self.cmd_name_conurbation(*conurbation, name)
             }
@@ -3148,6 +3262,7 @@ impl World {
             landmarks: Default::default(),
             surface: Default::default(),
             conurbs: Default::default(),
+            masterplan: Default::default(),
             trace: Vec::new(),
             trace_enabled: false,
             rejected_motion: 0,
@@ -3443,6 +3558,15 @@ pub fn command_label(c: &Command) -> String {
         } => format!("found {name} with its own council"),
         Command::FoundVillage { name, .. } => format!("found {name}"),
         Command::RenameVillage { village, name } => format!("rename {village} {name}"),
+        Command::PlanWork { phase, work, .. } => {
+            format!("plan in phase {phase}: {}", command_label(work))
+        }
+        Command::Reserve { kind, name, .. } => format!("keep {name} as {}", kind.label()),
+        Command::LiftReserve { reserve } => format!("lift kept land {reserve}"),
+        Command::EditPlan { edit } => format!("plan edit: {edit:?}"),
+        Command::BuildPhase { phase } => format!("build phase {phase} of the plan"),
+        Command::SchedulePhase { phase, day: 0 } => format!("no day for phase {phase}"),
+        Command::SchedulePhase { phase, day } => format!("build phase {phase} on day {day}"),
         Command::NameConurbation { conurbation, name } if name.trim().is_empty() => {
             format!("take the name off conurbation {conurbation}")
         }

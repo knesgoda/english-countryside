@@ -50,7 +50,7 @@ const ROAD_KINDS: [EdgeKind; 3] = [EdgeKind::Street, EdgeKind::Footpath, EdgeKin
 const SEED: u64 = 0x00EC_B1A2;
 const MAX_HOUSEHOLDS: u32 = 500;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Tool {
     None,
     Road(usize),
@@ -69,6 +69,10 @@ enum Tool {
     /// Laying out a castle's pieces (Section 58): the kind, by its place
     /// in `Kind::ALL`.
     Castle(usize),
+    /// Keeping land on the masterplan (Section 67): click its corners,
+    /// then Enter (or click the first corner). The kind, by its place in
+    /// `ReserveKind::ALL`.
+    Reserve(usize),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -91,6 +95,8 @@ enum Inspect {
     Way(u32),
     /// Who pays for public works: the switch previewed (F1, Section 57).
     Switch,
+    /// The masterplan, while planning (Ctrl+P, Section 67).
+    Plan,
     /// A castle (Section 58).
     Castle(u32),
 }
@@ -239,6 +245,9 @@ struct Village {
     metro_naming: Option<(u32, String)>,
     /// Zoning tool: the plots the frontage would get.
     zone_layout: Option<ec_sim::zoning::Layout>,
+    /// Planning (Ctrl+P, Section 67): building tools draw on the
+    /// masterplan; the phase and group they draw into.
+    planning: Option<crate::plan_view::PlanUi>,
     /// Set by the name box when it used this frame's keys.
     keys_eaten: bool,
     /// Road under the cursor for the bulldozer.
@@ -339,6 +348,7 @@ impl Village {
             street_naming: None,
             metro_naming: None,
             zone_layout: None,
+            planning: None,
             keys_eaten: false,
             hover_road: None,
             cursor: None,
@@ -695,6 +705,35 @@ pub fn run(out_dir: PathBuf, start: Start) {
             }
         }
     }
+    // QA (Section 67): EC_PLAN=1 draws the masterplan report's land and
+    // plan on the region and opens the plan panel, planning, with phase 2
+    // previewed; EC_PLAN=2 builds phase 1 first.
+    let mut qa_plan = None;
+    if let (false, Some(q)) = (loaded, std::env::var("EC_PLAN").ok()) {
+        for r in ec_sim::masterplan_report::sketch(&mut w) {
+            if let Err(e) = r {
+                eprintln!("EC_PLAN: {e}");
+            }
+        }
+        if q == "2" {
+            if let Err(e) = w.submit(Command::BuildPhase { phase: 1 }) {
+                eprintln!("EC_PLAN=2: {e}");
+            }
+        }
+        let preview = w.plan_preview(2);
+        qa_plan = Some(crate::plan_view::PlanUi {
+            phase: 2,
+            // Linnet Fields North, the copy.
+            group: 2,
+            preview: Some(crate::plan_view::Previewed {
+                phase: 2,
+                day: day_of(w.tick),
+                draft: w.masterplan.draft.clone(),
+                preview,
+            }),
+        });
+        inspect = Inspect::Plan;
+    }
     if recording.is_some() && std::env::var("EC_PLAYTEST_SCRIPT").is_ok() {
         // QA: the rehearsal's high street, shop and lane, built at once.
         for c in ec_sim::t11::build_commands() {
@@ -925,6 +964,7 @@ pub fn run(out_dir: PathBuf, start: Start) {
         mode_preview: qa_switch,
         castle_plan: qa_castle_plan,
         castle_use: qa_castle_use,
+        planning: qa_plan,
         // QA: pick a junction arm and one of its turns for a screenshot.
         arm: qa_index("EC_ARM"),
         turn: qa_index("EC_TURN"),
@@ -1355,7 +1395,8 @@ fn input(
             v.msg(m);
         }
     }
-    if keys.just_pressed(KeyCode::KeyC) {
+    let alt_c = keys.pressed(KeyCode::AltLeft) || keys.pressed(KeyCode::AltRight);
+    if keys.just_pressed(KeyCode::KeyC) && !alt_c {
         v.curve = !v.curve;
         v.road_bend = None;
         if !matches!(v.tool, Tool::Road(_) | Tool::Rail) {
@@ -1429,7 +1470,12 @@ fn input(
     // Shift+Backspace on a plot unzones it (zone_keys), not the bulldozer.
     let unzoning = matches!(v.inspect, Inspect::Plot(..))
         && (keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight));
-    if !unzoning && (keys.just_pressed(KeyCode::Backspace) || keys.just_pressed(KeyCode::Delete)) {
+    // Delete on the plan panel takes a group off the plan (plan_keys).
+    let on_plan = v.inspect == Inspect::Plan;
+    if !unzoning
+        && !on_plan
+        && (keys.just_pressed(KeyCode::Backspace) || keys.just_pressed(KeyCode::Delete))
+    {
         v.tool = Tool::Bulldoze;
         v.road_start = None;
         v.road_bend = None;
@@ -1442,12 +1488,17 @@ fn input(
     junction_keys(&keys, &mut v);
     zone_keys(&keys, &mut v);
     metro_keys(&keys, &mut v);
+    plan_keys(&keys, &mut v);
     works_keys(&keys, &mut v);
     field_keys(&keys, &mut v);
     animal_keys(&keys, &mut v);
     switch_keys(&keys, &mut v);
     castle_keys(&keys, &mut v);
-    if keys.just_pressed(KeyCode::KeyP) {
+    let ctrl_p = keys.pressed(KeyCode::ControlLeft)
+        || keys.pressed(KeyCode::ControlRight)
+        || keys.pressed(KeyCode::SuperLeft)
+        || keys.pressed(KeyCode::SuperRight);
+    if keys.just_pressed(KeyCode::KeyP) && !ctrl_p {
         next_person(&mut v);
     }
     let shift_f = keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight);
@@ -1889,6 +1940,16 @@ fn input(
         }
         Tool::Zone(k) => zone_click(&mut v, k, c),
         Tool::Castle(k) => castle_click(&mut v, k, c),
+        Tool::Reserve(k) => {
+            if closes_field(&v.field_corners, c) {
+                finish_reserve(&mut v, k);
+            } else if v.field_corners.len() >= ec_sim::masterplan::AREA_MAX_POINTS {
+                v.msg("That is as many corners as kept land takes: Enter to keep it");
+            } else {
+                v.field_corners.push(c);
+                v.field_gen += 1;
+            }
+        }
         Tool::Rail => {
             if v.curve && v.road_bend.is_none() {
                 v.road_bend = Some(c);
@@ -1962,7 +2023,13 @@ fn zone_click(v: &mut Village, k: usize, c: PosMm) {
         return;
     };
     let kind = zoning_view::kind(k);
-    let left = v.w.frontage_side(a, c).unwrap_or(true);
+    // While planning, the street may still be a draft on the plan.
+    let left = if v.planning.is_some() {
+        v.w.plan_frontage_side(a, c)
+    } else {
+        v.w.frontage_side(a, c)
+    }
+    .unwrap_or(true);
     match build(
         v,
         Command::ZoneFrontage {
@@ -1977,8 +2044,10 @@ fn zone_click(v: &mut Village, k: usize, c: PosMm) {
             v.road_start = None;
             v.zone_layout = None;
             v.preview_key = None;
-            let z = v.w.zoning.zones.len().saturating_sub(1) as u32;
-            v.inspect = Inspect::Plot(z, 0);
+            if v.planning.is_none() {
+                let z = v.w.zoning.zones.len().saturating_sub(1) as u32;
+                v.inspect = Inspect::Plot(z, 0);
+            }
         }
         Err(e) => v.msg(format!("Not zoned: {e}")),
     }
@@ -2436,8 +2505,8 @@ fn place_ghost(v: &mut Village, i: usize, c: PosMm) {
         Ok(m) => {
             v.msg(m);
             // Still in hand while paused: Alt+arrows and , . nudge and
-            // turn it.
-            v.just_placed = v.paused.then_some(c);
+            // turn it (a building, not a draft on the plan).
+            v.just_placed = (v.paused && v.planning.is_none()).then_some(c);
             v.pin = None;
         }
         Err(e) => v.msg(format!("Not built: {e}")),
@@ -2448,6 +2517,21 @@ fn place_ghost(v: &mut Village, i: usize, c: PosMm) {
 /// clock runs the next tick would end the history anyway, so the build goes
 /// straight in and no copy of the world is kept.
 fn build(v: &mut Village, c: Command) -> Result<String, String> {
+    // Planning: roads, buildings and zones go on the masterplan instead.
+    if let Some(ui) = v.planning.as_mut() {
+        if ec_sim::masterplan::plannable(&c) {
+            let (group, phase) = (ui.group, ui.phase);
+            let r = v.w.submit(Command::PlanWork {
+                group,
+                phase,
+                work: Box::new(c),
+            });
+            if r.is_ok() && group == 0 {
+                ui.group = v.w.masterplan.draft.next_group;
+            }
+            return r;
+        }
+    }
     let Village {
         w, hist, paused, ..
     } = v;
@@ -2637,6 +2721,10 @@ fn next_region(v: &mut Village) -> String {
     v.naming = None;
     v.street_naming = None;
     v.metro_naming = None;
+    v.planning = None;
+    if matches!(v.tool, Tool::Reserve(_)) {
+        v.tool = Tool::None;
+    }
     v.people_of = None;
     v.forget_junction_edits();
     world_swapped(v);
@@ -2772,13 +2860,13 @@ fn placing_keys(keys: &ButtonInput<KeyCode>, v: &mut Village) {
     .iter()
     .any(|k| keys.pressed(*k));
     if ctrl && keys.just_pressed(KeyCode::KeyZ) {
-        if !junction_undo(v, shift) {
+        if !plan_undo(v, shift) && !junction_undo(v, shift) {
             undo_redo(v, shift);
         }
         return;
     }
     if ctrl && keys.just_pressed(KeyCode::KeyY) {
-        if !junction_undo(v, true) {
+        if !plan_undo(v, true) && !junction_undo(v, true) {
             undo_redo(v, true);
         }
         return;
@@ -3066,7 +3154,7 @@ fn escape_keys(esc: bool, right_click: bool, v: &mut Village) {
             v.road_bend = None;
         } else if v.road_start.is_some() {
             v.road_start = None;
-        } else if v.tool == Tool::Field && !v.field_corners.is_empty() {
+        } else if matches!(v.tool, Tool::Field | Tool::Reserve(_)) && !v.field_corners.is_empty() {
             // Back one corner.
             v.field_corners.pop();
             v.field_gen += 1;
@@ -5138,6 +5226,8 @@ fn draw(
     mut gizmos: Gizmos,
 ) {
     let aerial = view.mode == ViewMode::Aerial;
+    // Kept land, and the plan's drafts while planning (Section 67).
+    crate::plan_view::draw(&v.w, v.planning.as_ref(), &mut gizmos);
     let (edges, _, _) = scenery(&v.w);
     for e in edges {
         let c = match e.look {
@@ -5442,7 +5532,7 @@ fn draw(
                 gizmos.line(mm3(a, 0.4), mm3(c, 0.4), castle_view::DRAFT);
             }
         }
-        Tool::Field => {
+        Tool::Field | Tool::Reserve(_) => {
             let k = &v.field_corners;
             gizmos.sphere(
                 Isometry3d::from_translation(mm3(c, 0.4)),
@@ -5725,6 +5815,298 @@ fn metro_keys(keys: &ButtonInput<KeyCode>, v: &mut Village) {
         None => v.msg(
             "No villages have grown into one another yet: their buildings must come within 200 m",
         ),
+    }
+}
+
+/// The masterplan (Section 67). Ctrl+P starts planning (the tools then
+/// draw on the plan), brings the plan panel back, or on the plan panel
+/// stops planning. On the plan panel: PageUp/PageDown the phase, Tab the
+/// next group (Shift: a new one), Alt+arrows move the group (Shift 10 m),
+/// Alt+X turn it, Alt+C copy it to the cursor, Delete take it off, Enter
+/// preview (again: build), Shift+Enter build tomorrow (again: not), G keep
+/// land (green belt, kept free, conservation, off), Shift+Delete lift the
+/// kept land under the cursor.
+fn plan_keys(keys: &ButtonInput<KeyCode>, v: &mut Village) {
+    let ctrl = [
+        KeyCode::ControlLeft,
+        KeyCode::ControlRight,
+        KeyCode::SuperLeft,
+        KeyCode::SuperRight,
+    ]
+    .iter()
+    .any(|k| keys.pressed(*k));
+    let shift = keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight);
+    let alt = keys.pressed(KeyCode::AltLeft) || keys.pressed(KeyCode::AltRight);
+    if ctrl && keys.just_pressed(KeyCode::KeyP) {
+        match (v.planning.is_some(), v.inspect == Inspect::Plan) {
+            (false, _) => {
+                v.planning = Some(crate::plan_view::PlanUi::default());
+                v.inspect = Inspect::Plan;
+                v.msg("Planning: roads, buildings and zones you draw go on the plan (nothing is built); Ctrl+P stops");
+            }
+            (true, false) => v.inspect = Inspect::Plan,
+            (true, true) => {
+                v.planning = None;
+                v.inspect = Inspect::Village;
+                if matches!(v.tool, Tool::Reserve(_)) {
+                    v.tool = Tool::None;
+                    v.field_corners.clear();
+                    v.field_gen += 1;
+                }
+                v.msg("Stopped planning: the tools build again (the plan is kept)");
+            }
+        }
+        return;
+    }
+    if v.planning.is_none() || v.inspect != Inspect::Plan || ctrl {
+        return;
+    }
+    let enter = keys.just_pressed(KeyCode::Enter) || keys.just_pressed(KeyCode::NumpadEnter);
+    if keys.just_pressed(KeyCode::KeyG) {
+        v.tool = match v.tool {
+            Tool::Reserve(k) if k + 1 < ec_sim::masterplan::ReserveKind::ALL.len() => {
+                Tool::Reserve(k + 1)
+            }
+            Tool::Reserve(_) => Tool::None,
+            _ => Tool::Reserve(0),
+        };
+        v.field_corners.clear();
+        v.field_gen += 1;
+        v.road_start = None;
+        v.road_bend = None;
+        let m = match v.tool {
+            Tool::Reserve(k) => format!(
+                "Keeping land as {}: click its corners, then Enter (or click the first corner)",
+                crate::plan_view::kind_of(k).label()
+            ),
+            _ => "No longer keeping land".to_string(),
+        };
+        v.msg(m);
+        return;
+    }
+    if let Tool::Reserve(k) = v.tool {
+        if enter {
+            finish_reserve(v, k);
+        }
+        return;
+    }
+    let Some(ui) = v.planning.clone() else { return };
+    let phase_step = if keys.just_pressed(KeyCode::PageUp) {
+        Some(true)
+    } else if keys.just_pressed(KeyCode::PageDown) {
+        Some(false)
+    } else {
+        None
+    };
+    if let Some(up) = phase_step {
+        let p = crate::plan_view::step_phase(ui.phase, up);
+        if let Some(u) = v.planning.as_mut() {
+            u.phase = p;
+        }
+        let left = v.w.phase_drafts(p).len();
+        v.msg(format!("Phase {p}: {left} drafts to build"));
+    }
+    if keys.just_pressed(KeyCode::Tab) {
+        let g = if shift {
+            0
+        } else {
+            crate::plan_view::next_group(&v.w, ui.group)
+        };
+        if let Some(u) = v.planning.as_mut() {
+            u.group = g;
+        }
+        let m = if g == 0 {
+            "Drawing a new group".to_string()
+        } else {
+            format!("Group: {}", v.w.plan_group_name(g))
+        };
+        v.msg(m);
+    }
+    if v.tool == Tool::None && ui.group != 0 {
+        let group = ui.group;
+        let mut edit = None;
+        if alt {
+            let s = if shift { 10_000 } else { 1_000 };
+            let mut d = (0, 0);
+            for (k, dx, dy) in [
+                (KeyCode::ArrowUp, 0, 1),
+                (KeyCode::ArrowDown, 0, -1),
+                (KeyCode::ArrowLeft, -1, 0),
+                (KeyCode::ArrowRight, 1, 0),
+            ] {
+                if keys.just_pressed(k) {
+                    d = (d.0 + dx * s, d.1 + dy * s);
+                }
+            }
+            if d != (0, 0) {
+                edit = Some(ec_sim::masterplan::PlanEdit::Move {
+                    group,
+                    dx: d.0,
+                    dy: d.1,
+                });
+            } else if keys.just_pressed(KeyCode::KeyX) {
+                edit = Some(ec_sim::masterplan::PlanEdit::Turn { group, quarters: 1 });
+            } else if keys.just_pressed(KeyCode::KeyC) {
+                match (v.cursor, crate::plan_view::group_pivot(&v.w, group)) {
+                    (Some(c), Some(p)) => {
+                        edit = Some(ec_sim::masterplan::PlanEdit::Copy {
+                            group,
+                            dx: c.x - p.x,
+                            dy: c.y - p.y,
+                        })
+                    }
+                    (None, _) => v.msg("Point at where the copy should go"),
+                    (_, None) => v.msg("That group has nothing on it to copy"),
+                }
+            }
+        } else if !shift
+            && (keys.just_pressed(KeyCode::Delete) || keys.just_pressed(KeyCode::Backspace))
+        {
+            edit = Some(ec_sim::masterplan::PlanEdit::Remove { group });
+        }
+        if let Some(edit) = edit {
+            let copy = matches!(edit, ec_sim::masterplan::PlanEdit::Copy { .. });
+            let remove = matches!(edit, ec_sim::masterplan::PlanEdit::Remove { .. });
+            match v.w.submit(Command::EditPlan { edit }) {
+                Ok(m) => {
+                    if let Some(u) = v.planning.as_mut() {
+                        if copy {
+                            // The copy is the newest group.
+                            u.group = v.w.masterplan.draft.next_group;
+                        } else if remove {
+                            u.group = 0;
+                        }
+                    }
+                    v.msg(m);
+                }
+                Err(e) => v.msg(format!("Plan not changed: {e}")),
+            }
+        }
+    }
+    if shift && (keys.just_pressed(KeyCode::Delete) || keys.just_pressed(KeyCode::Backspace)) {
+        match v.cursor.and_then(|c| crate::plan_view::reserve_at(&v.w, c)) {
+            Some(reserve) => {
+                let r = v.w.submit(Command::LiftReserve { reserve });
+                let m = r.unwrap_or_else(|e| format!("Not lifted: {e}"));
+                v.msg(m);
+            }
+            None => v.msg("Point at the kept land to lift"),
+        }
+    }
+    if enter && shift {
+        let phase = ui.phase;
+        let on = v.w.masterplan.schedules.iter().any(|s| s.phase == phase);
+        let day = if on { 0 } else { day_of(v.w.tick) + 1 };
+        let r = v.w.submit(Command::SchedulePhase { phase, day });
+        let m = r.unwrap_or_else(|e| format!("Not set: {e}"));
+        v.msg(m);
+    } else if enter {
+        if ui.fresh(&v.w) {
+            // What was previewed: every phase with drafts up to this one,
+            // in order, each whole; stopping at the first that cannot be.
+            let mut said = Vec::new();
+            let mut built = false;
+            for phase in 1..=ui.phase {
+                if v.w.phase_drafts(phase).is_empty() {
+                    continue;
+                }
+                match v.w.submit(Command::BuildPhase { phase }) {
+                    Ok(m) => {
+                        built = true;
+                        said.push(m);
+                    }
+                    Err(e) => {
+                        said.push(format!("Not built: {e}"));
+                        break;
+                    }
+                }
+            }
+            if built {
+                // The world has moved on: the old undo steps no longer fit.
+                v.hist.clear();
+            }
+            if let Some(u) = v.planning.as_mut() {
+                u.preview = None;
+            }
+            for m in said {
+                v.msg(m);
+            }
+        } else {
+            let preview = v.w.plan_preview(ui.phase);
+            let ok = preview.ok;
+            let total = preview.total_p();
+            if let Some(u) = v.planning.as_mut() {
+                u.preview = Some(crate::plan_view::Previewed {
+                    phase: ui.phase,
+                    day: day_of(v.w.tick),
+                    draft: v.w.masterplan.draft.clone(),
+                    preview,
+                });
+            }
+            v.msg(if ok {
+                format!(
+                    "Preview up to phase {}: {} in public works (Enter again builds {})",
+                    ui.phase,
+                    v.w.pounds_of_day(total),
+                    if ui.phase == 1 {
+                        "phase 1".to_string()
+                    } else {
+                        format!("each phase up to {}", ui.phase)
+                    }
+                )
+            } else {
+                format!(
+                    "Preview up to phase {}: it could not all be built as it stands (see the panel)",
+                    ui.phase
+                )
+            });
+        }
+    }
+}
+
+/// Ctrl+Z / Ctrl+Shift+Z on the plan panel undo and redo plan edits.
+fn plan_undo(v: &mut Village, redo: bool) -> bool {
+    if v.planning.is_none() || v.inspect != Inspect::Plan {
+        return false;
+    }
+    let edit = if redo {
+        ec_sim::masterplan::PlanEdit::Redo
+    } else {
+        ec_sim::masterplan::PlanEdit::Undo
+    };
+    let m = match v.w.submit(Command::EditPlan { edit }) {
+        Ok(m) => m,
+        Err(e) => format!("Nothing to {}: {e}", if redo { "redo" } else { "undo" }),
+    };
+    v.msg(m);
+    if let Some(u) = v.planning.as_mut() {
+        let g = u.group;
+        if g != 0 && !v.w.masterplan.draft.groups.iter().any(|x| x.id == g) {
+            u.group = 0;
+        }
+    }
+    true
+}
+
+/// Keeps the land outlined with the reserve tool.
+fn finish_reserve(v: &mut Village, k: usize) {
+    if v.field_corners.len() < ec_sim::masterplan::AREA_MIN_POINTS {
+        v.msg("Kept land needs at least 3 corners");
+        return;
+    }
+    let r = v.w.submit(Command::Reserve {
+        kind: crate::plan_view::kind_of(k),
+        name: String::new(),
+        area: v.field_corners.clone(),
+    });
+    match r {
+        Ok(m) => {
+            v.msg(m);
+            v.field_corners.clear();
+            v.field_gen += 1;
+            v.tool = Tool::None;
+        }
+        Err(e) => v.msg(format!("Not kept: {e}")),
     }
 }
 
@@ -7397,6 +7779,16 @@ fn ui(
                     "click where the next section ends"
                 }
             ),
+            Tool::Reserve(k) => format!(
+                "TOOL: keep land as {}, {} corners ({}; G next kind)",
+                crate::plan_view::kind_of(k).label(),
+                v.field_corners.len(),
+                if v.field_corners.len() < 3 {
+                    "click its corners"
+                } else {
+                    "click the next corner; Enter or the first corner to finish"
+                }
+            ),
             Tool::Field => format!(
                 "TOOL: field, {} corners ({})",
                 v.field_corners.len(),
@@ -7552,6 +7944,10 @@ fn ui(
             Inspect::Journal => journal_text(w, v.journal_at),
             Inspect::Way(e) => way_text(w, e),
             Inspect::Switch => switch_text(v.mode_preview.as_ref()),
+            Inspect::Plan => match &v.planning {
+                Some(ui) => crate::plan_view::panel_text(w, ui),
+                None => village_text(w),
+            },
             Inspect::Castle(k) => castle_view::castle_text(
                 w,
                 k,
@@ -8638,6 +9034,19 @@ mod region_tests {
         let mut v = Village::fresh(w, PathBuf::from("/tmp"));
         v.region = Some(r);
         v
+    }
+
+    #[test]
+    fn a_new_region_puts_the_keep_land_tool_down() {
+        let mut v = started(52);
+        v.planning = Some(crate::plan_view::PlanUi::default());
+        v.inspect = Inspect::Plan;
+        v.tool = Tool::Reserve(0);
+        v.field_corners = vec![PosMm::new(0, 0, 0), PosMm::new(50_000, 0, 0)];
+        next_region(&mut v);
+        assert!(v.planning.is_none());
+        assert_eq!(v.tool, Tool::None);
+        assert!(v.field_corners.is_empty());
     }
 
     #[test]
@@ -10147,5 +10556,368 @@ mod metro_tests {
         assert_eq!(v.metro_naming, None);
         assert!(!v.typing());
         assert!(v.messages[0].contains("Name let go"), "{:?}", v.messages);
+    }
+}
+
+#[cfg(test)]
+mod plan_tests {
+    use super::*;
+    use ec_sim::masterplan::ReserveKind;
+
+    fn keys(held: &[KeyCode], key: KeyCode) -> ButtonInput<KeyCode> {
+        let mut k = ButtonInput::<KeyCode>::default();
+        for h in held {
+            k.press(*h);
+        }
+        k.press(key);
+        k
+    }
+
+    fn m(x: i64, y: i64) -> PosMm {
+        PosMm::new(x * 1000, y * 1000, 0)
+    }
+
+    fn planning() -> Village {
+        let (w, _) = ec_sim::villages_report::brookside_managed();
+        let mut v = Village::fresh(w, PathBuf::from("/tmp"));
+        plan_keys(&keys(&[KeyCode::ControlLeft], KeyCode::KeyP), &mut v);
+        assert!(v.planning.is_some());
+        assert_eq!(v.inspect, Inspect::Plan);
+        v
+    }
+
+    /// A lane north and two cottages on it, drawn with the tools.
+    fn draw_lane(v: &mut Village) {
+        let road = Command::BuildRoad {
+            a: m(280, 40),
+            b: m(280, 160),
+            kind: ec_sim::geo::EdgeKind::Street,
+            bend: None,
+            raised: false,
+        };
+        assert!(build(v, road).unwrap().starts_with("Planned"));
+        for y in [60, 72] {
+            let c = Command::PlaceBuilding {
+                def: "ec.cottage".into(),
+                front: m(273, y),
+                rot: 1,
+            };
+            assert!(build(v, c).unwrap().starts_with("Planned"));
+        }
+    }
+
+    #[test]
+    fn while_planning_the_tools_draw_and_enter_twice_builds_the_phase() {
+        let mut v = planning();
+        let roads = v.w.roads.len();
+        let homes = v.w.graph.footprints.len();
+        let hash = v.w.hash_without(&["masterplan", "journal"]);
+        draw_lane(&mut v);
+        // On the plan, in one new group, and nothing on the map.
+        let ui = v.planning.clone().unwrap();
+        assert_eq!(ui.group, 1);
+        assert_eq!(v.w.masterplan.draft.items.len(), 3);
+        assert!(v.w.masterplan.draft.items.iter().all(|i| i.group == 1));
+        assert_eq!(v.w.roads.len(), roads);
+        assert_eq!(v.w.hash_without(&["masterplan", "journal"]), hash);
+        let text = crate::plan_view::panel_text(&v.w, &ui);
+        assert!(text.contains("Drawing into phase 1 (3 to build)"), "{text}");
+
+        let enter = keys(&[], KeyCode::Enter);
+        plan_keys(&enter, &mut v);
+        let ui = v.planning.clone().unwrap();
+        assert!(ui.preview.as_ref().is_some_and(|p| p.preview.ok));
+        assert!(ui.fresh(&v.w));
+        assert!(
+            v.messages[0].contains("Enter again builds phase 1"),
+            "{:?}",
+            v.messages
+        );
+        assert_eq!(v.w.roads.len(), roads, "a preview builds nothing");
+        // A change to the plan makes the preview stale: Enter previews again.
+        plan_keys(&keys(&[KeyCode::AltLeft], KeyCode::ArrowRight), &mut v);
+        assert!(!v.planning.as_ref().unwrap().fresh(&v.w));
+        plan_keys(&enter, &mut v);
+        assert_eq!(v.w.roads.len(), roads);
+        plan_keys(&enter, &mut v);
+        assert_eq!(v.w.roads.len(), roads + 1, "{:?}", v.messages);
+        assert_eq!(v.w.graph.footprints.len(), homes + 2);
+        assert!(v.messages[0].contains("Built phase 1"), "{:?}", v.messages);
+        assert!(v.planning.as_ref().unwrap().preview.is_none());
+        // Moved a metre east before it was built.
+        assert!(v
+            .w
+            .graph
+            .footprints
+            .iter()
+            .any(|f| f.min.x < 274_000 && f.max.x >= 273_500 && f.min.y >= 59_000));
+
+        // Ctrl+P away from the panel brings it back; on it, stops planning.
+        v.inspect = Inspect::Village;
+        plan_keys(&keys(&[KeyCode::ControlLeft], KeyCode::KeyP), &mut v);
+        assert_eq!(v.inspect, Inspect::Plan);
+        assert!(v.planning.is_some());
+        plan_keys(&keys(&[KeyCode::ControlLeft], KeyCode::KeyP), &mut v);
+        assert!(v.planning.is_none());
+        assert_eq!(v.inspect, Inspect::Village);
+        // Not planning: the tools build again.
+        let c = Command::PlaceBuilding {
+            def: "ec.cottage".into(),
+            front: m(273, 120),
+            rot: 1,
+        };
+        assert!(!build(&mut v, c).unwrap().starts_with("Planned"));
+    }
+
+    #[test]
+    fn group_keys_move_turn_copy_and_take_off_and_ctrl_z_undoes() {
+        let mut v = planning();
+        draw_lane(&mut v);
+        let drawn = v.w.masterplan.draft.clone();
+        plan_keys(
+            &keys(&[KeyCode::AltLeft, KeyCode::ShiftLeft], KeyCode::ArrowUp),
+            &mut v,
+        );
+        assert_ne!(v.w.masterplan.draft, drawn);
+        assert!(
+            v.messages[0].contains("0.0 m east and 10.0 m north"),
+            "{:?}",
+            v.messages
+        );
+        // Ctrl+Z on the plan panel undoes the plan edit, not a building.
+        placing_keys(&keys(&[KeyCode::ControlLeft], KeyCode::KeyZ), &mut v);
+        assert_eq!(v.w.masterplan.draft, drawn);
+        placing_keys(
+            &keys(&[KeyCode::ControlLeft, KeyCode::ShiftLeft], KeyCode::KeyZ),
+            &mut v,
+        );
+        assert_ne!(v.w.masterplan.draft, drawn);
+        placing_keys(&keys(&[KeyCode::ControlLeft], KeyCode::KeyZ), &mut v);
+        assert_eq!(v.w.masterplan.draft, drawn);
+
+        plan_keys(&keys(&[KeyCode::AltLeft], KeyCode::KeyX), &mut v);
+        assert!(v.messages[0].contains("Turned Group 1"), "{:?}", v.messages);
+        assert_ne!(v.w.masterplan.draft, drawn);
+        placing_keys(&keys(&[KeyCode::ControlLeft], KeyCode::KeyZ), &mut v);
+        // Alt+C copies the group to the cursor, and the copy is chosen.
+        v.cursor = Some(m(330, 300));
+        plan_keys(&keys(&[KeyCode::AltLeft], KeyCode::KeyC), &mut v);
+        let d = &v.w.masterplan.draft;
+        assert_eq!(d.items.len(), 6, "{:?}", v.messages);
+        let copy = v.planning.as_ref().unwrap().group;
+        assert_ne!(copy, 1);
+        assert_eq!(crate::plan_view::group_pivot(&v.w, copy), Some(m(330, 300)));
+        // Tab goes round the groups and then a new one.
+        let tab = keys(&[], KeyCode::Tab);
+        plan_keys(&tab, &mut v);
+        assert_eq!(v.planning.as_ref().unwrap().group, 0);
+        plan_keys(&tab, &mut v);
+        assert_eq!(v.planning.as_ref().unwrap().group, 1);
+        // Delete takes the group off the plan, not the bulldozer's work.
+        plan_keys(&keys(&[], KeyCode::Delete), &mut v);
+        assert_eq!(v.w.masterplan.draft.items.len(), 3);
+        assert_eq!(v.planning.as_ref().unwrap().group, 0);
+        // PageUp and PageDown go round the phases.
+        plan_keys(&keys(&[], KeyCode::PageDown), &mut v);
+        assert_eq!(
+            v.planning.as_ref().unwrap().phase,
+            ec_sim::masterplan::PHASES
+        );
+        plan_keys(&keys(&[], KeyCode::PageUp), &mut v);
+        assert_eq!(v.planning.as_ref().unwrap().phase, 1);
+    }
+
+    #[test]
+    fn g_keeps_land_each_way_and_shift_delete_lifts_it() {
+        let mut v = planning();
+        let g = keys(&[], KeyCode::KeyG);
+        plan_keys(&g, &mut v);
+        assert_eq!(v.tool, Tool::Reserve(0));
+        plan_keys(&g, &mut v);
+        plan_keys(&g, &mut v);
+        assert_eq!(v.tool, Tool::Reserve(2));
+        plan_keys(&g, &mut v);
+        assert_eq!(v.tool, Tool::None);
+        plan_keys(&g, &mut v);
+        // Two corners are not enough.
+        v.field_corners = vec![m(300, 200), m(400, 200)];
+        plan_keys(&keys(&[], KeyCode::Enter), &mut v);
+        assert!(v.w.masterplan.draft.reserves.is_empty());
+        assert!(v.messages[0].contains("at least 3 corners"));
+        v.field_corners = vec![m(300, 200), m(400, 200), m(400, 300), m(300, 300)];
+        plan_keys(&keys(&[], KeyCode::Enter), &mut v);
+        let r = &v.w.masterplan.draft.reserves;
+        assert_eq!(r.len(), 1, "{:?}", v.messages);
+        assert_eq!(r[0].kind, ReserveKind::GreenBelt);
+        assert_eq!(v.tool, Tool::None);
+        assert!(v.field_corners.is_empty());
+        // Shift+Delete lifts the land under the cursor, if any.
+        v.cursor = Some(m(100, -300));
+        let lift = keys(&[KeyCode::ShiftLeft], KeyCode::Delete);
+        plan_keys(&lift, &mut v);
+        assert!(v.messages[0].contains("Point at the kept land"));
+        v.cursor = Some(m(350, 250));
+        plan_keys(&lift, &mut v);
+        assert!(!v.w.masterplan.draft.reserves[0].live(), "{:?}", v.messages);
+    }
+
+    #[test]
+    fn shift_enter_builds_the_phase_tomorrow_and_again_unsets_it() {
+        let mut v = planning();
+        draw_lane(&mut v);
+        let se = keys(&[KeyCode::ShiftLeft], KeyCode::Enter);
+        plan_keys(&se, &mut v);
+        let tomorrow = day_of(v.w.tick) + 1;
+        assert_eq!(
+            v.w.masterplan
+                .schedules
+                .iter()
+                .map(|s| (s.phase, s.day))
+                .collect::<Vec<_>>(),
+            vec![(1, tomorrow)]
+        );
+        plan_keys(&se, &mut v);
+        assert!(v.w.masterplan.schedules.is_empty(), "{:?}", v.messages);
+    }
+
+    #[test]
+    fn enter_builds_every_phase_up_to_the_one_previewed_and_a_refusal_keeps_undo() {
+        let mut v = planning();
+        draw_lane(&mut v);
+        // A cottage in phase 1 that cannot stand: across Brookside's street.
+        let bad = Command::PlaceBuilding {
+            def: "ec.cottage".into(),
+            front: m(150, 3),
+            rot: 0,
+        };
+        assert!(build(&mut v, bad).unwrap().starts_with("Planned"));
+        // Phase 2: a street east.
+        plan_keys(&keys(&[], KeyCode::PageUp), &mut v);
+        plan_keys(&keys(&[KeyCode::ShiftLeft], KeyCode::Tab), &mut v);
+        let east = Command::BuildRoad {
+            a: m(280, 100),
+            b: m(380, 100),
+            kind: ec_sim::geo::EdgeKind::Street,
+            bend: None,
+            raised: false,
+        };
+        assert!(build(&mut v, east).unwrap().starts_with("Planned"));
+        assert_eq!(v.w.phase_drafts(2).len(), 1);
+        // Something built by hand while paused, in the undo history.
+        v.paused = true;
+        {
+            let Village { w, hist, .. } = &mut v;
+            hist.submit(
+                w,
+                Command::PlaceBuilding {
+                    def: "ec.cottage".into(),
+                    front: m(200, -20),
+                    rot: 2,
+                },
+            )
+            .expect("by hand");
+        }
+        assert!(v.hist.last().is_some());
+        let roads = v.w.roads.len();
+        let enter = keys(&[], KeyCode::Enter);
+        plan_keys(&enter, &mut v);
+        assert!(
+            !v.planning
+                .as_ref()
+                .unwrap()
+                .preview
+                .as_ref()
+                .unwrap()
+                .preview
+                .ok
+        );
+        plan_keys(&enter, &mut v);
+        assert_eq!(v.w.roads.len(), roads, "nothing built");
+        assert!(
+            v.hist.last().is_some(),
+            "a refused build keeps the undo history"
+        );
+        assert!(v.messages[0].contains("Not built"), "{:?}", v.messages);
+        // The bad cottage off: Enter previews phases 1 and 2, and builds both.
+        let bad_id = v.w.masterplan.draft.items[3].id;
+        v.w.submit(Command::EditPlan {
+            edit: ec_sim::masterplan::PlanEdit::RemoveItem { item: bad_id },
+        })
+        .unwrap();
+        plan_keys(&enter, &mut v);
+        assert!(
+            v.planning
+                .as_ref()
+                .unwrap()
+                .preview
+                .as_ref()
+                .unwrap()
+                .preview
+                .ok
+        );
+        plan_keys(&enter, &mut v);
+        assert_eq!(v.w.roads.len(), roads + 2, "{:?}", v.messages);
+        assert!(v.w.phase_drafts(1).is_empty() && v.w.phase_drafts(2).is_empty());
+        assert!(v.messages[0].contains("phase 2"), "{:?}", v.messages);
+    }
+
+    #[test]
+    fn alt_c_copies_a_group_already_built_as_a_template() {
+        let mut v = planning();
+        draw_lane(&mut v);
+        v.w.submit(Command::BuildPhase { phase: 1 }).unwrap();
+        // Tab still finds the built group.
+        v.planning.as_mut().unwrap().group = 0;
+        plan_keys(&keys(&[], KeyCode::Tab), &mut v);
+        assert_eq!(v.planning.as_ref().unwrap().group, 1);
+        v.cursor = Some(m(330, 300));
+        plan_keys(&keys(&[KeyCode::AltLeft], KeyCode::KeyC), &mut v);
+        assert!(
+            v.messages[0].contains("Copied Group 1 as Group 1 copy"),
+            "{:?}",
+            v.messages
+        );
+        let copy = v.planning.as_ref().unwrap().group;
+        assert_ne!(copy, 1);
+        assert_eq!(
+            v.w.masterplan
+                .draft
+                .items
+                .iter()
+                .filter(|i| i.group == copy && i.built.is_none())
+                .count(),
+            3
+        );
+        assert_eq!(crate::plan_view::group_pivot(&v.w, copy), Some(m(330, 300)));
+    }
+
+    #[test]
+    fn zoning_beside_a_street_still_on_the_plan_takes_the_side_clicked() {
+        let mut v = planning();
+        let west = Command::BuildRoad {
+            a: m(400, 120),
+            b: m(300, 120),
+            kind: ec_sim::geo::EdgeKind::Street,
+            bend: None,
+            raised: false,
+        };
+        build(&mut v, west.clone()).unwrap();
+        let mut built = v.w.clone();
+        built.submit(west).unwrap();
+        for y in [116, 124] {
+            v.tool = Tool::Zone(0);
+            zone_click(&mut v, 0, m(390, y));
+            zone_click(&mut v, 0, m(310, y));
+            let Some(Command::ZoneFrontage { left, .. }) =
+                v.w.masterplan.draft.items.last().map(|i| i.work.clone())
+            else {
+                panic!("{:?}", v.messages);
+            };
+            assert_eq!(
+                Some(left),
+                built.frontage_side(m(390, y), m(310, y)),
+                "y {y}"
+            );
+        }
     }
 }

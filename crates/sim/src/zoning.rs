@@ -360,7 +360,7 @@ pub(crate) fn lerp(p: PosMm, q: PosMm, num: i128, den: i128) -> PosMm {
 
 /// The nearest point on a polyline: (distance, distance along it, segment,
 /// share of that segment as `(num, den)`).
-fn project(pts: &[PosMm], p: PosMm) -> (i64, i64, usize, (i128, i128)) {
+pub(crate) fn project(pts: &[PosMm], p: PosMm) -> (i64, i64, usize, (i128, i128)) {
     let mut best = (i64::MAX, 0, 0, (0, 1));
     let mut along = 0i64;
     for (i, w) in pts.windows(2).enumerate() {
@@ -380,6 +380,22 @@ fn project(pts: &[PosMm], p: PosMm) -> (i64, i64, usize, (i128, i128)) {
         along += seg;
     }
     best
+}
+
+/// Is `at` on the left of the street through `pts`, going along it
+/// towards `toward`?
+pub(crate) fn side_along(pts: &[PosMm], at: PosMm, toward: PosMm) -> bool {
+    let (pa, pb) = (project(pts, at), project(pts, toward));
+    let (i, (num, den)) = (pa.2, pa.3);
+    let foot = lerp(pts[i], pts[i + 1], num, den);
+    let k = cross(
+        (pts[i + 1].x - pts[i].x) as i128,
+        (pts[i + 1].y - pts[i].y) as i128,
+        (at.x - foot.x) as i128,
+        (at.y - foot.y) as i128,
+    );
+    let forward = pb.1 >= pa.1;
+    (k >= 0) == forward
 }
 
 /// A point along the street with the way into the plots there.
@@ -453,7 +469,7 @@ impl World {
     /// The street a frontage from `a` to `b` follows: the one both ends
     /// are nearest (at a corner, either street is near the start), else
     /// the one nearest `a`.
-    fn frontage_street(&self, a: PosMm, b: PosMm) -> Option<(RoadId, Vec<PosMm>)> {
+    pub(crate) fn frontage_street(&self, a: PosMm, b: PosMm) -> Option<(RoadId, Vec<PosMm>)> {
         let (road, pts) = self.frontage_road(a)?;
         Some(
             self.roads
@@ -476,17 +492,7 @@ impl World {
     /// go.
     pub fn frontage_side(&self, at: PosMm, toward: PosMm) -> Option<bool> {
         let (_, pts) = self.frontage_street(at, toward)?;
-        let (pa, pb) = (project(&pts, at), project(&pts, toward));
-        let (i, (num, den)) = (pa.2, pa.3);
-        let foot = lerp(pts[i], pts[i + 1], num, den);
-        let k = cross(
-            (pts[i + 1].x - pts[i].x) as i128,
-            (pts[i + 1].y - pts[i].y) as i128,
-            (at.x - foot.x) as i128,
-            (at.y - foot.y) as i128,
-        );
-        let forward = pb.1 >= pa.1;
-        Some((k >= 0) == forward)
+        Some(side_along(&pts, at, toward))
     }
 
     /// What zoning a layout gives: how many plots, for what, along which
@@ -1078,7 +1084,7 @@ impl World {
 
     // -------------------------------------------------------------- daily
 
-    fn zoning_ensure_ticking(&mut self) {
+    pub(crate) fn zoning_ensure_ticking(&mut self) {
         if self.zoning.ticking || !self.zoning.zones.iter().any(|z| z.auto) {
             return;
         }
@@ -1096,10 +1102,13 @@ impl World {
     /// 07:00: each zone left to itself builds its next plot, if homes are
     /// wanted in its village.
     pub(crate) fn on_zone_day(&mut self, day: u64) {
+        // Plots on kept land, conservation areas too, are left alone
+        // (Section 67).
         let open: Vec<usize> = (0..self.zoning.zones.len())
-            .filter(|z| {
-                let z = &self.zoning.zones[*z];
-                z.auto && z.plots.iter().any(|p| p.free())
+            .filter(|zi| {
+                let z = &self.zoning.zones[*zi];
+                z.auto
+                    && (0..z.plots.len()).any(|p| z.plots[p].free() && !self.plot_held_auto(*zi, p))
             })
             .filter(|z| self.zone_street_open(*z))
             .collect();
@@ -1116,7 +1125,7 @@ impl World {
                 continue;
             }
             let free: Vec<u32> = (0..self.zoning.zones[zi].plots.len())
-                .filter(|i| self.zoning.zones[zi].plots[*i].free())
+                .filter(|i| self.zoning.zones[zi].plots[*i].free() && !self.plot_held_auto(zi, *i))
                 .map(|i| i as u32)
                 .collect();
             for i in free {

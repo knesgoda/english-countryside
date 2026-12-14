@@ -20,6 +20,7 @@ mod damage_view;
 mod field_view;
 mod folk_ui;
 mod placing;
+mod plan_view;
 mod region_view;
 mod review_run;
 mod saves;
