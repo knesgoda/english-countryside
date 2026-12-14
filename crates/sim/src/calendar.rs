@@ -2352,17 +2352,29 @@ impl World {
             return vec![];
         }
         let today = day_of(self.tick);
+        let tod = self.tick % TICKS_PER_DAY;
         let mut out = vec![];
         for l in self.community.list.iter().filter(|l| l.stopped.is_none()) {
-            let next = (today..today + 60).find(|d| l.falls_on(*d) && !l.off_days.contains(d));
+            // Today's counts until it ends (or is called off).
+            let next = (today..today + 60).find(|d| {
+                l.falls_on(*d)
+                    && !l.off_days.contains(d)
+                    && (*d > today
+                        || (tod < l.ends && self.occasion(l.id, *d).is_none_or(|o| o.state.live())))
+            });
+            let when = match next {
+                Some(d) if d == today => {
+                    format!(", today {} to {}", fmt_clock(l.starts), fmt_clock(l.ends))
+                }
+                Some(d) => format!(", next {}", span(d, l.starts, l.ends)),
+                None => String::new(),
+            };
             out.push(format!(
-                "{} {}: {} at {}{}",
+                "{} {}: {} at {}{when}",
                 l.id,
                 l.name,
                 l.kind.label(),
                 self.place(l.venue).name,
-                next.map(|d| format!(", next {}", span(d, l.starts, l.ends)))
-                    .unwrap_or_default()
             ));
         }
         out

@@ -436,3 +436,20 @@ fn a_small_fete_keeps_to_its_room() {
     // Grown-ups paid at the gate, into the parish's account.
     assert!(o.book.admissions_p > 0 && o.book.admissions_p % FETE_ADMISSION_P == 0);
 }
+
+#[test]
+fn the_village_panel_says_today_then_next_week() {
+    let mut w = brookside();
+    let pub_ = place_of(&w, PlaceKind::Pub);
+    w.submit(market(pub_, 6, true)).expect("weekly");
+    let line = |w: &World| w.community_village_lines().join("\n");
+    assert!(
+        line(&w).contains("next Saturday (day 6) 08:00 to 13:00"),
+        "{}",
+        line(&w)
+    );
+    w.run_until(at_time(6, 9, 0));
+    assert!(line(&w).contains("today 08:00 to 13:00"), "{}", line(&w));
+    w.run_until(at_time(6, 14, 0));
+    assert!(line(&w).contains("next Saturday (day 13)"), "{}", line(&w));
+}

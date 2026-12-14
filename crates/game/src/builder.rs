@@ -425,6 +425,9 @@ struct BuildingVis {
 /// A household's caravan on the drive while its home is repaired.
 #[derive(Component)]
 struct CaravanVis(ec_sim_core::ids::PlaceId);
+/// A market stall or fête tent (Section 68): (listing, day, stall).
+#[derive(Component)]
+struct StallVis((u32, u64, u32));
 /// A sheep in the view (SYS-12): its number and what it is (a lamb grown
 /// into a ewe would be drawn afresh).
 #[derive(Component)]
@@ -1000,6 +1003,7 @@ pub fn run(out_dir: PathBuf, start: Start) {
                 wild_now,
                 wild_vis,
                 damage_vis,
+                stall_vis,
                 castle_vis,
                 sync,
                 draw,
@@ -4376,6 +4380,92 @@ fn damage_vis(
                         ..default()
                     })),
                     Transform::from_translation(Vec3::Y * 0.1),
+                ));
+            });
+    }
+}
+
+/// Market stalls and fête tents (Section 68): a counter with a striped
+/// awning for each stall trading, a white tent for a fête's teas.
+fn stall_vis(
+    mut commands: Commands,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut mats: ResMut<Assets<StandardMaterial>>,
+    v: Res<Village>,
+    have: Query<(Entity, &StallVis)>,
+    mut cache: Local<(u64, u32, Vec<calendar_view::StallSpot>)>,
+) {
+    // Laid out again once a game minute (it looks for clear ground).
+    let minute = v.w.tick / 60;
+    if cache.0 != minute || cache.1 != v.world_no {
+        *cache = (minute, v.world_no, calendar_view::stall_spots(&v.w));
+    }
+    let wanted = &cache.2;
+    let mut kept = Vec::new();
+    for (e, s) in &have {
+        if wanted.iter().any(|x| x.key == s.0) {
+            kept.push(s.0);
+        } else {
+            commands.entity(e).despawn();
+        }
+    }
+    for s in wanted.iter().filter(|s| !kept.contains(&s.key)) {
+        let (wide, deep) = if s.tent {
+            (calendar_view::TENT_WIDE, calendar_view::TENT_DEEP)
+        } else {
+            (calendar_view::STALL_WIDE, calendar_view::STALL_DEEP)
+        };
+        let size = |w: f32, d: f32, h: f32| {
+            if s.along_x {
+                Vec3::new(w, h, d)
+            } else {
+                Vec3::new(d, h, w)
+            }
+        };
+        let mut mat = |c: Color| {
+            mats.add(StandardMaterial {
+                base_color: c,
+                perceptual_roughness: 0.8,
+                ..default()
+            })
+        };
+        if s.tent {
+            let tent = mat(Color::srgb(0.95, 0.95, 0.92));
+            commands.spawn((
+                Mesh3d(meshes.add(Cuboid::from_size(size(wide, deep, 2.6)))),
+                MeshMaterial3d(tent),
+                Transform::from_translation(s.at + Vec3::Y * 1.3),
+                SceneryVis,
+                StallVis(s.key),
+            ));
+            continue;
+        }
+        let counter = mat(Color::srgb(0.55, 0.42, 0.30));
+        let awning = if s.shop {
+            mat(Color::srgb(0.20, 0.55, 0.30))
+        } else {
+            mat(Color::srgb(0.75, 0.20, 0.20))
+        };
+        let stripe = mat(Color::srgb(0.96, 0.96, 0.94));
+        commands
+            .spawn((
+                Mesh3d(meshes.add(Cuboid::from_size(size(wide, deep * 0.6, 0.9)))),
+                MeshMaterial3d(counter),
+                Transform::from_translation(s.at + Vec3::Y * 0.45),
+                SceneryVis,
+                StallVis(s.key),
+            ))
+            .with_children(|p| {
+                // The awning over it, a white stripe across.
+                p.spawn((
+                    Mesh3d(meshes.add(Cuboid::from_size(size(wide + 0.2, deep, 0.12)))),
+                    MeshMaterial3d(awning),
+                    Transform::from_translation(Vec3::Y * 1.75),
+                ));
+                p.spawn((
+                    Mesh3d(meshes.add(Cuboid::from_size(size(0.5, deep + 0.02, 0.13)))),
+                    MeshMaterial3d(stripe),
+                    Transform::from_translation(Vec3::Y * 1.75),
                 ));
             });
     }
