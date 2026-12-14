@@ -10,7 +10,7 @@ saved, revised, grouped, phased and applied when valid; do not charge or simulat
 until committed. Support multi-select/group/align/nudge, reusable block and neighborhood
 templates ... with preview and undo. Never sacrifice precision hand placement for bulk tools."
 
-Status: in review. Checks: `ec_headless masterplan` (CHECKS). Evidence: `evidence/t24_g5/`.
+Status: in review. Checks: `ec_headless masterplan` (14 of 14). Evidence: `evidence/t24_g5/`.
 Tests: `crates/sim/src/masterplan_tests.rs` (14), the game's `plan_tests` (4) and `plan_view`
 tests (3).
 
@@ -93,7 +93,51 @@ plan edits.
 
 ## The report (`ec_headless masterplan`)
 
-REPORT
+Seed 52 (Brackford and Alderfield) is lived in for two days. On day 3 at 09:00 the player puts
+public works on the council's own money (Management, no start-up grant) and keeps land: a green
+belt across the gap between the villages (Linnet Meadows, about 24 ha), a conservation area over
+Brackford's old west end (Brackford Old Town, 65 buildings already there) and a corridor kept
+free for a link road (Pump Lane link). They zone both sides of the lane west out of Brackford and
+leave the zones to build themselves; the zones reach into the conservation area and the green
+belt. Then they draw a masterplan:
+
+1. Phase 1, Linnet Fields: a street north from the regional road with cottages and terraced
+   pairs on both sides, facing it (23 drafts).
+2. Phase 2, Linnet Fields North: a copy of it 230 m north as a template, first with nothing
+   joining it on, then with a road that does.
+3. Phase 3, Pump Lane link: the link road along the kept corridor and a bus stop on it.
+4. Phase 4, Alderfield civic street: a new street at Alderfield with a school, a surgery and a fire
+   station: about £3.3m of public works for a council with £1.6m. The Department for Education's
+   basic need grant pays for the school (Alderfield has no school of its own); the fire station
+   is still more than Alderfield has left.
+5. By mistake, a cottage in the green belt, in a group of its own.
+
+On day 4 they look at previews (the mistake flagged, phase 4 shown short of money with the
+grant counted, the copy's homes shown with no way on foot to anything until the road joining it
+on is drawn), take the mistake off, and try moves, turns, undo and redo. On day 5 they build
+phase 1 and set phases 2, 3 and 4 for days 7, 6 and 8. On day 6 phase 3 waits (phase 2 is not
+built yet); on day 7 at 06:30 phases 2 and 3 are built; on day 8 phase 4 waits, short of money,
+said once and still waiting at the end. On day 8 they try to build by hand on kept land (refused
+on the corridor and in the green belt; a road across the green belt allowed) and to build phase 4
+(refused whole, the map unchanged); on day 9 they lift the corridor; on day 10 they build a plot
+in the conservation area themselves. The world is lived in to the end of day 16: every hour its
+invariants are checked and every new building checked against the land kept at the time; every
+day it is saved and reopened and goes on from the reopened copy, while a twin goes on without;
+until phase 1 is built, a third copy given every command but the plan's is checked to be the
+same world every hour.
+
+The 14 checks: land kept three ways with nothing on the map changed; the plan drawn with every
+other part of the save byte for byte the same; zoned plots on kept land held; previews (costs,
+grants, levies, money after, homes, people, school places, walks, the green-belt mistake);
+access (the cut-off copy); group edits with exact undo and redo; phase 1 built whole and paid as
+the preview said; the plan changing nothing until built; by hand on kept land, and a phase that
+cannot be paid for building nothing; phases on their days, in order, waiting with the reason;
+automation never building on kept land or in the conservation area; land lifted; saved and
+reopened every day, the same as the twin and as the journal replayed; invariants every hour.
+
+The game pictures (`evidence/t24_g5/`) are the same land and plan drawn on the region with
+`EC_PLAN=1` (`EC_PLAN=2` builds phase 1 first): the whole plan, Linnet Fields with its copy
+chosen, phase 1 built with phase 2 still drafted, and the three kinds of kept land side by side.
 
 ## Limits
 

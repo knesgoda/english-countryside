@@ -124,6 +124,101 @@ fn linnet_houses() -> Vec<Command> {
     v
 }
 
+/// The report's land and plan, drawn at once on seed 52's region (for a
+/// look at it in the game: `EC_PLAN`): the three pieces of land kept,
+/// Linnet Fields (phase 1), its copy north with the road joining it on
+/// (phase 2), the link road and bus stop (phase 3) and Alderfield's civic
+/// street (phase 4). What each command said, in order.
+pub fn sketch(w: &mut World) -> Vec<Result<String, String>> {
+    let mut said = Vec::new();
+    for (kind, name, area) in [
+        (ReserveKind::GreenBelt, "Linnet Meadows", green_belt()),
+        (ReserveKind::Conservation, "Brackford Old Town", old_town()),
+        (ReserveKind::Kept, "Pump Lane link", link_corridor()),
+    ] {
+        said.push(w.submit(Command::Reserve {
+            kind,
+            name: name.into(),
+            area,
+        }));
+    }
+    // Draws one draft; the group it went in (a new one for group 0).
+    fn plan(
+        w: &mut World,
+        said: &mut Vec<Result<String, String>>,
+        group: u32,
+        phase: u32,
+        work: Command,
+    ) -> u32 {
+        said.push(w.submit(Command::PlanWork {
+            group,
+            phase,
+            work: Box::new(work),
+        }));
+        w.masterplan.draft.next_group
+    }
+    let fields = plan(w, &mut said, 0, 1, road((FIELDS_X, 0), (FIELDS_X, 160)));
+    for h in linnet_houses() {
+        plan(w, &mut said, fields, 1, h);
+    }
+    let edits = [
+        PlanEdit::Name {
+            group: fields,
+            name: "Linnet Fields".into(),
+        },
+        PlanEdit::Copy {
+            group: fields,
+            dx: 0,
+            dy: COPY_NORTH_M * 1000,
+        },
+    ];
+    for edit in edits {
+        said.push(w.submit(Command::EditPlan { edit }));
+    }
+    let north = w.masterplan.draft.next_group;
+    for edit in [
+        PlanEdit::Name {
+            group: north,
+            name: "Linnet Fields North".into(),
+        },
+        PlanEdit::SetPhase {
+            group: north,
+            phase: 2,
+        },
+    ] {
+        said.push(w.submit(Command::EditPlan { edit }));
+    }
+    plan(
+        w,
+        &mut said,
+        north,
+        2,
+        road((FIELDS_X, 160), (FIELDS_X, COPY_NORTH_M)),
+    );
+    let link = plan(w, &mut said, 0, 3, road((323, -149), (390, -149)));
+    plan(w, &mut said, link, 3, road((390, -149), (390, 0)));
+    plan(w, &mut said, link, 3, place("ec.bus_stop", 382, -60, 1));
+    let civic = plan(w, &mut said, 0, 4, road((-650, -54), (-650, 120)));
+    plan(w, &mut said, civic, 4, place("ec.school", -643, 60, 3));
+    plan(w, &mut said, civic, 4, place("ec.surgery", -657, 20, 1));
+    plan(
+        w,
+        &mut said,
+        civic,
+        4,
+        place("ec.fire_station", -643, 100, 3),
+    );
+    for (group, name) in [(link, "Pump Lane link"), (civic, "Alderfield civic street")] {
+        said.push(w.submit(Command::EditPlan {
+            edit: PlanEdit::Name {
+                group,
+                name: name.into(),
+            },
+        }));
+    }
+    said
+}
+
 fn lerp(a: PosMm, b: PosMm, num: i64, den: i64) -> PosMm {
     PosMm::new(
         a.x + (b.x - a.x) * num / den,

@@ -15,7 +15,23 @@ is `docs/decisions/G4_review.md`, also sent to Kevin as a Claude Doc. G4's engin
 performance (one run on the reference Mac) and usability (fresh players). Building carries on
 into G5 on the recommended answers.
 
-## Section 66: two settlements grow until they touch (T-21 at G5): in review (PR #71)
+## Section 67: masterplan, kept land and phased building (T-24 at G5): in review
+
+A plan layer over the map that builds nothing until a phase of it is built. While planning (Ctrl+P)
+the road, building and zone tools draw onto the plan, in groups and phases 1 to 9; groups move,
+turn, copy as templates and come off as one, with 20 steps of undo. A preview builds the phases
+on a copy and says what each draft costs or why it cannot be built, what each council pays, how
+much grants pay and the levies it takes, its money after, the homes and people and school-age
+children they would bring, and the walk from the farthest new home to a school, shop, surgery
+and bus stop or station (and how many have no way there at all). Phases are built in order, all
+or nothing, now or on a day at 06:30, waiting with the reason when they cannot. Land can be kept
+as green belt (no new buildings but farm buildings, bus stops and stations, after the NPPF
+December 2024 para 154), land kept free (the plan's own works only) or a conservation area
+(automation keeps out); zones left to themselves hold their plots there. `ec_headless
+masterplan` passes 14 of 14 on seed 52. Design: `docs/sections/t24_g5_masterplan.md`; evidence:
+`evidence/t24_g5/`.
+
+## Section 66: two settlements grow until they touch (T-21 at G5): merged (PR #71, ba1ac14)
 
 The seeded region's two villages, Brackford and Alderfield, can now grow into one another and the
 map knows when they have. Buildings less than 200 m apart are one built-up area (the ONS 2011

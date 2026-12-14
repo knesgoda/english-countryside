@@ -705,6 +705,35 @@ pub fn run(out_dir: PathBuf, start: Start) {
             }
         }
     }
+    // QA (Section 67): EC_PLAN=1 draws the masterplan report's land and
+    // plan on the region and opens the plan panel, planning, with phase 2
+    // previewed; EC_PLAN=2 builds phase 1 first.
+    let mut qa_plan = None;
+    if let (false, Some(q)) = (loaded, std::env::var("EC_PLAN").ok()) {
+        for r in ec_sim::masterplan_report::sketch(&mut w) {
+            if let Err(e) = r {
+                eprintln!("EC_PLAN: {e}");
+            }
+        }
+        if q == "2" {
+            if let Err(e) = w.submit(Command::BuildPhase { phase: 1 }) {
+                eprintln!("EC_PLAN=2: {e}");
+            }
+        }
+        let preview = w.plan_preview(2);
+        qa_plan = Some(crate::plan_view::PlanUi {
+            phase: 2,
+            // Linnet Fields North, the copy.
+            group: 2,
+            preview: Some(crate::plan_view::Previewed {
+                phase: 2,
+                day: day_of(w.tick),
+                draft: w.masterplan.draft.clone(),
+                preview,
+            }),
+        });
+        inspect = Inspect::Plan;
+    }
     if recording.is_some() && std::env::var("EC_PLAYTEST_SCRIPT").is_ok() {
         // QA: the rehearsal's high street, shop and lane, built at once.
         for c in ec_sim::t11::build_commands() {
@@ -935,6 +964,7 @@ pub fn run(out_dir: PathBuf, start: Start) {
         mode_preview: qa_switch,
         castle_plan: qa_castle_plan,
         castle_use: qa_castle_use,
+        planning: qa_plan,
         // QA: pick a junction arm and one of its turns for a screenshot.
         arm: qa_index("EC_ARM"),
         turn: qa_index("EC_TURN"),
