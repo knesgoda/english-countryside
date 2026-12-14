@@ -8,7 +8,7 @@ launch behavior. All 75 pass before G6; no silent deferrals." SYS-28 launch work
 The G3 review pack, recommendation 6: work through the register in gate order and report it at
 each gate.
 
-Status: in review. Checks: `ec_headless t33g4` (13 of 13: the G4 region played through and lived
+Status: merged (PR #69, 2803cb9). Checks: `ec_headless t33g4` (13 of 13: the G4 region played through and lived
 in for 14 days) and `ec_headless register` (75 items, no problems). Evidence: `evidence/t33_g4/`
 (`t33g4_report.md`, `register_report.md`, two pictures of the slice at the end). Tests:
 `crates/placeholder_view/tests/t33g4.rs` (the whole run), `crates/sim/tests/integrated.rs` (3),
