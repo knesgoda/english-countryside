@@ -10,8 +10,9 @@ conurbation, an optional player-assigned metropolitan name, physical contiguity,
 administrative merger not conflated, joining never transferring balances, ownership or
 residents, and metropolitan aggregates reconciling without double counting.
 
-Status: in review. Checks: `ec_headless conurbation` (14 of 14). Evidence: `evidence/t21_g5/`.
-Tests: `crates/sim/src/conurbation_tests.rs` (9), the game's `metro_tests` (1).
+Status: in review (PR #71). Checks: `ec_headless conurbation` (14 of 14). Evidence:
+`evidence/t21_g5/`. Tests: `crates/sim/src/conurbation_tests.rs` (15), the game's `metro_tests`
+(2).
 
 Section 31 already gave the map more than one village: each building and road belongs, for
 good, to the village whose centre was nearest when it was built, each village can have its own
@@ -37,8 +38,16 @@ the line between villages. This section adds what happens when villages grow int
     each keeps its own council, people and money"), which the command that did it also says;
   - a village growing into a group already on record is added to it (same record, name and
     founding moment);
-  - a group that comes apart is marked with when, and its record kept; joining again later is
-    a new record.
+  - two groups on record growing into each other carry on in one record (the one with more
+    villages, or the older), which keeps its name or, if it had none, takes the other's; the
+    other record ends, its history saying which it grew together with;
+  - a group that splits stays with the part holding most of its villages (name and history
+    with it); the rest start a record of their own if they are still joined to something;
+  - a group that comes apart altogether is marked with when, and its record kept; joining
+    again later is a new record.
+  A save made before this section, in which villages had already grown together, opens with
+  the record made at that moment ("were already one built-up area ... when this save ... was
+  opened"), so the check below holds from the first frame.
   The record is saved in its own part (`conurbations`), only once a joining has happened, so a
   map of one village, or of villages still apart, saves exactly as before.
 - **Nothing else changes when villages join.** Every building, road, household and pound stays
@@ -48,7 +57,8 @@ the line between villages. This section adds what happens when villages grow int
   was already free and is counted separately; who governs is unchanged (no council is merged,
   and the conurbation has no council, account or budget).
 - **A name** (`NameConurbation { conurbation, name }`, journal tag `metroname`): optional, at
-  most 40 letters, not the same as another conurbation's; an empty name takes it off and the
+  most 40 letters, not the same as another conurbation's name or a village's (in any case,
+  accented letters included); an empty name takes it off and the
   conurbation is called after its villages again ("Brackford and Alderfield"). Villages keep
   their own names; renaming a village is still the village's business. A record of villages
   that have come apart cannot be named.
@@ -66,7 +76,10 @@ the line between villages. This section adds what happens when villages grow int
   the ground (the live records are exactly the villages grown together).
 - **The game**: the village panel shows the lines above; Ctrl+F2 on the village panel opens the
   name box (the same box that names animals and streets) for the joined villages, starting
-  from their current name; Enter keeps it, an empty name takes it off, Esc lets it go.
+  from their current name; Enter keeps it, an empty name takes it off, Esc lets it go, and
+  opening another panel lets it go too (it is shown only on the village panel).
+- **The gap** between two villages (`World::village_gap_mm`) is found by a sweep along x over
+  one village's buildings, so the panel can show it every frame.
 
 ## The report (`ec_headless conurbation`)
 
@@ -115,3 +128,23 @@ hour; the green-gap version staying two places; a one-village map unchanged.
 - Building on the region is slow to run (about 0.14 s of computer time a house, from wild
   animals' ground being worked out again after each building, Section 47), left for the speed
   pass Kevin asked to come after the build.
+
+## Review
+
+An independent review (`/code-review medium 71`) found 7: 3 important, all in keeping the record
+up to date, and 4 small. All 7 fixed; 6 were first shown by a failing test.
+
+1. (Important) Two conurbations growing into each other: the second record was marked "no
+   longer one built-up area", the opposite of what happened, and its name lost. Now merged as
+   above. Test first.
+2. (Important) A save from before this section with villages already joined opened with no
+   record, failing the check until the next command. Now recorded on opening. Test first.
+3. (Important) A record that split went to whichever group came first by village number, not
+   the one keeping most of its villages. Now matched by the largest overlap first. Test first.
+4. Naming said the name twice in the reply. Test first.
+5. The panel worked out the gap between villages by comparing every pair of buildings every
+   frame. Now a sweep, checked against every pair in a test (no speed test).
+6. A conurbation could be named after one of its villages, and names differing only in the case
+   of an accented letter were taken as different. Test first.
+7. In the game, the naming box stayed open (taking keys out of sight) when another panel opened.
+   Test first.
