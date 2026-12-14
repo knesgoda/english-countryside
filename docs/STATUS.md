@@ -7,7 +7,7 @@ is `docs/decisions/G2_review.md`, also sent to Kevin as a Claude Doc. Kevin's an
 December): follow the recommendations and go through G3. T-11 (fresh players) and T-32 (held
 back) keep the gate open.
 
-## Section 65: the G4 region played through, and the launch register brought up to date (T-33 at G4): in review
+## Section 65: the G4 region played through, and the launch register brought up to date (T-33 at G4): merged (PR #69, 2803cb9)
 
 Everything G3 and G4 built, done together in the G4 region as a player would (the castle
 restored, a path to its gate and opened as a museum, a cottage placed exactly and raised, a rear
@@ -22,7 +22,12 @@ child treated at a collision scene walked on alone (the crew now take them to th
 The register now names each item's SYS-28 workstream (L1 to L4), refuses a started item with
 the placeholder next step or any item leaning on a post-launch addition, and has GP-024 and
 GP-089 partial from G4's street level and review pictures: 59 not started, 14 partial, 2 built.
-Design: `docs/sections/t33_g4_register.md`; evidence: `evidence/t33_g4/`.
+An independent review found 10 (8 important, all on the new child-care rules: for one, a badly
+hurt parent let out at home with their child); 9 fixed, six with failing tests first, and one
+declined with a reason. Suite 797, game 140. Design: `docs/sections/t33_g4_register.md`;
+evidence: `evidence/t33_g4/`.
+
+Next: the G4 review pack (gate row, evidence, questions with recommendations).
 
 ## Section 64: wild animals at every distance, with their names (T-34 at G4): merged (PR #68, 3072c76)
 
