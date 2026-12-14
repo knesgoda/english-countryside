@@ -15,7 +15,7 @@ is `docs/decisions/G4_review.md`, also sent to Kevin as a Claude Doc. G4's engin
 performance (one run on the reference Mac) and usability (fresh players). Building carries on
 into G5 on the recommended answers.
 
-## Section 67: masterplan, kept land and phased building (T-24 at G5): in review
+## Section 67: masterplan, kept land and phased building (T-24 at G5): merged (PR #72, 9d03ef3)
 
 A plan layer over the map that builds nothing until a phase of it is built. While planning (Ctrl+P)
 the road, building and zone tools draw onto the plan, in groups and phases 1 to 9; groups move,
