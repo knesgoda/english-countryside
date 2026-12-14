@@ -37,6 +37,8 @@ const MIN: Tick = TICKS_PER_MINUTE;
 pub struct MarketReport {
     pub checks: Vec<Check>,
     pub panels: Vec<(String, Vec<String>)>,
+    /// Saves for the game's pictures (`EC_LOAD`): (file stem, save).
+    pub saves: Vec<(String, String)>,
 }
 
 impl MarketReport {
@@ -387,6 +389,7 @@ pub fn run() -> MarketReport {
     c.to(at(13, 10, 0));
     // Mid-market: a save and reopen with stock out on the stalls.
     let mid = c.w.save_string();
+    r.saves.push(("market_day13_1000".into(), mid.clone()));
     let mid_same = World::load_string(&mid)
         .map(|x| x.state_hash() == c.w.state_hash())
         .unwrap_or(false);
@@ -397,6 +400,8 @@ pub fn run() -> MarketReport {
             .filter(|s| !c.w.staffed_at(s.place, c.w.tick))
             .map(|s| s.name.clone())
             .collect();
+    c.to(at(13, 15, 0));
+    r.saves.push(("fete_day13_1500".into(), c.w.save_string()));
     c.to(at(13, 18, 0));
     let m13 = occ(&c.w, 1, 13).expect("day 13's market");
     let f13 = occ(&c.w, 2, 13).expect("day 13's fête");
@@ -619,6 +624,9 @@ pub fn run() -> MarketReport {
     c.hold(Some(Sky::HeavyRain));
     c.to(at(20, 10, 0));
     c.hold(Some(Sky::Rain));
+    c.to(at(20, 15, 0));
+    r.saves
+        .push(("fete_day20_rain_1500".into(), c.w.save_string()));
     c.to(at(20, 18, 0));
     c.hold(None);
     let m20 = occ(&c.w, 1, 20).expect("day 20's market");

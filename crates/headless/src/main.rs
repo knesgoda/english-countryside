@@ -1146,6 +1146,11 @@ fn market_cmd(out: &Path) -> ExitCode {
     let path = out.join("market_report.md");
     fs::write(&path, cr::markdown(&rep, &build_id(), &wall)).expect("write Section 68 report");
     println!("Wrote {}", path.display());
+    for (stem, save) in &rep.saves {
+        let p = out.join(format!("{stem}.ecsave"));
+        fs::write(&p, save).expect("write a Section 68 save");
+        println!("Wrote {}", p.display());
+    }
     for c in &rep.checks {
         println!("{} {}", if c.pass { "PASS" } else { "FAIL" }, c.name);
     }

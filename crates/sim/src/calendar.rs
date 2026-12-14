@@ -229,7 +229,7 @@ impl Listing {
         self.stopped.is_none()
             && day >= self.first_day
             && if self.weekly {
-                (day - self.first_day) % 7 == 0
+                (day - self.first_day).is_multiple_of(7)
             } else {
                 day == self.first_day
             }
@@ -635,7 +635,7 @@ impl World {
                 today + 1
             ));
         }
-        if starts % MIN != 0 || ends % MIN != 0 {
+        if !starts.is_multiple_of(MIN) || !ends.is_multiple_of(MIN) {
             return Err("Times are in whole minutes".into());
         }
         if starts < EARLIEST || ends > LATEST || ends <= starts {

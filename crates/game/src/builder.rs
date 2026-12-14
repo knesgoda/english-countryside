@@ -10,6 +10,7 @@
 //!   (or management). The session record goes to out/playtest_<preset>_<time>.md
 //!   whenever a task is reached, and on F10.
 
+use crate::calendar_view;
 use crate::castle_view;
 use crate::damage_view;
 use crate::field_view;
@@ -1494,6 +1495,7 @@ fn input(
     animal_keys(&keys, &mut v);
     switch_keys(&keys, &mut v);
     castle_keys(&keys, &mut v);
+    calendar_keys(&keys, &mut v);
     let ctrl_p = keys.pressed(KeyCode::ControlLeft)
         || keys.pressed(KeyCode::ControlRight)
         || keys.pressed(KeyCode::SuperLeft)
@@ -3265,6 +3267,44 @@ fn reopen_keys(
         return true;
     }
     false
+}
+
+/// Markets and fêtes (Section 68), with a church, school, pub, farm or
+/// open castle selected: M lists a weekly Saturday market there, Shift+M a
+/// fête next Saturday afternoon, Ctrl+M calls off the next one there.
+fn calendar_keys(keys: &ButtonInput<KeyCode>, v: &mut Village) {
+    if !keys.just_pressed(KeyCode::KeyM) || v.planning.is_some() {
+        return;
+    }
+    let venue = match v.inspect {
+        Inspect::Building(b) => calendar_view::venue_in(&v.w, BuildingId(b)),
+        // A castle open to visitors holds them in its grounds.
+        Inspect::Castle(k) => v.w.opening_of(k).map(|o| o.place),
+        _ => None,
+    };
+    let Some(venue) = venue else {
+        return;
+    };
+    let shift = keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight);
+    let ctrl = [
+        KeyCode::ControlLeft,
+        KeyCode::ControlRight,
+        KeyCode::SuperLeft,
+        KeyCode::SuperRight,
+    ]
+    .iter()
+    .any(|k| keys.pressed(*k));
+    let r = if ctrl {
+        calendar_view::call_off_next(&v.w, venue).and_then(|c| v.w.submit(c))
+    } else if shift {
+        let c = calendar_view::draft_fete(&v.w, venue);
+        v.w.submit(c)
+    } else {
+        let c = calendar_view::draft_market(&v.w, venue);
+        v.w.submit(c)
+    };
+    let m = r.unwrap_or_else(|e| format!("Not done: {e}"));
+    v.msg(m);
 }
 
 /// The castle keys (Section 58): 5 takes up the castle tool (again: the
@@ -7175,6 +7215,11 @@ fn village_text(w: &SimWorld) -> String {
         .into_iter()
         .chain(w.conurbation_lines())
         .chain(
+            w.community_village_lines()
+                .into_iter()
+                .map(|l| format!("On the calendar: {l}")),
+        )
+        .chain(
             (!w.live_conurbations().is_empty())
                 .then(|| "Ctrl+F2 name the villages grown together".to_string()),
         )
@@ -7458,6 +7503,12 @@ fn building_text(w: &SimWorld, b: u32) -> String {
     }
     if let Some(l) = w.guards_line(b.id) {
         s.push_str(&format!(" {l}\n"));
+    }
+    // Markets and fêtes (Section 68).
+    if let Some(venue) = calendar_view::venue_in(w, b.id) {
+        for l in calendar_view::panel_lines(w, venue) {
+            s.push_str(&format!(" {l}\n"));
+        }
     }
     for p in w.places.iter().filter(|p| p.building == b.id) {
         let lines = damage_view::place_lines(w, p.id);
@@ -10919,5 +10970,63 @@ mod plan_tests {
                 "y {y}"
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod calendar_tests {
+    use super::*;
+
+    fn keys(held: &[KeyCode], key: KeyCode) -> ButtonInput<KeyCode> {
+        let mut k = ButtonInput::<KeyCode>::default();
+        for h in held {
+            k.press(*h);
+        }
+        k.press(key);
+        k
+    }
+
+    fn brookside() -> Village {
+        let p = ec_sim::brookside::village_with(false);
+        let mut w = p.w;
+        w.run_until(ec_sim_core::time::at(3, 9, 0));
+        let mut v = Village::fresh(w, PathBuf::from("/tmp"));
+        v.paused = true;
+        v
+    }
+
+    fn building(v: &Village, kind: PlaceKind) -> u32 {
+        v.w.places
+            .iter()
+            .find(|p| p.kind == kind)
+            .map(|p| p.building.0)
+            .expect("a place of that kind")
+    }
+
+    #[test]
+    fn m_lists_a_market_shift_m_a_fete_ctrl_m_calls_off() {
+        let mut v = brookside();
+        // Not on a shop.
+        v.inspect = Inspect::Building(building(&v, PlaceKind::Shop));
+        calendar_keys(&keys(&[], KeyCode::KeyM), &mut v);
+        assert!(v.w.community.list.is_empty());
+        // The pub: a weekly market, then a fête.
+        v.inspect = Inspect::Building(building(&v, PlaceKind::Pub));
+        calendar_keys(&keys(&[], KeyCode::KeyM), &mut v);
+        calendar_keys(&keys(&[KeyCode::ShiftLeft], KeyCode::KeyM), &mut v);
+        assert_eq!(v.w.community.list.len(), 2, "{:?}", v.w.community.log);
+        let text = building_text(&v.w, building(&v, PlaceKind::Pub));
+        assert!(text.contains("Next: "), "{text}");
+        assert!(text.contains("Ctrl+M"), "{text}");
+        // A second market at the same time is refused, and says why.
+        calendar_keys(&keys(&[], KeyCode::KeyM), &mut v);
+        assert_eq!(v.w.community.list.len(), 2);
+        // Ctrl+M calls off the next (the market on Saturday morning).
+        calendar_keys(&keys(&[KeyCode::ControlLeft], KeyCode::KeyM), &mut v);
+        assert_eq!(v.w.community.list[0].off_days, vec![6]);
+        // Plan mode keeps M to itself.
+        v.planning = Some(crate::plan_view::PlanUi::default());
+        calendar_keys(&keys(&[], KeyCode::KeyM), &mut v);
+        assert_eq!(v.w.community.list.len(), 2);
     }
 }
