@@ -1149,8 +1149,6 @@ pub enum Command {
         village: VillageId,
         name: String,
     },
-    /// Name villages that have grown into one built-up area (Section 66);
-    /// an empty name takes the name off.
     /// Draw a road, building or zoned frontage on the masterplan: in a
     /// group (0: a new one) and a phase (Section 67). Nothing is built.
     PlanWork {
@@ -1182,6 +1180,8 @@ pub enum Command {
         phase: u32,
         day: u64,
     },
+    /// Name villages that have grown into one built-up area (Section 66);
+    /// an empty name takes the name off.
     NameConurbation {
         conurbation: u32,
         name: String,

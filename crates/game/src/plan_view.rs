@@ -68,14 +68,14 @@ pub fn step_phase(p: u32, up: bool) -> u32 {
     }
 }
 
-/// The next group with drafts left to build after `g`, then 0 (a new
-/// group), then round again.
+/// The next group with anything in it after `g` (built groups too: they
+/// can be copied as templates), then 0 (a new group), then round again.
 pub fn next_group(w: &SimWorld, g: u32) -> u32 {
     let d = &w.masterplan.draft;
     let open: Vec<u32> = d
         .groups
         .iter()
-        .filter(|x| d.items.iter().any(|i| i.group == x.id && i.built.is_none()))
+        .filter(|x| d.items.iter().any(|i| i.group == x.id))
         .map(|x| x.id)
         .collect();
     match open.iter().position(|x| *x == g) {
@@ -86,15 +86,15 @@ pub fn next_group(w: &SimWorld, g: u32) -> u32 {
     }
 }
 
-/// The point a group turns about and is copied from (the sim's pivot of
-/// its drafts' points).
+/// The point a group is copied from: the sim's pivot of the points of
+/// everything in it, built or not (a copy takes the whole group).
 pub fn group_pivot(w: &SimWorld, g: u32) -> Option<PosMm> {
     let pts: Vec<PosMm> = w
         .masterplan
         .draft
         .items
         .iter()
-        .filter(|i| i.group == g && i.built.is_none())
+        .filter(|i| i.group == g)
         .flat_map(|i| masterplan::points(&i.work))
         .collect();
     (!pts.is_empty()).then(|| masterplan::pivot(&pts))
@@ -172,10 +172,12 @@ pub fn hatch(area: &[PosMm], angle: f64, spacing_mm: f64) -> Vec<(PosMm, PosMm)>
         let s = proj(*p, nx, ny);
         (lo.min(s), hi.max(s))
     });
+    // At most 400 stripes: wider land gets them further apart.
+    let spacing_mm = spacing_mm.max((hi - lo) / 400.0);
     let mut out = Vec::new();
     let mut s = lo + spacing_mm / 2.0;
     let mut guard = 0;
-    while s < hi && guard < 400 {
+    while s < hi && guard < 401 {
         guard += 1;
         let mut cuts: Vec<(f64, f64, f64)> = Vec::new();
         for i in 0..n {
@@ -342,6 +344,16 @@ mod tests {
             pattern(&l, ReserveKind::GreenBelt),
             pattern(&l, ReserveKind::Kept)
         );
+    }
+
+    #[test]
+    fn wide_kept_land_is_hatched_right_across() {
+        // A conservation area 10 km from south to north, 100 m wide.
+        let l = vec![m(0, 0), m(100, 0), m(100, 10_000), m(0, 10_000)];
+        let lines = pattern(&l, ReserveKind::Conservation);
+        let top = lines.iter().map(|(a, _)| a.y).max().unwrap();
+        assert!(top > 9_500_000, "stripes stop at {} m", top / 1000);
+        assert!(lines.len() <= 402);
     }
 
     #[test]

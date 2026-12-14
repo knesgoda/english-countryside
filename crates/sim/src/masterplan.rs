@@ -227,6 +227,10 @@ pub struct Masterplan {
     pub redo: Vec<Draft>,
     /// A day's check for scheduled phases is queued.
     pub ticking: bool,
+    /// The zones the plan's phases made, in order: their plots are the
+    /// plan's own works, so land kept free for the plan does not hold
+    /// them.
+    pub zones: Vec<u32>,
     /// A phase is being built: its drafts may use land kept for them
     /// (not saved: only ever set within one command).
     pub applying: bool,
@@ -237,7 +241,8 @@ persist_struct!(Masterplan {
     log,
     undo,
     redo,
-    ticking
+    ticking,
+    zones
 } rest_default);
 
 /// One edit to the plan's drafts.
@@ -910,6 +915,8 @@ impl World {
             r.lifted = Some(tick);
         }
         self.plan_log(format!("lifted {name}"));
+        // Zones held by it may build again.
+        self.zoning_ensure_ticking();
         Ok(format!("Lifted {name}: it can be built on again"))
     }
 
@@ -948,6 +955,8 @@ impl World {
                 } else {
                     self.masterplan.redo.push(now);
                 }
+                // Kept land may have gone: zones it held may build again.
+                self.zoning_ensure_ticking();
                 Ok(if redo {
                     "Redone on the plan".into()
                 } else {
@@ -1201,11 +1210,15 @@ impl World {
         let mut kinds = (0usize, 0usize, 0usize);
         for (id, work) in &todo {
             let q = c.works_quote(work);
+            let zones_before = c.zoning.zones.len();
             if let Err(e) = c.act(work) {
                 return Err(format!(
                     "phase {phase} not built: {} (draft {id}) could not be: {e}",
                     self.draft_label(work)
                 ));
+            }
+            for z in zones_before..c.zoning.zones.len() {
+                c.masterplan.zones.push(z as u32);
             }
             priced += q.map_or(0, |q| q.p);
             match work {
@@ -1308,6 +1321,15 @@ impl World {
             .map(|s| s.phase)
             .collect();
         for phase in due {
+            if self.phase_drafts(phase).is_empty() {
+                // Its drafts were taken off or moved to another phase
+                // after it was set.
+                self.masterplan.schedules.retain(|s| s.phase != phase);
+                self.plan_log(format!(
+                    "phase {phase} has nothing left to build: no longer set"
+                ));
+                continue;
+            }
             match self.build_phase(phase, true) {
                 Ok(_) => {}
                 Err(why) => {
@@ -1381,7 +1403,8 @@ impl World {
             }
             _ => return None,
         };
-        let plan = self.masterplan.applying;
+        let plan = self.masterplan.applying
+            || matches!(c, Command::DevelopPlot { zone, .. } if self.plan_zone(*zone as usize));
         self.reserves_under(&quad)
             .into_iter()
             .find_map(|r| self.reserve_rule(r, &def, plan, false))
@@ -1396,9 +1419,65 @@ impl World {
         let z = &self.zoning.zones[zone];
         let def = crate::zoning::spec(z.kind).def;
         let quad = z.plots[plot].quad();
+        let plan = self.plan_zone(zone);
         self.reserves_under(&quad)
             .into_iter()
-            .any(|r| self.reserve_rule(r, def, false, true).is_some())
+            .any(|r| self.reserve_rule(r, def, plan, true).is_some())
+    }
+
+    /// Did one of the plan's phases make this zone?
+    pub fn plan_zone(&self, zone: usize) -> bool {
+        self.masterplan.zones.binary_search(&(zone as u32)).is_ok()
+    }
+
+    /// Like `frontage_side`, but while planning: the street nearest the
+    /// click may be one still drafted on the plan (a road drawn there and
+    /// not yet built), which the zoning will run along once its phase is
+    /// built.
+    pub fn plan_frontage_side(&self, at: PosMm, toward: PosMm) -> Option<bool> {
+        let map = self.frontage_street(at, toward).map(|(_, pts)| {
+            let d = crate::zoning::project(&pts, at)
+                .0
+                .max(crate::zoning::project(&pts, toward).0);
+            (d, pts)
+        });
+        let draft = self
+            .masterplan
+            .draft
+            .items
+            .iter()
+            .filter(|i| i.built.is_none())
+            .filter_map(|i| match &i.work {
+                Command::BuildRoad {
+                    a,
+                    b,
+                    kind: EdgeKind::Street,
+                    bend,
+                    raised: false,
+                } => Some(crate::construction::road_points(*a, *b, *bend, false)),
+                _ => None,
+            })
+            .map(|pts| {
+                let d = crate::zoning::project(&pts, at)
+                    .0
+                    .max(crate::zoning::project(&pts, toward).0);
+                (d, pts)
+            })
+            .filter(|(d, _)| *d <= crate::zoning::REACH_MM)
+            .min_by_key(|(d, _)| *d);
+        let pts = match (map, draft) {
+            (Some(m), Some(d)) => {
+                if d.0 < m.0 {
+                    d.1
+                } else {
+                    m.1
+                }
+            }
+            (Some(m), None) => m.1,
+            (None, Some(d)) => d.1,
+            (None, None) => return None,
+        };
+        Some(crate::zoning::side_along(&pts, at, toward))
     }
 
     /// Why a plot is held from everyone, if it is.
@@ -1749,6 +1828,14 @@ impl World {
         }
         if mp.undo.len() > HISTORY || mp.redo.len() > HISTORY {
             v.push("plan history too long".into());
+        }
+        if mp.zones.windows(2).any(|w| w[0] >= w[1])
+            || mp
+                .zones
+                .iter()
+                .any(|z| *z as usize >= self.zoning.zones.len())
+        {
+            v.push("the plan's zones are not zones in order".into());
         }
         v
     }

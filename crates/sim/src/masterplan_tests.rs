@@ -765,3 +765,197 @@ fn the_plan_comes_back_from_a_save_and_carries_on() {
     let (bare, _) = brookside_managed();
     assert!(!bare.save_string().contains("\nmasterplan "));
 }
+
+/// A street north of Brookside's lane, zoned for detached houses on its
+/// west side and left to build itself; the zone.
+fn zoned_lane(w: &mut World) -> usize {
+    w.submit(road((280, 40), (280, 200))).unwrap();
+    let side = w.frontage_side(m(276, 45), m(276, 195)).unwrap();
+    w.submit(Command::ZoneFrontage {
+        a: m(276, 45),
+        b: m(276, 195),
+        left: side,
+        kind: crate::zoning::ZoneKind::Detached,
+    })
+    .unwrap();
+    let z = w.zoning.zones.len() - 1;
+    w.submit(Command::SetZoneAuto {
+        zone: z as u32,
+        on: true,
+    })
+    .unwrap();
+    z
+}
+
+#[test]
+fn zones_held_by_kept_land_build_again_once_it_is_lifted_or_undone() {
+    let (mut w, _) = brookside_managed();
+    let z = zoned_lane(&mut w);
+    let n = w.zoning.zones[z].plots.len();
+    let keep = |w: &mut World| {
+        w.submit(Command::Reserve {
+            kind: ReserveKind::GreenBelt,
+            name: String::new(),
+            area: rect(200, 30, 279, 260),
+        })
+        .unwrap();
+        w.masterplan.draft.next_reserve
+    };
+    let id = keep(&mut w);
+    assert!((0..n).all(|p| !w.zoning.zones[z].plots[p].free() || w.plot_held_auto(z, p)));
+    let day = ec_sim_core::time::day_of(w.tick);
+    w.run_until(at_time(day + 1, 8, 0));
+    assert!(
+        !w.zoning.ticking,
+        "nothing open: the daily zone check stops"
+    );
+    w.submit(Command::LiftReserve { reserve: id }).unwrap();
+    assert!(w.zoning.ticking, "lifting the land starts it again");
+    assert!(
+        w.check_invariants().is_empty(),
+        "{:?}",
+        w.check_invariants()
+    );
+
+    // Kept again, stopped again, then the keeping undone.
+    keep(&mut w);
+    w.run_until(at_time(day + 2, 8, 0));
+    assert!(!w.zoning.ticking);
+    w.submit(Command::EditPlan {
+        edit: PlanEdit::Undo,
+    })
+    .unwrap();
+    assert!(
+        w.masterplan
+            .draft
+            .reserves
+            .iter()
+            .filter(|r| r.live())
+            .count()
+            == 0
+    );
+    assert!(w.zoning.ticking, "undoing the land starts it again");
+}
+
+#[test]
+fn a_phase_set_for_a_day_with_nothing_left_to_build_is_no_longer_set() {
+    let mut w = planned();
+    w.submit(Command::BuildPhase { phase: 1 }).unwrap();
+    let day = ec_sim_core::time::day_of(w.tick);
+    w.submit(Command::SchedulePhase {
+        phase: 2,
+        day: day + 1,
+    })
+    .unwrap();
+    // Phase 2's only group taken off the plan after it was set.
+    w.submit(Command::EditPlan {
+        edit: PlanEdit::Remove { group: 2 },
+    })
+    .unwrap();
+    w.run_until(at_time(day + 1, 12, 0));
+    assert!(
+        w.masterplan.schedules.is_empty(),
+        "{:?}",
+        w.masterplan.schedules
+    );
+    assert!(!w.masterplan.ticking);
+    let last = w.masterplan.log.last().unwrap();
+    assert!(
+        last.contains("phase 2 has nothing left to build: no longer set"),
+        "{last}"
+    );
+    assert!(
+        w.check_invariants().is_empty(),
+        "{:?}",
+        w.check_invariants()
+    );
+}
+
+#[test]
+fn frontage_the_plan_zones_on_its_own_kept_land_can_be_built() {
+    let (mut w, _) = brookside_managed();
+    w.submit(Command::Reserve {
+        kind: ReserveKind::Kept,
+        name: "North Lane site".into(),
+        area: rect(200, 30, 279, 260),
+    })
+    .unwrap();
+    plan(&mut w, 0, 1, road((280, 40), (280, 200))).unwrap();
+    let side = w.plan_frontage_side(m(276, 45), m(276, 195)).unwrap();
+    plan(
+        &mut w,
+        1,
+        1,
+        Command::ZoneFrontage {
+            a: m(276, 45),
+            b: m(276, 195),
+            left: side,
+            kind: crate::zoning::ZoneKind::Detached,
+        },
+    )
+    .unwrap();
+    let msg = w.submit(Command::BuildPhase { phase: 1 }).unwrap();
+    assert!(!msg.contains("held"), "{msg}");
+    let z = w.zoning.zones.len() - 1;
+    let n = w.zoning.zones[z].plots.len();
+    assert!(n > 3);
+    // The plan's own zone: its plots are the plan's works.
+    assert!((0..n).all(|p| w.plot_held(z, p).is_none() && !w.plot_held_auto(z, p)));
+    w.submit(Command::DevelopPlot {
+        zone: z as u32,
+        plot: 0,
+    })
+    .expect("the plan's own zone builds on its kept land");
+    // Frontage zoned by hand on the same land is still held.
+    w.submit(road((240, 40), (240, 200))).unwrap();
+    let side = w.frontage_side(m(236, 45), m(236, 195)).unwrap();
+    w.submit(Command::ZoneFrontage {
+        a: m(236, 45),
+        b: m(236, 195),
+        left: side,
+        kind: crate::zoning::ZoneKind::Detached,
+    })
+    .unwrap();
+    let z2 = w.zoning.zones.len() - 1;
+    assert!(w.plot_held(z2, 0).is_some());
+    // And it comes back from a save.
+    let back = World::load_string(&w.save_string()).unwrap();
+    assert_eq!(back.masterplan, w.masterplan);
+    assert!(back.plot_held(z, 1).is_none());
+    assert!(
+        w.check_invariants().is_empty(),
+        "{:?}",
+        w.check_invariants()
+    );
+}
+
+#[test]
+fn zoning_beside_a_draft_street_picks_the_side_clicked() {
+    let (mut w, _) = brookside_managed();
+    // A street drawn east to west on the plan, north of the lane.
+    plan(&mut w, 0, 1, road((400, 120), (300, 120))).unwrap();
+    let mut built = w.clone();
+    built.submit(road((400, 120), (300, 120))).unwrap();
+    for (at, toward) in [
+        (m(390, 116), m(310, 116)),
+        (m(390, 124), m(310, 124)),
+        (m(310, 116), m(390, 116)),
+        (m(310, 124), m(390, 124)),
+    ] {
+        assert_eq!(
+            w.plan_frontage_side(at, toward),
+            built.frontage_side(at, toward),
+            "{at:?} -> {toward:?}"
+        );
+    }
+    // South and north of it are different sides.
+    assert_ne!(
+        w.plan_frontage_side(m(390, 116), m(310, 116)),
+        w.plan_frontage_side(m(390, 124), m(310, 124))
+    );
+    // Away from any draft, the map's own streets as before.
+    assert_eq!(
+        w.plan_frontage_side(m(150, -4), m(100, -4)),
+        w.frontage_side(m(150, -4), m(100, -4))
+    );
+}

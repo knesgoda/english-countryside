@@ -2023,7 +2023,13 @@ fn zone_click(v: &mut Village, k: usize, c: PosMm) {
         return;
     };
     let kind = zoning_view::kind(k);
-    let left = v.w.frontage_side(a, c).unwrap_or(true);
+    // While planning, the street may still be a draft on the plan.
+    let left = if v.planning.is_some() {
+        v.w.plan_frontage_side(a, c)
+    } else {
+        v.w.frontage_side(a, c)
+    }
+    .unwrap_or(true);
     match build(
         v,
         Command::ZoneFrontage {
@@ -2716,6 +2722,9 @@ fn next_region(v: &mut Village) -> String {
     v.street_naming = None;
     v.metro_naming = None;
     v.planning = None;
+    if matches!(v.tool, Tool::Reserve(_)) {
+        v.tool = Tool::None;
+    }
     v.people_of = None;
     v.forget_junction_edits();
     world_swapped(v);
@@ -5946,7 +5955,8 @@ fn plan_keys(keys: &ButtonInput<KeyCode>, v: &mut Village) {
                             dy: c.y - p.y,
                         })
                     }
-                    _ => v.msg("Point at where the copy should go"),
+                    (None, _) => v.msg("Point at where the copy should go"),
+                    (_, None) => v.msg("That group has nothing on it to copy"),
                 }
             }
         } else if !shift
@@ -5992,14 +6002,35 @@ fn plan_keys(keys: &ButtonInput<KeyCode>, v: &mut Village) {
         v.msg(m);
     } else if enter {
         if ui.fresh(&v.w) {
-            let phase = ui.phase;
-            let r = v.w.submit(Command::BuildPhase { phase });
-            v.hist.clear();
+            // What was previewed: every phase with drafts up to this one,
+            // in order, each whole; stopping at the first that cannot be.
+            let mut said = Vec::new();
+            let mut built = false;
+            for phase in 1..=ui.phase {
+                if v.w.phase_drafts(phase).is_empty() {
+                    continue;
+                }
+                match v.w.submit(Command::BuildPhase { phase }) {
+                    Ok(m) => {
+                        built = true;
+                        said.push(m);
+                    }
+                    Err(e) => {
+                        said.push(format!("Not built: {e}"));
+                        break;
+                    }
+                }
+            }
+            if built {
+                // The world has moved on: the old undo steps no longer fit.
+                v.hist.clear();
+            }
             if let Some(u) = v.planning.as_mut() {
                 u.preview = None;
             }
-            let m = r.unwrap_or_else(|e| format!("Not built: {e}"));
-            v.msg(m);
+            for m in said {
+                v.msg(m);
+            }
         } else {
             let preview = v.w.plan_preview(ui.phase);
             let ok = preview.ok;
@@ -6014,10 +6045,14 @@ fn plan_keys(keys: &ButtonInput<KeyCode>, v: &mut Village) {
             }
             v.msg(if ok {
                 format!(
-                    "Preview up to phase {}: {} in public works (Enter again builds phase {})",
+                    "Preview up to phase {}: {} in public works (Enter again builds {})",
                     ui.phase,
                     v.w.pounds_of_day(total),
-                    ui.phase
+                    if ui.phase == 1 {
+                        "phase 1".to_string()
+                    } else {
+                        format!("each phase up to {}", ui.phase)
+                    }
                 )
             } else {
                 format!(
@@ -9002,6 +9037,19 @@ mod region_tests {
     }
 
     #[test]
+    fn a_new_region_puts_the_keep_land_tool_down() {
+        let mut v = started(52);
+        v.planning = Some(crate::plan_view::PlanUi::default());
+        v.inspect = Inspect::Plan;
+        v.tool = Tool::Reserve(0);
+        v.field_corners = vec![PosMm::new(0, 0, 0), PosMm::new(50_000, 0, 0)];
+        next_region(&mut v);
+        assert!(v.planning.is_none());
+        assert_eq!(v.tool, Tool::None);
+        assert!(v.field_corners.is_empty());
+    }
+
+    #[test]
     fn junction_rings_are_for_the_map_not_the_street() {
         // Section 62 review pictures: at eye height the rings stood across
         // the view like hoops.
@@ -10730,5 +10778,146 @@ mod plan_tests {
         );
         plan_keys(&se, &mut v);
         assert!(v.w.masterplan.schedules.is_empty(), "{:?}", v.messages);
+    }
+
+    #[test]
+    fn enter_builds_every_phase_up_to_the_one_previewed_and_a_refusal_keeps_undo() {
+        let mut v = planning();
+        draw_lane(&mut v);
+        // A cottage in phase 1 that cannot stand: across Brookside's street.
+        let bad = Command::PlaceBuilding {
+            def: "ec.cottage".into(),
+            front: m(150, 3),
+            rot: 0,
+        };
+        assert!(build(&mut v, bad).unwrap().starts_with("Planned"));
+        // Phase 2: a street east.
+        plan_keys(&keys(&[], KeyCode::PageUp), &mut v);
+        plan_keys(&keys(&[KeyCode::ShiftLeft], KeyCode::Tab), &mut v);
+        let east = Command::BuildRoad {
+            a: m(280, 100),
+            b: m(380, 100),
+            kind: ec_sim::geo::EdgeKind::Street,
+            bend: None,
+            raised: false,
+        };
+        assert!(build(&mut v, east).unwrap().starts_with("Planned"));
+        assert_eq!(v.w.phase_drafts(2).len(), 1);
+        // Something built by hand while paused, in the undo history.
+        v.paused = true;
+        {
+            let Village { w, hist, .. } = &mut v;
+            hist.submit(
+                w,
+                Command::PlaceBuilding {
+                    def: "ec.cottage".into(),
+                    front: m(200, -20),
+                    rot: 2,
+                },
+            )
+            .expect("by hand");
+        }
+        assert!(v.hist.last().is_some());
+        let roads = v.w.roads.len();
+        let enter = keys(&[], KeyCode::Enter);
+        plan_keys(&enter, &mut v);
+        assert!(
+            !v.planning
+                .as_ref()
+                .unwrap()
+                .preview
+                .as_ref()
+                .unwrap()
+                .preview
+                .ok
+        );
+        plan_keys(&enter, &mut v);
+        assert_eq!(v.w.roads.len(), roads, "nothing built");
+        assert!(
+            v.hist.last().is_some(),
+            "a refused build keeps the undo history"
+        );
+        assert!(v.messages[0].contains("Not built"), "{:?}", v.messages);
+        // The bad cottage off: Enter previews phases 1 and 2, and builds both.
+        let bad_id = v.w.masterplan.draft.items[3].id;
+        v.w.submit(Command::EditPlan {
+            edit: ec_sim::masterplan::PlanEdit::RemoveItem { item: bad_id },
+        })
+        .unwrap();
+        plan_keys(&enter, &mut v);
+        assert!(
+            v.planning
+                .as_ref()
+                .unwrap()
+                .preview
+                .as_ref()
+                .unwrap()
+                .preview
+                .ok
+        );
+        plan_keys(&enter, &mut v);
+        assert_eq!(v.w.roads.len(), roads + 2, "{:?}", v.messages);
+        assert!(v.w.phase_drafts(1).is_empty() && v.w.phase_drafts(2).is_empty());
+        assert!(v.messages[0].contains("phase 2"), "{:?}", v.messages);
+    }
+
+    #[test]
+    fn alt_c_copies_a_group_already_built_as_a_template() {
+        let mut v = planning();
+        draw_lane(&mut v);
+        v.w.submit(Command::BuildPhase { phase: 1 }).unwrap();
+        // Tab still finds the built group.
+        v.planning.as_mut().unwrap().group = 0;
+        plan_keys(&keys(&[], KeyCode::Tab), &mut v);
+        assert_eq!(v.planning.as_ref().unwrap().group, 1);
+        v.cursor = Some(m(330, 300));
+        plan_keys(&keys(&[KeyCode::AltLeft], KeyCode::KeyC), &mut v);
+        assert!(
+            v.messages[0].contains("Copied Group 1 as Group 1 copy"),
+            "{:?}",
+            v.messages
+        );
+        let copy = v.planning.as_ref().unwrap().group;
+        assert_ne!(copy, 1);
+        assert_eq!(
+            v.w.masterplan
+                .draft
+                .items
+                .iter()
+                .filter(|i| i.group == copy && i.built.is_none())
+                .count(),
+            3
+        );
+        assert_eq!(crate::plan_view::group_pivot(&v.w, copy), Some(m(330, 300)));
+    }
+
+    #[test]
+    fn zoning_beside_a_street_still_on_the_plan_takes_the_side_clicked() {
+        let mut v = planning();
+        let west = Command::BuildRoad {
+            a: m(400, 120),
+            b: m(300, 120),
+            kind: ec_sim::geo::EdgeKind::Street,
+            bend: None,
+            raised: false,
+        };
+        build(&mut v, west.clone()).unwrap();
+        let mut built = v.w.clone();
+        built.submit(west).unwrap();
+        for y in [116, 124] {
+            v.tool = Tool::Zone(0);
+            zone_click(&mut v, 0, m(390, y));
+            zone_click(&mut v, 0, m(310, y));
+            let Some(Command::ZoneFrontage { left, .. }) =
+                v.w.masterplan.draft.items.last().map(|i| i.work.clone())
+            else {
+                panic!("{:?}", v.messages);
+            };
+            assert_eq!(
+                Some(left),
+                built.frontage_side(m(390, y), m(310, y)),
+                "y {y}"
+            );
+        }
     }
 }

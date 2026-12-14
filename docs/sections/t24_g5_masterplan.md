@@ -11,8 +11,8 @@ until committed. Support multi-select/group/align/nudge, reusable block and neig
 templates ... with preview and undo. Never sacrifice precision hand placement for bulk tools."
 
 Status: in review. Checks: `ec_headless masterplan` (14 of 14). Evidence: `evidence/t24_g5/`.
-Tests: `crates/sim/src/masterplan_tests.rs` (14), the game's `plan_tests` (4) and `plan_view`
-tests (3).
+Tests: `crates/sim/src/masterplan_tests.rs` (18), the game's `plan_tests` (7) and `plan_view`
+tests (4), and one region test.
 
 ## Design
 
@@ -39,11 +39,12 @@ tests (3).
   the order they were drawn, each priced, checked and paid exactly as if the player had built
   it by hand (public works, grants, levies; the Creative subsidy, or the council's own money in
   Management), and the copy replaces the world only if every one went up. Otherwise nothing
-  changes and the reason names the draft ("phase 4 not built: Fire station (draft 57) could not
+  changes and the reason names the draft ("phase 4 not built: Fire station at (-643, 100) (draft 54) could not
   be: Alderfield Parish Council cannot afford it ..."). A phase set for a day is tried at 06:30
   that day and every day after until it can be built; while it waits the plan says why (an
   earlier phase not built, a council short of money, a draft the map no longer has room for),
-  once, and again only if the reason changes (not just the figures in it). Building is instant
+  once, and again only if the reason changes (not just the figures in it); a phase left with
+  nothing to build (its drafts taken off or moved) is no longer set. Building is instant
   once it starts, as all building in the game is for now.
 - **Preview** (`World::plan_preview(phase)`): the phases up to one, built in order on a copy,
   so the preview is what building would do. For each draft its price or why it cannot be built
@@ -61,7 +62,8 @@ tests (3).
     infrastructure, are not inappropriate in the green belt. Roads, paths and railways may cross
     it; buildings already there stay.
   - *Land kept free* (a corridor or a site): no new buildings except the plan's own drafts
-    when their phase is built.
+    when their phase is built, and houses on the plots of zones the plan made (the zones a
+    phase makes are recorded with the plan).
   - *Conservation area*: zones left to themselves do not build there; the player's own building
     goes ahead (conservation areas control change rather than forbid it).
   Zoned plots that reach into a green belt or kept land are held (not built by anyone) until the
@@ -148,8 +150,35 @@ chosen, phase 1 built with phase 2 still drafted, and the three kinds of kept la
 - Castles, fields and rear extensions are not checked against kept land.
 - One plan per map; drafts are not checked against one another until built.
 - Access is measured on foot only, from up to 24 sampled new homes.
-- The game's plan view is placeholder lines.
+- The game's plan view is placeholder lines; the zoning tool's plot preview shows only for
+  streets already built (zoning along a drafted street is drawn as its line until built).
 
 ## Review
 
-REVIEW
+An independent review (`/code-review medium 72`) found 10: 3 important and 7 small. All 10 fixed,
+each first shown by a test that failed on the code as it was (the draft-street side by the game's
+test, since the sim had no way to ask before the fix).
+
+1. (Important) Zones left to themselves stopped for good if kept land held every free plot: the
+   daily zone check ends when nothing is open, and lifting the land (or undoing it) never started
+   it again. Lifting, undo and redo now start it if any zone builds itself.
+2. (Important) A phase set for a day whose drafts were then taken off or moved waited forever
+   ("nothing left to build"), checked every day. It is now no longer set, and the plan says so.
+3. (Important) Frontage the plan itself zoned on its own kept land was held like anyone else's,
+   so land kept for a development could not be developed by zoning. The zones a phase makes are
+   now recorded (saved with the plan) and their plots are the plan's own: kept land free does not
+   hold them (green belt and conservation areas still do, the latter from automation only).
+4. Enter to build cleared the undo history of hand-built work even when the build was refused;
+   now only when something was built.
+5. The preview covers every phase up to the one chosen, but Enter built only that one (and was
+   refused if an earlier phase was unbuilt). Enter now builds each phase up to it in order,
+   stopping at the first that cannot be built.
+6. A command's doc comment had slid onto the wrong command.
+7. Hatching stopped after 400 stripes (3.2 km for a conservation area); wider land now gets its
+   stripes further apart.
+8. Moving to the next region kept the keep-land tool in hand with planning off.
+9. Alt+C could not copy a group already built (the copy point was taken from unbuilt drafts
+   only, and Tab skipped built groups); built groups can now be chosen and copied as templates.
+10. Zoning beside a street still on the plan put the plots on the left whichever side was
+    clicked; the side is now taken from the nearest street, drafted or built
+    (`World::plan_frontage_side`).
