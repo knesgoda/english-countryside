@@ -497,6 +497,8 @@ impl World {
                     sales.entry((e.tick, *s, *h)).or_default().1 += e.amount;
                     true
                 }
+                // Bought at the shop's market stall (Section 68).
+                (Ledger::Money, Account::Household(_), Account::ShopTill(_), "market sale") => true,
                 (Ledger::Money, Account::ShopTill(_), Account::Household(_), "wages")
                 | (
                     Ledger::Money,

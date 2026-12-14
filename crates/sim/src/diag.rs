@@ -320,6 +320,7 @@ impl World {
                 .sum::<i64>()
             + self.shops.iter().map(|s| s.shelf_units).sum::<i64>()
             + self.households.iter().map(|h| h.pantry_units).sum::<i64>()
+            + self.stall_units()
     }
 
     pub fn money_total(&self) -> i64 {
@@ -536,6 +537,7 @@ impl World {
         v.extend(self.region_violations());
         v.extend(self.conurbation_violations());
         v.extend(self.masterplan_violations());
+        v.extend(self.calendar_violations(&bal));
         v.extend(self.shared_violations());
         v.extend(self.fire_violations());
         v.extend(self.medical_violations());

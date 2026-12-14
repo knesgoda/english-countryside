@@ -225,11 +225,12 @@ impl World {
             let j = &self.jobs[j.index()];
             // Someone in hospital or the ambulance service's care is not
             // coming in (the village knows; Section 37).
+            // Nor is someone running the shop's market stall (Section 68).
             j.holder.is_some_and(|r| {
                 !matches!(
                     self.resident(r).state,
                     ResState::Care { .. } | ResState::Patient { .. }
-                )
+                ) && !self.on_stall_at(r, t)
             }) && j.days & (1 << wd) != 0
                 && j.start_tod <= tod
                 && tod < j.end_tod
@@ -238,13 +239,15 @@ impl World {
 
     /// Start counting a worker's time when they reach their workplace.
     pub(crate) fn clock_on(&mut self, rid: ResidentId, place: PlaceId) {
+        // A market stall's runner setting up, or back at the shop.
+        self.stall_reached(rid, place);
         if !self.finance.enabled {
             return;
         }
         let Some(job) = self.resident(rid).job else {
             return;
         };
-        if self.jobs[job.index()].place != self.work_site(place) {
+        if self.jobs[job.index()].place != self.site_for(rid, place) {
             return;
         }
         let t = self.tick;
@@ -278,6 +281,8 @@ impl World {
     /// Stop counting when they leave it: the time inside today's shift is
     /// owed at the next payday.
     pub(crate) fn clock_off(&mut self, rid: ResidentId, place: PlaceId) {
+        // A market stall's runner setting off with the stock, or packing up.
+        self.stall_left(rid, place);
         if !self.finance.enabled {
             return;
         }
@@ -286,7 +291,7 @@ impl World {
             return;
         };
         let (job, since) = v[i].1;
-        let site = self.work_site(place);
+        let site = self.site_for(rid, place);
         let j = &self.jobs[job.index()];
         if j.place != site {
             return;

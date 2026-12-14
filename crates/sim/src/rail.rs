@@ -482,6 +482,7 @@ pub fn village_train_purpose(p: Purpose) -> bool {
             | Purpose::Visit
             | Purpose::Appointment
             | Purpose::Funeral
+            | Purpose::Event
     )
 }
 

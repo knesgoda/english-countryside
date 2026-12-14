@@ -892,8 +892,10 @@ impl World {
         day: u64,
         people: &[ResidentId],
     ) -> Vec<(ResidentId, PlaceId, Tick, bool)> {
-        // Funerals (heritage) are booked visits too.
+        // Funerals (heritage) are booked visits too, and so are markets
+        // and fêtes (Section 68).
         let mut v = self.funerals_on(day, people);
+        v.extend(self.events_on(day, people));
         if !self.health.enabled {
             v.sort_by_key(|x| (x.2, x.0));
             return v;

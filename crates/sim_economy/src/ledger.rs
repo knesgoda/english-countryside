@@ -62,6 +62,9 @@ pub enum Account {
     /// A second (or later) village's own parish council, by its number
     /// (the first village's council is `Parish`).
     Council(u16),
+    /// Goods out on a market or fête stall (whole units, in the stock
+    /// ledger), by the stall's number (T-26).
+    Stall(u32),
 }
 
 impl Persist for Account {
@@ -110,6 +113,10 @@ impl Persist for Account {
                 e.tag("council");
                 e.u32(*n as u32)
             }
+            Account::Stall(n) => {
+                e.tag("stall");
+                e.u32(*n)
+            }
         }
     }
     fn load(d: &mut Dec) -> Result<Self, DecodeError> {
@@ -127,6 +134,7 @@ impl Persist for Account {
             "fold" => Account::Fold(d.get()?),
             "hayloft" => Account::HayLoft(d.get()?),
             "council" => Account::Council(d.u32()? as u16),
+            "stall" => Account::Stall(d.u32()?),
             t => return Err(DecodeError(format!("bad account `{t}`"))),
         })
     }
