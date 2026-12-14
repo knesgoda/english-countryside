@@ -19,9 +19,10 @@
 //!   rain, or for a fête any rain (a fête with a wet-weather venue moves
 //!   there instead), or for a market if no stall can come.
 //! - *Stalls.* Each village shop within half an hour's walk of the venue
-//!   with goods to spare and two staff working that day takes a stall at a
+//!   with goods to spare and staff working that day takes a stall at a
 //!   market or a fête: one of its staff runs the stall instead of the
-//!   counter, collecting part of the shelf's stock from the shop before the
+//!   counter (a shop with nobody else on that day has nobody behind its
+//!   counter meanwhile), collecting part of the shelf's stock from the shop before the
 //!   set-up hour, carrying it to the venue, selling it at the shop's price,
 //!   and carrying back what is left after the half hour of packing up.
 //!   They are paid for the time as for their shift. A market also has
@@ -115,7 +116,7 @@ pub const STALL_MIN_UNITS: i64 = 20;
 pub const STALL_UNITS: i64 = 30;
 /// Traders from the towns at a market, and what each brings.
 pub const TRADERS: usize = 3;
-pub const TRADER_UNITS: i64 = 40;
+pub const TRADER_UNITS: i64 = 60;
 /// A trader's price a unit, pence (the village shops' opening price).
 pub const TRADER_PRICE_P: i64 = crate::economy::OPENING_PRICE_P;
 /// Traders held up try again this often.
@@ -558,6 +559,13 @@ impl World {
 
     /// People at a day's venue for it now: those who came and are there,
     /// and children they brought on the way in.
+    /// How many an occasion holds at once where it is now: the listing's
+    /// number, or fewer if it has moved somewhere smaller for the rain.
+    pub fn room_of(&self, o: &Occasion) -> u32 {
+        let cap = self.listing(o.listing).map(|l| l.capacity).unwrap_or(0);
+        venue_room(self.place(o.venue).kind).map_or(cap, |r| r.min(cap))
+    }
+
     pub fn people_at(&self, o: &Occasion) -> u32 {
         o.going
             .iter()
@@ -602,7 +610,9 @@ impl World {
         };
         if let Some(w) = wet_venue {
             if kind == Kind::Market {
-                return Err("Markets go ahead in the rain: a wet-weather venue is for fêtes".into());
+                return Err(
+                    "Markets go ahead in the rain: a wet-weather venue is for fêtes".into(),
+                );
             }
             if w.index() >= self.places.len() {
                 return Err(format!("There is no place {w}"));
@@ -794,10 +804,17 @@ impl World {
             return Err(format!("{name} is already called off on day {day}"));
         }
         self.community.list[li].off_days.push(day);
+        let open = self
+            .occasion_index(listing, day)
+            .is_some_and(|oi| self.community.days[oi].state == State::Open);
         if let Some(oi) = self.occasion_index(listing, day) {
             self.end_today(oi, "called off by the organisers");
         }
-        let msg = format!("{name} called off on day {day}");
+        let msg = if open {
+            format!("{name} closed early today (day {day})")
+        } else {
+            format!("{name} called off on day {day}")
+        };
         self.calendar_note(msg.clone());
         Ok(msg)
     }
@@ -914,14 +931,22 @@ impl World {
                 Some(w) => Ok((
                     w,
                     true,
-                    format!("moved to {}: {} {why}", self.place(w).name, self.place(l.venue).name),
+                    format!(
+                        "moved to {}: {} {why}",
+                        self.place(w).name,
+                        self.place(l.venue).name
+                    ),
                 )),
                 None => Err(format!("{} {why}", self.place(l.venue).name)),
             };
         }
         if let Some((why, cover)) = self.weather_stops(l.kind) {
             return match l.wet_venue.filter(|w| cover && wet_ok(*w)) {
-                Some(w) => Ok((w, true, format!("moved to {} for the {why}", self.place(w).name))),
+                Some(w) => Ok((
+                    w,
+                    true,
+                    format!("moved to {} for the {why}", self.place(w).name),
+                )),
                 None => Err(why.to_string()),
             };
         }
@@ -972,7 +997,10 @@ impl World {
             let o = &mut self.community.days[oi];
             o.state = State::CalledOff;
             o.note = "called off: no stalls could come".into();
-            self.calendar_note(format!("{} on day {day} called off: no stalls could come", l.name));
+            self.calendar_note(format!(
+                "{} on day {day} called off: no stalls could come",
+                l.name
+            ));
             return;
         }
         self.draw_goers(oi, &l);
@@ -994,12 +1022,37 @@ impl World {
         self.calendar_note(msg);
         let gate = starts.saturating_sub(GATE_BEFORE).max(self.tick);
         let (listing, d) = (id, day);
-        self.schedule(gate, Event::CalendarStep { listing, day: d, stage: GATE });
-        self.schedule(starts, Event::CalendarStep { listing, day: d, stage: OPEN });
-        self.schedule(ends, Event::CalendarStep { listing, day: d, stage: CLOSE });
+        self.schedule(
+            gate,
+            Event::CalendarStep {
+                listing,
+                day: d,
+                stage: GATE,
+            },
+        );
+        self.schedule(
+            starts,
+            Event::CalendarStep {
+                listing,
+                day: d,
+                stage: OPEN,
+            },
+        );
+        self.schedule(
+            ends,
+            Event::CalendarStep {
+                listing,
+                day: d,
+                stage: CLOSE,
+            },
+        );
         self.schedule(
             ends + TEARDOWN + 3 * HOUR,
-            Event::CalendarStep { listing, day: d, stage: WRAP },
+            Event::CalendarStep {
+                listing,
+                day: d,
+                stage: WRAP,
+            },
         );
         // Traders set off from the towns.
         let traders: Vec<usize> = self.community.days[oi]
@@ -1081,11 +1134,12 @@ impl World {
                     (ok && overlap > 0).then_some((overlap, r))
                 })
                 .collect();
-            if staff.len() < 2 {
+            if staff.is_empty() {
                 continue;
             }
             staff.sort_by_key(|(o, r)| (std::cmp::Reverse(*o), *r));
             let by = staff[0].1;
+            let alone = staff.len() == 1;
             let planned = (s.shelf_units / 2).min(STALL_UNITS);
             self.community.next_stall += 1;
             stalls.push(Stall {
@@ -1093,7 +1147,15 @@ impl World {
                 shop: Some(s.id),
                 by: Some(by),
                 planned,
-                note: format!("run by {}", self.resident(by).name),
+                note: if alone {
+                    format!(
+                        "run by {}; nobody behind {}'s counter meanwhile",
+                        self.resident(by).name,
+                        s.name
+                    )
+                } else {
+                    format!("run by {}", self.resident(by).name)
+                },
                 ..Default::default()
             });
         }
@@ -1125,7 +1187,7 @@ impl World {
         let vnode = self.place(venue).node;
         let slots = ((ends - starts) / ROUND) as usize;
         let mut load = vec![0u32; slots.max(1)];
-        let cap = l.capacity;
+        let cap = self.room_of(&self.community.days[oi]);
         let stall_staff: Vec<ResidentId> = self
             .community
             .days
@@ -1149,7 +1211,10 @@ impl World {
                 continue;
             }
             let home = self.households[h].home;
-            if mem.iter().any(|m| needs_constant_care(self.resident(*m).age)) {
+            if mem
+                .iter()
+                .any(|m| needs_constant_care(self.resident(*m).age))
+            {
                 continue;
             }
             let works = |m: &ResidentId| {
@@ -1178,9 +1243,7 @@ impl World {
                 .copied()
                 .filter(|m| {
                     let r = self.resident(*m);
-                    !is_adult(r.age)
-                        && !needs_escort(r.age)
-                        && !(in_school && r.school.is_some())
+                    !is_adult(r.age) && !needs_escort(r.age) && !(in_school && r.school.is_some())
                 })
                 .collect();
             if adults.is_empty() && teens.is_empty() {
@@ -1295,7 +1358,14 @@ impl World {
                 if o.state == State::Arranged {
                     o.state = State::Open;
                     let t = self.tick + ROUND;
-                    self.schedule(t, Event::CalendarStep { listing, day, stage: CHECK });
+                    self.schedule(
+                        t,
+                        Event::CalendarStep {
+                            listing,
+                            day,
+                            stage: CHECK,
+                        },
+                    );
                 }
             }
             CHECK => {
@@ -1316,7 +1386,14 @@ impl World {
                 let (_, ends) = self.hours_of(&self.community.days[oi]);
                 let t = self.tick + ROUND;
                 if t < ends {
-                    self.schedule(t, Event::CalendarStep { listing, day, stage: CHECK });
+                    self.schedule(
+                        t,
+                        Event::CalendarStep {
+                            listing,
+                            day,
+                            stage: CHECK,
+                        },
+                    );
                 }
             }
             CLOSE => {
@@ -1414,7 +1491,10 @@ impl World {
             }
         }
         let (listing, day) = (o.listing, o.day);
-        let name = self.listing(listing).map(|l| l.name.clone()).unwrap_or_default();
+        let name = self
+            .listing(listing)
+            .map(|l| l.name.clone())
+            .unwrap_or_default();
         self.calendar_note(format!("{name} on day {day} called off: {why}"));
         self.replan_going(oi);
         self.traders_pack(oi);
@@ -1444,7 +1524,10 @@ impl World {
             }
         }
         let listing = o.listing;
-        let name = self.listing(listing).map(|l| l.name.clone()).unwrap_or_default();
+        let name = self
+            .listing(listing)
+            .map(|l| l.name.clone())
+            .unwrap_or_default();
         self.calendar_note(format!("{name} closed early at {}: {why}", fmt_clock(now)));
         self.note_peak(oi);
         self.replan_going(oi);
@@ -1522,13 +1605,39 @@ impl World {
         any
     }
 
+    /// `who` is at `place` after a market or fête there that is over for
+    /// them (their visit done, or the day closed early): nothing keeps them
+    /// there, so a re-planned day takes them home first rather than leave
+    /// them standing at the venue until their next errand.
+    pub(crate) fn done_at_event(&self, who: ResidentId, place: PlaceId) -> bool {
+        let day = day_of(self.tick);
+        let mut came = false;
+        for o in self
+            .community
+            .days
+            .iter()
+            .filter(|o| o.day == day && o.venue == place)
+        {
+            for g in o.going.iter().filter(|g| g.who == who) {
+                match g.state {
+                    GoState::Came if o.state.live() && g.leave > self.tick => return false,
+                    GoState::Came => came = true,
+                    _ => {}
+                }
+            }
+        }
+        came
+    }
+
     /// A household going to a market today, not yet there: its shopping is
     /// done at the stalls, so nobody is sent to the shop.
     pub(crate) fn shops_at_market(&self, h: HouseholdId, day: u64) -> bool {
         self.community.days.iter().any(|o| {
             o.day == day
                 && o.state.live()
-                && self.listing(o.listing).is_some_and(|l| l.kind == Kind::Market)
+                && self
+                    .listing(o.listing)
+                    .is_some_and(|l| l.kind == Kind::Market)
                 && o.going
                     .iter()
                     .any(|g| g.household == h && g.state == GoState::Planned)
@@ -1595,7 +1704,7 @@ impl World {
             self.turn_away(rid, Some((oi, gi, kids)), &why);
             return true;
         }
-        if self.people_at(o) + party > l.capacity {
+        if self.people_at(o) + party > self.room_of(o) {
             let why = format!("{} was full", l.name);
             self.turn_away(rid, Some((oi, gi, kids)), &why);
             return true;
@@ -1665,7 +1774,8 @@ impl World {
                         0
                     };
                     self.community.days[oi].book.spend_p += spent;
-                    let mut rng = SimRng::stream(self.seed, "stallbuy", ((rid.0 as u64) << 32) | seq);
+                    let mut rng =
+                        SimRng::stream(self.seed, "stallbuy", ((rid.0 as u64) << 32) | seq);
                     if rng.chance(50) {
                         self.buy_at_stalls(oi, rid, 1, seq);
                     }
@@ -1778,8 +1888,7 @@ impl World {
         let s = &o.stalls[si];
         s.phase == StallPhase::Trading
             && s.units > 0
-            && s
-                .by
+            && s.by
                 .is_none_or(|r| self.resident(r).state == ResState::At(o.venue))
     }
 
@@ -1804,7 +1913,9 @@ impl World {
             && self.community.days.iter().any(|o| {
                 o.venue == a.dest
                     && o.day == day_of(self.tick)
-                    && self.listing(o.listing).is_some_and(|l| l.kind == Kind::Fete)
+                    && self
+                        .listing(o.listing)
+                        .is_some_and(|l| l.kind == Kind::Fete)
             })
     }
 
@@ -1986,12 +2097,11 @@ impl World {
     }
 
     fn stall_index(&self, n: u32) -> Option<(usize, usize)> {
-        self.community.days.iter().enumerate().find_map(|(oi, o)| {
-            o.stalls
-                .iter()
-                .position(|s| s.n == n)
-                .map(|si| (oi, si))
-        })
+        self.community
+            .days
+            .iter()
+            .enumerate()
+            .find_map(|(oi, o)| o.stalls.iter().position(|s| s.n == n).map(|si| (oi, si)))
     }
 
     pub(crate) fn on_stall_step(&mut self, stall: u32, step: u64) {
@@ -2126,7 +2236,10 @@ impl World {
     fn trader_cross_out(&mut self, oi: usize, si: usize) {
         if let Some(why) = self.road_shut_why() {
             let t = self.tick + RETRY;
-            self.community.days[oi].stalls[si].note = format!("a {} from the towns; waiting at the boundary: {why}", self.community.days[oi].stalls[si].trader);
+            self.community.days[oi].stalls[si].note = format!(
+                "a {} from the towns; waiting at the boundary: {why}",
+                self.community.days[oi].stalls[si].trader
+            );
             self.stall_next(oi, si, StallPhase::Going, t);
             return;
         }
@@ -2209,7 +2322,7 @@ impl World {
         let b = &o.book;
         out.push(format!(
             "{} going from {} households, {} came, {} turned away, {} stayed in, {} kept away by the crowd; most at once {} of {}",
-            b.planned, b.households, b.came, b.turned_away, b.stayed_in, b.crowded_out, b.peak, l.capacity
+            b.planned, b.households, b.came, b.turned_away, b.stayed_in, b.crowded_out, b.peak, self.room_of(o)
         ));
         let money = crate::economy::money;
         out.push(format!(
@@ -2268,10 +2381,10 @@ impl World {
                 .listing(o.listing)
                 .map(|l| l.name.clone())
                 .unwrap_or_else(|| format!("listing {}", o.listing));
-            let Some(l) = self.listing(o.listing) else {
+            if self.listing(o.listing).is_none() {
                 v.push(format!("{name} day {} has no listing", o.day));
                 continue;
-            };
+            }
             for s in &o.stalls {
                 ns.push(s.n);
                 if s.units < 0 || s.sold > s.brought || s.brought - s.sold < s.units {
@@ -2294,14 +2407,19 @@ impl World {
             if who.len() != n {
                 v.push(format!("{name} day {}: someone is listed twice", o.day));
             }
-            if o.book.peak > l.capacity {
+            if o.book.peak > self.room_of(o) {
                 v.push(format!(
                     "{name} day {}: {} at once, more than {} it holds",
-                    o.day, o.book.peak, l.capacity
+                    o.day,
+                    o.book.peak,
+                    self.room_of(o)
                 ));
             }
             if o.state == State::CalledOff && o.going.iter().any(|g| g.state == GoState::Came) {
-                v.push(format!("{name} day {}: called off, yet someone came", o.day));
+                v.push(format!(
+                    "{name} day {}: called off, yet someone came",
+                    o.day
+                ));
             }
         }
         let n = ns.len();
@@ -2316,3 +2434,7 @@ impl World {
         v
     }
 }
+
+#[cfg(test)]
+#[path = "calendar_tests.rs"]
+mod tests;

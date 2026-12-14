@@ -1614,6 +1614,15 @@ impl World {
             if at != r.home && self.shut_now(at) {
                 tl.go(self, r.home, Purpose::Home, tl.t, with(&[]));
             }
+            // At a market or fête that is over for them (closed early, or
+            // their visit done): home first, unless fetching children from
+            // there, which takes them home anyway (Section 68).
+            let fetching_here = my
+                .iter()
+                .any(|d| matches!(d, Duty::CollectFrom { from, .. } if *from == at));
+            if tl.at == at && at != r.home && !fetching_here && self.done_at_event(m, at) {
+                tl.go(self, r.home, Purpose::Home, tl.t, with(&[]));
+            }
             if !is_adult(r.age) {
                 // Teenagers go to school on their own, unless they are going
                 // to a family funeral today.
@@ -1764,6 +1773,10 @@ impl World {
                         Purpose::Visit
                     };
                     tl.go(self, back, purpose, tl.t, with(kids));
+                } else if purpose == Purpose::Event {
+                    // Home from the market or fête rather than stand there
+                    // until the next errand (Section 68).
+                    tl.go(self, r.home, Purpose::Home, tl.t, with(&[]));
                 }
             };
             let early = |g: &[usize]| visits[g[0]].2 % TICKS_PER_DAY < SCHOOL_END;

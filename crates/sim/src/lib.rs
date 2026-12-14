@@ -9,6 +9,7 @@ pub mod bodies;
 pub mod brookside;
 pub mod bus;
 pub mod calendar;
+pub mod calendar_report;
 pub mod castle;
 pub mod castle_report;
 pub mod condition;

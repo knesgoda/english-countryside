@@ -3720,7 +3720,9 @@ pub fn command_label(c: &Command) -> String {
         Command::ScheduleEvent {
             kind, venue, day, ..
         } => format!("hold a {} at {venue} from day {day}", kind.label()),
-        Command::CancelEvent { listing, day: 0 } => format!("take listing {listing} off the calendar"),
+        Command::CancelEvent { listing, day: 0 } => {
+            format!("take listing {listing} off the calendar")
+        }
         Command::CancelEvent { listing, day } => format!("call off listing {listing} on day {day}"),
         Command::NameConurbation { conurbation, name } if name.trim().is_empty() => {
             format!("take the name off conurbation {conurbation}")
