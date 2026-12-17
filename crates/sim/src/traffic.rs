@@ -953,11 +953,21 @@ impl World {
     pub(crate) fn traffic_network_changed(&mut self) {
         let ids: Vec<MoverId> = self.traffic.movers.iter().map(|m| m.id).collect();
         for id in ids {
-            self.resplit_mover_route(id);
+            let split = self.resplit_mover_route(id);
             let Some((route, start)) = self.mover_route(id) else {
                 continue;
             };
-            let m = self.traffic.mover(id).unwrap().clone();
+            let m = self.traffic.mover(id).unwrap();
+            // Same way and the same junctions ahead: it carries on as it
+            // was. Setting it off again would call off its arrival and book
+            // it afresh, for every vehicle on the roads at every edit.
+            if !split
+                && self.route_controls(&route, m.mm_at(self.tick))
+                    == m.controls[(m.next as usize).min(m.controls.len())..]
+            {
+                continue;
+            }
+            let m = m.clone();
             self.set_motion(id, &route, start, m.waited, m.speed, m.length_mm);
         }
         let live = self.junctions.junctions.len();
@@ -971,24 +981,28 @@ impl World {
         self.contact_network_changed();
     }
 
-    fn resplit_mover_route(&mut self, id: MoverId) {
+    /// Follow the new pieces of any road on its way that was split. True
+    /// if its route changed.
+    fn resplit_mover_route(&mut self, id: MoverId) -> bool {
         match id {
             MoverId::Car(v) => {
                 let VehicleState::Driven(rid) = self.transport.vehicles[v.index()].state else {
-                    return;
+                    return false;
                 };
                 let ResState::Driving(t) = &self.resident(rid).state else {
-                    return;
+                    return false;
                 };
-                if let Some(r) = self.resplit_route(&t.route) {
-                    if let ResState::Driving(t) = &mut self.residents[rid.index()].state {
-                        t.route = r;
-                    }
+                let Some(r) = self.resplit_route(&t.route) else {
+                    return false;
+                };
+                if let ResState::Driving(t) = &mut self.residents[rid.index()].state {
+                    t.route = r;
                 }
+                true
             }
             MoverId::Bus(b) => {
                 let Some(run) = self.bus.run_of_bus(b).map(|r| r.id) else {
-                    return;
+                    return false;
                 };
                 let Some(r) = self
                     .bus
@@ -996,11 +1010,12 @@ impl World {
                     .and_then(|r| r.leg.as_ref())
                     .and_then(|l| self.resplit_route(&l.route))
                 else {
-                    return;
+                    return false;
                 };
                 if let Some(leg) = self.bus.run_mut(run).and_then(|r| r.leg.as_mut()) {
                     leg.route = r;
                 }
+                true
             }
             MoverId::Service(u) => {
                 let Some(r) = self
@@ -1010,11 +1025,12 @@ impl World {
                     .and_then(|r| r.leg.as_ref())
                     .and_then(|l| self.resplit_route(&l.route))
                 else {
-                    return;
+                    return false;
                 };
                 if let Some(leg) = self.emergency.responders[u.index()].leg.as_mut() {
                     leg.route = r;
                 }
+                true
             }
         }
     }

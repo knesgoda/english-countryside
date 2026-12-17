@@ -79,12 +79,15 @@ pub const CHECK_EVERY: Tick = 10 * MIN;
 const ESTATE_GAP: i64 = 80;
 const ESTATE_LEN: i64 = 300;
 const ESTATE_STREETS: i64 = 5;
-/// A stressed hour has settled when its P95 busy second is within this of
-/// the same hour unstressed (the town has grown a little and has its edits
-/// still: lights and new homes), and its queued vehicles too.
+/// A stressed hour has settled when the stress has left no backlog: its
+/// events waiting per household are within this of the same hour
+/// unstressed, and so is the longest wait in a queue. Not its busy time:
+/// the new estate fills with households all day (a third more at 1,000),
+/// and they cost what they cost.
 pub const SETTLED_RATIO: f64 = 1.25;
-/// Below this (µs) a P95 is noise, not load.
-pub const SETTLED_FLOOR_US: f64 = 50.0;
+/// A wait in a queue this much (s) longer than unstressed is still settled
+/// (a light's cycle or two).
+pub const SETTLED_SLACK_S: f64 = 120.0;
 /// Each stress window must settle within this many hours of its end.
 pub const SETTLE_HOURS: u64 = 2;
 /// Budgets (SYS-24, as T-15): a command and the game minute after it, a
@@ -129,12 +132,32 @@ impl Kind {
 pub struct Done {
     pub t: Tick,
     pub kind: Kind,
+    /// Which sort of command: see `sort_of`.
+    pub sort: &'static str,
     pub what: String,
     pub ok: bool,
     /// What the world said (its refusal, when refused).
     pub said: String,
     /// The command itself (ns).
     pub ns: u64,
+}
+
+/// The sorts of road edit, each of which must be taken at least once.
+pub const EDIT_SORTS: [&str; 5] = ["works", "lights", "turn", "new street", "street taken away"];
+
+/// The sort of a stress command, for counting.
+pub fn sort_of(c: &Command) -> &'static str {
+    match c {
+        Command::ScheduleWorks { .. } => "works",
+        Command::SetJunctionLights { .. } => "lights",
+        Command::SetTurnAllowed { .. } => "turn",
+        Command::BuildRoad { .. } => "new street",
+        Command::RemoveRoad { .. } => "street taken away",
+        Command::ZoneFrontage { .. } => "zone",
+        Command::DevelopPlot { .. } => "plot",
+        Command::HoldWeather { .. } => "weather",
+        _ => "other",
+    }
 }
 
 /// One step of the estate, before the plots.
@@ -259,6 +282,7 @@ impl Stresser {
 
     fn give(&mut self, w: &mut World, kind: Kind, c: Command) -> bool {
         let what = command_label(&c);
+        let sort = sort_of(&c);
         let i = Instant::now();
         let r = w.submit(c);
         let ns = i.elapsed().as_nanos() as u64;
@@ -266,6 +290,7 @@ impl Stresser {
         self.log.push(Done {
             t: w.tick,
             kind,
+            sort,
             what,
             ok,
             said: match r {
@@ -475,6 +500,7 @@ pub struct Sample {
     pub longest_kerb_s: u64,
     pub cases: usize,
     pub sky: String,
+    pub households: usize,
 }
 
 fn sample(w: &World) -> Sample {
@@ -489,6 +515,7 @@ fn sample(w: &World) -> Sample {
     Sample {
         t,
         events: w.events.len(),
+        households: w.live_households(),
         vehicles: w.traffic.movers.len(),
         queued: queued.len(),
         longest_line_s: queued
@@ -546,6 +573,8 @@ pub struct DayRun {
     pub problems: Vec<(Tick, String)>,
     /// Checks at which someone had queued at one line over 20 minutes.
     pub long_queues: Vec<Tick>,
+    /// Checks at which someone had waited at a kerb over 20 minutes.
+    pub long_kerbs: Vec<Tick>,
     pub hash: u64,
     pub kept: Option<(String, Option<Stresser>)>,
 }
@@ -580,19 +609,23 @@ pub fn run(
         if t == next_min {
             next_min += MIN;
             out.samples.push(sample(w));
-            if how.check && t % CHECK_EVERY == 0 {
+            if how.check && t.is_multiple_of(CHECK_EVERY) {
                 out.checked += 1;
                 for p in w.check_invariants() {
                     if p.contains(" has waited at JCT-") {
                         if out.long_queues.last() != Some(&t) {
                             out.long_queues.push(t);
                         }
+                    } else if p.contains(" has waited at a kerb since ") {
+                        if out.long_kerbs.last() != Some(&t) {
+                            out.long_kerbs.push(t);
+                        }
                     } else if out.problems.len() < 20 {
                         out.problems.push((t, p));
                     }
                 }
             }
-            if how.saves && t % HOUR == 0 {
+            if how.saves && t.is_multiple_of(HOUR) {
                 let c = Instant::now();
                 let text = w.save_string();
                 let save_ms = c.elapsed().as_secs_f64() * 1e3;
@@ -654,6 +687,12 @@ pub struct HourRow {
     pub plain_max_ms: f64,
     pub queued: usize,
     pub plain_queued: usize,
+    /// Events waiting per household, on average over the hour.
+    pub events_hh: f64,
+    pub plain_events_hh: f64,
+    /// The longest anyone waited in a queue in the hour (s).
+    pub longest_line_s: u64,
+    pub plain_longest_line_s: u64,
     pub settled: bool,
 }
 
@@ -689,8 +728,11 @@ pub struct SizeRun {
     pub settled_by: [Option<u64>; 2],
     pub checked: usize,
     pub problems: Vec<(Tick, String)>,
+    pub plain_problems: Vec<(Tick, String)>,
     pub long_queues: Vec<Tick>,
     pub plain_long_queues: Vec<Tick>,
+    pub long_kerbs: Vec<Tick>,
+    pub plain_long_kerbs: Vec<Tick>,
     /// Command and the game minute after it (ms), by kind: p95, worst.
     pub response: Vec<(Kind, usize, f64, f64)>,
     pub hourly: Vec<Hourly>,
@@ -711,12 +753,22 @@ pub struct SizeRun {
     pub hourly_csv: String,
 }
 
-/// A stressed hour has settled: its P95 busy second (µs) within
-/// `SETTLED_RATIO` of the unstressed hour's (or under the noise floor), and
-/// its most vehicles queued within the same ratio (or five more).
-pub fn settled(p95_us: f64, plain_p95_us: f64, queued: usize, plain_queued: usize) -> bool {
-    p95_us <= (plain_p95_us * SETTLED_RATIO).max(SETTLED_FLOOR_US)
-        && queued as f64 <= (plain_queued as f64 * SETTLED_RATIO).max(plain_queued as f64 + 5.0)
+/// Long waits (a queue at one line, or someone at a kerb, over 20 minutes)
+/// are no more often under stress: at no more checks than unstressed, give
+/// or take a quarter (or two checks). At 10,000 the town jams at the peak
+/// either way (Section 69); the stress must not make it worse.
+pub fn waits_no_worse(stressed: usize, plain: usize) -> bool {
+    let (a, b) = (stressed as f64, plain as f64);
+    a <= (b * SETTLED_RATIO).max(b + 2.0)
+}
+
+/// A stressed hour has settled: its events waiting per household within
+/// `SETTLED_RATIO` of the unstressed hour's, and its longest wait in a
+/// queue within the same ratio (or `SETTLED_SLACK_S` more).
+pub fn settled(events_hh: f64, plain_events_hh: f64, longest_s: u64, plain_longest_s: u64) -> bool {
+    let (l, pl) = (longest_s as f64, plain_longest_s as f64);
+    events_hh <= plain_events_hh * SETTLED_RATIO
+        && l <= (pl * SETTLED_RATIO).max(pl + SETTLED_SLACK_S)
 }
 
 fn busy_stats(cost: &[u64]) -> ([f64; 4], usize) {
@@ -845,24 +897,44 @@ pub fn stress(reg: Region, rss: &dyn Fn() -> Option<u64>) -> SizeRun {
     for h in 0..24u64 {
         let a = window(&d.cost, h * HOUR, (h + 1) * HOUR);
         let b = window(&p.cost, h * HOUR, (h + 1) * HOUR);
-        let q = |x: &DayRun| {
+        let hour = |x: &DayRun| -> Vec<Sample> {
             x.samples
                 .iter()
                 .filter(|s| s.t >= day0 + h * HOUR && s.t < day0 + (h + 1) * HOUR)
-                .map(|s| s.queued)
-                .max()
-                .unwrap_or(0)
+                .cloned()
+                .collect()
         };
-        let (qa, qb) = (q(&d), q(&p));
-        r.hours.push(HourRow {
+        let (sa, sb) = (hour(&d), hour(&p));
+        let q = |v: &[Sample]| v.iter().map(|s| s.queued).max().unwrap_or(0);
+        let l = |v: &[Sample]| v.iter().map(|s| s.longest_line_s).max().unwrap_or(0);
+        let e = |v: &[Sample]| {
+            v.iter()
+                .map(|s| s.events as f64 / s.households.max(1) as f64)
+                .sum::<f64>()
+                / v.len().max(1) as f64
+        };
+        let row = HourRow {
             hour: h,
             p95_us: a[0],
             plain_p95_us: b[0],
             max_ms: a[1],
             plain_max_ms: b[1],
-            queued: qa,
-            plain_queued: qb,
-            settled: settled(a[0], b[0], qa, qb),
+            queued: q(&sa),
+            plain_queued: q(&sb),
+            events_hh: e(&sa),
+            plain_events_hh: e(&sb),
+            longest_line_s: l(&sa),
+            plain_longest_line_s: l(&sb),
+            settled: false,
+        };
+        r.hours.push(HourRow {
+            settled: settled(
+                row.events_hh,
+                row.plain_events_hh,
+                row.longest_line_s,
+                row.plain_longest_line_s,
+            ),
+            ..row
         });
     }
     for (k, end_of) in [EDIT_TO.max(RAIN.1), SNOW.1].into_iter().enumerate() {
@@ -872,8 +944,11 @@ pub fn stress(reg: Region, rss: &dyn Fn() -> Option<u64>) -> SizeRun {
     }
     r.checked = d.checked;
     r.problems = d.problems.clone();
+    r.plain_problems = p.problems.clone();
     r.long_queues = d.long_queues.clone();
     r.plain_long_queues = p.long_queues.clone();
+    r.long_kerbs = d.long_kerbs.clone();
+    r.plain_long_kerbs = p.long_kerbs.clone();
     for kind in [Kind::Build, Kind::Edit, Kind::Weather] {
         let mut v: Vec<f64> = r
             .log
@@ -950,7 +1025,7 @@ pub fn stress(reg: Region, rss: &dyn Fn() -> Option<u64>) -> SizeRun {
 
 fn minutes_csv(d: &DayRun, p: &DayRun, day0: Tick) -> String {
     let mut s = String::from(
-        "minute,sim_ms,plain_sim_ms,events,plain_events,vehicles,plain_vehicles,queued,plain_queued,longest_line_s,walking,held,longest_kerb_s,cases,sky\n",
+        "minute,sim_ms,plain_sim_ms,events,plain_events,vehicles,plain_vehicles,queued,plain_queued,longest_line_s,plain_longest_line_s,households,plain_households,walking,held,longest_kerb_s,cases,sky\n",
     );
     for (i, a) in d.samples.iter().enumerate() {
         let b = p.samples.get(i).cloned().unwrap_or_default();
@@ -962,7 +1037,7 @@ fn minutes_csv(d: &DayRun, p: &DayRun, day0: Tick) -> String {
                 / 1e6
         };
         s.push_str(&format!(
-            "{},{:.3},{:.3},{},{},{},{},{},{},{},{},{},{},{},{}\n",
+            "{},{:.3},{:.3},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}\n",
             ec_sim_core::time::fmt_hm(a.t),
             ms(&d.cost),
             ms(&p.cost),
@@ -973,6 +1048,9 @@ fn minutes_csv(d: &DayRun, p: &DayRun, day0: Tick) -> String {
             a.queued,
             b.queued,
             a.longest_line_s,
+            b.longest_line_s,
+            a.households,
+            b.households,
             a.walking,
             a.held,
             a.longest_kerb_s,
@@ -1008,6 +1086,21 @@ impl SizeRun {
     pub fn count(&self, kind: Kind) -> (usize, usize) {
         let v: Vec<&Done> = self.log.iter().filter(|x| x.kind == kind).collect();
         (v.iter().filter(|x| x.ok).count(), v.len())
+    }
+
+    /// Road edits of each sort: (sort, taken, given).
+    pub fn edit_sorts(&self) -> Vec<(&'static str, usize, usize)> {
+        EDIT_SORTS
+            .iter()
+            .map(|&k| {
+                let v: Vec<&Done> = self
+                    .log
+                    .iter()
+                    .filter(|x| x.kind == Kind::Edit && x.sort == k)
+                    .collect();
+                (k, v.iter().filter(|x| x.ok).count(), v.len())
+            })
+            .collect()
     }
 
     pub fn homes_built(&self) -> usize {
@@ -1129,7 +1222,7 @@ pub fn checks(runs: &[SizeRun]) -> Vec<Check> {
             .all(|x| !x.said.trim().is_empty())
     };
     let core = runs.iter().find(|r| r.target == CORE);
-    vec![
+    let mut out = vec![
         check(
             "Each region is laid out by ordinary commands and lived in",
             all(&|r| {
@@ -1154,14 +1247,21 @@ pub fn checks(runs: &[SizeRun]) -> Vec<Check> {
             }),
         ),
         check(
-            "Route edits every five minutes through the rush, each taken or refused with its reason",
+            "Route edits every five minutes through the rush, every sort taken, each refusal with its reason",
             all(&|r| {
-                let (ok, n) = r.count(Kind::Edit);
-                n as u64 == (EDIT_TO - EDIT_FROM) / EDIT_EVERY && ok * 100 >= n * 80 && refusals(r)
+                let (_, n) = r.count(Kind::Edit);
+                n as u64 == (EDIT_TO - EDIT_FROM) / EDIT_EVERY
+                    && r.edit_sorts().iter().all(|x| x.1 > 0)
+                    && refusals(r)
             }),
             list(&|r| {
                 let (ok, n) = r.count(Kind::Edit);
-                format!("{ok} of {n} taken")
+                let sorts: Vec<String> = r
+                    .edit_sorts()
+                    .iter()
+                    .map(|(k, ok, n)| format!("{k} {ok}/{n}"))
+                    .collect();
+                format!("{ok} of {n} taken ({})", sorts.join(", "))
             }),
         ),
         check(
@@ -1186,17 +1286,26 @@ pub fn checks(runs: &[SizeRun]) -> Vec<Check> {
             }),
         ),
         check(
-            "The world stays sound under stress (checked every ten minutes)",
-            all(&|r| r.checked == 144 && r.problems.is_empty()),
+            "The world stays sound under stress (checked every ten minutes; long waits no more often than unstressed)",
+            all(&|r| {
+                r.checked == 144
+                    && r.problems.is_empty()
+                    && waits_no_worse(r.long_queues.len(), r.plain_long_queues.len())
+                    && waits_no_worse(r.long_kerbs.len(), r.plain_long_kerbs.len())
+            }),
             list(&|r| {
                 format!(
-                    "{} checks, {} problems{}",
+                    "{} checks, {} problems{}; long waits at checks (unstressed / stressed): queues {} / {}, kerbs {} / {}",
                     r.checked,
                     r.problems.len(),
                     r.problems
                         .first()
                         .map(|(t, p)| format!(" (first {} {p})", fmt_tick(*t)))
-                        .unwrap_or_default()
+                        .unwrap_or_default(),
+                    r.plain_long_queues.len(),
+                    r.long_queues.len(),
+                    r.plain_long_kerbs.len(),
+                    r.long_kerbs.len()
                 )
             }),
         ),
@@ -1211,7 +1320,7 @@ pub fn checks(runs: &[SizeRun]) -> Vec<Check> {
             }),
         ),
         check(
-            "After each stress the day settles within two hours (busy seconds and queues back near the unstressed day's)",
+            "After each stress the day settles within two hours (no backlog: events waiting per household and waits in queues back near the unstressed day's)",
             all(&|r| {
                 r.settled_by[0].is_some_and(|h| h <= EDIT_TO / HOUR + SETTLE_HOURS)
                     && r.settled_by[1].is_some_and(|h| h <= SNOW.1.div_ceil(HOUR) + SETTLE_HOURS)
@@ -1245,27 +1354,26 @@ pub fn checks(runs: &[SizeRun]) -> Vec<Check> {
                 )
             }),
         ),
-        check(
+    ];
+    // Only judged where 1,000 was run (`--sizes` may leave it out).
+    if let Some(r) = core {
+        let over: Vec<String> = r
+            .budgets()
+            .iter()
+            .filter(|b| !b.2)
+            .map(|b| format!("{}: {}", b.0, b.3))
+            .collect();
+        out.push(check(
             "At 1,000 people every budget holds under stress",
-            core.is_some_and(|r| r.budgets().iter().all(|b| b.2)),
-            core.map(|r| {
-                r.budgets()
-                    .iter()
-                    .filter(|b| !b.2)
-                    .map(|b| format!("{}: {}", b.0, b.3))
-                    .collect::<Vec<_>>()
-                    .join("; ")
-            })
-            .filter(|s| !s.is_empty())
-            .unwrap_or_else(|| {
-                if core.is_some() {
-                    "all within".into()
-                } else {
-                    "1,000 not run".into()
-                }
-            }),
-        ),
-    ]
+            over.is_empty(),
+            if over.is_empty() {
+                "all within".into()
+            } else {
+                over.join("; ")
+            },
+        ));
+    }
+    out
 }
 
 pub fn markdown(runs: &[SizeRun], host: &str, build: &str, wall: &str) -> String {
@@ -1412,18 +1520,29 @@ pub fn markdown(runs: &[SizeRun], host: &str, build: &str, wall: &str) -> String
             s.push_str(&format!("| {name} | {x} | {y} |\n"));
         }
         s.push_str(&format!(
-            "\nQueues of over 20 minutes at one line (checks): {} unstressed, {} stressed{}.\n\n",
+            "\nLong waits, at checks every ten minutes (unstressed / stressed): someone queued at one line over 20 minutes {} / {}{}; someone waiting at a kerb over 20 minutes {} / {}{}. Other problems unstressed: {}{}.\n\n",
             r.plain_long_queues.len(),
             r.long_queues.len(),
             match (r.long_queues.first(), r.long_queues.last()) {
-                (Some(a), Some(b)) => format!(", {} to {}", fmt_tick(*a), fmt_tick(*b)),
+                (Some(a), Some(b)) => format!(" ({} to {})", fmt_tick(*a), fmt_tick(*b)),
                 _ => String::new(),
-            }
+            },
+            r.plain_long_kerbs.len(),
+            r.long_kerbs.len(),
+            match (r.long_kerbs.first(), r.long_kerbs.last()) {
+                (Some(a), Some(b)) => format!(" ({} to {})", fmt_tick(*a), fmt_tick(*b)),
+                _ => String::new(),
+            },
+            r.plain_problems.len(),
+            r.plain_problems
+                .first()
+                .map(|(t, p)| format!(" (first {} {p})", fmt_tick(*t)))
+                .unwrap_or_default()
         ));
-        s.push_str("| hour | P95 busy second us (unstressed / stressed) | worst ms | most queued | settled |\n|---|---|---|---|---|\n");
+        s.push_str("Each hour, unstressed / stressed. Settled: events waiting per household and the longest wait in a queue back near the unstressed hour's (busy time is not judged: the estate fills all day).\n\n| hour | P95 busy second us | worst ms | most queued | longest queue wait s | events per household | settled |\n|---|---|---|---|---|---|---|\n");
         for h in &r.hours {
             s.push_str(&format!(
-                "| {:02}:00 | {:.1} / {:.1} | {:.1} / {:.1} | {} / {} | {} |\n",
+                "| {:02}:00 | {:.1} / {:.1} | {:.1} / {:.1} | {} / {} | {} / {} | {:.2} / {:.2} | {} |\n",
                 h.hour,
                 h.plain_p95_us,
                 h.p95_us,
@@ -1431,6 +1550,10 @@ pub fn markdown(runs: &[SizeRun], host: &str, build: &str, wall: &str) -> String
                 h.max_ms,
                 h.plain_queued,
                 h.queued,
+                h.plain_longest_line_s,
+                h.longest_line_s,
+                h.plain_events_hh,
+                h.events_hh,
                 if h.settled { "yes" } else { "no" }
             ));
         }

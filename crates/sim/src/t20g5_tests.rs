@@ -1,6 +1,7 @@
 //! Section 72: the stress day's own pieces, on T-15's smallest region.
 
 use super::*;
+use crate::model::ResState;
 use crate::scale;
 
 fn small() -> Region {
@@ -31,10 +32,15 @@ fn the_stress_falls_due_on_time_and_is_answered_every_time() {
         let t = d.t - day0;
         match d.kind {
             Kind::Build => {
-                assert!(t >= BUILD_FROM && t < BUILD_TO && (t - BUILD_FROM) % BUILD_EVERY == 0)
+                assert!(
+                    (BUILD_FROM..BUILD_TO).contains(&t)
+                        && (t - BUILD_FROM).is_multiple_of(BUILD_EVERY)
+                )
             }
             Kind::Edit => {
-                assert!(t >= EDIT_FROM && t < EDIT_TO && (t - EDIT_FROM) % EDIT_EVERY == 0)
+                assert!(
+                    (EDIT_FROM..EDIT_TO).contains(&t) && (t - EDIT_FROM).is_multiple_of(EDIT_EVERY)
+                )
             }
             Kind::Weather => assert!(WEATHER.iter().any(|(w, _)| *w == t)),
         }
@@ -100,15 +106,24 @@ fn a_stressed_day_saved_in_the_middle_carries_on_to_the_same_midnight() {
 
 #[test]
 fn an_hour_has_settled_when_near_the_unstressed_hour() {
-    // Within a quarter, or under the noise floor.
-    assert!(settled(120.0, 100.0, 10, 10));
-    assert!(!settled(130.0, 100.0, 10, 10));
-    assert!(settled(40.0, 10.0, 0, 0));
-    // Queues: within a quarter, or five more.
-    assert!(settled(100.0, 100.0, 5, 0));
-    assert!(!settled(100.0, 100.0, 6, 0));
-    assert!(settled(100.0, 100.0, 125, 100));
-    assert!(!settled(100.0, 100.0, 126, 100));
+    // Events waiting per household: within a quarter.
+    assert!(settled(3.75, 3.0, 0, 0));
+    assert!(!settled(3.8, 3.0, 0, 0));
+    // The longest wait in a queue: within a quarter, or two minutes more.
+    assert!(settled(3.0, 3.0, 120, 0));
+    assert!(!settled(3.0, 3.0, 121, 0));
+    assert!(settled(3.0, 3.0, 1250, 1000));
+    assert!(!settled(3.0, 3.0, 1251, 1000));
+}
+
+#[test]
+fn long_waits_are_judged_against_the_unstressed_day() {
+    // Within a quarter, or two checks more.
+    assert!(waits_no_worse(0, 0));
+    assert!(waits_no_worse(2, 0));
+    assert!(!waits_no_worse(3, 0));
+    assert!(waits_no_worse(50, 40));
+    assert!(!waits_no_worse(51, 40));
 }
 
 /// Found by the stress day at 1,000 people: a collision at 17:26 held the
@@ -235,5 +250,74 @@ fn a_street_that_strands_nobody_can_go_while_works_close_the_way_out() {
     assert!(
         r.as_ref().is_err_and(|e| e.contains("no road home")),
         "{r:?}"
+    );
+}
+
+/// Found by the stress day at 3,000 people: each new house on the estate
+/// set every vehicle on the roads off again from where it was, so each
+/// driver's arrival was called off and booked afresh. By 10:00 the queue
+/// held some 40,000 called-off arrivals. A vehicle whose way and junctions
+/// the edit did not touch carries on as it was.
+#[test]
+fn a_new_house_leaves_drivers_elsewhere_on_their_way() {
+    let mut reg = scale::region(1_000, scale::SEED);
+    let day0 = weekday_start(reg.w.tick);
+    reg.w.run_until(day0);
+    let mut s = Stresser::new(&reg.w, day0);
+    run(
+        &mut reg.w,
+        Some(&mut s),
+        day0,
+        day0 + 8 * HOUR + 40 * MIN,
+        How::default(),
+        &|| None,
+    );
+    let w = &mut reg.w;
+    let (zone, plot) = w
+        .zoning
+        .zones
+        .iter()
+        .enumerate()
+        .rev()
+        .find_map(|(z, zz)| {
+            zz.plots
+                .iter()
+                .position(|p| p.free())
+                .map(|p| (z as u32, p as u32))
+        })
+        .expect("a free plot on the estate");
+    let before: Vec<(ResidentId, u64, Vec<EdgeId>)> = w
+        .residents
+        .iter()
+        .filter_map(|r| match &r.state {
+            ResState::Driving(t) => Some((r.id, r.trip_seq, t.route.edges.clone())),
+            _ => None,
+        })
+        .collect();
+    let edges_before = w.graph.edges.len();
+    w.submit(Command::DevelopPlot { zone, plot })
+        .expect("a house on the estate");
+    // Drivers on none of the edges the house's way in replaced.
+    let elsewhere: Vec<_> = before
+        .iter()
+        .filter(|(_, _, es)| es.iter().all(|e| !w.graph.edge(*e).removed))
+        .collect();
+    assert!(
+        elsewhere.len() >= 20,
+        "{} drivers of {}",
+        elsewhere.len(),
+        before.len()
+    );
+    let set_off: Vec<_> = elsewhere
+        .iter()
+        .filter(|(id, seq, _)| w.resident(*id).trip_seq != *seq)
+        .map(|(id, _, _)| *id)
+        .collect();
+    assert!(
+        set_off.is_empty(),
+        "{} of {} drivers set off again (edges {edges_before} -> {})",
+        set_off.len(),
+        elsewhere.len(),
+        w.graph.edges.len()
     );
 }
