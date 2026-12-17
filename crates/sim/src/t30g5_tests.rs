@@ -118,7 +118,12 @@ fn reach_agrees_with_routing_for_every_place() {
                 .route_through_closures(k, gk, crate::geo::Mode::Car)
                 .is_some();
             assert_eq!(g.to[k.index()], to, "to {} (bans {ban})", w.place(p).name);
-            assert_eq!(g.back[k.index()], back, "back {} (bans {ban})", w.place(p).name);
+            assert_eq!(
+                g.back[k.index()],
+                back,
+                "back {} (bans {ban})",
+                w.place(p).name
+            );
         }
     }
 }

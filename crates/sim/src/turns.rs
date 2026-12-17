@@ -87,7 +87,10 @@ impl World {
         Ok(msg)
     }
 
-    /// Every home with a car can still drive to the towns and back.
+    /// Every home with a car can still drive to the towns and back. One
+    /// search each way from the county road answers it for every home at
+    /// once, as a car would route (Section 69: a route each way per home
+    /// took about 0.2 s in a town of 10,000).
     fn check_car_homes(&self) -> Result<(), String> {
         let Some(gw) = self.gateway_place() else {
             return Ok(());
@@ -106,14 +109,16 @@ impl World {
             .collect();
         homes.sort();
         homes.dedup();
+        let back_from = self.graph.reach_from(g, Mode::Car);
+        let to = self.graph.reach_to(g, Mode::Car);
         for h in homes {
             let Some(k) = crate::transport::kerb_path(&self.graph, self.place(h).node)
                 .map(|k| *k.nodes.last().unwrap())
             else {
                 continue;
             };
-            let out = self.graph.route_through_closures(k, g, Mode::Car).is_some();
-            let back = self.graph.route_through_closures(g, k, Mode::Car).is_some();
+            let out = to[k.index()];
+            let back = back_from[k.index()];
             if !(out && back) {
                 return Err(format!(
                     "{} would have no way {} the towns by car",
@@ -142,7 +147,11 @@ impl World {
                 back: self.graph.reach_to(g, Mode::Car),
             });
         }
-        for p in self.places.iter().filter(|p| p.kind == PlaceKind::FireStation) {
+        for p in self
+            .places
+            .iter()
+            .filter(|p| p.kind == PlaceKind::FireStation)
+        {
             if let Some(k) = kerb(p.id) {
                 v.push(ServiceReach {
                     from: Some(p.id),
