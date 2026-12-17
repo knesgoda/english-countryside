@@ -25,8 +25,10 @@
 //!   fixtures, people on foot are hurt about as often per mile walked as in
 //!   Great Britain (DfT Reported road casualties GB, pedestrian factsheet
 //!   2024: 1,262 casualties per billion miles walked; 27 killed, 383
-//!   seriously hurt, 852 slightly). The report measures it at a raised
-//!   chance and scales back, as real lapses are too rare to count in days.
+//!   seriously hurt, 852 slightly). The report measures it over eight weeks
+//!   at one gap wait in 20 and scales back, as real lapses are too rare to
+//!   count in days (with more, the scenes of earlier lapses hold the traffic
+//!   that would hit the next, and harm per lapse falls).
 //! - **The setting.** `SetLapses` ("lapses"): 0 turns lapses off (people
 //!   always wait for a gap: "avoidance only" when harm is off too). New
 //!   games start at `LAPSE_PER_MILLION`. Worlds made before this section
@@ -121,7 +123,7 @@ fn group(n: u64) -> String {
     let s = n.to_string();
     let mut out = String::new();
     for (i, c) in s.chars().enumerate() {
-        if i > 0 && (s.len() - i) % 3 == 0 {
+        if i > 0 && (s.len() - i).is_multiple_of(3) {
             out.push(',');
         }
         out.push(c);

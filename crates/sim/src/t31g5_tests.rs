@@ -129,3 +129,76 @@ fn walkers_never_jump_back_where_a_short_way_meets_a_junction() {
     assert!(seen.len() > 100, "{} walks", seen.len());
     assert!(worst.0 <= 1, "{worst:?} over {} walks", seen.len());
 }
+
+#[test]
+fn a_queue_held_for_a_scene_is_not_stranded_until_well_after_it_clears() {
+    use crate::controls::Broke;
+    use crate::t30::{self, Control};
+    use crate::t31g2d::{self, Scn, Split};
+    use crate::traffic::STRANDED;
+    use ec_sim_core::time::at;
+    // T-31 G2d: someone hit on the crossing at JCT-0000; the scene holds
+    // the queue from Road 2 for about an hour (the junction is kept clear),
+    // while the one at the line also waits at the lights and gives way in
+    // turn. The check used to go by what the head last waited for.
+    let f = t30::crossroads_on_foot(t31g2d::SEED);
+    let base = t31g2d::prepared(&f, Control::OnFootSignals);
+    let (driver, delay) =
+        t31g2d::find_driver(&f, &base, Control::OnFootSignals, Broke::PedLights, true)
+            .expect("a driver");
+    let s = Scn {
+        control: Control::OnFootSignals,
+        driver,
+        delay,
+        ignore: true,
+        scripted: vec![Hurt::Serious],
+        end: at(1, 5, 0),
+    };
+    let mut w = t31g2d::play(&f, &base, &s, &Split::Jump).w;
+    let j = f.j.index();
+    let waited = |w: &World| {
+        w.traffic.junctions[j]
+            .queues
+            .iter()
+            .flat_map(|q| q.waiting.iter())
+            .filter_map(|id| w.traffic.mover(*id))
+            .map(|m| w.tick.saturating_sub(m.line_at))
+            .max()
+            .unwrap_or(0)
+    };
+    let stranded = |w: &World| {
+        w.traffic_violations()
+            .into_iter()
+            .filter(|v| v.contains(" has waited at JCT-"))
+            .collect::<Vec<_>>()
+    };
+    assert!(w.emergency.cases[0].open(), "scene still there at 05:00");
+    assert!(
+        waited(&w) > STRANDED,
+        "the queue has waited {} s",
+        waited(&w)
+    );
+    assert!(w.scene_held_lately(j));
+    assert!(stranded(&w).is_empty(), "{:?}", stranded(&w));
+    // The same queue with the scene long gone is stranded.
+    let mut gone = w.clone();
+    gone.emergency.cases[0].scene.cleared = Some(gone.tick - STRANDED - 1);
+    assert!(!gone.scene_held_lately(j));
+    assert!(
+        !stranded(&gone).is_empty(),
+        "a stranded queue is still found"
+    );
+    // After it clears the queue drains well inside the grace, and nobody
+    // is stranded after it.
+    while w.emergency.cases[0].open() {
+        w.run_until(w.tick + 60);
+        assert!(stranded(&w).is_empty(), "{:?}", stranded(&w));
+    }
+    let cleared = w.emergency.cases[0].scene.cleared.unwrap();
+    while w.tick <= cleared + STRANDED + 60 {
+        w.run_until(w.tick + 60);
+        assert!(stranded(&w).is_empty(), "{:?}", stranded(&w));
+    }
+    assert!(!w.scene_held_lately(j));
+    assert!(waited(&w) < STRANDED, "drained: {} s", waited(&w));
+}

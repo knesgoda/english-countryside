@@ -229,7 +229,7 @@ const LATE: Tick = 12;
 /// the crossing; otherwise a breach with nobody there and no impact). On
 /// time first; if nobody will do, drivers who went through that kind of
 /// control at all, each setting off up to `LATE` s later.
-fn find_driver(
+pub(crate) fn find_driver(
     f: &Fixture,
     base: &World,
     control: Control,

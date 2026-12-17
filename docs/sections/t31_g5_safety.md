@@ -89,6 +89,16 @@ turned up these. Each is fixed; the report's checks cover them.
 5. **Death odds by speed** were US figures (see above).
 6. **Contacts outside a crossing** were described as "in a watched area" even with none; now "down
    in the road" or "in the road, not crossing", whatever is watched.
+7. **A queue held for a scene was called stranded.** With fix 3, cars wait at the junction (not
+   in its box) while a scene ahead leaves no room, about an hour for someone badly hurt on the
+   crossing in T-31 G2d. The check for stranded queues (nobody waits over 20 minutes) let such a
+   queue off only while the car at the line said it was held for the scene, but that car also
+   waits at the lights and gives way in turn, and once the scene clears it goes and the next car
+   has waited the whole hour. Now the check goes by where the scenes are: a queue at a junction
+   with a scene on a road out of it (up to the next junction), open or cleared in the last 20
+   minutes, is waiting for the scene. A queue held that long with no scene is still reported
+   (test `a_queue_held_for_a_scene_is_not_stranded_until_well_after_it_clears`). Traffic at the
+   line held by a scene now holds up nobody whatever it last waited for.
 
 ## The checks (`ec_headless t31g5`)
 

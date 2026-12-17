@@ -169,14 +169,14 @@ pub fn live(fixture: &str, base: &World, pm: u32, days: u64) -> (Tally, World) {
         t.most_in_road = t.most_in_road.max(w.contact.exposures.len());
         let open = w.emergency.cases.iter().filter(|c| c.open()).count();
         t.most_open = t.most_open.max(open);
-        if (w.tick - start) % TICKS_PER_HOUR == 0 {
+        if (w.tick - start).is_multiple_of(TICKS_PER_HOUR) {
             let s = hour.0.elapsed().as_secs_f64();
             if s > t.worst_hour.0 {
                 t.worst_hour = (s, hour.1);
             }
             hour = (Instant::now(), w.tick);
         }
-        if (w.tick - start) % TICKS_PER_DAY == 0 {
+        if (w.tick - start).is_multiple_of(TICKS_PER_DAY) {
             t.pair_ticks.push(w.contact.stats.pair_ticks - day_pairs);
             day_pairs = w.contact.stats.pair_ticks;
         }

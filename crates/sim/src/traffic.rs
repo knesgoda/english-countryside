@@ -23,7 +23,7 @@
 //! vehicles stop and start at once (no acceleration), queue at fixed spacing,
 //! take a fixed time to clear a junction, and there is one lane each way.
 
-use crate::geo::{Sign, Turn};
+use crate::geo::{Mode, Sign, Turn};
 use crate::model::*;
 use crate::world::{Event, World};
 use ec_sim_core::ids::*;
@@ -483,6 +483,77 @@ impl World {
             })
     }
 
+    /// The road with a collision scene ahead of `id` that leaves no room
+    /// for it past `c`'s junction, if one does (emergency vehicles are
+    /// never held). Judged from the scenes, not from what it last waited
+    /// for: a vehicle held there also waits at the lights or gives way in
+    /// turn, and is still held (Section 70).
+    pub(crate) fn scene_holds(&self, id: MoverId, c: &Control) -> Option<String> {
+        if matches!(id, MoverId::Service(_)) || !self.emergency.cases.iter().any(|x| x.open()) {
+            return None;
+        }
+        let m = self.traffic.mover(id)?;
+        let (route, _) = self.mover_route_ref(id)?;
+        let next = m
+            .controls
+            .get(m.next as usize + 1)
+            .map_or(m.route_mm, |n| n.stop_mm);
+        let (room, road) = self.scene_room_on(route, c.stop_mm + STOP_BACK_MM, next)?;
+        (room < m.length_mm).then_some(road)
+    }
+
+    /// Was traffic out of junction `j` held for a collision scene until
+    /// lately: a scene there now, or cleared less than [`STRANDED`] ago, on
+    /// a road out of it before the next junction. Judged from where the
+    /// scenes are, not from what the vehicles last waited for: the one held
+    /// at the line also waits at the lights or gives way in turn, and once
+    /// the scene clears it goes and the next in the queue has waited the
+    /// whole time (Section 70).
+    pub(crate) fn scene_held_lately(&self, j: usize) -> bool {
+        let now = self.tick;
+        let lately: Vec<EdgeId> = self
+            .emergency
+            .cases
+            .iter()
+            .filter(|c| {
+                c.scene
+                    .cleared
+                    .is_none_or(|t| now.saturating_sub(t) <= STRANDED)
+            })
+            .map(|c| c.scene.edge)
+            .collect();
+        if lately.is_empty() {
+            return false;
+        }
+        let jn = &self.junctions.junctions[j];
+        for a in &jn.approaches {
+            let ap = self.junctions.approach(*a);
+            if ap.removed {
+                continue;
+            }
+            let (mut e, mut n) = (ap.edge, jn.node);
+            // Along the arm to the next junction (through bends and other
+            // plain nodes where the road just goes on).
+            for _ in 0..64 {
+                if lately.contains(&e) {
+                    return true;
+                }
+                n = self.graph.edge(e).other(n);
+                if self.junctions.junction_at(n).is_some() {
+                    break;
+                }
+                let mut on = self.graph.adjacency[n.index()]
+                    .iter()
+                    .filter(|x| **x != e && self.graph.edge(**x).kind.allows(Mode::Car));
+                match (on.next(), on.next()) {
+                    (Some(x), None) => e = *x,
+                    _ => break,
+                }
+            }
+        }
+        false
+    }
+
     /// May `id`, at the head of its approach, enter now? Err with when to
     /// try again (None: when the lights give it green) and why it waits.
     fn may_enter(&self, id: MoverId, c: &Control, ignore: bool) -> Result<(), Blocked> {
@@ -564,11 +635,11 @@ impl World {
                 .map(|x| (x.who, x.approach, x.movement, x.at))
                 .chain(jt.queues.iter().filter(|_| !first).filter_map(|q| {
                     let w = *q.waiting.first()?;
-                    let head = self.traffic.mover(w)?;
-                    if head.why.starts_with(SCENE_HELD) {
+                    let hc = self.traffic.mover(w)?.control()?;
+                    if self.scene_holds(w, hc).is_some() {
                         return None;
                     }
-                    Some((w, q.approach, head.control()?.movement, now))
+                    Some((w, q.approach, hc.movement, now))
                 }))
                 .filter(|x| x.0 != id && x.1 != c.approach)
                 .filter(|x| self.junctions.approach(x.1).priority)
@@ -587,19 +658,8 @@ impl World {
         }
         // Keep the junction clear when traffic held at a collision scene
         // ahead reaches back to it (emergency vehicles go through).
-        let open_scene = self.emergency.cases.iter().any(|x| x.open());
-        if open_scene && !matches!(id, MoverId::Service(_)) {
-            let (route, _) = self.mover_route_ref(id).unwrap();
-            let next = m
-                .controls
-                .get(m.next as usize + 1)
-                .map_or(m.route_mm, |n| n.stop_mm);
-            let room = self.scene_room_on(route, c.stop_mm + STOP_BACK_MM, next);
-            if let Some((room, road)) = room {
-                if room < m.length_mm {
-                    return Err((Some(now + HEADWAY), format!("{SCENE_HELD}{road}"), None));
-                }
-            }
+        if let Some(road) = self.scene_holds(id, c) {
+            return Err((Some(now + HEADWAY), format!("{SCENE_HELD}{road}"), None));
         }
         // Keep the junction clear when the road ahead is queued back to it
         // (one let through first passes the queue on the
@@ -1136,21 +1196,20 @@ impl World {
                 }
             }
             for q in &jt.queues {
-                // A queue whose head is held at the line for a collision
-                // scene ahead waits for the scene (its case has checks of
-                // its own): not stranded.
-                let scene = q
-                    .waiting
-                    .first()
-                    .and_then(|h| self.traffic.mover(*h))
-                    .is_some_and(|h| h.why.starts_with(SCENE_HELD));
+                // A queue held at the line for a collision scene ahead
+                // waits for the scene (its case has checks of its own), and
+                // takes a while to get going once it clears: not stranded.
+                // Judged only for a queue that has waited that long.
+                let mut scene: Option<bool> = None;
                 for w in &q.waiting {
                     match self.traffic.mover(*w) {
                         Some(m)
                             if m.queued
                                 && m.control().is_some_and(|c| c.approach == q.approach) =>
                         {
-                            if now.saturating_sub(m.line_at) > STRANDED && !scene {
+                            if now.saturating_sub(m.line_at) > STRANDED
+                                && !*scene.get_or_insert_with(|| self.scene_held_lately(j))
+                            {
                                 let head = q
                                     .waiting
                                     .first()
