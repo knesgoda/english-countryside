@@ -67,7 +67,7 @@ Water is in this branch**, and the prototype adds no new dependencies.
 
 ## 4. Proposed architecture
 
-`docs/decisions/ADR-0003-water-architecture.md` (status **proposed**). Gameplay layer: G1
+`docs/decisions/ADR-0003-water-architecture.md` (status **accepted** 17 Dec 2026, terrain first). Gameplay layer: G1
 region reach network (today's `water.rs`, generalised) plus G2 integer active hydraulic zones.
 Visual layer, render only: T1 distant, T2 regional, T3 near, T4 active zone. Sim never reads
 the renderer; renderer reads a snapshot.

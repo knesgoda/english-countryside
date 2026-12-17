@@ -1,7 +1,8 @@
 # ADR-0003: water in two layers, four tiers
 
-Status: **proposed** (17 December 2026). Needs Kevin's approval before any production
-integration. Nothing in `crates/sim`, `crates/game` or the save format changed. Evidence:
+Status: **accepted** (17 December 2026; Kevin chose "Approve, terrain first": a minimal terrain
+heightfield comes before any water integration, changing ADR-0002's order). Each integration
+step still needs his approval before it touches production. Nothing in `crates/sim`, `crates/game` or the save format changed. Evidence:
 `docs/research/water/REPORT.md`, prototype in `crates/water_core` and `crates/water_lab`.
 
 ## Context
