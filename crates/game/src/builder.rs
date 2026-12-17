@@ -11971,4 +11971,36 @@ mod access_tests {
             "too far"
         );
     }
+
+    #[test]
+    fn no_bell_is_heard_for_a_funeral_held_in_the_towns() {
+        // Review of PR 77: a village with no church holds its funerals in
+        // the towns (the region place at the county boundary); no bell
+        // tolls there.
+        let mut w = ec_sim::funerals_report::town(false);
+        assert!(!w.places.iter().any(|p| p.kind == PlaceKind::Church));
+        let towns = w.region_place().expect("the towns");
+        let slot = w.tick + 20 * 60;
+        w.funerals.open.push(ec_sim::funerals::Funeral {
+            id: 3,
+            who: ResidentId(0),
+            name: "A. N. Other".into(),
+            age: 90,
+            died: w.tick,
+            place: towns,
+            slot,
+            burial: false,
+            rest: None,
+            mourners: vec![],
+            cost_p: 0,
+            estate_p: 0,
+            others_p: 0,
+            state: ec_sim::funerals::FuneralState::Arranged,
+        });
+        w.run_until(slot - 10 * 60);
+        let pos = w.graph.node(w.place(towns).node).pos;
+        let near = ec_placeholder_view::p3(PosMm::new(pos.x - 50_000, pos.y, 0));
+        let cues = crate::captions::heard(&w, near, &[], &[], false);
+        assert!(cues.is_empty(), "{cues:?}");
+    }
 }

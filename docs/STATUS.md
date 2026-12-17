@@ -29,7 +29,9 @@ crossed out, kept-land patterns) and the same in words in the junction panel; re
 stills rain, snow, rain rings and the brook's flow; steady blue lights; captions for sirens,
 trains, collisions and the funeral bell (which service, how far, which way, coming or going),
 since the game has no sound yet. Checked in the real game with real key presses: 10 of 10
-(`evidence/t18_g5/report.md`). Game 181 (19 new). Simulation unchanged.
+(`evidence/t18_g5/report.md`). Review: 2 findings, both fixed after failing tests (at 1x sirens
+never said which way they went; a funeral in the towns tolled a church bell). Game 183 (21 new).
+Simulation unchanged.
 
 Design: `docs/sections/t18_g5_access.md`; evidence: `evidence/t18_g5/`.
 

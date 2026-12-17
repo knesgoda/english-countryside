@@ -39,7 +39,7 @@ script); every check passed both times. Cloud container, not the reference Mac.
 
 ## What the tests cover
 
-The game's tests: `settings` (8), `captions` (4), `access_tests` (7); see
+The game's tests: `settings` (8), `captions` (5), `access_tests` (8); see
 `docs/sections/t18_g5_access.md`. They include Bevy's own keyboard systems in an app: a moved
 key does the other's job and never sticks, the panel opens on Ctrl+, without the comma also
 turning a building, and what is changed is written, read back and used.

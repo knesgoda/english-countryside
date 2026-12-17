@@ -213,7 +213,7 @@ placement, recovery time and rejected attempts.
 - Markets and fêtes (Section 68, T-26 at G5): `evidence/t26_g5/` (`report.md` 15 checks, pictures), `crates/sim/src/calendar_tests.rs` (18), the game's `calendar_view` tests (5) and `calendar_tests` (1), `docs/sections/t26_g5_market.md`.
 - Many junctions edited at peak demand (Section 69, T-30 at G5): `evidence/t30_g5/` (`report.md` 13 checks), `crates/sim/src/t30g5_tests.rs` (3), `docs/sections/t30_g5_junctions.md`.
 - Harm across fidelity tiers over long runs (Section 70, T-31 at G5): `evidence/t31_g5/` (`report.md` 14 checks), `crates/sim/src/t31g5_tests.rs` (9), `docs/sections/t31_g5_safety.md`.
-- Accessibility (Section 71, T-18 at G5): `evidence/t18_g5/` (`report.md`, seven pictures, `qa.sh` which takes them by pressing the keys in the real game), the game's `settings` (8), `captions` (4) and `access_tests` (7) tests, `docs/sections/t18_g5_access.md`.
+- Accessibility (Section 71, T-18 at G5): `evidence/t18_g5/` (`report.md`, seven pictures, `qa.sh` which takes them by pressing the keys in the real game), the game's `settings` (8), `captions` (5) and `access_tests` (8) tests, `docs/sections/t18_g5_access.md`.
 - First-session playtest (T-11 G1): `evidence/t11/` (rehearsal report, 23 checks; the session records both presets would write; `playtest_start.png`, `playtest_delivery_held.png`, `playtest_follow_cart.png`), `crates/sim/tests/playtest.rs`.
 
 See `docs/STATUS.md` for what is done, what is not and the open questions.

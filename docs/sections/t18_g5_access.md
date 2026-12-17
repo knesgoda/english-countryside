@@ -9,8 +9,8 @@ state.
 
 Status: built on branch `g5/t18` (PR open). Game only: the simulation is unchanged.
 Evidence: `evidence/t18_g5/` (`report.md`, seven pictures, `qa.sh` that takes them by pressing
-the keys in the real game). Tests: the game's `settings` (8), `captions` (4) and `access_tests`
-(7).
+the keys in the real game). Tests: the game's `settings` (8), `captions` (5) and `access_tests`
+(8).
 
 ## What changed in the game
 
@@ -76,7 +76,10 @@ the keys in the real game). Tests: the game's `settings` (8), `captions` (4) and
   (within 250 m: "Brakes and a thud", or "Sudden braking" when collisions are shown gently or no
   one was hurt), the church bell in the quarter hour before a funeral (within 1 km). Heard from
   the eye: where the walker stands, or what the aerial camera looks at. A caption stays five
-  seconds after its sound stops ("stopped"). On by default; off in the settings.
+  seconds after its sound stops ("stopped"). Coming closer or going away is judged once it has
+  done so by a metre, however many frames that takes, and a siren that has not moved a metre in
+  three seconds is said to be neither. The bell only tolls for a funeral in the church (one held
+  in the towns tolls nothing here). On by default; off in the settings.
 - Pause and the four speeds were already there (`Space`, `1` to `4`).
 
 QA only: `EC_SETTINGS` (the settings file), and over the file's settings without writing them
@@ -105,6 +108,15 @@ The tests:
   shape; high contrast panels are solid; the junction panel says what the lights and crossing
   show; captions hear a collision close by (gently worded when asked) and the bell before a
   funeral, near the church only.
+
+## Review
+
+`/code-review medium 77`: 2 findings, both fixed after a test that fails on the old code. At 1x
+the siren captions almost never said which way a siren was going: each frame was compared with
+the last, and positions are drawn between ticks, so an ambulance moves a quarter of a metre a
+frame, under the metre needed (now judged from where it was when it last came or went a metre).
+A funeral held in the towns (a village with no church) tolled a church bell at the county
+boundary (now only funerals in the church).
 
 ## Limits
 

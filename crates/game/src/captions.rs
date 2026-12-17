@@ -15,6 +15,7 @@ use bevy::prelude::Resource;
 use ec_placeholder_view::wildview::compass;
 use ec_placeholder_view::{p3, ServiceVisual, TrainVisual, P3};
 use ec_sim::emergency::Service;
+use ec_sim::model::PlaceKind;
 use ec_sim::world::World;
 use ec_sim_core::time::TICKS_PER_MINUTE;
 
@@ -33,6 +34,12 @@ pub const HOLD_S: f32 = 5.0;
 pub const MAX_LINES: usize = 4;
 /// Nearer than this, a sound is "close by" (no distance or way).
 pub const CLOSE_M: f32 = 20.0;
+/// A moving sound is said to come closer or go away once it has done so by
+/// this much (m), however many frames that takes.
+pub const WAY_M: f32 = 1.0;
+/// A sound that has not come or gone `WAY_M` in this long (real seconds) is
+/// standing: neither coming nor going.
+pub const STILL_S: f32 = 3.0;
 
 /// A sound heard now.
 #[derive(Clone, Debug, PartialEq)]
@@ -135,6 +142,8 @@ pub fn heard(
         .open
         .iter()
         .filter(|f| f.slot > w.tick && f.slot - w.tick <= BELL_FOR)
+        // A funeral held in the towns tolls no bell here.
+        .filter(|f| w.place(f.place).kind == PlaceKind::Church)
     {
         let place = w.place(f.place);
         let (d, dir) = from(listener, p3(w.graph.node(place.node).pos));
@@ -159,6 +168,11 @@ struct Shown {
     last: f32,
     /// Coming closer (true) or going away (false), for moving sounds.
     closer: Option<bool>,
+    /// The distance (m) and time it is judged from: frames come many to a
+    /// tick and a sound moves little between them, so the way it goes is
+    /// judged once it has come or gone `WAY_M` since then.
+    from_m: f32,
+    from_s: f32,
 }
 
 /// The captions on screen.
@@ -174,14 +188,23 @@ impl Captions {
         for c in cues {
             match self.shown.iter_mut().find(|s| s.cue.key == c.key) {
                 Some(s) => {
-                    let d = c.dist_m - s.cue.dist_m;
-                    if c.moving && d.abs() >= 1.0 {
+                    let d = c.dist_m - s.from_m;
+                    if !c.moving {
+                        s.closer = None;
+                        (s.from_m, s.from_s) = (c.dist_m, now);
+                    } else if d.abs() >= WAY_M {
                         s.closer = Some(d < 0.0);
+                        (s.from_m, s.from_s) = (c.dist_m, now);
+                    } else if now - s.from_s > STILL_S {
+                        s.closer = None;
+                        (s.from_m, s.from_s) = (c.dist_m, now);
                     }
                     s.cue = c;
                     s.last = now;
                 }
                 None => self.shown.push(Shown {
+                    from_m: c.dist_m,
+                    from_s: now,
                     cue: c,
                     last: now,
                     closer: None,
@@ -312,6 +335,47 @@ mod tests {
         );
         c.hear(Vec::new(), 0.3 + HOLD_S + 0.1);
         assert!(c.lines(6.0).is_empty());
+    }
+
+    #[test]
+    fn a_siren_drawn_frame_by_frame_at_1x_still_says_which_way_it_goes() {
+        // Review of PR 77: at 1x an ambulance at 15 m/s moves a quarter
+        // of a metre between frames (positions are drawn between ticks),
+        // so the way it goes must be judged over more than one frame.
+        let w = World::blank(1);
+        let me = at(0.0, 0.0);
+        let mut c = Captions::default();
+        let mut x = -300.0;
+        for f in 0..120 {
+            let cues = heard(
+                &w,
+                me,
+                &[van(5, Service::Ambulance, at(x, 0.0), true)],
+                &[],
+                false,
+            );
+            c.hear(cues, f as f32 / 60.0);
+            x += 0.25;
+        }
+        let now = 119.0 / 60.0;
+        assert_eq!(
+            c.lines(now),
+            vec!["[Siren: ambulance] 270 m west, coming closer"]
+        );
+        // Then it stands (still on blue lights, at the scene): after a few
+        // seconds it is neither coming nor going.
+        for f in 120..(120 + 4 * 60) {
+            let cues = heard(
+                &w,
+                me,
+                &[van(5, Service::Ambulance, at(x, 0.0), true)],
+                &[],
+                false,
+            );
+            c.hear(cues, f as f32 / 60.0);
+        }
+        let now = (120 + 4 * 60 - 1) as f32 / 60.0;
+        assert_eq!(c.lines(now), vec!["[Siren: ambulance] 270 m west"]);
     }
 
     #[test]
