@@ -1,0 +1,35 @@
+# Water lab frame benchmark
+renderer: bevy-0.20.1 + ec_water_lab material
+scene: C. Woodland pond (key c)
+view: Mid
+adapter: llvmpipe (LLVM 20.1.2, 256 bits) (Vulkan, Cpu)
+os: linux x86_64
+resolution: 1280x720 physical
+present_mode: no vsync requested (AutoNoVsync)
+settings: HDR camera, default tonemapping, directional sun with shadows, MSAA off, depth prepass, screen-space transmission (refraction) + screen-space reflection march (28 steps)
+hydraulics: 96x96 cells at 1000 mm, 80 ms step, 32 steps in the measured frames
+frames: 151 measured after 40 warm-up
+frame_ms: mean=250.267 p50=251.086 p95=275.655 p99=284.137 max=288.652
+fps_mean: 4.0
+fps_1pct_low: 3.5
+sim_ms_per_frame: mean=0.051 p99=0.360 (hydraulic steps, CPU, single thread)
+water_mesh_ms_per_frame: mean=0.551 p99=0.869 (CPU: interpolate, foam, normals, attribute upload prep)
+gpu_ms: mean=187.716 p99=213.954 (sum of top-level render passes, timestamp queries)
+gpu_transparent_pass_ms (water is drawn here): mean=0.000
+  render/auxiliary_views/elapsed_gpu: mean=0.133
+  render/bin_unpacking/elapsed_gpu: mean=0.676
+  render/clustering/elapsed_gpu: mean=1.446
+  render/early prepass/elapsed_gpu: mean=4.271
+  render/early_mesh_preprocessing/elapsed_gpu: mean=0.652
+  render/main_opaque_pass_3d/elapsed_gpu: mean=56.877
+  render/main_transmissive_pass_3d/elapsed_gpu: mean=106.942
+  render/per_view_shadow_pass/elapsed_gpu: mean=0.851
+  render/sparse buffer updates/elapsed_gpu: mean=0.269
+  render/tonemapping/elapsed_gpu: mean=10.583
+  render/ui/elapsed_gpu: mean=0.317
+  render/uniform_allocation/elapsed_gpu: mean=1.361
+  render/upscaling/elapsed_gpu: mean=3.338
+water_vertex_data_per_frame: 432 KB (positions, normals, colour, uv)
+process_rss_max: 456 MB
+water_budget_residual: 0 (0 = no water made or lost)
+state_hash: d2b9bcd2e27ccfef
