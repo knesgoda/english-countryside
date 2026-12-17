@@ -509,3 +509,183 @@ fn the_panels_say_how_the_ground_lies() {
     let flat_w = World::blank(1);
     assert!(flat_w.building_ground_lines(BuildingId(0)).is_empty());
 }
+
+/// Every height under anything built (building corners and middles, ways
+/// and the railway every 2.5 m).
+fn ground_under_everything(w: &World) -> Vec<i64> {
+    let mut v = Vec::new();
+    for f in &w.graph.footprints {
+        let (a, b) = w.ground_under(f);
+        v.push(a);
+        v.push(b);
+        for c in corners(f) {
+            v.push(w.ground_mm(c));
+        }
+    }
+    let mut lines: Vec<(PosMm, PosMm)> = w
+        .graph
+        .edges
+        .iter()
+        .filter(|e| !e.removed)
+        .map(|e| (w.graph.node(e.a).pos, w.graph.node(e.b).pos))
+        .collect();
+    lines.extend(w.line_points().windows(2).map(|s| (s[0], s[1])));
+    for (a, b) in lines {
+        let len = flat(a).dist_mm(flat(b));
+        let steps = (len / 2_500).max(1);
+        for k in 0..=steps {
+            v.push(w.ground_mm(flat(a).lerp(flat(b), k, steps)));
+        }
+    }
+    v
+}
+
+#[test]
+fn review_an_accepted_earthwork_moves_no_ground_under_anything_built() {
+    // Heights between grid points are read off the four around them, so
+    // a grid point raised inside the circle moves the ground up to a cell's
+    // diagonal beyond it. Try edits just clear of houses, streets and the
+    // railway: any accepted must leave the ground under them as it was.
+    let g = regiongen::generate(52).unwrap();
+    let base = g.w;
+    let before = ground_under_everything(&base);
+    let mut tried = 0;
+    let mut accepted = 0;
+    for f in base.graph.footprints.iter().step_by(7) {
+        let mid = PosMm::new((f.min.x + f.max.x) / 2, (f.min.y + f.max.y) / 2, 0);
+        let half = flat(f.min).dist_mm(flat(f.max)) / 2;
+        for (dx, dy) in NEIGHBOURS {
+            for (radius_m, past) in [10u32, 20]
+                .into_iter()
+                .flat_map(|r| [1_500, 8_000, REACH_MM + 500].map(|p| (r, p)))
+            {
+                let off = half + radius_m as i64 * 1000 + past;
+                let len = if dx != 0 && dy != 0 { 1414 } else { 1000 };
+                let at = PosMm::new(
+                    mid.x + dx * off * 1000 / len,
+                    mid.y + dy * off * 1000 / len,
+                    0,
+                );
+                tried += 1;
+                let mut w = base.clone();
+                if w.submit(ground(
+                    Edit::Raise,
+                    at.x / 1000,
+                    at.y / 1000,
+                    radius_m,
+                    5_000,
+                ))
+                .is_ok()
+                {
+                    accepted += 1;
+                    assert_eq!(
+                        ground_under_everything(&w),
+                        before,
+                        "a raise of {radius_m} m at {at:?} moved ground under something built"
+                    );
+                }
+            }
+        }
+    }
+    assert!(
+        tried > 1_500 && accepted > 0,
+        "{accepted} of {tried} accepted"
+    );
+}
+
+#[test]
+fn review_a_wider_valley_of_a_farther_brook_is_still_its_valley() {
+    // Two brooks 150 m apart: a narrow one (2 m meadow) and a wide one
+    // (60 m meadow). A point 60 m from the narrow one and 70 m from the
+    // wide one is outside the narrow valley but inside the wide one.
+    let mut w = World::blank(11);
+    let line = |x: i64| -> Vec<PosMm> {
+        (0..=4)
+            .map(|k| PosMm::new(x, 400_000 - k * 200_000, 0))
+            .collect()
+    };
+    w.submit(Command::AddBrook {
+        name: "Narrow Brook".into(),
+        points: line(-60_000),
+        width_mm: 2_000,
+        bank_mm: 500,
+        meadow_mm: 2_000,
+        catchment_ha: 300,
+        fall_mm_per_km: 2_000,
+    })
+    .unwrap();
+    w.submit(Command::AddBrook {
+        name: "Wide Brook".into(),
+        points: line(70_000),
+        width_mm: 4_000,
+        bank_mm: 800,
+        meadow_mm: 60_000,
+        catchment_ha: 2_000,
+        fall_mm_per_km: 2_000,
+    })
+    .unwrap();
+    w.submit(land(-600, -600, 600, 600, 25)).unwrap();
+    let wide = &w.water.brooks[1];
+    assert!(wide.valley_half_mm() > 70_000);
+    let p = PosMm::new(0, 0, 0);
+    let datum = w.terrain.recipe.as_ref().unwrap().datum_mm;
+    let along = 400_000;
+    let want = bed_mm(wide, datum, along) + wide.ground_at(70_000).unwrap();
+    assert_eq!(w.valley_at(p), Some(1));
+    assert_eq!(w.ground_mm(p), want);
+    // And earthworks keep out of it.
+    let e = w.submit(ground(Edit::Raise, 0, 0, 10, 1_000)).unwrap_err();
+    assert!(e.contains("shapes its own valley"), "{e}");
+    // Rain there runs into the wide brook's valley, with no hollow
+    // anywhere.
+    assert!(!w.drains().iter().any(|d| matches!(d, Drain::Hollow(..))));
+}
+
+#[test]
+fn review_earthworks_keep_every_point_within_the_height_limits() {
+    let mut w = shaped(6);
+    let at = open_spot(&w, 25);
+    // Sloping ground: the middle at -5 m, a grid point a cell away at -8 m.
+    let n = w.terrain.grid.len();
+    let mut h = vec![-5_000i32; n];
+    let g = w.terrain.grid.clone();
+    let ix = ((at.x - g.x0) / CELL_MM) as usize;
+    let iy = ((at.y - g.y0) / CELL_MM) as usize;
+    for (i, v) in h.iter_mut().enumerate() {
+        let (x, y) = (i % g.nx, i / g.nx);
+        if x.abs_diff(ix) <= 2 && y.abs_diff(iy) <= 2 && x.abs_diff(ix) + y.abs_diff(iy) >= 2 {
+            *v = -8_000;
+        }
+    }
+    let middle = flat(g.pos(ix, iy));
+    w.terrain.grid.h = std::sync::Arc::new(h);
+    assert_eq!(w.terrain.grid.land(middle.x, middle.y), -5_000);
+    let e = w
+        .submit(Command::ShapeGround {
+            kind: Edit::Lower,
+            at: middle,
+            radius_m: 25,
+            amount_mm: 5_000,
+        })
+        .unwrap_err();
+    assert!(e.contains("below the sea"), "{e}");
+    // The same for raising near the top: the middle ends at 999 m, a
+    // point a cell's diagonal away past 1,000 m.
+    let mut h = vec![995_000i32; n];
+    for (i, v) in h.iter_mut().enumerate() {
+        let (x, y) = (i % g.nx, i / g.nx);
+        if x.abs_diff(ix) <= 2 && y.abs_diff(iy) <= 2 && x.abs_diff(ix) + y.abs_diff(iy) >= 2 {
+            *v = 999_000;
+        }
+    }
+    w.terrain.grid.h = std::sync::Arc::new(h);
+    let e = w
+        .submit(Command::ShapeGround {
+            kind: Edit::Raise,
+            at: middle,
+            radius_m: 25,
+            amount_mm: 4_000,
+        })
+        .unwrap_err();
+    assert!(e.contains("higher than any hill"), "{e}");
+}

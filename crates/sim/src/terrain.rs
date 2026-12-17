@@ -19,16 +19,20 @@
 //!   datum at the last point of its line, then the banks, the meadow and
 //!   the valley side. The valley carries on straight beyond both ends of
 //!   the line (the brook comes from land upstream and flows on out of the
-//!   map), to the edge of the shaped land. So switching the water model over to read the ground (the next
-//!   water step) moves no flood level. Outside the valley the land never
-//!   starts lower than the top of the valley side ("the plain").
+//!   map), to the edge of the shaped land. So switching the water model
+//!   over to read the ground (the next water step) moves no flood level.
+//!   Outside the valley the land never starts lower than the top of the
+//!   valley side ("the plain"). With more than one brook every brook is
+//!   asked, not just the nearest (a farther brook can have the wider
+//!   valley): the land is the lowest any of them leaves, and where valleys
+//!   meet the ground is the lowest valley's.
 //! - **Seeded and the same everywhere.** The land rises from the valley
 //!   top over about 600 m (540 to 780 m, varying along the valley so its
 //!   sides have spurs and bays) to between 35% and all of its relief
 //!   (smoothly), with rolling value noise in four sizes (800, 400, 200 and
-//!   100 m) and a gentle 1 in 200 rise away from the brook beyond. Whole numbers only,
-//!   from the world's seed: the same seed makes the same ground on every
-//!   machine.
+//!   100 m) and a gentle 1 in 200 rise away from the brook beyond. Whole
+//!   numbers only, from the world's seed: the same seed makes the same
+//!   ground on every machine.
 //! - **It drains.** Rain falling anywhere runs downhill to a brook or off
 //!   the edge of the shaped land: hollows the noise leaves are filled
 //!   (priority flood, Barnes, Lehman and Mulla 2014, with a 1 mm rise per
@@ -38,11 +42,16 @@
 //!   smooths a circle 10 to 150 m across, fading smoothly to nothing at its
 //!   rim. It is public works: priced by the cubic metre of earth moved
 //!   (£20, the middle of 2026 UK machine excavation prices, £15 to £25 a
-//!   m³) and paid like any other works. Refused where something stands or
-//!   runs (a building, castle, field or flood defence within the circle, a
-//!   way or the railway within 5 m of it: they would tilt or sink with
-//!   it) and in or near a brook's valley (the brook shapes that). Raising and lowering by the same amount in the
-//!   same place undo one another exactly.
+//!   m³) and paid like any other works. Grid points move only inside the
+//!   circle, but the ground between grid points is read off the four
+//!   around it, so it moves up to a cell's diagonal (14.1 m) past the rim.
+//!   Refused where something stands or runs within that reach (a
+//!   building, castle, field or flood defence, or a way or the railway
+//!   within a further 5 m: they would tilt or sink with it), in or near
+//!   any brook's valley (the brook shapes that), and if any point it moves
+//!   would end higher than any hill in England or more than 10 m below
+//!   the sea. Raising and lowering by the same amount in the same place
+//!   undo one another exactly.
 //! - **Saved small.** The save keeps the recipe (seed, rectangle, relief,
 //!   datum), the edits in order and a hash of every height. Loading makes
 //!   the heights again and refuses the save if they do not hash the same.
@@ -109,6 +118,10 @@ pub const AMOUNT_MAX_MM: u32 = 10_000;
 pub const EARTH_P_PER_M3: i64 = 2_000;
 /// Earthworks keep this far from a way's line (mm).
 pub const WAY_CLEAR_MM: i64 = 5_000;
+/// How far past the rim of an earthwork the ground can move (mm): the
+/// ground between grid points is drawn from the four around it, which can
+/// be a cell's diagonal away (10 m x sqrt 2, rounded up).
+pub const REACH_MM: i64 = 14_143;
 /// Ground falling less than this (thousandths) reads as level (1 in 200).
 pub const LEVEL_PM: i64 = 5;
 /// Earthworks keep the ground between these heights (mm above sea level):
@@ -360,10 +373,20 @@ pub struct Near {
 /// carry on straight: `along_mm` is below 0 above its first point and past
 /// its length below its last.
 pub fn near_brook(brooks: &[Brook], p: PosMm) -> Option<Near> {
+    near_each(brooks, p)
+        .into_iter()
+        .min_by_key(|n| (n.off_mm, n.brook))
+}
+
+/// The nearest point of each brook (in brook order; none for a brook with
+/// fewer than two points). A farther brook can still have the wider
+/// valley, so anything that asks "is this in a valley?" asks every brook.
+pub fn near_each(brooks: &[Brook], p: PosMm) -> Vec<Near> {
     let p = flat(p);
-    let mut best: Option<Near> = None;
+    let mut out = Vec::with_capacity(brooks.len());
     for (bi, b) in brooks.iter().enumerate() {
         let n = b.points.len();
+        let mut best: Option<Near> = None;
         let mut s0 = 0i64;
         for (k, seg) in b.points.windows(2).enumerate() {
             let (a, c) = (flat(seg[0]), flat(seg[1]));
@@ -379,8 +402,9 @@ pub fn near_brook(brooks: &[Brook], p: PosMm) -> Option<Near> {
             }
             s0 += len;
         }
+        out.extend(best);
     }
-    best
+    out
 }
 
 /// The nearest point to `p` on the piece a-c (carried on before `a` if
@@ -414,12 +438,17 @@ pub fn bed_mm(b: &Brook, datum_mm: i64, along_mm: i64) -> i64 {
     datum_mm + (b.fall_mm_per_km as i128 * below).div_euclid(1_000_000) as i64
 }
 
-/// The ground inside a brook's valley, if `p` is in one.
+/// The ground inside a brook's valley, if `p` is in one: where valleys
+/// meet, the lowest of them (the brook that cut deepest).
 fn in_valley(brooks: &[Brook], datum_mm: i64, p: PosMm) -> Option<(usize, i64)> {
-    let n = near_brook(brooks, p)?;
-    let b = &brooks[n.brook];
-    let up = b.ground_at(n.off_mm)?;
-    Some((n.brook, bed_mm(b, datum_mm, n.along_mm) + up))
+    near_each(brooks, p)
+        .into_iter()
+        .filter_map(|n| {
+            let b = &brooks[n.brook];
+            let up = b.ground_at(n.off_mm)?;
+            Some((n.brook, bed_mm(b, datum_mm, n.along_mm) + up))
+        })
+        .min_by_key(|(bi, g)| (*g, *bi))
 }
 
 /// splitmix64.
@@ -515,30 +544,37 @@ pub fn generate(r: &Recipe, brooks: &[Brook]) -> Grid {
             let i = g.idx(ix, iy);
             let p = g.pos(ix, iy);
             let noise = rolling(r.seed, p.x, p.y);
-            match near_brook(brooks, p) {
-                Some(nb) => {
+            let near = near_each(brooks, p);
+            if near.is_empty() {
+                // No brook: rolling land on a gentle dome, draining
+                // outwards.
+                let dome = (reach - p.dist_mm(PosMm::new(cx, cy, 0))).max(0);
+                land[i] = r.datum_mm + r.relief_mm * noise / 1000 + dome * TILT_PER_M / 1000;
+                water[i] = land[i];
+            } else {
+                // Each brook cuts its valley into the land; the land is
+                // the lowest any of them leaves, and inside a valley (or
+                // where valleys meet) the water sees the lowest valley.
+                let mut lowest_land = i64::MAX;
+                let mut lowest_valley: Option<i64> = None;
+                for nb in near {
                     let b = &brooks[nb.brook];
                     let bed = bed_mm(b, r.datum_mm, nb.along_mm);
                     let top = bed + b.plain_mm();
-                    match b.ground_at(nb.off_mm) {
-                        Some(up) => {
-                            land[i] = top;
-                            water[i] = bed + up;
-                            outlet[i] = true;
-                        }
-                        None => {
-                            let away = nb.off_mm - b.valley_half_mm();
-                            land[i] = top + hills_mm(r, away, noise, p.x, p.y);
-                            water[i] = land[i];
-                        }
+                    let away = (nb.off_mm - b.valley_half_mm()).max(0);
+                    lowest_land = lowest_land.min(top + hills_mm(r, away, noise, p.x, p.y));
+                    if let Some(up) = b.ground_at(nb.off_mm) {
+                        let v = bed + up;
+                        lowest_valley = Some(lowest_valley.map_or(v, |l: i64| l.min(v)));
                     }
                 }
-                None => {
-                    // No brook: rolling land on a gentle dome, draining
-                    // outwards.
-                    let dome = (reach - p.dist_mm(PosMm::new(cx, cy, 0))).max(0);
-                    land[i] = r.datum_mm + r.relief_mm * noise / 1000 + dome * TILT_PER_M / 1000;
-                    water[i] = land[i];
+                land[i] = lowest_land;
+                match lowest_valley {
+                    Some(v) => {
+                        water[i] = v;
+                        outlet[i] = true;
+                    }
+                    None => water[i] = lowest_land,
                 }
             }
             if g.on_edge(ix, iy) {
@@ -1122,7 +1158,11 @@ impl World {
         {
             return Err("The earthworks would reach past the edge of the shaped land".into());
         }
-        if let Some(nb) = near_brook(&self.water.brooks, c) {
+        // Grid points change only inside the circle, but the ground between
+        // grid points is drawn from the four around it, so it moves up to a
+        // cell's diagonal beyond the rim.
+        let moves = rad + REACH_MM;
+        for nb in near_each(&self.water.brooks, c) {
             let b = &self.water.brooks[nb.brook];
             let keep = b.valley_half_mm() + CELL_MM;
             if nb.off_mm < keep + rad {
@@ -1134,7 +1174,7 @@ impl World {
             }
         }
         for f in &self.graph.footprints {
-            if footprint_off(f, c) < rad {
+            if footprint_off(f, c) < moves {
                 return Err(format!(
                     "{} stands there: the earthworks would tilt it",
                     self.buildings[f.building.index()].name
@@ -1146,7 +1186,7 @@ impl World {
                 if piece
                     .spec
                     .footprint()
-                    .is_some_and(|f| footprint_off(&f, c) < rad)
+                    .is_some_and(|f| footprint_off(&f, c) < moves)
                 {
                     return Err(format!(
                         "{} of {} stands there: the earthworks would undermine it",
@@ -1155,10 +1195,11 @@ impl World {
                 }
             }
         }
+        let clear = moves + WAY_CLEAR_MM;
         let reach = Footprint::square(
             BuildingId(u32::MAX),
-            PosMm::new(c.x - rad - WAY_CLEAR_MM, c.y - rad - WAY_CLEAR_MM, 0),
-            PosMm::new(c.x + rad + WAY_CLEAR_MM, c.y + rad + WAY_CLEAR_MM, 0),
+            PosMm::new(c.x - clear, c.y - clear, 0),
+            PosMm::new(c.x + clear, c.y + clear, 0),
         );
         for e in self.graph.edges.iter().filter(|e| !e.removed) {
             let (p, q) = (self.graph.node(e.a).pos, self.graph.node(e.b).pos);
@@ -1166,7 +1207,7 @@ impl World {
                 continue;
             }
             let (k, _, _) = closest_on_segment(c, flat(p), flat(q));
-            if k.dist_mm(c) < rad + WAY_CLEAR_MM {
+            if k.dist_mm(c) < clear {
                 return Err(format!(
                     "{} runs there: the ground under a way stays as it is",
                     e.label
@@ -1175,8 +1216,8 @@ impl World {
         }
         let square = Footprint::square(
             BuildingId(u32::MAX),
-            PosMm::new(c.x - rad, c.y - rad, 0),
-            PosMm::new(c.x + rad, c.y + rad, 0),
+            PosMm::new(c.x - moves, c.y - moves, 0),
+            PosMm::new(c.x + moves, c.y + moves, 0),
         );
         if let Some(f) = self.field_under(&square) {
             return Err(format!("{f} is there: earthworks would spoil it"));
@@ -1188,29 +1229,11 @@ impl World {
             let pts = self.line_points();
             let near = pts.windows(2).any(|s| {
                 let (k, _, _) = closest_on_segment(c, flat(s[0]), flat(s[1]));
-                k.dist_mm(c) < rad + WAY_CLEAR_MM
+                k.dist_mm(c) < clear
             });
             if near {
                 return Err("The railway runs there: the ground under a way stays as it is".into());
             }
-        }
-        let middle = self.terrain.grid.land(c.x, c.y);
-        let to = match kind {
-            Edit::Raise => middle + amount_mm as i64,
-            Edit::Lower => middle - amount_mm as i64,
-            Edit::Level | Edit::Smooth => middle,
-        };
-        if to > GROUND_MAX_MM {
-            return Err(format!(
-                "That would raise the ground to {}: higher than any hill in England",
-                metres_1(to)
-            ));
-        }
-        if to < GROUND_MIN_MM {
-            return Err(format!(
-                "That would dig the ground down to {} below the sea",
-                metres_1(-to)
-            ));
         }
         let e = GroundEdit {
             at: self.tick,
@@ -1220,7 +1243,23 @@ impl World {
             amount_mm: amount_mm as i64,
             moved_m3: 0,
         };
-        let (_, m3) = edit_changes(&self.terrain.grid, &e);
+        let g = &self.terrain.grid;
+        let (changes, m3) = edit_changes(g, &e);
+        // Every grid point the edit moves stays within bounds, not just
+        // the middle (a ring of low ground can sit below the middle).
+        let after = || changes.iter().map(|(i, d)| g.h[*i] as i64 + d);
+        if let Some(top) = after().max().filter(|t| *t > GROUND_MAX_MM) {
+            return Err(format!(
+                "That would raise the ground to {}: higher than any hill in England",
+                metres_1(top)
+            ));
+        }
+        if let Some(low) = after().min().filter(|l| *l < GROUND_MIN_MM) {
+            return Err(format!(
+                "That would dig the ground down to {} below the sea",
+                metres_1(-low)
+            ));
+        }
         if m3 == 0 {
             return Err(format!(
                 "Nothing to {} there: the ground is already as it would be",
