@@ -22,9 +22,11 @@ for the police and then drives on.
    contact is recorded exactly as at G1 and nobody is hurt (COL-06 peaceful play).
 2. **Outcome (COL-02).** Each contact faster than the harmless limit is an impact. Its outcome is drawn
    once, when it happens, from the relative speed, who was hit and their age, with seeded uncertainty (an
-   `injury` stream keyed by the incident id): minor injury, serious injury or fatal. Curves from Tefft
-   (2011, AAA Foundation): a 10% chance of severe injury at 16 mph, 25% at 23, 50% at 31, 75% at 39, 90%
-   at 46; of death 10% at 23 mph, 25% at 32, 50% at 42, 75% at 50, 90% at 58. Older people are more at
+   `injury` stream keyed by the incident id): minor injury, serious injury or fatal. Severe injury from
+   Tefft (2011, AAA Foundation): a 10% chance at 16 mph, 25% at 23, 50% at 31, 75% at 39, 90% at 46.
+   Death (since Section 70) from Richards (2010, DfT Road Safety Web Publication 16): 1% at 20 mph,
+   3% at 25, 9% at 30, 24% at 35, 50% at 40, 76% at 45, 91% at 50 (Tefft's US death curve, 10% at 23
+   mph and 50% at 42, made a long run several times deadlier than GB's). Older people are more at
    risk (the study: a 70-year-old at 25 mph is like a 30-year-old at 35), so from 30 each year of age adds
    a quarter of a mph. Dogs: 5 mph added (no published curve; provisional). Below the harmless limit:
    unhurt.

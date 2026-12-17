@@ -564,6 +564,11 @@ pub fn run(out_dir: PathBuf, start: Start) {
         // People and dogs can be hurt in collisions, and the county's
         // ambulances, police and animal rescue answer (SYS-27 COL-06).
         let _ = w.submit(Command::SetHarm { on: true });
+        // Now and then someone on foot steps out without looking, about as
+        // often as in Great Britain per mile walked (Section 70).
+        let _ = w.submit(Command::SetLapses {
+            per_million: ec_sim::safety::LAPSE_PER_MILLION,
+        });
         // Villagers can be taken ill and call 999; the county's ambulances
         // answer (SYS-11 ambulance, Section 34).
         let _ = w.submit(Command::SetMedical { on: true });

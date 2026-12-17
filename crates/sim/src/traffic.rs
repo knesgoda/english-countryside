@@ -376,14 +376,14 @@ impl World {
             // goes to the front of the queue, behind any others already
             // there (Section 70: queued behind traffic held for one
             // collision, ambulances for three others waited all night).
-            let blue = self.blue_light(id);
-            let front = if ahead > 0 && blue {
+            let first = self.goes_first(id);
+            let front = if ahead > 0 && first {
                 let q = self
                     .traffic
                     .at(c.junction)
                     .map(|t| t.queue(c.approach))
                     .unwrap_or(&[]);
-                Some(q.iter().take_while(|w| self.blue_light(**w)).count())
+                Some(q.iter().take_while(|w| self.goes_first(**w)).count())
             } else {
                 None
             };
@@ -394,7 +394,7 @@ impl World {
                     .insert(at, id);
                 if at > 0 {
                     self.traffic.mover_mut(id).unwrap().why =
-                        format!("queueing at {} behind {at} on blue lights", c.junction);
+                        format!("queueing at {} behind {at} let through first", c.junction);
                     return;
                 }
             } else {
@@ -462,11 +462,25 @@ impl World {
     }
 
     /// Is `id` an emergency vehicle on blue lights?
-    pub(crate) fn blue_light(&self, id: MoverId) -> bool {
-        match id {
-            MoverId::Service(u) => self.emergency.responders[u.index()].blue,
-            _ => false,
-        }
+    /// Does traffic let `id` through first: on blue lights, or a van or
+    /// truck without them on its way to a scene that waits for it (the
+    /// police there wave it past the traffic they hold; Section 70: an
+    /// animal rescue van queued behind 350 cars held for the dog it was
+    /// coming for).
+    pub(crate) fn goes_first(&self, id: MoverId) -> bool {
+        let MoverId::Service(u) = id else {
+            return false;
+        };
+        let r = &self.emergency.responders[u.index()];
+        r.blue
+            || r.job.as_ref().is_some_and(|t| {
+                !t.home
+                    && self
+                        .emergency
+                        .cases
+                        .get(t.case.index())
+                        .is_some_and(|c| c.open())
+            })
     }
 
     /// May `id`, at the head of its approach, enter now? Err with when to
@@ -537,18 +551,18 @@ impl World {
         }
         // Give way to priority traffic about to cross our path. On the main
         // road, a vehicle turning right gives way to oncoming traffic.
-        // Traffic standing still at the line does not hold up a vehicle on
-        // blue lights, and one held there by a collision scene ahead holds
+        // Traffic standing still at the line does not hold up a vehicle let
+        // through first (`goes_first`), and one held there by a collision scene ahead holds
         // up nobody (it would wait for the ambulance that waits for it).
         let turn = self.junctions.movements[c.movement.index()].turn;
         if lit.is_none() && (!ap.priority || turn == Turn::Right) {
-            let blue = self.blue_light(id);
+            let first = self.goes_first(id);
             let soon = jt
                 .coming
                 .iter()
                 .filter(|x| x.who != id && x.at < now + GAP)
                 .map(|x| (x.who, x.approach, x.movement, x.at))
-                .chain(jt.queues.iter().filter(|_| !blue).filter_map(|q| {
+                .chain(jt.queues.iter().filter(|_| !first).filter_map(|q| {
                     let w = *q.waiting.first()?;
                     let head = self.traffic.mover(w)?;
                     if head.why.starts_with(SCENE_HELD) {
@@ -583,18 +597,14 @@ impl World {
             let room = self.scene_room_on(route, c.stop_mm + STOP_BACK_MM, next);
             if let Some((room, road)) = room {
                 if room < m.length_mm {
-                    return Err((
-                        Some(now + HEADWAY),
-                        format!("{SCENE_HELD}{road}"),
-                        None,
-                    ));
+                    return Err((Some(now + HEADWAY), format!("{SCENE_HELD}{road}"), None));
                 }
             }
         }
         // Keep the junction clear when the road ahead is queued back to it
-        // (an emergency vehicle on blue lights passes the queue on the
+        // (one let through first passes the queue on the
         // other side of the road).
-        if let Some((k, a2, room)) = self.exit_queue_room(c).filter(|_| !self.blue_light(id)) {
+        if let Some((k, a2, room)) = self.exit_queue_room(c).filter(|_| !self.goes_first(id)) {
             let used: i64 = self
                 .traffic
                 .at(k)
@@ -797,7 +807,9 @@ impl World {
     /// routes began, touching everyone who crossed there).
     pub(crate) fn mover_on_road_in(&self, id: MoverId, t: Tick, qa: &QueueAhead) -> bool {
         match self.traffic.mover(id) {
-            Some(m) if m.control().is_some() => self.mover_slot_in(id, t, qa).is_some_and(|d| d >= 0),
+            Some(m) if m.control().is_some() => {
+                self.mover_slot_in(id, t, qa).is_some_and(|d| d >= 0)
+            }
             Some(_) => true,
             None => false,
         }
@@ -1124,14 +1136,32 @@ impl World {
                 }
             }
             for q in &jt.queues {
+                // A queue whose head is held at the line for a collision
+                // scene ahead waits for the scene (its case has checks of
+                // its own): not stranded.
+                let scene = q
+                    .waiting
+                    .first()
+                    .and_then(|h| self.traffic.mover(*h))
+                    .is_some_and(|h| h.why.starts_with(SCENE_HELD));
                 for w in &q.waiting {
                     match self.traffic.mover(*w) {
                         Some(m)
                             if m.queued
                                 && m.control().is_some_and(|c| c.approach == q.approach) =>
                         {
-                            if now.saturating_sub(m.line_at) > STRANDED {
-                                v.push(format!("{w} has waited at JCT-{j:04} since {}", m.line_at));
+                            if now.saturating_sub(m.line_at) > STRANDED && !scene {
+                                let head = q
+                                    .waiting
+                                    .first()
+                                    .filter(|h| *h != w)
+                                    .and_then(|h| self.traffic.mover(*h))
+                                    .map(|h| format!("; first {}: {}", h.id, h.why))
+                                    .unwrap_or_default();
+                                v.push(format!(
+                                    "{w} has waited at JCT-{j:04} since {} ({}{head})",
+                                    m.line_at, m.why
+                                ));
                             }
                         }
                         _ => v.push(format!(

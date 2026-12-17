@@ -597,6 +597,17 @@ impl World {
             } else {
                 &tr_t
             };
+            // A vehicle standing still all tick, and someone on their way
+            // across or getting up from the road: they pick their way
+            // between queued cars, which stand nose to tail here with no
+            // gaps, so no contact (Section 70: 300,000 such in a fortnight
+            // at a busy junction's queue, and a casualty "hit" by the car
+            // that had stopped beside them each time they got up). Someone
+            // out in the road on a fault who walks into its side still is
+            // one, harmless (T-31 G1).
+            if d0 == d1 && !matches!(tr_now, Track::Fault(_)) {
+                continue;
+            }
             let (Some(p0), Some(p1)) = (self.track_at(tr_now, t), self.track_at(tr_now, t + 1))
             else {
                 continue;
@@ -699,9 +710,9 @@ impl World {
         }
         let id = IncidentId(self.contact.incidents.len() as u32);
         let (place, cause) = self.describe_contact(h.actor, h.mover, h.t);
-        // A vehicle standing still hurts nobody: they walked into it (and a
-        // casualty getting up beside the car that hit them must not be hit
-        // by it again: Section 70 found that every 37 minutes).
+        // A vehicle standing still hurts nobody: they walked into it, or a
+        // track jump moved them against it (Section 70: someone getting up
+        // after treatment, "hit" again by the stopped car each time).
         let harmless = h.rel <= HARMLESS_MM_S || h.speed == 0;
         let inc = Incident {
             id,
@@ -790,7 +801,19 @@ impl World {
                 }
                 None => (road, "crossing between junctions".into()),
             },
-            None => (road, "not crossing (in a watched area)".into()),
+            None => {
+                let down = rid
+                    .and_then(|r| self.walkers.walker(r))
+                    .is_some_and(|w| w.down_mm.is_some());
+                // Never by what is watched: the record is the same
+                // whoever looks (COL-05).
+                let what = if down {
+                    "down in the road"
+                } else {
+                    "in the road, not crossing"
+                };
+                (road, what.into())
+            }
         }
     }
 
@@ -995,10 +1018,7 @@ impl World {
                 },
             );
             self.contact.stats.brakes += 1;
-            if self
-                .first_touch(actor, id, self.tick, end + 1)
-                .is_none()
-            {
+            if self.first_touch(actor, id, self.tick, end + 1).is_none() {
                 self.contact.stats.stopped_short += 1;
             }
         }

@@ -40,7 +40,7 @@ use ec_sim_core::{persist_struct, Dec, DecodeError, Enc, Tick};
 /// Chances in a million that someone on foot steps out without looking at
 /// a kerb where they would wait for a gap (calibrated: see the module
 /// note and docs/sections/t31_g5_safety.md).
-pub const LAPSE_PER_MILLION: u32 = 40;
+pub const LAPSE_PER_MILLION: u32 = 400;
 /// The most the setting allows (every such kerb).
 pub const LAPSE_MAX: u32 = 1_000_000;
 /// The wait reason when a gap in the traffic is what they wait for.
