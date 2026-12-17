@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/sim_core", "crates/sim_geography", "crates/sim_economy", "crates/sim_folk", "crates/sim_logistics", "crates/sim", "crates/placeholder_view", "crates/headless", "crates/game", "crates/engine_spike"]
+members = ["crates/sim_core", "crates/sim_geography", "crates/sim_economy", "crates/sim_folk", "crates/sim_logistics", "crates/sim", "crates/placeholder_view", "crates/headless", "crates/game", "crates/engine_spike", "crates/water_core", "crates/water_lab"]
 default-members = ["crates/sim_core", "crates/sim_geography", "crates/sim_economy", "crates/sim_folk", "crates/sim_logistics", "crates/sim", "crates/placeholder_view", "crates/headless"]
 
 [workspace.package]

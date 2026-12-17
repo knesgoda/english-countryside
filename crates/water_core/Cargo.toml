@@ -1,0 +1,13 @@
+[package]
+name = "ec_water_core"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Water R&D (Rowan's directive): deterministic fixed-point hydraulic zone. Isolated; not used by the game."
+
+[dependencies]
+
+[[bin]]
+name = "water_sim_bench"
+path = "src/bin/water_sim_bench.rs"
