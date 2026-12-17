@@ -661,36 +661,58 @@ impl World {
         if let Some(road) = self.scene_holds(id, c) {
             return Err((Some(now + HEADWAY), format!("{SCENE_HELD}{road}"), None));
         }
-        // Keep the junction clear when the road ahead is queued back to it
-        // (one let through first passes the queue on the
-        // other side of the road).
-        if let Some((k, a2, room)) = self.exit_queue_room(c).filter(|_| !self.goes_first(id)) {
-            let used: i64 = self
-                .traffic
-                .at(k)
-                .map(|t| {
-                    t.queue(a2)
-                        .iter()
-                        .filter_map(|w| self.traffic.mover(*w))
-                        .map(|w| w.length_mm)
-                        .sum()
-                })
-                .unwrap_or(0);
-            if used > 0 && used + m.length_mm > room {
-                return Err((
-                    Some(now + HEADWAY),
-                    "the road ahead is queued back to the junction".into(),
-                    None,
-                ));
-            }
+        if let Some(b) = self.queued_back(id, c) {
+            return Err(b);
         }
         Ok(())
+    }
+
+    /// Is the road out of `c`'s junction queued back to it, with no room
+    /// for `id`? Keep the junction clear. Blue lights pass the queue on the
+    /// other side of the road; a responder without them (an animal rescue
+    /// van) waits like anyone, unless that queue is held for a collision
+    /// scene, where the police wave it through (Section 70, review of PR 76).
+    pub(crate) fn queued_back(&self, id: MoverId, c: &Control) -> Option<Blocked> {
+        let (k, a2, room) = self.exit_queue_room(c)?;
+        if self.blue(id) {
+            return None;
+        }
+        let q = self.traffic.at(k).map(|t| t.queue(a2)).unwrap_or(&[]);
+        let scene = || {
+            q.first().is_some_and(|h| {
+                self.traffic
+                    .mover(*h)
+                    .and_then(|m| m.control())
+                    .is_some_and(|hc| self.scene_holds(*h, hc).is_some())
+            })
+        };
+        if self.goes_first(id) && scene() {
+            return None;
+        }
+        let len = self.traffic.mover(id)?.length_mm;
+        let used: i64 = q
+            .iter()
+            .filter_map(|w| self.traffic.mover(*w))
+            .map(|w| w.length_mm)
+            .sum();
+        (used > 0 && used + len > room).then(|| {
+            (
+                Some(self.tick + HEADWAY),
+                "the road ahead is queued back to the junction".into(),
+                None,
+            )
+        })
+    }
+
+    /// An emergency vehicle on blue lights?
+    pub(crate) fn blue(&self, id: MoverId) -> bool {
+        matches!(id, MoverId::Service(u) if self.emergency.responders[u.index()].blue)
     }
 
     /// The junction at the far end of the movement's exit road, the approach
     /// it arrives on there, and the room (mm) between that stop line and
     /// this junction.
-    fn exit_queue_room(&self, c: &Control) -> Option<(JunctionId, ApproachId, i64)> {
+    pub(crate) fn exit_queue_room(&self, c: &Control) -> Option<(JunctionId, ApproachId, i64)> {
         let mv = &self.junctions.movements[c.movement.index()];
         let out = self.junctions.approach(mv.to);
         let e = self.graph.edge(out.edge);

@@ -8,7 +8,7 @@ equivalent conditions; no arbitrary crashes; the camera must not change risk) an
 settings; peaceful play; settings never erase outcomes).
 
 Status: in review. Checks: `ec_headless t31g5` (14). Evidence: `evidence/t31_g5/`.
-Tests: `crates/sim/src/t31g5_tests.rs` (6).
+Tests: `crates/sim/src/t31g5_tests.rs` (9).
 
 ## What changed in the game
 
@@ -21,10 +21,12 @@ Tests: `crates/sim/src/t31g5_tests.rs` (6).
   how badly hurt, is the ordinary contact check and outcome draw. The road, the traffic and the
   weather (grip) come in through the physics, not through the chance.
 - **The chance** is drawn once per person per kerb from the world's own `lapse` stream, keyed on
-  who and when: never on who is watched or where the camera is.
+  who and when: never on who is watched or where the camera is. It is drawn only where the gap is
+  the one thing to wait for: a lapse is not looking for a gap, nothing more. Nobody lapses past a
+  vehicle over the crossing, a vehicle in the junction whose way crosses theirs, or a red man.
 - **The setting.** `SetLapses{per_million}` (journal tag `lapses`), 0 to 1,000,000. 0 turns lapses
   off: people always wait for a gap ("avoidance only" with harm off too). New games start at
-  `LAPSE_PER_MILLION` = 400 (one gap wait in 2,500). Worlds from before this section have no
+  `LAPSE_PER_MILLION` = 625 (one gap wait in 1,600). Worlds from before this section have no
   lapses and no `safety` part, so they load and run as before. Changing the setting changes only
   kerbs reached afterwards; what happened stays (COL-06).
 - **Saved:** the `safety` part (the setting, metres walked, gap waits, lapses, the last 100 lapses
@@ -37,17 +39,18 @@ The yardstick is Great Britain's: DfT, Reported road casualties GB, pedestrian f
 19,176 pedestrian casualties over 15.19 billion miles walked, 1,262 per billion miles (27 killed,
 383 seriously injured, 852 slightly).
 
-Real lapses are too rare to count in days (in the 3,000 town about one every month of play), so
-the report runs both fixtures at a raised chance and scales back. With every gap wait a lapse the
-harm per lapse halves (7% against 17% at one in 20): the scenes of earlier lapses hold the
-traffic that would have hit the next. So the rate is set from eight weeks (two villager years, all
-seasons) at one gap wait in 20, where scenes rarely overlap: 43 hurt over 422,000 km walked in
-the two fixtures, which at one in 2,500 is about 1,310 per billion miles (GB 1,262). The rural
+Real lapses are too rare to count in days (in the 3,000 town about one every three weeks of
+play), so the report runs both fixtures at a raised chance and scales back. With every gap wait a
+lapse the harm per lapse is lower (9% against 12% at one in 20): the scenes of earlier lapses hold
+the traffic that would have hit the next. So the rate is set from eight weeks (two villager years,
+all seasons) at one gap wait in 20, where scenes rarely overlap: 26 hurt over 424,000 km walked in
+the two fixtures, which at one in 1,600 is about 1,230 per billion miles (GB 1,262). The rural
 region adds miles walked but almost no harm (lanes with little traffic); the town alone is about
-1,770. At the game's own chance no earlier scene ever holds traffic, so its harm per lapse may be a
-little above the one-in-20 figure.
+1,660. At the game's own chance no earlier scene ever holds traffic, so its harm per lapse may be a
+little above the one-in-20 figure. 26 people is a small count: the rate is good to about a fifth
+either way.
 
-**How badly:** killed or seriously hurt 37% (GB 32.5%), killed 12% (GB 2.1%). Deaths are too high:
+**How badly:** killed or seriously hurt 46% (GB 32.5%), killed 12% (GB 2.1%). Deaths are too high:
 every impact here is at the traffic's speed (20 to 30 mph), because vehicles have no slow
 manoeuvres (no acceleration, creeping in queues or slowing to turn), where many real low-speed
 collisions happen. The death odds by speed are now the UK's (Richards 2010, DfT Road Safety Web
@@ -99,6 +102,25 @@ turned up these. Each is fixed; the report's checks cover them.
    minutes, is waiting for the scene. A queue held that long with no scene is still reported
    (test `a_queue_held_for_a_scene_is_not_stranded_until_well_after_it_clears`). Traffic at the
    line held by a scene now holds up nobody whatever it last waited for.
+8. **Found by the code review** (each with a test that fails on the old code):
+   - A lapse skipped every check after the gap wait, not just the gap wait: in the region nearly
+     half of all lapses walked someone into a car over the street crossing (Pump Lane, Day 2
+     08:33). Now a lapse is drawn only where the gap is the one thing to wait for
+     (`a_lapse_skips_only_the_gap_wait_not_a_car_over_the_crossing`).
+   - Fix 1 above had people at a junction wait for any vehicle inside it; in the region 31 of 37
+     such waits were for vehicles going straight through on the other road. Now they wait for a
+     vehicle coming from or going to their arm, or any other whose way out passes within reach of
+     their crossing (`people_on_foot_wait_only_for_vehicles_whose_way_crosses_theirs`).
+   - Fix 4 above let every responder on its way to a scene pass a road queued back to the
+     junction. Only blue lights do now; a van without them (animal rescue) waits like anyone,
+     unless that queue is held for a scene, where the police wave it through
+     (`a_van_without_blue_lights_waits_where_the_road_ahead_is_queued_back`).
+   - Declined: drivers now brake for anyone in their way stepping off a kerb, lawful crossers
+     included, and the braking counters count them. That is what a driver does; it is rare, as
+     people crossing by the rules wait for a gap, and the T-30 check that nobody crossing makes a
+     driver brake still passes. The counters' description says so now.
+   With these the harm per lapse fell (17% to 12% at one in 20), so the new-game chance went
+   from one in 2,500 to one in 1,600.
 
 ## The checks (`ec_headless t31g5`)
 

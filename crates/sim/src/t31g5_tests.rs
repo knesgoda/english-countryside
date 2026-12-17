@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::model::ResState;
+use ec_sim_core::time::at;
 
 #[test]
 fn per_bn_miles_scales_back_from_every_gap() {
@@ -84,9 +85,9 @@ fn new_games_start_with_lapses_at_the_calibrated_rate() {
             per_million: LAPSE_PER_MILLION
         })
     );
-    // One gap wait in 2,500 (see the report and the section doc).
-    assert_eq!(LAPSE_PER_MILLION, 400);
-    assert_eq!(odds(LAPSE_PER_MILLION), "1 in 2,500");
+    // One gap wait in 1,600 (see the report and the section doc).
+    assert_eq!(LAPSE_PER_MILLION, 625);
+    assert_eq!(odds(LAPSE_PER_MILLION), "1 in 1,600");
 }
 
 /// The worst jump in one walk plan: the furthest apart on the ground two
@@ -136,7 +137,6 @@ fn a_queue_held_for_a_scene_is_not_stranded_until_well_after_it_clears() {
     use crate::t30::{self, Control};
     use crate::t31g2d::{self, Scn, Split};
     use crate::traffic::STRANDED;
-    use ec_sim_core::time::at;
     // T-31 G2d: someone hit on the crossing at JCT-0000; the scene holds
     // the queue from Road 2 for about an hour (the junction is kept clear),
     // while the one at the line also waits at the lights and gives way in
@@ -201,4 +201,219 @@ fn a_queue_held_for_a_scene_is_not_stranded_until_well_after_it_clears() {
     }
     assert!(!w.scene_held_lately(j));
     assert!(waited(&w) < STRANDED, "drained: {} s", waited(&w));
+}
+
+/// Is a vehicle's body over the street crossing at kerb `k` now (within
+/// the crossing's zone either side of where it crosses)?
+fn vehicle_over(w: &World, k: &ec_sim_logistics::walkers::Kerb) -> Option<String> {
+    use crate::crossings::{node_mm_on, STREET_ZONE_MM};
+    let qa = w.queue_ahead();
+    for m in &w.traffic.movers {
+        let Some((route, _)) = w.mover_route_ref(m.id) else {
+            continue;
+        };
+        if !route.nodes.contains(&k.node) || !w.mover_on_road_in(m.id, w.tick, &qa) {
+            continue;
+        }
+        let Some(front) = w.mover_mm_at_in(m.id, w.tick, &qa) else {
+            continue;
+        };
+        let rear = front - w.body_len(m.id);
+        let Some(at) = node_mm_on(&w.graph, route, k.node, rear - STREET_ZONE_MM) else {
+            continue;
+        };
+        if front >= at - STREET_ZONE_MM && rear <= at + STREET_ZONE_MM {
+            return Some(w.mover_name(m.id));
+        }
+    }
+    None
+}
+
+#[test]
+fn a_lapse_skips_only_the_gap_wait_not_a_car_over_the_crossing() {
+    // Review of PR 76: the kerb checks stop at the first reason to wait, so
+    // when that was a gap in the traffic, a lapse took people across past
+    // whatever came after it. In seed 52's region on Day 2 at 08:33 people
+    // reach a kerb on Pump Lane while a car is over the crossing there
+    // (the first vehicle looked at is still coming); with every gap wait a
+    // lapse, they walked into it.
+    let g = crate::regiongen::generate(crate::t30g5::SEED).expect("region");
+    let mut w = g.w;
+    w.run_until(at(2, 8, 33));
+    w.submit(Command::SetLapses {
+        per_million: LAPSE_MAX,
+    })
+    .unwrap();
+    let mut on: std::collections::BTreeSet<(ResidentId, usize)> = Default::default();
+    let mut stepped = 0;
+    let lapses0 = w.safety.stats.lapses;
+    while w.tick < at(2, 22, 0) {
+        w.run_until(w.tick + 1);
+        let now = w.tick;
+        let mut next = std::collections::BTreeSet::new();
+        for x in &w.walkers.walkers {
+            for (ki, k) in x.kerbs.iter().enumerate() {
+                if k.junction.is_some() || !x.on_crossing(ki, now) {
+                    continue;
+                }
+                next.insert((x.who, ki));
+                if on.contains(&(x.who, ki)) {
+                    continue;
+                }
+                stepped += 1;
+                assert!(
+                    vehicle_over(&w, k).is_none(),
+                    "{} {} stepped onto {} with {} over the crossing",
+                    fmt_tick(now),
+                    w.resident(x.who).name,
+                    w.street_name(k),
+                    vehicle_over(&w, k).unwrap()
+                );
+            }
+        }
+        on = next;
+    }
+    assert!(stepped >= 5, "{stepped} crossings watched");
+    assert!(w.safety.stats.lapses > lapses0, "lapses still happen");
+}
+
+#[test]
+fn people_on_foot_wait_only_for_vehicles_whose_way_crosses_theirs() {
+    use crate::geo::Turn;
+    // Review of PR 76: since this section people at a junction waited for
+    // any vehicle inside it (one turning right on a tight T crosses the
+    // third arm), so where traffic goes straight through on the main road
+    // nobody crossed the side road. A vehicle going straight on never
+    // passes over the crossings on the other arms: nobody waits for one
+    // there. Seed 52's region, the Day 2 morning.
+    let g = crate::regiongen::generate(crate::t30g5::SEED).expect("region");
+    let mut w = g.w;
+    w.run_until(at(2, 7, 0));
+    let (mut waits, mut wrong) = (0, Vec::new());
+    let mut last: std::collections::BTreeMap<ResidentId, String> = Default::default();
+    while w.tick < at(2, 10, 0) {
+        w.run_until(w.tick + 1);
+        let now = w.tick;
+        for x in &w.walkers.walkers {
+            let Some(k) = x.kerb() else {
+                continue;
+            };
+            let Some(j) = k.junction else {
+                continue;
+            };
+            if !(x.held
+                && x.why.starts_with("waiting for a vehicle to clear")
+                && last.get(&x.who) != Some(&x.why))
+            {
+                continue;
+            }
+            waits += 1;
+            let inside: Vec<_> = w
+                .traffic
+                .at(j)
+                .map(|t| t.inside.iter().filter(|i| i.until > now).cloned().collect())
+                .unwrap_or_default();
+            let crosses = inside.iter().any(|i| {
+                let mv = &w.junctions.movements[i.movement.index()];
+                mv.turn != Turn::Straight || k.legs.iter().any(|l| *l == mv.from || *l == mv.to)
+            });
+            if !crosses && !inside.is_empty() {
+                wrong.push(format!(
+                    "{} {}: {}",
+                    fmt_tick(now),
+                    w.resident(x.who).name,
+                    x.why
+                ));
+            }
+        }
+        last = w
+            .walkers
+            .walkers
+            .iter()
+            .map(|x| (x.who, x.why.clone()))
+            .collect();
+    }
+    assert!(waits > 0, "nobody waited for a vehicle in a junction");
+    assert!(
+        wrong.is_empty(),
+        "{} of {waits}: {:?}",
+        wrong.len(),
+        &wrong[..wrong.len().min(5)]
+    );
+}
+
+#[test]
+fn a_van_without_blue_lights_waits_where_the_road_ahead_is_queued_back() {
+    use ec_sim_logistics::traffic::MoverId;
+    // Review of PR 76: everything let through first (on blue lights, or a
+    // responder on its way to an open scene without them, such as an animal
+    // rescue van) passed a road queued back to the junction, as if
+    // overtaking the queue. Only blue lights do that; one without them
+    // waits like anyone, unless the queue is held for a scene (the police
+    // there wave it through). The 3,000 town with everyone careless, until
+    // a responder is on its way with a junction ahead whose road out ends
+    // at another junction; then that road is queued back and the
+    // responder's lights are taken off.
+    let mut w = crate::t30g5::settled_town(crate::t30g5::TOWN_SIZE);
+    w.submit(Command::SetLapses {
+        per_million: LAPSE_MAX,
+    })
+    .unwrap();
+    let start = w.tick;
+    let (van, c) = loop {
+        assert!(w.tick < start + 2 * TICKS_PER_DAY, "nobody sent");
+        w.run_until(w.tick + 10);
+        let found = w.emergency.responders.iter().find_map(|r| {
+            let v = MoverId::Service(r.id);
+            let c = w.traffic.mover(v)?.control()?.clone();
+            let to_scene = r.job.as_ref().is_some_and(|t| {
+                !t.home
+                    && w.emergency
+                        .cases
+                        .get(t.case.index())
+                        .is_some_and(|c| c.open())
+            });
+            (to_scene && w.exit_queue_room(&c).is_some()).then_some((v, c))
+        });
+        if let Some(x) = found {
+            break x;
+        }
+    };
+    let MoverId::Service(u) = van else {
+        unreachable!()
+    };
+    w.emergency.responders[u.index()].blue = false;
+    assert!(w.goes_first(van), "on its way to an open scene");
+    let (k, a2, room) = w.exit_queue_room(&c).unwrap();
+    let cars: Vec<MoverId> = w
+        .traffic
+        .movers
+        .iter()
+        .map(|m| m.id)
+        .filter(|id| matches!(id, MoverId::Car(_)))
+        .collect();
+    let mut used = 0;
+    for id in cars.iter().cycle() {
+        if used > room {
+            break;
+        }
+        used += w.traffic.mover(*id).unwrap().length_mm;
+        w.traffic.at_mut(k).queue_mut(a2).push(*id);
+    }
+    let held = w
+        .traffic
+        .at(k)
+        .and_then(|t| t.queue(a2).first().copied())
+        .and_then(|h| Some((h, w.traffic.mover(h)?.control()?.clone())))
+        .is_some_and(|(h, hc)| w.scene_holds(h, &hc).is_some());
+    assert!(!held, "the queue is not held for a scene");
+    let why = w.queued_back(van, &c).map(|b| b.1);
+    assert_eq!(
+        why.as_deref(),
+        Some("the road ahead is queued back to the junction"),
+        "without blue lights it waits"
+    );
+    let mut blue = w.clone();
+    blue.emergency.responders[u.index()].blue = true;
+    assert!(blue.queued_back(van, &c).is_none(), "blue lights pass");
 }
