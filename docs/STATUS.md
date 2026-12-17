@@ -15,7 +15,7 @@ is `docs/decisions/G4_review.md`, also sent to Kevin as a Claude Doc. G4's engin
 performance (one run on the reference Mac) and usability (fresh players). Building carries on
 into G5 on the recommended answers.
 
-## Section 70: harm across fidelity tiers over long runs (T-31 at G5): in review (PR #76)
+## Section 70: harm across fidelity tiers over long runs (T-31 at G5): merged (PR #76, fdea580)
 
 `ec_headless t31g5` runs seed 52's region (rural) and the T-15 town of 3,000 (dense) as new games
 with harm on, each a fortnight with lapses off, at the new-game rate, at one in five and with every
