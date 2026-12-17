@@ -4,7 +4,7 @@ Source: T-20 (G5, SYS-24, SYS-25): "Stress rapid construction, route edits, save
 speed, peak travel and weather; profile memory/frame/tick/queue, retain evidence."
 
 Status: in review. Checks: `ec_headless t20g5` (10). Evidence: `evidence/t20_g5/`. Tests:
-`crates/sim/src/t20g5_tests.rs` (7).
+`crates/sim/src/t20g5_tests.rs` (7), `folk.rs` `section72` and `section72_kin` (2).
 
 ## The stress day
 
@@ -83,6 +83,24 @@ RESULTS
    Now a vehicle whose way was not split by the edit and whose junctions ahead are the same
    carries on as it was. Test `a_new_house_leaves_drivers_elsewhere_on_their_way` (261 of 271
    drivers were set off again by one house at 08:40).
+
+4. **A parent on the way was not waited for.** On the unstressed weekday at 3,000 people (main
+   has this too), a parent who left work in the towns early to collect their daughter rode the
+   county bus home through the evening rush, stepped off at 18:25 and reached the school at
+   18:32, two minutes after late care closed: she was counted as left with no one (42 children so
+   at 18:30). At 10,000 the town's roads jam at the evening peak (Section 69) and parents drove
+   home for up to four hours before walking over. The school kept such a child only for a parent
+   held up by a way shut for now (Section 65). Now it keeps a child for a grown-up on the way:
+   the fetch in hand and travelling, travelling home with the fetch next (a commuter drives home,
+   then walks over), or home from that drive for the short stop before walking over; set out
+   before late care ended. Test `the_school_keeps_a_child_for_a_grown_up_on_the_way`.
+5. **A step-grandmother did not count.** Two families moved in together in the night; after
+   school one child's grandmother walked both children to her flat, as the day planner had asked
+   her to, and her step-grandson was counted as walking with no grown-up (she is kin of the other
+   child, not his). A relative walking a household's children together now counts for all of them,
+   as the planner means. Test `a_relative_walking_the_household_children_looks_after_them_all`.
+
+Fixes 4 and 5 change only who is counted as looking after a child; nothing anyone does changes.
 
 ## Limits
 
