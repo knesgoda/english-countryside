@@ -15,7 +15,7 @@ is `docs/decisions/G4_review.md`, also sent to Kevin as a Claude Doc. G4's engin
 performance (one run on the reference Mac) and usability (fresh players). Building carries on
 into G5 on the recommended answers.
 
-## Section 68: markets and fêtes on the community calendar (T-26 at G5): in review
+## Section 68: markets and fêtes on the community calendar (T-26 at G5): merged (PR #73, 98e8d30)
 
 A community calendar: a weekly market or a fête at a church, school, pub, farm or open castle, with
 a wet-weather venue for a fête and a room limit. At 03:30 each day's is arranged before anyone
