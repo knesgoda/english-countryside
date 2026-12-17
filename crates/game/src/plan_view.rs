@@ -233,15 +233,17 @@ fn at(p: PosMm, y: f32) -> Vec3 {
     Vec3::new(p.x as f32 / 1000.0, y, -(p.y as f32) / 1000.0)
 }
 
-/// Kept land (always), and the drafts (while planning).
-pub fn draw(w: &SimWorld, ui: Option<&PlanUi>, gizmos: &mut Gizmos) {
+/// Kept land (always), and the drafts (while planning). Each kind's
+/// pattern shows while planning, and always in high contrast (`patterns`),
+/// so the kinds are told apart without their colours.
+pub fn draw(w: &SimWorld, ui: Option<&PlanUi>, patterns: bool, gizmos: &mut Gizmos) {
     for r in w.masterplan.draft.reserves.iter().filter(|r| r.live()) {
         let c = reserve_colour(r.kind);
         let n = r.area.len();
         for i in 0..n {
             gizmos.line(at(r.area[i], 0.3), at(r.area[(i + 1) % n], 0.3), c);
         }
-        if ui.is_some() {
+        if ui.is_some() || patterns {
             for (a, b) in pattern(&r.area, r.kind) {
                 gizmos.line(at(a, 0.2), at(b, 0.2), c.with_alpha(0.45));
             }

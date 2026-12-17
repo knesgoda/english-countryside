@@ -7,7 +7,7 @@ acceptance"; COL-02 (no repeated injury from persistent contact), COL-05 (risk c
 equivalent conditions; no arbitrary crashes; the camera must not change risk) and COL-06 (harm
 settings; peaceful play; settings never erase outcomes).
 
-Status: in review. Checks: `ec_headless t31g5` (14). Evidence: `evidence/t31_g5/`.
+Status: merged (PR #76, fdea580). Checks: `ec_headless t31g5` (14). Evidence: `evidence/t31_g5/`.
 Tests: `crates/sim/src/t31g5_tests.rs` (9).
 
 ## What changed in the game

@@ -16,6 +16,7 @@
 
 mod builder;
 mod calendar_view;
+mod captions;
 mod castle_view;
 mod damage_view;
 mod field_view;
@@ -26,6 +27,7 @@ mod region_view;
 mod review_run;
 mod saves;
 mod scene_view;
+mod settings;
 mod sheep_view;
 mod sky;
 mod street_view;

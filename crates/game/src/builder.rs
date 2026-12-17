@@ -476,6 +476,11 @@ struct ClockText;
 struct PanelText;
 #[derive(Component)]
 struct HelpText;
+/// Section 71: the settings panel and the captions.
+#[derive(Component)]
+struct SettingsText;
+#[derive(Component)]
+struct CaptionText;
 
 pub fn run(out_dir: PathBuf, start: Start) {
     let families = !matches!(start, Start::Blank | Start::Region(_));
@@ -913,6 +918,12 @@ pub fn run(out_dir: PathBuf, start: Start) {
     // QA: EC_USE_PACKS=1 uses the content packs in the packs folder at
     // the start, as Shift+B does.
     let mut start_msgs = region_msgs;
+    // Section 71: the player's settings, from their own file (QA settings
+    // from the environment over them, not written unless changed).
+    let settings_path = crate::settings::path(&out_dir);
+    let (mut prefs, prefs_notes) = crate::settings::load(&settings_path);
+    crate::settings::qa(&mut prefs);
+    start_msgs.extend(prefs_notes);
     if std::env::var("EC_USE_PACKS").is_ok() {
         // After any message about the start (a recovered save's included).
         start_msgs.extend(use_packs(&mut w, &packs_dir()));
@@ -948,9 +959,11 @@ pub fn run(out_dir: PathBuf, start: Start) {
     .init_resource::<wet_view::Puddles>()
     .init_resource::<crate::scene_view::SceneAnim>()
     .init_resource::<crate::wildlife_view::WildNow>()
-    // QA: EC_TEXT=1 or 2 starts with larger text (as Ctrl+F4).
-    .insert_resource(crate::wildlife_view::TextSize(qa_index("EC_TEXT") % 3))
-    .init_resource::<crate::wildlife_view::ReducedMotion>()
+    // The text size and reduced motion kept in the settings (QA: EC_TEXT=1
+    // or 2 starts with larger text, as Ctrl+F4).
+    .insert_resource(crate::wildlife_view::TextSize(prefs.text))
+    .insert_resource(crate::wildlife_view::ReducedMotion(prefs.reduced_motion))
+    .init_resource::<crate::captions::Captions>()
     .insert_resource(Village {
         // QA: EC_PREVIEW_SKY=n shows sky n (0 clear .. 7 snow) for its look.
         preview_sky: std::env::var("EC_PREVIEW_SKY")
@@ -983,8 +996,26 @@ pub fn run(out_dir: PathBuf, start: Start) {
         jpreview: qa_draft.map(|x| x.1),
         works_draft,
         game: loaded_game.unwrap_or_else(crate::saves::new_game_id),
+        present: if prefs.gentle {
+            crate::scene_view::Presentation::Gentle
+        } else {
+            crate::scene_view::Presentation::Standard
+        },
         ..Village::fresh(w, out_dir)
     })
+    .insert_resource(crate::settings::Settings::new(prefs, settings_path))
+    // Section 71: moved keys are turned into the keys whose jobs they do
+    // just after the keyboard is read, and back just before; the settings
+    // panel reads the keyboard itself.
+    .add_systems(
+        PreUpdate,
+        (
+            keys_unmap.before(bevy::input::InputSystems),
+            (keys_map, settings_panel)
+                .chain()
+                .after(bevy::input::InputSystems),
+        ),
+    )
     .add_systems(Startup, (crate::use_ui_font, setup))
     .add_systems(
         Update,
@@ -1015,8 +1046,10 @@ pub fn run(out_dir: PathBuf, start: Start) {
                 camera,
                 wild_tags,
                 text_size,
+                settings_keep,
                 weather_view,
                 ui,
+                access_ui,
             )
                 .chain(),
         )
@@ -1268,6 +1301,50 @@ fn setup(
             p.spawn((stacked(13.0, 460.0), PanelText));
         });
     commands.spawn((text(13.0, 8.0, None, Some(8.0), 340.0), HelpText));
+    // Section 71: the settings panel in the middle, over everything, and
+    // the captions low in the middle.
+    commands.spawn((
+        Text::new(""),
+        TextFont {
+            font_size: 15.0.into(),
+            ..default()
+        },
+        TextColor(Color::WHITE),
+        BackgroundColor(Color::srgba(0.05, 0.07, 0.10, 0.95)),
+        Node {
+            position_type: PositionType::Absolute,
+            top: Val::Px(120.0),
+            left: Val::Percent(50.0),
+            margin: UiRect::left(Val::Px(-330.0)),
+            width: Val::Px(660.0),
+            padding: UiRect::all(Val::Px(14.0)),
+            ..default()
+        },
+        Visibility::Hidden,
+        ZIndex(10),
+        SettingsText,
+    ));
+    commands.spawn((
+        Text::new(""),
+        TextFont {
+            font_size: 15.0.into(),
+            ..default()
+        },
+        TextColor(Color::WHITE),
+        BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.75)),
+        Node {
+            position_type: PositionType::Absolute,
+            bottom: Val::Px(24.0),
+            left: Val::Percent(50.0),
+            margin: UiRect::left(Val::Px(-300.0)),
+            width: Val::Px(600.0),
+            padding: UiRect::axes(Val::Px(10.0), Val::Px(6.0)),
+            ..default()
+        },
+        Visibility::Hidden,
+        ZIndex(5),
+        CaptionText,
+    ));
     // Section 64: name tags over wild animals, placed each frame.
     for i in 0..crate::wildlife_view::TAGS {
         commands.spawn((
@@ -4834,6 +4911,262 @@ fn text_size(
     }
 }
 
+/// Section 71: before the keyboard is read, the keys held are turned back
+/// into the keys pressed (see `crate::settings`).
+fn keys_unmap(s: Res<crate::settings::Settings>, mut keys: ResMut<ButtonInput<KeyCode>>) {
+    let m = &s.prefs.keys;
+    if !m.is_identity() {
+        crate::settings::permute(&mut keys, |k| m.key_for(k));
+    }
+}
+
+/// Section 71: after the keyboard is read, each key pressed becomes the key
+/// whose job it does, for every system after.
+fn keys_map(s: Res<crate::settings::Settings>, mut keys: ResMut<ButtonInput<KeyCode>>) {
+    let m = &s.prefs.keys;
+    if !m.is_identity() {
+        crate::settings::permute(&mut keys, |k| m.job_of(k));
+    }
+}
+
+/// Section 71: Ctrl+, (Cmd+, on a Mac) opens the settings panel. While it
+/// is open the game pauses and the panel alone has the keyboard and mouse;
+/// it reads the keys themselves, never moved, so a key moved badly can
+/// always be put back.
+#[allow(clippy::too_many_arguments)]
+fn settings_panel(
+    mut typed: MessageReader<bevy::input::keyboard::KeyboardInput>,
+    mut keys: ResMut<ButtonInput<KeyCode>>,
+    mut mouse: ResMut<ButtonInput<MouseButton>>,
+    mut scroll: ResMut<AccumulatedMouseScroll>,
+    mut s: ResMut<crate::settings::Settings>,
+    mut v: ResMut<Village>,
+    mut size: ResMut<crate::wildlife_view::TextSize>,
+    mut motion: ResMut<crate::wildlife_view::ReducedMotion>,
+    run: Option<Res<crate::review_run::ReviewRun>>,
+) {
+    use crate::scene_view::Presentation;
+    use crate::settings::{Outcome, Panel};
+    use bevy::input::ButtonState;
+    if run.is_some() {
+        typed.clear();
+        return;
+    }
+    let s = &mut *s;
+    match s.panel.take() {
+        None => {
+            // Ctrl or Cmd held (or let go in this same frame).
+            let mods = [
+                KeyCode::ControlLeft,
+                KeyCode::ControlRight,
+                KeyCode::SuperLeft,
+                KeyCode::SuperRight,
+            ];
+            let cmd = keys.any_pressed(mods) || keys.any_just_released(mods);
+            let comma = typed
+                .read()
+                .any(|k| k.state == ButtonState::Pressed && k.key_code == KeyCode::Comma);
+            if !(cmd && comma) || v.typing() || v.keys_eaten {
+                return;
+            }
+            s.shift = keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]);
+            s.panel = Some(Panel::default());
+            s.was_paused = v.paused;
+            v.paused = true;
+        }
+        Some(mut panel) => {
+            let mut p = s.prefs.clone();
+            p.text = size.0;
+            p.reduced_motion = motion.0;
+            p.gentle = v.present == Presentation::Gentle;
+            let mut close = false;
+            for k in typed.read() {
+                let down = k.state == ButtonState::Pressed;
+                if matches!(k.key_code, KeyCode::ShiftLeft | KeyCode::ShiftRight) {
+                    s.shift = down;
+                    continue;
+                }
+                if !down {
+                    continue;
+                }
+                match panel.key(&mut p, k.key_code, s.shift) {
+                    Outcome::Close => {
+                        close = true;
+                        break;
+                    }
+                    Outcome::Changed(m) => v.msg(m),
+                    Outcome::Said(_) | Outcome::Nothing => {}
+                }
+            }
+            if size.0 != p.text {
+                size.0 = p.text;
+            }
+            if motion.0 != p.reduced_motion {
+                motion.0 = p.reduced_motion;
+            }
+            let present = if p.gentle {
+                Presentation::Gentle
+            } else {
+                Presentation::Standard
+            };
+            if v.present != present {
+                v.present = present;
+            }
+            s.prefs = p;
+            if close {
+                v.paused = s.was_paused;
+                v.msg("Settings closed");
+            } else {
+                s.panel = Some(panel);
+            }
+        }
+    }
+    keys.reset_all();
+    mouse.reset_all();
+    scroll.delta = Vec2::ZERO;
+}
+
+/// Section 71: settings changed by their own keys (Ctrl+F4, Ctrl+F6) are
+/// kept too, and any change is written to the settings file.
+fn settings_keep(
+    mut s: ResMut<crate::settings::Settings>,
+    size: Res<crate::wildlife_view::TextSize>,
+    motion: Res<crate::wildlife_view::ReducedMotion>,
+    mut v: ResMut<Village>,
+) {
+    let gentle = v.present == crate::scene_view::Presentation::Gentle;
+    let p = &s.prefs;
+    if (p.text, p.reduced_motion, p.gentle) != (size.0, motion.0, gentle) {
+        let p = &mut s.prefs;
+        p.text = size.0;
+        p.reduced_motion = motion.0;
+        p.gentle = gentle;
+    }
+    if let Some(m) = s.keep() {
+        v.msg(m);
+    }
+}
+
+/// Panel backgrounds: see-through, or solid in high contrast.
+pub fn panel_background(contrast: bool, tag: bool) -> Color {
+    match (contrast, tag) {
+        (true, _) => Color::BLACK,
+        (false, true) => Color::srgba(0.05, 0.07, 0.10, 0.55),
+        (false, false) => Color::srgba(0.05, 0.07, 0.10, 0.8),
+    }
+}
+
+/// Gizmo line width (px): heavier in high contrast.
+pub fn line_width(contrast: bool) -> f32 {
+    if contrast {
+        3.5
+    } else {
+        2.0
+    }
+}
+
+/// Section 71: the settings panel and captions drawn, and high contrast
+/// (solid panels with a white border, heavier lines) applied.
+#[allow(clippy::too_many_arguments)]
+fn access_ui(
+    mut commands: Commands,
+    s: Res<crate::settings::Settings>,
+    size: Res<crate::wildlife_view::TextSize>,
+    time: Res<Time>,
+    caps: Res<crate::captions::Captions>,
+    mut gizmo_store: ResMut<GizmoConfigStore>,
+    mut styled: Local<Option<(bool, usize)>>,
+    mut boxes: Query<
+        (
+            Entity,
+            &mut BackgroundColor,
+            &mut Node,
+            Has<crate::wildlife_view::WildTag>,
+            Has<SettingsText>,
+            Has<CaptionText>,
+        ),
+        Or<(
+            With<ClockText>,
+            With<PanelText>,
+            With<HelpText>,
+            With<SettingsText>,
+            With<CaptionText>,
+            With<crate::wildlife_view::WildTag>,
+        )>,
+    >,
+    mut shown: Query<
+        (&mut Text, &mut TextFont, &mut Visibility, Has<SettingsText>),
+        Or<(With<SettingsText>, With<CaptionText>)>,
+    >,
+    run: Option<Res<crate::review_run::ReviewRun>>,
+) {
+    let contrast = s.prefs.high_contrast;
+    let k = size.scale();
+    if *styled != Some((contrast, size.0)) {
+        *styled = Some((contrast, size.0));
+        gizmo_store
+            .config_mut::<DefaultGizmoConfigGroup>()
+            .0
+            .line
+            .width = line_width(contrast);
+        for (e, mut bg, mut node, tag, settings, caption) in &mut boxes {
+            bg.0 = if settings && !contrast {
+                Color::srgba(0.05, 0.07, 0.10, 0.95)
+            } else if caption && !contrast {
+                Color::srgba(0.0, 0.0, 0.0, 0.75)
+            } else {
+                panel_background(contrast, tag)
+            };
+            let border = if contrast && !tag { 2.0 } else { 0.0 };
+            node.border = UiRect::all(Val::Px(border));
+            commands.entity(e).insert(BorderColor::all(Color::WHITE));
+            // The panel and captions grow with the text, staying centred.
+            let wide = if settings {
+                Some(660.0)
+            } else if caption {
+                Some(600.0)
+            } else {
+                None
+            };
+            if let Some(wd) = wide {
+                node.width = Val::Px(wd * k);
+                node.margin = UiRect::left(Val::Px(-wd * k / 2.0));
+            }
+        }
+    }
+    let hidden = run.is_some() || qa_no_panels();
+    let now = time.elapsed_secs();
+    for (mut text, mut font, mut vis, settings) in &mut shown {
+        let body = if hidden {
+            None
+        } else if settings {
+            s.panel.as_ref().map(|p| p.text(&s.prefs, &s.path))
+        } else if s.prefs.captions {
+            let lines = caps.lines(now);
+            (!lines.is_empty()).then(|| lines.join("\n"))
+        } else {
+            None
+        };
+        let want = if body.is_some() {
+            Visibility::Inherited
+        } else {
+            Visibility::Hidden
+        };
+        if *vis != want {
+            *vis = want;
+        }
+        if let Some(b) = body {
+            if text.0 != b {
+                text.0 = b;
+            }
+        }
+        let fs = 15.0 * k;
+        if font.font_size != fs.into() {
+            font.font_size = fs.into();
+        }
+    }
+}
+
 fn advance(time: Res<Time>, mut v: ResMut<Village>) {
     if v.paused || v.typing() {
         return;
@@ -5172,6 +5505,106 @@ fn mmz(p: PosMm, lift: f32) -> Vec3 {
 
 /// A point `along` m out from a junction along an arm and `left` m to the
 /// left of traffic coming in (we drive on the left).
+/// Where a closed road's crosses go: every 10 m, at least one.
+pub fn closed_marks(a: Vec3, b: Vec3) -> Vec<Vec3> {
+    let n = ((b - a).length() / 10.0).floor().max(1.0) as usize;
+    (0..n)
+        .map(|i| a.lerp(b, (i as f32 + 0.5) / n as f32))
+        .collect()
+}
+
+/// Section 71 (SYS-17): what each signal, sign and crossing shows besides
+/// its colour, so none is told by colour alone. Drawn flat in white, to be
+/// read from above; at street level the lamp's place on the head (red at
+/// the top, green at the foot) tells it too.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Glyph {
+    /// Red: a cross.
+    Cross,
+    /// Red and amber: a cross over a bar.
+    CrossBar,
+    /// Amber: a bar across the way.
+    Bar,
+    /// Green: an arrow into the junction.
+    Arrow,
+    /// Give way: a triangle (the sign's own shape).
+    Triangle,
+    /// Stop: an octagon (the sign's own shape).
+    Octagon,
+    /// People may cross: an arrow across the road.
+    Walk,
+    /// People wait: a cross at the pole.
+    Wait,
+}
+
+pub fn aspect_glyph(a: Aspect) -> Glyph {
+    match a {
+        Aspect::Red => Glyph::Cross,
+        Aspect::RedAmber => Glyph::CrossBar,
+        Aspect::Amber => Glyph::Bar,
+        Aspect::Green => Glyph::Arrow,
+    }
+}
+
+pub fn sign_glyph(s: Sign) -> Option<Glyph> {
+    match s {
+        Sign::None => None,
+        Sign::GiveWay => Some(Glyph::Triangle),
+        Sign::Stop => Some(Glyph::Octagon),
+    }
+}
+
+pub fn crossing_glyph(may_cross: bool) -> Glyph {
+    if may_cross {
+        Glyph::Walk
+    } else {
+        Glyph::Wait
+    }
+}
+
+/// Draws a glyph flat at `at`: `inward` points along the arm into the
+/// junction, `across` across it; `r` is its half size (m).
+fn draw_glyph(gizmos: &mut Gizmos, g: Glyph, at: Vec3, inward: Vec3, across: Vec3, r: f32) {
+    let c = Color::WHITE;
+    let cross = |gizmos: &mut Gizmos, at: Vec3| {
+        gizmos.line(at - (inward + across) * r, at + (inward + across) * r, c);
+        gizmos.line(at - (inward - across) * r, at + (inward - across) * r, c);
+    };
+    match g {
+        Glyph::Cross | Glyph::Wait => cross(gizmos, at),
+        Glyph::CrossBar => {
+            cross(gizmos, at);
+            let b = at - inward * r * 1.6;
+            gizmos.line(b - across * r, b + across * r, c);
+        }
+        Glyph::Bar => gizmos.line(at - across * r * 1.2, at + across * r * 1.2, c),
+        Glyph::Arrow => {
+            gizmos.arrow(at - inward * r * 1.2, at + inward * r * 1.2, c);
+        }
+        Glyph::Walk => {
+            gizmos.arrow(at - across * r * 1.4, at + across * r * 1.4, c);
+        }
+        Glyph::Triangle => {
+            // Point towards the driver, as the give way sign stands.
+            let tip = at - inward * r;
+            let a = at + inward * r * 0.7 - across * r;
+            let b = at + inward * r * 0.7 + across * r;
+            gizmos.line(tip, a, c);
+            gizmos.line(a, b, c);
+            gizmos.line(b, tip, c);
+        }
+        Glyph::Octagon => {
+            gizmos
+                .circle(
+                    Isometry3d::new(at, Quat::from_rotation_x(std::f32::consts::FRAC_PI_2)),
+                    r,
+                    c,
+                )
+                .resolution(8);
+        }
+    }
+}
+
 fn arm_point(node: PosMm, dir: (i64, i64), along: f32, left: f32) -> Vec3 {
     let (dx, dy) = (dir.0 as f32 / 1000.0, dir.1 as f32 / 1000.0);
     // Inbound traffic heads along -dir; its left is (dir.y, -dir.x).
@@ -5224,6 +5657,9 @@ fn draw_junctions(v: &Village, aerial: bool, gizmos: &mut Gizmos) {
         for (i, a) in jn.approaches.iter().enumerate() {
             let ap = js.approach(*a);
             let post = arm_point(node, ap.dir, 9.0, 4.5) + Vec3::Y * 1.6;
+            let o = arm_point(node, ap.dir, 0.0, 0.0);
+            let inward = (o - arm_point(node, ap.dir, 1.0, 0.0)).normalize_or_zero();
+            let across = (arm_point(node, ap.dir, 0.0, 1.0) - o).normalize_or_zero();
             // Traffic lights: a three-lamp head on a post; the lit lamp shows.
             if let Some(l) = lights {
                 let asp = l.aspect(*a);
@@ -5246,6 +5682,15 @@ fn draw_junctions(v: &Village, aerial: bool, gizmos: &mut Gizmos) {
                     let c = if on { c } else { c.with_alpha(0.15) };
                     gizmos.sphere(Isometry3d::from_translation(base + Vec3::Y * h), 0.3, c);
                 }
+                // Its shape too (Section 71), above the head.
+                draw_glyph(
+                    gizmos,
+                    aspect_glyph(asp),
+                    base + Vec3::Y * 3.9,
+                    inward,
+                    across,
+                    0.7,
+                );
                 // The stop line.
                 let l2 = (
                     arm_point(node, ap.dir, 6.0, 0.3),
@@ -5277,6 +5722,10 @@ fn draw_junctions(v: &Village, aerial: bool, gizmos: &mut Gizmos) {
             if lights.is_some() {
                 // Lights take over from the signs.
             } else {
+                // The sign's own shape too (Section 71).
+                if let Some(g) = sign_glyph(ap.sign) {
+                    draw_glyph(gizmos, g, post + Vec3::Y * 1.2, inward, across, 0.9);
+                }
                 match ap.sign {
                     Sign::None => {}
                     Sign::GiveWay => {
@@ -5321,12 +5770,21 @@ fn draw_junctions(v: &Village, aerial: bool, gizmos: &mut Gizmos) {
                         }
                         // The man on the pole: green while people may cross.
                         let pole = arm_point(node, ap.dir, 5.2, 4.5) + Vec3::Y * 2.2;
-                        let man = if v.w.green_man(jn.id) {
+                        let walk = v.w.green_man(jn.id);
+                        let man = if walk {
                             Color::srgb(0.1, 0.95, 0.3)
                         } else {
                             Color::srgb(0.95, 0.15, 0.1)
                         };
                         gizmos.sphere(Isometry3d::from_translation(pole), 0.6, man);
+                        draw_glyph(
+                            gizmos,
+                            crossing_glyph(walk),
+                            pole + Vec3::Y * 0.9,
+                            inward,
+                            across,
+                            0.7,
+                        );
                     }
                 }
             }
@@ -5352,17 +5810,25 @@ fn draw_junctions(v: &Village, aerial: bool, gizmos: &mut Gizmos) {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn draw(
     v: Res<Village>,
     view: Res<Viewer>,
     time: Res<Time>,
     anim: Res<crate::scene_view::SceneAnim>,
     wild: Res<crate::wildlife_view::WildNow>,
+    settings: Res<crate::settings::Settings>,
+    mut caps: ResMut<crate::captions::Captions>,
     mut gizmos: Gizmos,
 ) {
     let aerial = view.mode == ViewMode::Aerial;
     // Kept land, and the plan's drafts while planning (Section 67).
-    crate::plan_view::draw(&v.w, v.planning.as_ref(), &mut gizmos);
+    crate::plan_view::draw(
+        &v.w,
+        v.planning.as_ref(),
+        settings.prefs.high_contrast,
+        &mut gizmos,
+    );
     let (edges, _, _) = scenery(&v.w);
     for e in edges {
         let c = match e.look {
@@ -5382,6 +5848,15 @@ fn draw(
         };
         let (a, b) = (to_bevy(e.a) + Vec3::Y * 0.15, to_bevy(e.b) + Vec3::Y * 0.15);
         gizmos.line(a, b, c);
+        // A closed road is crossed out every 10 m, not only red (Section 71).
+        if e.look == EdgeLook::Closed {
+            for p in closed_marks(a, b) {
+                let along = (b - a).normalize_or_zero();
+                let side = along.cross(Vec3::Y);
+                gizmos.line(p - (along + side) * 1.2, p + (along + side) * 1.2, c);
+                gizmos.line(p - (along - side) * 1.2, p + (along - side) * 1.2, c);
+            }
+        }
         // Kerb lines: a street's carriageway is two lanes wide (people
         // walk on the pavement beyond them); a service lane is narrow.
         let half = match e.look {
@@ -5430,6 +5905,20 @@ fn draw(
     );
     // Carts, and crates on their way (placeholder boxes).
     let f = frame(&v.w, v.acc as f32);
+    // Section 71: what would be heard near the eye, for the captions.
+    match wild.eye.filter(|_| settings.prefs.captions) {
+        Some(eye) => caps.hear(
+            crate::captions::heard(
+                &v.w,
+                eye.at,
+                &f.services,
+                &f.trains,
+                v.present == crate::scene_view::Presentation::Gentle,
+            ),
+            time.elapsed_secs(),
+        ),
+        None => caps.clear(),
+    }
     for (_, p) in &f.carts {
         let c = to_bevy(*p) + Vec3::new(1.5, 0.7, 0.0);
         gizmos.cube(
@@ -5585,8 +6074,10 @@ fn draw(
         }
         // Blue lights flash (in real time, twice a second) on the way and
         // while pulled up at the scene; not on the way home.
+        // Steady lights (Section 71): no flashing.
         if crate::scene_view::lights_on(sv.service, sv.blue, sv.at_scene)
-            && ((time.elapsed_secs() * 4.0) as u32).is_multiple_of(2)
+            && (settings.prefs.steady_lights
+                || ((time.elapsed_secs() * 4.0) as u32).is_multiple_of(2))
         {
             gizmos.sphere(
                 Isometry3d::from_translation(c + Vec3::Y * 1.5),
@@ -6859,6 +7350,7 @@ fn start_brook() -> Command {
 
 /// Keeps each brook's water in the view: a ribbon for the channel, coloured
 /// by how full it is, and a wider one over the meadow when it floods.
+#[allow(clippy::too_many_arguments)]
 fn brook_view(
     mut commands: Commands,
     time: Res<Time>,
@@ -6866,6 +7358,7 @@ fn brook_view(
     mut mats: ResMut<Assets<StandardMaterial>>,
     mut images: ResMut<Assets<Image>>,
     v: Res<Village>,
+    still: Res<crate::wildlife_view::ReducedMotion>,
     mut shown: Query<(
         Entity,
         &mut BrookVis,
@@ -6875,8 +7368,11 @@ fn brook_view(
     )>,
 ) {
     let brooks = &v.w.water.brooks;
-    // A still frame keeps its water where it is (as for the rain).
-    let secs = if v.paused {
+    // A still frame keeps its water where it is (as for the rain); with
+    // reduced motion (Section 71) it never moves.
+    let secs = if still.0 {
+        0.0
+    } else if v.paused {
         v.w.tick as f64
     } else {
         time.elapsed_secs_f64()
@@ -7170,9 +7666,11 @@ fn field_vis(
 }
 
 #[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments)]
 fn weather_view(
     time: Res<Time>,
     v: Res<Village>,
+    still: Res<crate::wildlife_view::ReducedMotion>,
     roads: Res<wet_view::Puddles>,
     mut clear: ResMut<ClearColor>,
     mut ambient: ResMut<GlobalAmbientLight>,
@@ -7216,7 +7714,11 @@ fn weather_view(
                 commands.entity(cam).remove::<DistanceFog>();
             }
         }
-        let secs = if v.paused {
+        let secs = if still.0 {
+            // Reduced motion (Section 71): the rain and its rings stand
+            // still.
+            0.0
+        } else if v.paused {
             // A still frame keeps its rain where it is.
             (v.w.tick % 600) as f32
         } else {
@@ -7686,8 +8188,24 @@ fn junction_text(
             }
             None => ("no", false),
         };
+        // Section 71: what the lights and the crossing show now, in words.
+        let lights_now = w
+            .traffic
+            .lights(jn.id)
+            .map(|l| format!(", lights {} now", l.aspect(*a).label()))
+            .unwrap_or_default();
+        let walk_now = match x {
+            Some(x) if x.kind == CrossingKind::Signal => {
+                if w.green_man(jn.id) {
+                    " (people may cross now)"
+                } else {
+                    " (people wait now)"
+                }
+            }
+            _ => "",
+        };
         s.push_str(&format!(
-            "{} {}: {}{}, {xing} crossing{}\n",
+            "{} {}: {}{}{lights_now}, {xing} crossing{}{walk_now}\n",
             if i == arm.min(jn.approaches.len() - 1) {
                 ">"
             } else {
@@ -7875,6 +8393,7 @@ fn ui(
     mut v: ResMut<Village>,
     view: Res<Viewer>,
     wild: Res<crate::wildlife_view::WildNow>,
+    settings: Res<crate::settings::Settings>,
     mut clock: Query<&mut Text, (With<ClockText>, Without<PanelText>, Without<HelpText>)>,
     mut panel: Query<&mut Text, (With<PanelText>, Without<ClockText>, Without<HelpText>)>,
     mut help: Query<&mut Text, (With<HelpText>, Without<ClockText>, Without<PanelText>)>,
@@ -8125,7 +8644,7 @@ fn ui(
         t.0 = s;
     }
     if let Ok(mut t) = help.single_mut() {
-        t.0 = "BUILD A VILLAGE\nR road tool (again: street,\n  footpath, service lane)\nC curved road on/off\nV bridge on/off\nShift+R railway: click where the\n  line goes next (C curve, V bridge)\nB building tool (again: next type)\nShift+B use the content packs in\n  the packs folder (their buildings\n  join the B list)\nX turn building a quarter; , . a\n  degree (Shift: 15); / face the\n  street, ; ' its setback\nAlt+arrows nudge 10 cm (Shift: 1 m);\n  just placed: nudges and turns\n  move it; Backslash 1 m grid\nCtrl+Z undo, Ctrl+Shift+Z redo\n  (while paused: time moving on\n  ends the undo history)\nEsc/right-click stop\nBackspace bulldozer (remove a road)\nH field: click its corners near a\n  farmyard, Enter to finish\nField: G grass/arable, K buy ewes,\n  M move the flock there\nJ flood wall (again: bank): click\n  its line, Enter; [ ] lower/raise\nU flood guards on the building\nShift+U the council buys its\n  empty homes for social rent\nCtrl+U its council: Affordable\n  Rent or social rent on new lets\n  (Ctrl+Shift+U: homelessness\n  prevention service on/off)\nN newcomers welcome / closed\nShift+N shut the county road for\n  a day (again: open it)\nClick (no tool) inspect a building,\n  person, animal, handcart,\n  junction or street\nP people in a building / family\nF follow the person, animal or\n  handcart\n  (a person is watched: panning\n  away keeps them on the watch list)\nShift+F watch the person only\n  (again: stop watching)\nI the delivery for a shop or yard\nJunction: Tab arm, G sign,\n  Z crossing, T automatic,\n  L lights, K plan, M turn,\n  Y ban/allow turn: a draft;\n  Enter applies it, Shift+Enter\n  estimates it, Esc drops it;\n  Ctrl+Z undoes a junction edit\nO sky preview (look only)\nShift+O hold the weather / let go\nF6 grit the road you point at\n  (again: take it off the route)\nCtrl+F6 collisions shown: standard\n  or gentle (no falls; anyone lying\n  under a blanket)\nF7 found a new village here, with\n  its own council (Shift: looked\n  after by the first village's)\nF8 on a school: share 10 places\n  with the other village; again:\n  propose 30 more (Shift+F8 its\n  council agrees, Ctrl+F8 declines)\nF8 on a fire station: cover the\n  other village (it pays 40%);\n  again: stop\nF11 first responders for the\n  village you point at (again:\n  wind up); Shift+F11 they cover\n  the other village (it pays 40%)\nF12 on a metro station or tram\n  stop: add it to a new line;\n  Ctrl+F12 opens the line;\n  Shift+F12 stops it 30 min\n  (again: restarts it)\nF3 on a building: what a delegate\n  would do for its council (again:\n  hand it over, or take it back);\n  Shift+F3 approve the oldest\n  request, Ctrl+F3 decline it\nAnimal (out at night): Enter name\n  it, T follow in the journal,\n  Shift+T forget it\nF4 wildlife journal (PageUp/\n  PageDown choose, Enter open)\n  Shift+F4 journal notes on/off\n  (each note shown as it comes)\nCtrl+F4 text size: normal,\n  larger, largest\nCtrl+Shift+F4 reduced motion: the\n  camera following holds still and\n  moves in one cut\nWild animals: drawn as themselves\n  close up, as markers further up,\n  as counts from far up; named ones\n  always with their name, and a\n  pin where each followed one was\n  last seen; at street level the\n  clock says where they are\nF1 who pays for public works:\n  Creative or Management (a preview\n  first; F1 again to switch)\n5 castle tool (again: keep, tower,\n  wall, gatehouse, hall,\n  battlements); [ ] height, Shift+\n  [ ] width; Enter builds (joined\n  to a castle: adds to it)\nCastle: 5 draft a restoration plan\n  (again: the next), Shift+5 begin\n  it (Ctrl: at once, Creative)\nShift+Z zone a street's frontage\n  (again: terraced, Georgian, semi-\n  detached, detached): click beside\n  the street, then where it ends\nPlot: Enter build its house,\n  Shift+Enter every free plot, Tab\n  build as homes are wanted, F2\n  name the street, Shift+Backspace\n  unzone\nHouse on a plot: 6 draft a rear\n  extension (again: deeper), 7 a\n  shop below (again: move them out\n  instead), 8 begin the works\n  (Ctrl+8: the delegate decides;\n  Alt+8 gives it that power),\n  9 pause/resume, Shift+9 cancel\n0 divide a plot in half, Shift+0\n  join it with one beside it\nPageUp/PageDown raise or lower a\n  building's ground floor 15 cm\nShift+F10 (a region started with\n  --region SEED): the next seed's\n  region, until you change this one\nSpace pause   1-4 speed\nWASD pan  Q/E rotate  wheel zoom\n` street level: walk at eye height\n  (again: back up)\nShift+` ride the nearest train or\n  bus from a window seat\nF5 save   F9 load (a damaged save\n  is recovered)   Shift+F9 the\n  newest autosave (one a day, 03:00)\n\nHow it works: the white ball in the\neast is the road to the region. New\nhouseholds arrive there on their\nown, on foot or in their own cars,\nfor an empty home they can reach.\nFront doors need a street within\n25 m. A shop's goods-in (orange)\nneeds a cart way behind it. A\nparish church holds the funerals;\nclick it to see its churchyard.".into();
+        t.0 = crate::settings::help_head(&settings.prefs.keys) + "BUILD A VILLAGE\nR road tool (again: street,\n  footpath, service lane)\nC curved road on/off\nV bridge on/off\nShift+R railway: click where the\n  line goes next (C curve, V bridge)\nB building tool (again: next type)\nShift+B use the content packs in\n  the packs folder (their buildings\n  join the B list)\nX turn building a quarter; , . a\n  degree (Shift: 15); / face the\n  street, ; ' its setback\nAlt+arrows nudge 10 cm (Shift: 1 m);\n  just placed: nudges and turns\n  move it; Backslash 1 m grid\nCtrl+Z undo, Ctrl+Shift+Z redo\n  (while paused: time moving on\n  ends the undo history)\nEsc/right-click stop\nBackspace bulldozer (remove a road)\nH field: click its corners near a\n  farmyard, Enter to finish\nField: G grass/arable, K buy ewes,\n  M move the flock there\nJ flood wall (again: bank): click\n  its line, Enter; [ ] lower/raise\nU flood guards on the building\nShift+U the council buys its\n  empty homes for social rent\nCtrl+U its council: Affordable\n  Rent or social rent on new lets\n  (Ctrl+Shift+U: homelessness\n  prevention service on/off)\nN newcomers welcome / closed\nShift+N shut the county road for\n  a day (again: open it)\nClick (no tool) inspect a building,\n  person, animal, handcart,\n  junction or street\nP people in a building / family\nF follow the person, animal or\n  handcart\n  (a person is watched: panning\n  away keeps them on the watch list)\nShift+F watch the person only\n  (again: stop watching)\nI the delivery for a shop or yard\nJunction: Tab arm, G sign,\n  Z crossing, T automatic,\n  L lights, K plan, M turn,\n  Y ban/allow turn: a draft;\n  Enter applies it, Shift+Enter\n  estimates it, Esc drops it;\n  Ctrl+Z undoes a junction edit\nO sky preview (look only)\nShift+O hold the weather / let go\nF6 grit the road you point at\n  (again: take it off the route)\nCtrl+F6 collisions shown: standard\n  or gentle (no falls; anyone lying\n  under a blanket)\nF7 found a new village here, with\n  its own council (Shift: looked\n  after by the first village's)\nF8 on a school: share 10 places\n  with the other village; again:\n  propose 30 more (Shift+F8 its\n  council agrees, Ctrl+F8 declines)\nF8 on a fire station: cover the\n  other village (it pays 40%);\n  again: stop\nF11 first responders for the\n  village you point at (again:\n  wind up); Shift+F11 they cover\n  the other village (it pays 40%)\nF12 on a metro station or tram\n  stop: add it to a new line;\n  Ctrl+F12 opens the line;\n  Shift+F12 stops it 30 min\n  (again: restarts it)\nF3 on a building: what a delegate\n  would do for its council (again:\n  hand it over, or take it back);\n  Shift+F3 approve the oldest\n  request, Ctrl+F3 decline it\nAnimal (out at night): Enter name\n  it, T follow in the journal,\n  Shift+T forget it\nF4 wildlife journal (PageUp/\n  PageDown choose, Enter open)\n  Shift+F4 journal notes on/off\n  (each note shown as it comes)\nCtrl+F4 text size: normal,\n  larger, largest\nCtrl+Shift+F4 reduced motion: the\n  camera following holds still and\n  moves in one cut\nWild animals: drawn as themselves\n  close up, as markers further up,\n  as counts from far up; named ones\n  always with their name, and a\n  pin where each followed one was\n  last seen; at street level the\n  clock says where they are\nF1 who pays for public works:\n  Creative or Management (a preview\n  first; F1 again to switch)\n5 castle tool (again: keep, tower,\n  wall, gatehouse, hall,\n  battlements); [ ] height, Shift+\n  [ ] width; Enter builds (joined\n  to a castle: adds to it)\nCastle: 5 draft a restoration plan\n  (again: the next), Shift+5 begin\n  it (Ctrl: at once, Creative)\nShift+Z zone a street's frontage\n  (again: terraced, Georgian, semi-\n  detached, detached): click beside\n  the street, then where it ends\nPlot: Enter build its house,\n  Shift+Enter every free plot, Tab\n  build as homes are wanted, F2\n  name the street, Shift+Backspace\n  unzone\nHouse on a plot: 6 draft a rear\n  extension (again: deeper), 7 a\n  shop below (again: move them out\n  instead), 8 begin the works\n  (Ctrl+8: the delegate decides;\n  Alt+8 gives it that power),\n  9 pause/resume, Shift+9 cancel\n0 divide a plot in half, Shift+0\n  join it with one beside it\nPageUp/PageDown raise or lower a\n  building's ground floor 15 cm\nShift+F10 (a region started with\n  --region SEED): the next seed's\n  region, until you change this one\nSpace pause   1-4 speed\nWASD pan  Q/E rotate  wheel zoom\n` street level: walk at eye height\n  (again: back up)\nShift+` ride the nearest train or\n  bus from a window seat\nF5 save   F9 load (a damaged save\n  is recovered)   Shift+F9 the\n  newest autosave (one a day, 03:00)\n\nHow it works: the white ball in the\neast is the road to the region. New\nhouseholds arrive there on their\nown, on foot or in their own cars,\nfor an empty home they can reach.\nFront doors need a street within\n25 m. A shop's goods-in (orange)\nneeds a cart way behind it. A\nparish church holds the funerals;\nclick it to see its churchyard.";
     }
 }
 
@@ -11123,5 +11642,365 @@ mod calendar_tests {
         v.planning = Some(crate::plan_view::PlanUi::default());
         calendar_keys(&keys(&[], KeyCode::KeyM), &mut v);
         assert_eq!(v.w.community.list.len(), 2);
+    }
+}
+
+/// Section 71 (T-18 at G5): settings kept, keys moved, panel by keyboard,
+/// shapes beside colours, words for what the lights show, captions.
+#[cfg(test)]
+mod access_tests {
+    use super::*;
+    use crate::settings::{Prefs, Settings, ITEMS};
+    use bevy::input::keyboard::{Key, KeyboardInput};
+    use bevy::input::ButtonState;
+    use ec_sim::t30;
+    use ec_sim_core::time::at;
+
+    fn tmp(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("ec_access_{}_{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    /// The keyboard and the settings systems as the game runs them, with
+    /// the settings kept at `dir`.
+    fn app(dir: &std::path::Path, prefs: Prefs) -> App {
+        let mut app = App::new();
+        app.add_plugins(bevy::input::InputPlugin);
+        app.insert_resource(Settings::new(prefs, dir.join(crate::settings::FILE_NAME)));
+        app.insert_resource(Village::fresh(SimWorld::blank(1), dir.to_path_buf()));
+        app.insert_resource(crate::wildlife_view::TextSize(0));
+        app.insert_resource(crate::wildlife_view::ReducedMotion(false));
+        app.add_systems(
+            PreUpdate,
+            (
+                keys_unmap.before(bevy::input::InputSystems),
+                (keys_map, settings_panel)
+                    .chain()
+                    .after(bevy::input::InputSystems),
+            ),
+        );
+        app.add_systems(Update, settings_keep);
+        app
+    }
+
+    fn key(app: &mut App, k: KeyCode, down: bool) {
+        app.world_mut().write_message(KeyboardInput {
+            key_code: k,
+            logical_key: Key::Unidentified(bevy::input::keyboard::NativeKey::Unidentified),
+            state: if down {
+                ButtonState::Pressed
+            } else {
+                ButtonState::Released
+            },
+            text: None,
+            repeat: false,
+            window: Entity::PLACEHOLDER,
+        });
+    }
+
+    fn tap(app: &mut App, k: KeyCode) {
+        key(app, k, true);
+        app.update();
+        key(app, k, false);
+        app.update();
+    }
+
+    fn keys(app: &App) -> &ButtonInput<KeyCode> {
+        app.world().resource::<ButtonInput<KeyCode>>()
+    }
+
+    #[test]
+    fn a_moved_key_does_the_other_keys_job_and_never_sticks() {
+        let d = tmp("moved");
+        let mut p = Prefs::default();
+        p.keys.move_job(KeyCode::KeyR, KeyCode::KeyT).unwrap();
+        let mut app = app(&d, p);
+        key(&mut app, KeyCode::KeyT, true);
+        app.update();
+        assert!(keys(&app).just_pressed(KeyCode::KeyR), "T does R's job");
+        assert!(!keys(&app).pressed(KeyCode::KeyT));
+        app.update();
+        assert!(keys(&app).pressed(KeyCode::KeyR) && !keys(&app).just_pressed(KeyCode::KeyR));
+        key(&mut app, KeyCode::KeyR, true);
+        app.update();
+        assert!(keys(&app).just_pressed(KeyCode::KeyT), "R does T's job");
+        key(&mut app, KeyCode::KeyT, false);
+        key(&mut app, KeyCode::KeyR, false);
+        app.update();
+        assert!(keys(&app).just_released(KeyCode::KeyR));
+        assert!(keys(&app).just_released(KeyCode::KeyT));
+        app.update();
+        assert_eq!(keys(&app).get_pressed().count(), 0, "nothing stuck");
+        // Keys not moved, and Shift, are as they were.
+        key(&mut app, KeyCode::ShiftLeft, true);
+        key(&mut app, KeyCode::KeyQ, true);
+        app.update();
+        assert!(keys(&app).pressed(KeyCode::ShiftLeft) && keys(&app).just_pressed(KeyCode::KeyQ));
+    }
+
+    #[test]
+    fn the_panel_opens_on_ctrl_comma_pauses_and_keeps_what_is_changed() {
+        let d = tmp("panel");
+        let mut app = app(&d, Prefs::default());
+        key(&mut app, KeyCode::ControlLeft, true);
+        app.update();
+        key(&mut app, KeyCode::Comma, true);
+        app.update();
+        {
+            let s = app.world().resource::<Settings>();
+            assert!(s.panel.is_some(), "Ctrl+, opens the settings");
+            assert!(app.world().resource::<Village>().paused, "the game waits");
+            assert!(
+                !keys(&app).just_pressed(KeyCode::Comma),
+                "the comma does not also turn a building"
+            );
+        }
+        key(&mut app, KeyCode::Comma, false);
+        key(&mut app, KeyCode::ControlLeft, false);
+        app.update();
+        // Down to reduced motion, Enter.
+        tap(&mut app, KeyCode::ArrowDown);
+        assert_eq!(
+            app.world()
+                .resource::<ButtonInput<KeyCode>>()
+                .get_pressed()
+                .count(),
+            0
+        );
+        tap(&mut app, KeyCode::Enter);
+        assert!(
+            app.world()
+                .resource::<crate::wildlife_view::ReducedMotion>()
+                .0
+        );
+        // Down to "move a key", R's job onto T.
+        let to_move = ITEMS
+            .iter()
+            .position(|i| *i == crate::settings::Item::MoveKey)
+            .unwrap();
+        for _ in 1..to_move {
+            tap(&mut app, KeyCode::ArrowDown);
+        }
+        tap(&mut app, KeyCode::Enter);
+        tap(&mut app, KeyCode::KeyR);
+        tap(&mut app, KeyCode::KeyT);
+        tap(&mut app, KeyCode::Escape);
+        {
+            let s = app.world().resource::<Settings>();
+            assert!(s.panel.is_none(), "Esc closes it");
+            assert!(
+                !app.world().resource::<Village>().paused,
+                "the game goes on"
+            );
+            assert_eq!(s.prefs.keys.job_of(KeyCode::KeyT), KeyCode::KeyR);
+        }
+        // Kept in the file, for the next game.
+        let (kept, notes) = crate::settings::load(&d.join(crate::settings::FILE_NAME));
+        assert!(notes.is_empty(), "{notes:?}");
+        assert!(kept.reduced_motion);
+        assert_eq!(kept.keys.job_of(KeyCode::KeyT), KeyCode::KeyR);
+        // And T now does R's job in the game.
+        key(&mut app, KeyCode::KeyT, true);
+        app.update();
+        assert!(keys(&app).just_pressed(KeyCode::KeyR));
+    }
+
+    #[test]
+    fn a_setting_changed_by_its_own_key_is_kept_too() {
+        let d = tmp("hotkey");
+        let mut app = app(&d, Prefs::default());
+        app.world_mut()
+            .resource_mut::<crate::wildlife_view::TextSize>()
+            .0 = 2;
+        app.world_mut().resource_mut::<Village>().present = crate::scene_view::Presentation::Gentle;
+        app.update();
+        let (kept, _) = crate::settings::load(&d.join(crate::settings::FILE_NAME));
+        assert_eq!(kept.text, 2);
+        assert!(kept.gentle);
+    }
+
+    #[test]
+    fn every_signal_sign_and_crossing_state_has_its_own_shape() {
+        let mut shapes = vec![
+            aspect_glyph(Aspect::Red),
+            aspect_glyph(Aspect::RedAmber),
+            aspect_glyph(Aspect::Amber),
+            aspect_glyph(Aspect::Green),
+            sign_glyph(Sign::GiveWay).unwrap(),
+            sign_glyph(Sign::Stop).unwrap(),
+        ];
+        let n = shapes.len();
+        shapes.sort_by_key(|g| format!("{g:?}"));
+        shapes.dedup();
+        assert_eq!(shapes.len(), n, "no two states share a shape");
+        assert_ne!(crossing_glyph(true), crossing_glyph(false));
+        assert!(sign_glyph(Sign::None).is_none());
+        // A closed road is crossed out every 10 m along its length.
+        let marks = closed_marks(Vec3::ZERO, Vec3::new(35.0, 0.0, 0.0));
+        assert_eq!(marks.len(), 3);
+        assert!(closed_marks(Vec3::ZERO, Vec3::new(4.0, 0.0, 0.0)).len() == 1);
+    }
+
+    #[test]
+    fn high_contrast_panels_are_solid_and_lines_heavier() {
+        assert_eq!(panel_background(true, false).alpha(), 1.0);
+        assert_eq!(panel_background(true, true).alpha(), 1.0);
+        assert!(panel_background(false, false).alpha() < 1.0);
+        assert!(line_width(true) > line_width(false));
+    }
+
+    #[test]
+    fn the_junction_panel_says_in_words_what_the_lights_and_crossing_show() {
+        let f = t30::crossroads(t30::T30_SEED);
+        let mut w = f.w.clone();
+        w.run_until(at(1, 3, 30));
+        let mut v = Village::fresh(w, PathBuf::from("/tmp"));
+        v.inspect = Inspect::Junction(f.j.0);
+        let press = |v: &mut Village, k: KeyCode| {
+            let mut b = ButtonInput::<KeyCode>::default();
+            b.press(k);
+            placing_keys(&b, v);
+            junction_keys(&b, v);
+        };
+        press(&mut v, KeyCode::KeyL);
+        for _ in 0..4 {
+            let signal = v
+                .jdraft
+                .as_ref()
+                .is_some_and(|d| d.crossings.iter().any(|c| c.kind == CrossingKind::Signal));
+            if signal {
+                break;
+            }
+            press(&mut v, KeyCode::KeyZ);
+        }
+        press(&mut v, KeyCode::Enter);
+        assert!(v.w.traffic.lights(f.j).is_some(), "{:?}", v.messages);
+        let mut seen = std::collections::BTreeSet::new();
+        for m in 0..10 {
+            v.w.run_until(at(1, 3, 31 + m));
+            let p = junction_text(&v.w, f.j.0, 0, 0, None, None);
+            for l in ["red", "green", "amber"] {
+                if p.contains(&format!(", lights {l} now")) {
+                    seen.insert(l);
+                }
+            }
+            assert!(
+                p.contains("(people may cross now)") || p.contains("(people wait now)"),
+                "{p}"
+            );
+        }
+        assert!(seen.contains("red") && seen.contains("green"), "{seen:?}");
+    }
+
+    #[test]
+    fn captions_hear_a_collision_close_by_and_a_bell_before_a_funeral() {
+        let mut w = SimWorld::blank(1);
+        w.run_until(at(1, 9, 0));
+        w.contact.incidents.push(ec_sim::model::Incident {
+            id: ec_sim_core::ids::IncidentId(4),
+            at: w.tick - 10,
+            at_milli: 0,
+            vehicle: ec_sim::model::MoverId::Car(ec_sim_core::ids::VehicleId(0)),
+            actor: Actor::Resident(ResidentId(0)),
+            pos: PosMm::new(0, 50_000, 0),
+            rel_mm_s: 9_000,
+            vehicle_mm_s: 9_000,
+            harmless: false,
+            contacts: 1,
+            last: w.tick - 10,
+            sampled: true,
+            place: String::new(),
+            cause: String::new(),
+        });
+        let me = ec_placeholder_view::P3 {
+            x: 0.0,
+            y: 0.0,
+            z: 0.0,
+        };
+        let cues = crate::captions::heard(&w, me, &[], &[], false);
+        assert_eq!(cues.len(), 1);
+        assert_eq!(cues[0].what, "Brakes and a thud");
+        assert_eq!(cues[0].dir, "north");
+        let gentle = crate::captions::heard(&w, me, &[], &[], true);
+        assert_eq!(gentle[0].what, "Sudden braking");
+        // A minute later it is no longer heard.
+        w.run_until(w.tick + crate::captions::BANG_FOR);
+        assert!(crate::captions::heard(&w, me, &[], &[], false).is_empty());
+        // The bell tolls in the quarter hour before a funeral, near the
+        // church only.
+        let mut w = ec_sim::funerals_report::town(true);
+        let church = w
+            .places
+            .iter()
+            .find(|p| p.kind == PlaceKind::Church)
+            .expect("a church")
+            .clone();
+        let slot = w.tick + 20 * 60;
+        w.funerals.open.push(ec_sim::funerals::Funeral {
+            id: 9,
+            who: ResidentId(0),
+            name: "A. N. Other".into(),
+            age: 90,
+            died: w.tick,
+            place: church.id,
+            slot,
+            burial: true,
+            rest: None,
+            mourners: vec![],
+            cost_p: 0,
+            estate_p: 0,
+            others_p: 0,
+            state: ec_sim::funerals::FuneralState::Arranged,
+        });
+        let pos = w.graph.node(church.node).pos;
+        let near = ec_placeholder_view::p3(PosMm::new(pos.x + 100_000, pos.y, 0));
+        let far = ec_placeholder_view::p3(PosMm::new(pos.x + 1_500_000, pos.y, 0));
+        assert!(
+            crate::captions::heard(&w, near, &[], &[], false).is_empty(),
+            "not yet"
+        );
+        w.run_until(slot - 10 * 60);
+        let cues = crate::captions::heard(&w, near, &[], &[], false);
+        assert_eq!(cues.len(), 1, "{cues:?}");
+        assert_eq!(cues[0].what, "Church bell tolling");
+        assert_eq!(cues[0].dir, "west");
+        assert!(
+            crate::captions::heard(&w, far, &[], &[], false).is_empty(),
+            "too far"
+        );
+    }
+
+    #[test]
+    fn no_bell_is_heard_for_a_funeral_held_in_the_towns() {
+        // Review of PR 77: a village with no church holds its funerals in
+        // the towns (the region place at the county boundary); no bell
+        // tolls there.
+        let mut w = ec_sim::funerals_report::town(false);
+        assert!(!w.places.iter().any(|p| p.kind == PlaceKind::Church));
+        let towns = w.region_place().expect("the towns");
+        let slot = w.tick + 20 * 60;
+        w.funerals.open.push(ec_sim::funerals::Funeral {
+            id: 3,
+            who: ResidentId(0),
+            name: "A. N. Other".into(),
+            age: 90,
+            died: w.tick,
+            place: towns,
+            slot,
+            burial: false,
+            rest: None,
+            mourners: vec![],
+            cost_p: 0,
+            estate_p: 0,
+            others_p: 0,
+            state: ec_sim::funerals::FuneralState::Arranged,
+        });
+        w.run_until(slot - 10 * 60);
+        let pos = w.graph.node(w.place(towns).node).pos;
+        let near = ec_placeholder_view::p3(PosMm::new(pos.x - 50_000, pos.y, 0));
+        let cues = crate::captions::heard(&w, near, &[], &[], false);
+        assert!(cues.is_empty(), "{cues:?}");
     }
 }

@@ -15,7 +15,37 @@ is `docs/decisions/G4_review.md`, also sent to Kevin as a Claude Doc. G4's engin
 performance (one run on the reference Mac) and usability (fresh players). Building carries on
 into G5 on the recommended answers.
 
-## Section 70: harm across fidelity tiers over long runs (T-31 at G5): in review (PR #76)
+## Section 71: player settings kept (T-18 at G5): built, PR open
+
+The player's settings now live in a file of their own beside the saves (`out/settings.ecprefs`,
+plain text, written whole and read back; a file that cannot be read is kept aside, never written
+over), read by every game, never part of a save. A settings panel (`Ctrl+,`, `Cmd+,` on a Mac)
+pauses the game and is worked by keyboard alone in a fixed order: text size, reduced motion,
+steady lights, collisions shown, high contrast, captions, move a key's job (two keys swap, so
+every job keeps one key), put every key back. New: high contrast (solid panels with white
+borders, heavier lines); shapes beside colours in the junction view (a cross, bar or arrow on
+each light head, Give Way triangle, Stop octagon, the crossing pole's arrow or cross, closed roads
+crossed out, kept-land patterns) and the same in words in the junction panel; reduced motion now
+stills rain, snow, rain rings and the brook's flow; steady blue lights; captions for sirens,
+trains, collisions and the funeral bell (which service, how far, which way, coming or going),
+since the game has no sound yet. Checked in the real game with real key presses: 10 of 10
+(`evidence/t18_g5/report.md`). Review: 2 findings, both fixed after failing tests (at 1x sirens
+never said which way they went; a funeral in the towns tolled a church bell). Game 183 (21 new).
+Simulation unchanged.
+
+Design: `docs/sections/t18_g5_access.md`; evidence: `evidence/t18_g5/`.
+
+## T-15 on the reference Mac (17 December): simulation ladder run
+
+`ec_headless scale --sizes 100,1000,3000,10000` at fdea580 on Kevin's M5 (Remote Control): 8 of 8.
+100, 1,000 and 3,000 people are within every budget; 10,000 is over four (35 simulated minutes a
+second against 60, worst 1x second 423 ms, P95 frame at 300x 19.1 ms, P95 busy second 2,563 µs),
+with the contact sweep and walking steps 94% of the time. The M5 is about 2.7 times the cloud
+container. The game's frame test on the Mac is still to do (macOS holds most no-vsync windows at
+60 fps, so it needs GPU timestamps or offscreen frames). Report:
+`evidence/bench_mac/t15_scale_2026-12-17.md`.
+
+## Section 70: harm across fidelity tiers over long runs (T-31 at G5): merged (PR #76, fdea580)
 
 `ec_headless t31g5` runs seed 52's region (rural) and the T-15 town of 3,000 (dense) as new games
 with harm on, each a fortnight with lapses off, at the new-game rate, at one in five and with every
