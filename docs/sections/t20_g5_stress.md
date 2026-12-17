@@ -3,8 +3,8 @@
 Source: T-20 (G5, SYS-24, SYS-25): "Stress rapid construction, route edits, saves, accelerated
 speed, peak travel and weather; profile memory/frame/tick/queue, retain evidence."
 
-Status: in review. Checks: `ec_headless t20g5` (10). Evidence: `evidence/t20_g5/`. Tests:
-`crates/sim/src/t20g5_tests.rs` (7), `folk.rs` `section72` and `section72_kin` (2).
+Status: in review (PR #79). Checks: `ec_headless t20g5` (10). Evidence: `evidence/t20_g5/`. Tests:
+`crates/sim/src/t20g5_tests.rs` (8), `folk.rs` `section72` and `section72_kin` (2).
 
 ## The stress day
 
@@ -58,7 +58,24 @@ profile, and proof that timing changes nothing); and the unstressed day for comp
 
 ## Results
 
-RESULTS
+`ec_headless t20g5` in the cloud container (4 cores), 12.5 minutes: **10 of 10 checks pass** at 1,000, 3,000 and 10,000 people (`evidence/t20_g5/report.md`, with every minute and every hour of each size as CSV).
+
+| | 1,000 | 3,000 | 10,000 |
+|---|---|---|---|
+| building commands taken | 360 of 360 | 360 of 360 | 360 of 360 |
+| homes built (households move in all day) | 340 | 340 | 340 |
+| road edits taken (every sort at least once) | 36 of 36 | 28 of 36 (8 turn bans rightly refused: someone would have no way home by car) | 36 of 36 |
+| hourly saves loading back the same | 24 of 24 | 24 of 24 | 24 of 24 |
+| worst save / load | 27 / 15 ms | 69 / 31 ms | 210 / 115 ms |
+| invariant checks, problems | 144, 0 | 144, 0 | 144, 0 |
+| long waits at checks (unstressed / stressed) | 0 / 0 | 0 / 0 | queues 54 / 53, kerbs 8 / 8 |
+| from the 08:30 save, and profiled: same world | yes | yes | yes |
+| settled after the morning / evening stress | 10:00 / 20:00 | 10:00 / 20:00 | 10:00 / 20:00 |
+| the day's simulation, unstressed / stressed | 0.12 / 0.54 s | 2.18 / 3.60 s | 96.9 / 113.7 s |
+| P95 command response (the command and the game minute after) | 4.1 ms | 36.8 ms | 324 ms |
+| peak memory | 46 MB | 112 MB | 288 MB |
+
+At 1,000 people every budget holds under stress (worst 1x second 4.8 ms, P95 busy second 58 µs). 3,000 holds every budget too. 10,000 is over six: the five frame and speed budgets it also misses unstressed (T-15: the contact sweep and walking steps; the town jams at the peaks), and command response (324 ms against 100 ms). Its saves stay well under a second and its memory under 300 MB.
 
 ## Found and fixed by the stress day
 
@@ -101,6 +118,14 @@ RESULTS
    as the planner means. Test `a_relative_walking_the_household_children_looks_after_them_all`.
 
 Fixes 4 and 5 change only who is counted as looking after a child; nothing anyone does changes.
+
+## Review
+
+`/code-review medium 79`: 1 finding, fixed after a test that fails on the old code. Only the
+vehicles already queued when the head of a queue was first held at a scene were noted as held up;
+a car that joined the back of the queue after that never was (so its driver's child could still
+be counted as left alone). Now joining a queue whose head is held for a scene notes those aboard.
+Test `a_car_joining_a_queue_held_for_a_scene_is_held_up_too`.
 
 ## Limits
 

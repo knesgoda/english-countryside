@@ -15,6 +15,24 @@ is `docs/decisions/G4_review.md`, also sent to Kevin as a Claude Doc. G4's engin
 performance (one run on the reference Mac) and usability (fresh players). Building carries on
 into G5 on the recommended answers.
 
+## Section 72: the stress day (T-20 at G5): in review (PR #79)
+
+`ec_headless t20g5` lives a weekday in T-15's regions at 1,000, 3,000 and 10,000 people twice, left
+alone and under stress through ordinary commands: a building command every 30 game seconds and a
+road edit every five minutes from 07:00 to 10:00 (a 340-home estate; works, lights, turn bans, a
+street built and taken away), heavy rain through the morning rush, snow through the evening's, a
+save every hour loaded back; then from a save made at 08:30, and profiled. 10 of 10 at all three
+sizes: every command answered, all saves load the same world, no invariant problems, the same world
+from the save and profiled, the day settles within two hours of each stress, and at 1,000 every
+budget holds under stress (10,000 misses the frame and speed budgets as it does unstressed, and
+command response). Found and fixed: every new house set every vehicle on the road off again (40,000
+called-off arrivals by 10:00 at 3,000); children counted alone while their grown-up was held at a
+crash scene, on the bus home through the evening rush (main has this: 42 children on the unstressed
+3,000 weekday) or stuck driving home in the 10,000 town's jam; a step-grandmother walking the
+children home not counted; a street that stranded nobody refused while works shut the road out.
+Review: 1 finding fixed after a failing test. Evidence: `evidence/t20_g5/`; design:
+`docs/sections/t20_g5_stress.md`.
+
 ## Section 71: player settings kept (T-18 at G5): merged (PR #77, 6b31705)
 
 The player's settings now live in a file of their own beside the saves (`out/settings.ecprefs`,
