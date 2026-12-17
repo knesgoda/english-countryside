@@ -451,6 +451,22 @@ impl World {
                         self.walkers.stats_mut(x).gave_way += 1;
                     }
                 }
+                // Held back by a collision scene ahead: everyone aboard,
+                // and in the queue behind, is held up on their way.
+                if let Some(road) = why.strip_prefix(SCENE_HELD) {
+                    if !self.traffic.mover(id).unwrap().why.starts_with(SCENE_HELD) {
+                        let note =
+                            format!("{}: a collision ahead on {road}", crate::folk::HELD_UP[1]);
+                        let queue: Vec<MoverId> = self
+                            .traffic
+                            .at(c.junction)
+                            .map(|t| t.queue(c.approach).to_vec())
+                            .unwrap_or_default();
+                        for m in std::iter::once(id).chain(queue.into_iter().filter(|m| *m != id)) {
+                            self.note_aboard(m, &note);
+                        }
+                    }
+                }
                 self.traffic.mover_mut(id).unwrap().why = why;
                 match retry {
                     Some(t) => self.traffic_step_at(id, t.max(now + 1)),

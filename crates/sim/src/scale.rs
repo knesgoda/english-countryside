@@ -78,8 +78,8 @@ pub const EDITS: usize = 20;
 /// When the edits are made: the morning rush.
 pub const EDIT_HOUR: u64 = 8;
 
-const SPINE_X: i64 = 280;
-const TOWN_STREET: i64 = 600;
+pub(crate) const SPINE_X: i64 = 280;
+pub(crate) const TOWN_STREET: i64 = 600;
 const VILLAGE_STREET: i64 = 300;
 /// Residents per home the layouts give (checked by the report).
 const PER_HOME_VILLAGE: f64 = 2.7;

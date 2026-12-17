@@ -1600,6 +1600,10 @@ impl World {
         if let (Some(gw), Some(region)) = (self.gateway_place(), self.transport.region) {
             let gw = self.place(gw).node;
             let ways = WaysOut::new(&g, gw, &self.places);
+            // Only a way the removal itself takes counts (Section 72:
+            // while works shut the road out, every removal was refused,
+            // the works blamed on it).
+            let before = WaysOut::new(&self.graph, gw, &self.places);
             let mut away = 0;
             let mut away_bus = 0;
             for res in &self.residents {
@@ -1616,10 +1620,10 @@ impl World {
                 }
                 let home = self.place(res.home).node;
                 if self.commuter_car(res.id).is_some() {
-                    if !ways.by_car(&g, home) {
+                    if ways.loses_car(&g, &before, &self.graph, home) {
                         away += 1;
                     }
-                } else if self.bus.enabled && !ways.by_bus(home) {
+                } else if self.bus.enabled && before.by_bus(home) && !ways.by_bus(home) {
                     away_bus += 1;
                 }
             }
@@ -1639,9 +1643,9 @@ impl World {
                 };
                 let home = self.place(self.resident(rid).home).node;
                 let lost = if self.commuter_car(rid).is_some() {
-                    !ways.by_car(&g, home)
+                    ways.loses_car(&g, &before, &self.graph, home)
                 } else {
-                    !ways.by_bus(home)
+                    before.by_bus(home) && !ways.by_bus(home)
                 };
                 if lost {
                     rep.commutes_lost.push(rid);
@@ -1746,6 +1750,8 @@ impl World {
 pub(crate) struct WaysOut {
     /// Labels: kerbs that share one can reach each other by car now.
     car: Vec<u32>,
+    /// The same on the roads built, open or not.
+    car_built: Vec<u32>,
     gw_kerb: Option<NodeId>,
     /// Labels: who can walk to whom, closed or not.
     walk: Vec<u32>,
@@ -1757,10 +1763,11 @@ impl WaysOut {
     pub(crate) fn new(g: &Graph, gw: NodeId, places: &[Place]) -> WaysOut {
         let gw_kerb = crate::transport::kerb_path(g, gw).map(|r| *r.nodes.last().unwrap());
         let car = g.components(Mode::Car);
+        let car_built = g.components_built(Mode::Car);
         let walk = g.components_built(Mode::Walk);
         let mut served = std::collections::BTreeSet::new();
         if let Some(b) = gw_kerb {
-            let built = g.components_built(Mode::Car);
+            let built = &car_built;
             for p in places.iter().filter(|p| p.kind == PlaceKind::BusStop) {
                 if crate::transport::kerb_path(g, p.node)
                     .is_some_and(|k| built[k.nodes.last().unwrap().index()] == built[b.index()])
@@ -1771,6 +1778,7 @@ impl WaysOut {
         }
         WaysOut {
             car,
+            car_built,
             gw_kerb,
             walk,
             served,
@@ -1783,6 +1791,24 @@ impl WaysOut {
             crate::transport::kerb_path(g, home)
                 .is_some_and(|k| self.car[k.nodes.last().unwrap().index()] == self.car[b.index()])
         })
+    }
+
+    /// Can a car get between the boundary and `home` on the roads built,
+    /// open or not?
+    pub(crate) fn by_car_built(&self, g: &Graph, home: NodeId) -> bool {
+        self.gw_kerb.is_some_and(|b| {
+            crate::transport::kerb_path(g, home).is_some_and(|k| {
+                self.car_built[k.nodes.last().unwrap().index()] == self.car_built[b.index()]
+            })
+        })
+    }
+
+    /// Would `home` lose its way by car to the boundary, `self` being after
+    /// a change to `g0` (`before`'s graph) that leaves `g`: for good (on the
+    /// roads built), or for now (on the roads open now) where it had one.
+    pub(crate) fn loses_car(&self, g: &Graph, before: &WaysOut, g0: &Graph, home: NodeId) -> bool {
+        (before.by_car_built(g0, home) && !self.by_car_built(g, home))
+            || (before.by_car(g0, home) && !self.by_car(g, home))
     }
 
     /// Does the bus call at a stop within a walk of `home`?
