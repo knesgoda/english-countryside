@@ -15,7 +15,7 @@ is `docs/decisions/G4_review.md`, also sent to Kevin as a Claude Doc. G4's engin
 performance (one run on the reference Mac) and usability (fresh players). Building carries on
 into G5 on the recommended answers.
 
-## Section 73: ground with height (ADR-0003 phase 1, terrain first): in review
+## Section 73: ground with height (ADR-0003 phase 1, terrain first): merged (PR #81, bba365a)
 
 The land has height. `ShapeLand` gives a map rolling ground on a 10 m grid. It is seeded, uses whole
 numbers only and is the same on every machine, with each brook's valley cut into it exactly as the
