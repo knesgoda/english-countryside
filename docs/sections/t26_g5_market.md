@@ -5,7 +5,7 @@ vendors, travel and spending; attendees satisfy obligations/venue capacity, even
 cancellation/closure causes fallback." GP-050 (weekly markets) and the SYS-07 community
 calendar.
 
-Status: in review. Checks: `ec_headless market` (15 of 15). Evidence: `evidence/t26_g5/`.
+Status: merged (PR #73, 98e8d30). Checks: `ec_headless market` (15 of 15). Evidence: `evidence/t26_g5/`.
 Tests: `crates/sim/src/calendar_tests.rs` (18), the game's `calendar_view` tests (5) and
 `calendar_tests` (1).
 

@@ -708,6 +708,120 @@ impl Graph {
         self.dijkstra(from, to, mode, true, &[])
     }
 
+    /// Every node a vehicle could get to from `from`, the way
+    /// `route_through_closures` finds routes: through closures, never a
+    /// banned turn, and (once there are bans) no turning back on the same
+    /// road. One search for every node at once. Not a path request.
+    pub fn reach_from(&self, from: NodeId, mode: Mode) -> Vec<bool> {
+        self.reach_turns(from, mode, false)
+    }
+
+    /// Every node from which a vehicle could get to `to`, the same way.
+    pub fn reach_to(&self, to: NodeId, mode: Mode) -> Vec<bool> {
+        self.reach_turns(to, mode, true)
+    }
+
+    fn reach_turns(&self, at: NodeId, mode: Mode, backwards: bool) -> Vec<bool> {
+        let ok = |e: &Edge| !e.removed && e.kind.allows(mode);
+        if self.turn_bans.is_empty() {
+            // Routes are then plain shortest paths over two-way roads.
+            let mut seen = vec![false; self.nodes.len()];
+            let mut stack = vec![at];
+            seen[at.index()] = true;
+            while let Some(u) = stack.pop() {
+                for &eid in &self.adjacency[u.index()] {
+                    let e = &self.edges[eid.index()];
+                    if ok(e) {
+                        let v = e.other(u);
+                        if !seen[v.index()] {
+                            seen[v.index()] = true;
+                            stack.push(v);
+                        }
+                    }
+                }
+            }
+            return seen;
+        }
+        // (edge, direction) states as in `dijkstra_turns`: 2e+1 on edge e
+        // having arrived at e.b, 2e having arrived at e.a.
+        let state = |e: EdgeId, at: NodeId| {
+            let ed = &self.edges[e.index()];
+            e.index() * 2 + usize::from(ed.b == at && ed.a != at)
+        };
+        let at_of = |s: usize| {
+            let ed = &self.edges[s / 2];
+            if s % 2 == 1 {
+                ed.b
+            } else {
+                ed.a
+            }
+        };
+        let mut nodes = vec![false; self.nodes.len()];
+        nodes[at.index()] = true;
+        let mut seen = vec![false; self.edges.len() * 2];
+        let mut stack = Vec::new();
+        if !backwards {
+            // Setting off from `at` along any road.
+            for &eid in &self.adjacency[at.index()] {
+                let e = &self.edges[eid.index()];
+                if ok(e) {
+                    let s = state(eid, e.other(at));
+                    if !seen[s] {
+                        seen[s] = true;
+                        stack.push(s);
+                    }
+                }
+            }
+            while let Some(s) = stack.pop() {
+                let u = at_of(s);
+                nodes[u.index()] = true;
+                let ein = EdgeId((s / 2) as u32);
+                for &eid in &self.adjacency[u.index()] {
+                    let e = &self.edges[eid.index()];
+                    if eid == ein || !ok(e) || self.banned(u, ein, eid) {
+                        continue;
+                    }
+                    let t = state(eid, e.other(u));
+                    if !seen[t] {
+                        seen[t] = true;
+                        stack.push(t);
+                    }
+                }
+            }
+        } else {
+            // Arriving at `at` along any road; then who could have made
+            // each arrival: someone setting off from the far end, or
+            // arriving there along another road and turning onto it.
+            for &eid in &self.adjacency[at.index()] {
+                let e = &self.edges[eid.index()];
+                if ok(e) {
+                    let s = state(eid, at);
+                    if !seen[s] {
+                        seen[s] = true;
+                        stack.push(s);
+                    }
+                }
+            }
+            while let Some(t) = stack.pop() {
+                let eout = EdgeId((t / 2) as u32);
+                let u = self.edges[eout.index()].other(at_of(t));
+                nodes[u.index()] = true;
+                for &ein in &self.adjacency[u.index()] {
+                    let e = &self.edges[ein.index()];
+                    if ein == eout || !ok(e) || self.banned(u, ein, eout) {
+                        continue;
+                    }
+                    let s = state(ein, u);
+                    if !seen[s] {
+                        seen[s] = true;
+                        stack.push(s);
+                    }
+                }
+            }
+        }
+        nodes
+    }
+
     /// Every node connected to `from` for a mode, counting edges that are
     /// closed for now (a route that `route` would report as `Closed` rather
     /// than `NoConnection`). Not a path request.

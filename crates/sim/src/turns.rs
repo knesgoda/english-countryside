@@ -39,7 +39,24 @@ impl World {
     }
 
     pub(crate) fn cmd_set_turn(&mut self, m: MovementId, allowed: bool) -> Result<String, String> {
+        self.set_turn_against(m, allowed, None)
+    }
+
+    /// Allow or ban one turn. A ban may not take from emergency vehicles a
+    /// place they could reach (or get back from) in `pre`, or in the world
+    /// as it is now when `pre` is None. A junction plan passes the reach
+    /// from before any of its bans were lifted, so the plan is judged as a
+    /// whole against the world before it.
+    pub(crate) fn set_turn_against(
+        &mut self,
+        m: MovementId,
+        allowed: bool,
+        pre: Option<&[ServiceReach]>,
+    ) -> Result<String, String> {
         let before = self.junctions.clone();
+        // Who emergency vehicles can reach now (a ban may not take that away).
+        let reach = (!allowed && pre.is_none()).then(|| self.service_reach());
+        let reach = pre.or(reach.as_deref());
         let msg = self.junctions.set_allowed(m, allowed)?;
         self.sync_turn_bans();
         if allowed {
@@ -55,6 +72,11 @@ impl World {
         }
         if let Err(why) = self.check_bus_stops() {
             return fail(self, why);
+        }
+        if let Some(pre) = reach {
+            if let Err(why) = self.check_service_reach(pre) {
+                return fail(self, why);
+            }
         }
         // Vehicles on the road with the turn still ahead take another way.
         let mut fixes: Vec<(MoverId, Route)> = Vec::new();
@@ -80,7 +102,10 @@ impl World {
         Ok(msg)
     }
 
-    /// Every home with a car can still drive to the towns and back.
+    /// Every home with a car can still drive to the towns and back. One
+    /// search each way from the county road answers it for every home at
+    /// once, as a car would route (Section 69: a route each way per home
+    /// took about 0.2 s in a town of 10,000).
     fn check_car_homes(&self) -> Result<(), String> {
         let Some(gw) = self.gateway_place() else {
             return Ok(());
@@ -99,20 +124,105 @@ impl World {
             .collect();
         homes.sort();
         homes.dedup();
+        let back_from = self.graph.reach_from(g, Mode::Car);
+        let to = self.graph.reach_to(g, Mode::Car);
         for h in homes {
             let Some(k) = crate::transport::kerb_path(&self.graph, self.place(h).node)
                 .map(|k| *k.nodes.last().unwrap())
             else {
                 continue;
             };
-            let out = self.graph.route_through_closures(k, g, Mode::Car).is_some();
-            let back = self.graph.route_through_closures(g, k, Mode::Car).is_some();
+            let out = to[k.index()];
+            let back = back_from[k.index()];
             if !(out && back) {
                 return Err(format!(
                     "{} would have no way {} the towns by car",
                     self.place(h).name,
                     if out { "back from" } else { "to" }
                 ));
+            }
+        }
+        Ok(())
+    }
+
+    /// Where emergency vehicles set off from: the county road from the towns
+    /// (ambulance, police, the county's fire engine) and each village fire
+    /// station; for each, which road nodes they can reach and which can get
+    /// back to them, as a vehicle would route.
+    pub(crate) fn service_reach(&self) -> Vec<ServiceReach> {
+        let kerb = |p: PlaceId| {
+            crate::transport::kerb_path(&self.graph, self.place(p).node)
+                .map(|k| *k.nodes.last().unwrap())
+        };
+        let mut v = Vec::new();
+        if let Some(g) = self.gateway_place().and_then(kerb) {
+            v.push(ServiceReach {
+                from: None,
+                to: self.graph.reach_from(g, Mode::Car),
+                back: self.graph.reach_to(g, Mode::Car),
+            });
+        }
+        for p in self
+            .places
+            .iter()
+            .filter(|p| p.kind == PlaceKind::FireStation)
+        {
+            if let Some(k) = kerb(p.id) {
+                v.push(ServiceReach {
+                    from: Some(p.id),
+                    to: self.graph.reach_from(k, Mode::Car),
+                    back: self.graph.reach_to(k, Mode::Car),
+                });
+            }
+        }
+        v
+    }
+
+    /// Places emergency vehicles must keep reaching: every building (bus
+    /// stops have their own check; fields, gateways and stops for the
+    /// trains and trams are not driven to).
+    pub(crate) fn service_targets(&self) -> Vec<(PlaceId, NodeId)> {
+        self.places
+            .iter()
+            .filter(|p| {
+                !matches!(
+                    p.kind,
+                    PlaceKind::Gateway
+                        | PlaceKind::Region
+                        | PlaceKind::BusStop
+                        | PlaceKind::Field
+                        | PlaceKind::MetroStation
+                        | PlaceKind::TramStop
+                )
+            })
+            .filter_map(|p| {
+                crate::transport::kerb_path(&self.graph, p.node)
+                    .map(|k| (p.id, *k.nodes.last().unwrap()))
+            })
+            .collect()
+    }
+
+    /// No place emergency vehicles could reach (and leave) before is cut
+    /// off now.
+    fn check_service_reach(&self, pre: &[ServiceReach]) -> Result<(), String> {
+        let now = self.service_reach();
+        let targets = self.service_targets();
+        for (a, b) in pre.iter().zip(&now) {
+            for &(p, k) in &targets {
+                let lost_in = a.to[k.index()] && !b.to[k.index()];
+                let lost_out = a.back[k.index()] && !b.back[k.index()];
+                if !(lost_in || lost_out) {
+                    continue;
+                }
+                let who = match a.from {
+                    None => "emergency vehicles from the towns".to_string(),
+                    Some(st) => format!("the fire engine from {}", self.place(st).name),
+                };
+                return Err(if lost_in {
+                    format!("{who} could no longer reach {}", self.place(p).name)
+                } else {
+                    format!("{who} could no longer get back from {}", self.place(p).name)
+                });
             }
         }
         Ok(())
@@ -270,4 +380,12 @@ impl World {
             }
         }
     }
+}
+
+/// Who emergency vehicles from one base can reach, by road node.
+pub(crate) struct ServiceReach {
+    /// None: the county road from the towns; Some: a village fire station.
+    pub from: Option<PlaceId>,
+    pub to: Vec<bool>,
+    pub back: Vec<bool>,
 }

@@ -638,13 +638,16 @@ impl World {
             .copied()
             .collect();
         let backup = (!new_bans.is_empty()).then(|| Box::new(self.clone()));
+        // Emergency vehicles' reach before the plan: its new bans are judged
+        // against this, not against the world with its old bans lifted.
+        let reach = (!new_bans.is_empty()).then(|| self.service_reach());
         let routes_before = self.mover_routes();
         for m in &lifted {
             self.cmd_set_turn(*m, true)
                 .expect("lifting a ban is always allowed");
         }
         for m in &new_bans {
-            if let Err(e) = self.cmd_set_turn(*m, false) {
+            if let Err(e) = self.set_turn_against(*m, false, reach.as_deref()) {
                 let words = self.movement_words(*m);
                 if let Some(b) = backup {
                     *self = *b;

@@ -113,6 +113,7 @@ pub mod t19;
 pub mod t22;
 pub mod t28;
 pub mod t30;
+pub mod t30g5;
 pub mod t31;
 pub mod t31g2;
 pub mod t31g2b;
