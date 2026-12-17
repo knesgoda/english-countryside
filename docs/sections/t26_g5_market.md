@@ -6,7 +6,7 @@ cancellation/closure causes fallback." GP-050 (weekly markets) and the SYS-07 co
 calendar.
 
 Status: in review. Checks: `ec_headless market` (15 of 15). Evidence: `evidence/t26_g5/`.
-Tests: `crates/sim/src/calendar_tests.rs` (11), the game's `calendar_view` tests (5) and
+Tests: `crates/sim/src/calendar_tests.rs` (18), the game's `calendar_view` tests (5) and
 `calendar_tests` (1).
 
 ## Design
@@ -90,6 +90,21 @@ people from 66 households, traders only.
 The report found two things, both fixed: people whose visit was over waited at the venue until
 their next errand of the day (a market at the pub meant people sitting in the pub from 9 to 4),
 and a fête moved to the pub for the rain still counted the school's room.
+
+## Review
+
+Eight findings, each first shown by a failing test in `calendar_tests.rs`, then fixed:
+
+1. A fête already moved indoors was called off at the gate check when the rain got heavier.
+2. A child going to market with a parent did the household's shopping there.
+3. Traders' sales were missing from households' food spending.
+4. A clash between two listings did not say which place they share.
+5. A day already over could be called off.
+6. Two things at one venue drew their stalls on top of each other (a game test).
+7. A one-off listing that was over still counted against the 20-listing limit, so after twenty
+   fêtes nothing more could be listed. Only listings with a day still to come count now.
+8. Calling a market off after the shop stalls had set up but before it opened left their staff at
+   the venue with the stock until it would have closed. They pack up and take it back at once now.
 
 ## Limits
 

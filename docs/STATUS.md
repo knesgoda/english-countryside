@@ -28,6 +28,8 @@ pitch fees go to the venue's council through the ledger. Game: venue panels with
 Shift+M and Ctrl+M; stalls and tents drawn behind the venue. `ec_headless market` passes 15 of 15
 in Brookside (and a market on seed 52). The report found people waiting at the venue until their
 next errand after a visit, and a fête moved indoors keeping the school's room; both fixed.
+Review: 8 findings (6 from the separate review, 2 from the automatic one), all fixed, each first
+shown by a failing test. Suite 848 passed; regression against main differs only in timings.
 Design: `docs/sections/t26_g5_market.md`; evidence: `evidence/t26_g5/`.
 
 ## Section 67: masterplan, kept land and phased building (T-24 at G5): merged (PR #72, 9d03ef3)
