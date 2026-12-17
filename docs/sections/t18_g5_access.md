@@ -116,5 +116,8 @@ The tests:
   (each siren, each train); no captions for weather or crowds.
 - The settings file is beside the saves (`out/`), as the saves are, not in the system's
   settings folder.
+- How often people on foot step out without looking (Section 70's lapses) is the village's, a
+  journalled command (`lapses`), not the player's, so it is not in this file; there is still no
+  in-game control for it.
 - The first-playable view (no flags) is unchanged; all of this is in the main game
   (`--blank`, `--region`, `--families`, `--playtest`).
