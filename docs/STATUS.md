@@ -15,7 +15,7 @@ is `docs/decisions/G4_review.md`, also sent to Kevin as a Claude Doc. G4's engin
 performance (one run on the reference Mac) and usability (fresh players). Building carries on
 into G5 on the recommended answers.
 
-## Section 69: many junctions edited at peak demand (T-30 at G5): in review
+## Section 69: many junctions edited at peak demand (T-30 at G5): merged (PR #75, 20e42b9)
 
 `ec_headless t30g5` takes the T-15 town at 3,000 people (20 junctions) and seed 52's region (5)
 through a weekday morning twice, once with a junction edit every 20 seconds from 07:00 to 09:30
