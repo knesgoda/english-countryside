@@ -671,43 +671,20 @@ impl World {
                         || self.carers_present(c.id, *p, None)
                         || fetching(*p)
                         || (self.place(*p).kind == PlaceKind::School
-                            && self.fetcher_held_up(c.id, *p))
+                            && (self.fetcher_held_up(c.id, *p)
+                                || self.fetcher_on_the_way(c.id, *p)))
                 }
-                ResState::Walking(t) => {
-                    let hh = &self.households[c.household.index()];
-                    hh.members
-                        .iter()
-                        .chain(c.kin.iter().map(|k| &k.who))
-                        .any(|a| {
-                            let a = self.resident(*a);
-                            is_adult(a.age)
-                                && matches!(&a.state, ResState::Walking(x) if x.depart == t.depart && x.to == t.to)
-                        })
-                }
+                ResState::Walking(t) => self.carers_on_the_way(c.id).iter().any(|a| {
+                    matches!(&self.resident(*a).state, ResState::Walking(x) if x.depart == t.depart && x.to == t.to)
+                }),
                 // On the train with one of their family.
-                ResState::Train { run, .. } => {
-                    let hh = &self.households[c.household.index()];
-                    hh.members
-                        .iter()
-                        .chain(c.kin.iter().map(|k| &k.who))
-                        .any(|a| {
-                            let a = self.resident(*a);
-                            is_adult(a.age)
-                                && matches!(&a.state, ResState::Train { run: b, .. } if b == run)
-                        })
-                }
+                ResState::Train { run, .. } => self.carers_on_the_way(c.id).iter().any(|a| {
+                    matches!(&self.resident(*a).state, ResState::Train { run: b, .. } if b == run)
+                }),
                 // On the bus with one of their family.
-                ResState::Riding { bus, .. } => {
-                    let hh = &self.households[c.household.index()];
-                    hh.members
-                        .iter()
-                        .chain(c.kin.iter().map(|k| &k.who))
-                        .any(|a| {
-                            let a = self.resident(*a);
-                            is_adult(a.age)
-                                && matches!(&a.state, ResState::Riding { bus: b, .. } if b == bus)
-                        })
-                }
+                ResState::Riding { bus, .. } => self.carers_on_the_way(c.id).iter().any(|a| {
+                    matches!(&self.resident(*a).state, ResState::Riding { bus: b, .. } if b == bus)
+                }),
                 // Children do not ride the lines (adults on their own only).
                 ResState::Line { .. } => false,
                 // Children are not driven anywhere yet.

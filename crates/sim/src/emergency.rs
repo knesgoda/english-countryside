@@ -1143,6 +1143,35 @@ impl World {
         m.step += 1;
     }
 
+    /// Everyone aboard `id` (a car's driver, a bus's riders) is held up on
+    /// their way: noted on each, once, so that a child one of them is on
+    /// the way to fetch is kept for them where they are (Section 72: a
+    /// collision held the county buses and a queue of cars for an hour on a
+    /// school afternoon, and the parents in them were not counted as held
+    /// up).
+    pub(crate) fn note_aboard(&mut self, id: MoverId, note: &str) {
+        let now = self.tick;
+        let who: Vec<ResidentId> = match id {
+            MoverId::Car(v) => match self.transport.vehicles[v.index()].state {
+                VehicleState::Driven(r) => vec![r],
+                _ => vec![],
+            },
+            MoverId::Bus(b) => self
+                .residents
+                .iter()
+                .filter(|r| matches!(r.state, ResState::Riding { bus, .. } if bus == b))
+                .map(|r| r.id)
+                .collect(),
+            MoverId::Service(_) => vec![],
+        };
+        for r in who {
+            let r = &mut self.residents[r.index()];
+            if r.exceptions.last().is_none_or(|(_, n)| n != note) {
+                r.exception(now, note);
+            }
+        }
+    }
+
     /// Let a vehicle held at a scene go.
     pub(crate) fn release_held(&mut self, id: MoverId) {
         let now = self.tick;
@@ -1324,6 +1353,10 @@ impl World {
             bay: mine,
             length_mm: m.length_mm,
         });
+        if !mine {
+            let note = format!("{}: a collision ahead on {road}", crate::folk::HELD_UP[1]);
+            self.note_aboard(id, &note);
+        }
         if let (true, MoverId::Service(u)) = (mine, id) {
             self.responder_arriving(u, rest);
         }

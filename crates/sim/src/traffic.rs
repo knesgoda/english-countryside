@@ -393,6 +393,7 @@ impl World {
                     .queue_mut(c.approach)
                     .insert(at, id);
                 if at > 0 {
+                    self.note_if_scene_ahead(id, &c);
                     self.traffic.mover_mut(id).unwrap().why =
                         format!("queueing at {} behind {at} let through first", c.junction);
                     return;
@@ -403,6 +404,7 @@ impl World {
                         .at_mut(c.junction)
                         .queue_mut(c.approach)
                         .push(id);
+                    self.note_if_scene_ahead(id, &c);
                     let n = ahead as u32 + 1;
                     let s = self.traffic.stats_mut(c.approach);
                     s.most_queued = s.most_queued.max(n);
@@ -451,6 +453,22 @@ impl World {
                         self.walkers.stats_mut(x).gave_way += 1;
                     }
                 }
+                // Held back by a collision scene ahead: everyone aboard,
+                // and in the queue behind, is held up on their way.
+                if let Some(road) = why.strip_prefix(SCENE_HELD) {
+                    if !self.traffic.mover(id).unwrap().why.starts_with(SCENE_HELD) {
+                        let note =
+                            format!("{}: a collision ahead on {road}", crate::folk::HELD_UP[1]);
+                        let queue: Vec<MoverId> = self
+                            .traffic
+                            .at(c.junction)
+                            .map(|t| t.queue(c.approach).to_vec())
+                            .unwrap_or_default();
+                        for m in std::iter::once(id).chain(queue.into_iter().filter(|m| *m != id)) {
+                            self.note_aboard(m, &note);
+                        }
+                    }
+                }
                 self.traffic.mover_mut(id).unwrap().why = why;
                 match retry {
                     Some(t) => self.traffic_step_at(id, t.max(now + 1)),
@@ -458,6 +476,23 @@ impl World {
                     None => self.lights_demand(c.junction),
                 }
             }
+        }
+    }
+
+    /// Joining a queue whose head is held back by a collision scene: those
+    /// aboard are held up on their way too (Section 72 review: the queue was
+    /// noted only when its head was first held).
+    fn note_if_scene_ahead(&mut self, id: MoverId, c: &Control) {
+        let road = self
+            .traffic
+            .at(c.junction)
+            .and_then(|t| t.queue(c.approach).first().copied())
+            .filter(|h| *h != id)
+            .and_then(|h| self.traffic.mover(h))
+            .and_then(|m| m.why.strip_prefix(SCENE_HELD).map(str::to_string));
+        if let Some(road) = road {
+            let note = format!("{}: a collision ahead on {road}", crate::folk::HELD_UP[1]);
+            self.note_aboard(id, &note);
         }
     }
 
@@ -937,11 +972,21 @@ impl World {
     pub(crate) fn traffic_network_changed(&mut self) {
         let ids: Vec<MoverId> = self.traffic.movers.iter().map(|m| m.id).collect();
         for id in ids {
-            self.resplit_mover_route(id);
+            let split = self.resplit_mover_route(id);
             let Some((route, start)) = self.mover_route(id) else {
                 continue;
             };
-            let m = self.traffic.mover(id).unwrap().clone();
+            let m = self.traffic.mover(id).unwrap();
+            // Same way and the same junctions ahead: it carries on as it
+            // was. Setting it off again would call off its arrival and book
+            // it afresh, for every vehicle on the roads at every edit.
+            if !split
+                && self.route_controls(&route, m.mm_at(self.tick))
+                    == m.controls[(m.next as usize).min(m.controls.len())..]
+            {
+                continue;
+            }
+            let m = m.clone();
             self.set_motion(id, &route, start, m.waited, m.speed, m.length_mm);
         }
         let live = self.junctions.junctions.len();
@@ -955,24 +1000,28 @@ impl World {
         self.contact_network_changed();
     }
 
-    fn resplit_mover_route(&mut self, id: MoverId) {
+    /// Follow the new pieces of any road on its way that was split. True
+    /// if its route changed.
+    fn resplit_mover_route(&mut self, id: MoverId) -> bool {
         match id {
             MoverId::Car(v) => {
                 let VehicleState::Driven(rid) = self.transport.vehicles[v.index()].state else {
-                    return;
+                    return false;
                 };
                 let ResState::Driving(t) = &self.resident(rid).state else {
-                    return;
+                    return false;
                 };
-                if let Some(r) = self.resplit_route(&t.route) {
-                    if let ResState::Driving(t) = &mut self.residents[rid.index()].state {
-                        t.route = r;
-                    }
+                let Some(r) = self.resplit_route(&t.route) else {
+                    return false;
+                };
+                if let ResState::Driving(t) = &mut self.residents[rid.index()].state {
+                    t.route = r;
                 }
+                true
             }
             MoverId::Bus(b) => {
                 let Some(run) = self.bus.run_of_bus(b).map(|r| r.id) else {
-                    return;
+                    return false;
                 };
                 let Some(r) = self
                     .bus
@@ -980,11 +1029,12 @@ impl World {
                     .and_then(|r| r.leg.as_ref())
                     .and_then(|l| self.resplit_route(&l.route))
                 else {
-                    return;
+                    return false;
                 };
                 if let Some(leg) = self.bus.run_mut(run).and_then(|r| r.leg.as_mut()) {
                     leg.route = r;
                 }
+                true
             }
             MoverId::Service(u) => {
                 let Some(r) = self
@@ -994,11 +1044,12 @@ impl World {
                     .and_then(|r| r.leg.as_ref())
                     .and_then(|l| self.resplit_route(&l.route))
                 else {
-                    return;
+                    return false;
                 };
                 if let Some(leg) = self.emergency.responders[u.index()].leg.as_mut() {
                     leg.route = r;
                 }
+                true
             }
         }
     }
