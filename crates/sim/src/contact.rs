@@ -315,6 +315,27 @@ impl World {
     pub(crate) fn stepped_on(&mut self, rid: ResidentId) {
         self.contact.stats.exposures += 1;
         self.expose_walker(rid);
+        // Drivers who see them step off brake if they would otherwise reach
+        // them (Section 70). Crossing by the rules this is seldom needed;
+        // when the rules leave a gap (a vehicle that joined a junction's
+        // traffic the same second they looked), it is what a driver does.
+        let mut actors = vec![Actor::Resident(rid)];
+        if let Some(d) = self.dog_with(rid) {
+            actors.push(Actor::Dog(d));
+        }
+        let now = self.tick;
+        for a in actors {
+            let Some(until) = self
+                .contact
+                .exposures
+                .iter()
+                .find(|e| e.actor == a)
+                .map(|e| e.until)
+            else {
+                continue;
+            };
+            self.drivers_see_at(a, now, until);
+        }
     }
 
     fn expose_walker(&mut self, rid: ResidentId) {
@@ -549,6 +570,10 @@ impl World {
             self.actor_radius(actor),
         );
         for t in a..b {
+            // Still waiting to get onto its route: nothing on the road.
+            if !self.mover_on_road_in(id, t + 1, qa) {
+                continue;
+            }
             let (Some(d0), Some(d1)) = (
                 self.mover_mm_at_in(id, t, qa),
                 self.mover_mm_at_in(id, t + 1, qa),
@@ -674,7 +699,10 @@ impl World {
         }
         let id = IncidentId(self.contact.incidents.len() as u32);
         let (place, cause) = self.describe_contact(h.actor, h.mover, h.t);
-        let harmless = h.rel <= HARMLESS_MM_S;
+        // A vehicle standing still hurts nobody: they walked into it (and a
+        // casualty getting up beside the car that hit them must not be hit
+        // by it again: Section 70 found that every 37 minutes).
+        let harmless = h.rel <= HARMLESS_MM_S || h.speed == 0;
         let inc = Incident {
             id,
             at: h.t,
@@ -891,11 +919,40 @@ impl World {
         // When they leave the pavement (the driver sees them then).
         let to_kerb = f.path[0].dist_mm(f.path[1]);
         let seen = f.start + ((to_kerb + f.speed - 1) / f.speed.max(1)) as Tick;
+        self.drivers_see_at(f.actor, seen, f.end());
+    }
+
+    /// `members` (walking together) have just stepped off the kerb into
+    /// `road` without looking (Section 70; drivers who see them have braked
+    /// as they stepped on): the lapse is recorded.
+    pub(crate) fn stepped_out(&mut self, members: &[ResidentId], road: String) {
+        let mut bodies = 0;
+        for m in members {
+            bodies += 1 + self.dog_with(*m).is_some() as u64;
+        }
+        let names: Vec<String> = members
+            .iter()
+            .map(|m| self.resident(*m).name.clone())
+            .collect();
+        for m in members {
+            self.residents[m.index()].last_note =
+                format!("stepped out into {road} without looking");
+        }
+        self.log(format!(
+            "{} stepped out into {road} without looking",
+            names.join(" and ")
+        ));
+        self.note_lapse(members.to_vec(), bodies, road);
+    }
+
+    /// Drivers near `actor`, in the road from `seen` until `end`, see them
+    /// and brake if they can (after `REACT_TICKS`).
+    fn drivers_see_at(&mut self, actor: Actor, seen: Tick, end: Tick) {
         let ids: Vec<MoverId> = self
             .contact
             .exposures
             .iter()
-            .find(|e| e.actor == f.actor)
+            .find(|e| e.actor == actor)
             .map(|e| e.near.iter().map(|n| n.mover).collect())
             .unwrap_or_default();
         for id in ids {
@@ -905,7 +962,7 @@ impl World {
             if m.queued || m.brake.is_some() || !self.looking(id) {
                 continue;
             }
-            let Some((tc, dc)) = self.first_touch(f.actor, id, self.tick, f.end() + 1) else {
+            let Some((tc, dc)) = self.first_touch(actor, id, self.tick, end + 1) else {
                 continue;
             };
             let at = (seen + REACT_TICKS).max(self.tick + 1);
@@ -926,7 +983,7 @@ impl World {
                 continue;
             }
             let stopped = at + (v / decel) as Tick + 1;
-            let until = f.end().max(stopped) + 2;
+            let until = end.max(stopped) + 2;
             self.brake_now(
                 id,
                 Brake {
@@ -939,7 +996,7 @@ impl World {
             );
             self.contact.stats.brakes += 1;
             if self
-                .first_touch(f.actor, id, self.tick, f.end() + 1)
+                .first_touch(actor, id, self.tick, end + 1)
                 .is_none()
             {
                 self.contact.stats.stopped_short += 1;

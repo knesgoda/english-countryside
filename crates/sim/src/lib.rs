@@ -92,6 +92,7 @@ pub mod responders;
 pub mod review;
 pub mod review_report;
 pub mod savefile;
+pub mod safety;
 pub mod scale;
 pub mod settlement;
 pub mod shared;

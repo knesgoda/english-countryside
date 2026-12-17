@@ -479,6 +479,7 @@ impl World {
         }
         // On ice or snow, slower (SYS-13 part 5): those with them too.
         let dur = self.walk_ticks_now(&[rid], route.length_mm);
+        let trip_len_mm = route.length_mm.max(0) as u64;
         let trip = Trip {
             from: here,
             to: dest,
@@ -521,6 +522,9 @@ impl World {
         self.part_touch(rid);
         self.schedule(arrive, Event::Arrive { resident: rid, seq });
         self.dog_comes(rid, here, purpose);
+        // Miles walked: how much people are out on foot (Section 70).
+        let walked = (1 + led.len() as u64) * (trip_len_mm / 1000);
+        self.safety_walked(walked);
         // At junction crossings they wait and cross together.
         self.walk_changed(rid, Some(rid));
         for c in led {

@@ -37,6 +37,9 @@ pub const CAR_SPACE_MM: i64 = 7_000;
 pub const BUS_SPACE_MM: i64 = 14_000;
 /// Following through a junction.
 pub const HEADWAY: Tick = 2;
+/// Why a vehicle waits at a junction when traffic held at a collision scene
+/// ahead reaches back to it.
+pub const SCENE_HELD: &str = "held: a collision ahead on ";
 /// A full stop at a Stop sign.
 pub const STOP_DWELL: Tick = 3;
 /// A Give Way vehicle waits for a conflicting priority vehicle closer than
@@ -369,30 +372,57 @@ impl World {
             let m = self.traffic.mover_mut(id).unwrap();
             m.queued = true;
             m.line_at = now;
-            if ahead > 0 {
+            // Drivers pull aside for an emergency vehicle on blue lights: it
+            // goes to the front of the queue, behind any others already
+            // there (Section 70: queued behind traffic held for one
+            // collision, ambulances for three others waited all night).
+            let blue = self.blue_light(id);
+            let front = if ahead > 0 && blue {
+                let q = self
+                    .traffic
+                    .at(c.junction)
+                    .map(|t| t.queue(c.approach))
+                    .unwrap_or(&[]);
+                Some(q.iter().take_while(|w| self.blue_light(**w)).count())
+            } else {
+                None
+            };
+            if let Some(at) = front {
+                self.traffic
+                    .at_mut(c.junction)
+                    .queue_mut(c.approach)
+                    .insert(at, id);
+                if at > 0 {
+                    self.traffic.mover_mut(id).unwrap().why =
+                        format!("queueing at {} behind {at} on blue lights", c.junction);
+                    return;
+                }
+            } else {
+                if ahead > 0 {
+                    self.traffic
+                        .at_mut(c.junction)
+                        .queue_mut(c.approach)
+                        .push(id);
+                    let n = ahead as u32 + 1;
+                    let s = self.traffic.stats_mut(c.approach);
+                    s.most_queued = s.most_queued.max(n);
+                    self.watch_queue(c.junction, n);
+                    let why = format!(
+                        "queueing at {} behind {ahead} {}",
+                        c.junction,
+                        if ahead == 1 { "vehicle" } else { "vehicles" }
+                    );
+                    self.traffic.mover_mut(id).unwrap().why = why;
+                    return;
+                }
                 self.traffic
                     .at_mut(c.junction)
                     .queue_mut(c.approach)
                     .push(id);
-                let n = ahead as u32 + 1;
                 let s = self.traffic.stats_mut(c.approach);
-                s.most_queued = s.most_queued.max(n);
-                self.watch_queue(c.junction, n);
-                let why = format!(
-                    "queueing at {} behind {ahead} {}",
-                    c.junction,
-                    if ahead == 1 { "vehicle" } else { "vehicles" }
-                );
-                self.traffic.mover_mut(id).unwrap().why = why;
-                return;
+                s.most_queued = s.most_queued.max(1);
+                self.watch_queue(c.junction, 1);
             }
-            self.traffic
-                .at_mut(c.junction)
-                .queue_mut(c.approach)
-                .push(id);
-            let s = self.traffic.stats_mut(c.approach);
-            s.most_queued = s.most_queued.max(1);
-            self.watch_queue(c.junction, 1);
         } else if self
             .traffic
             .at(c.junction)
@@ -431,6 +461,14 @@ impl World {
         }
     }
 
+    /// Is `id` an emergency vehicle on blue lights?
+    pub(crate) fn blue_light(&self, id: MoverId) -> bool {
+        match id {
+            MoverId::Service(u) => self.emergency.responders[u.index()].blue,
+            _ => false,
+        }
+    }
+
     /// May `id`, at the head of its approach, enter now? Err with when to
     /// try again (None: when the lights give it green) and why it waits.
     fn may_enter(&self, id: MoverId, c: &Control, ignore: bool) -> Result<(), Blocked> {
@@ -449,6 +487,9 @@ impl World {
         // or pedestrian lights showing red to traffic.
         if !ignore {
             if let Some(b) = self.walkers_block(c) {
+                return Err(b);
+            }
+            if let Some(b) = self.walker_in_path(id, c) {
                 return Err(b);
             }
         }
@@ -496,17 +537,24 @@ impl World {
         }
         // Give way to priority traffic about to cross our path. On the main
         // road, a vehicle turning right gives way to oncoming traffic.
+        // Traffic standing still at the line does not hold up a vehicle on
+        // blue lights, and one held there by a collision scene ahead holds
+        // up nobody (it would wait for the ambulance that waits for it).
         let turn = self.junctions.movements[c.movement.index()].turn;
         if lit.is_none() && (!ap.priority || turn == Turn::Right) {
+            let blue = self.blue_light(id);
             let soon = jt
                 .coming
                 .iter()
                 .filter(|x| x.who != id && x.at < now + GAP)
                 .map(|x| (x.who, x.approach, x.movement, x.at))
-                .chain(jt.queues.iter().filter_map(|q| {
+                .chain(jt.queues.iter().filter(|_| !blue).filter_map(|q| {
                     let w = *q.waiting.first()?;
-                    let mm = self.traffic.mover(w)?.control()?.movement;
-                    Some((w, q.approach, mm, now))
+                    let head = self.traffic.mover(w)?;
+                    if head.why.starts_with(SCENE_HELD) {
+                        return None;
+                    }
+                    Some((w, q.approach, head.control()?.movement, now))
                 }))
                 .filter(|x| x.0 != id && x.1 != c.approach)
                 .filter(|x| self.junctions.approach(x.1).priority)
@@ -523,8 +571,30 @@ impl World {
                 ));
             }
         }
-        // Keep the junction clear when the road ahead is queued back to it.
-        if let Some((k, a2, room)) = self.exit_queue_room(c) {
+        // Keep the junction clear when traffic held at a collision scene
+        // ahead reaches back to it (emergency vehicles go through).
+        let open_scene = self.emergency.cases.iter().any(|x| x.open());
+        if open_scene && !matches!(id, MoverId::Service(_)) {
+            let (route, _) = self.mover_route_ref(id).unwrap();
+            let next = m
+                .controls
+                .get(m.next as usize + 1)
+                .map_or(m.route_mm, |n| n.stop_mm);
+            let room = self.scene_room_on(route, c.stop_mm + STOP_BACK_MM, next);
+            if let Some((room, road)) = room {
+                if room < m.length_mm {
+                    return Err((
+                        Some(now + HEADWAY),
+                        format!("{SCENE_HELD}{road}"),
+                        None,
+                    ));
+                }
+            }
+        }
+        // Keep the junction clear when the road ahead is queued back to it
+        // (an emergency vehicle on blue lights passes the queue on the
+        // other side of the road).
+        if let Some((k, a2, room)) = self.exit_queue_room(c).filter(|_| !self.blue_light(id)) {
             let used: i64 = self
                 .traffic
                 .at(k)
@@ -713,9 +783,32 @@ impl World {
     /// outlive a change to the traffic).
     pub(crate) fn mover_mm_at_in(&self, id: MoverId, t: Tick, qa: &QueueAhead) -> Option<i64> {
         let m = self.traffic.mover(id)?;
-        let Some(c) = m.control() else {
+        if m.control().is_none() {
             return Some(m.mm_at(t));
-        };
+        }
+        self.mover_slot_in(id, t, qa).map(|d| d.max(0))
+    }
+
+    /// Is vehicle `id` on the road at `t`? Not while its queue reaches back
+    /// past the start of its route: it is still waiting to get on (in its
+    /// drive, or beyond the edge of the map), and has no body on the road
+    /// to meet anyone with, or for anyone crossing to wait for (Section 70:
+    /// the T-31 G5 dense run found a hundred cars stacked where their
+    /// routes began, touching everyone who crossed there).
+    pub(crate) fn mover_on_road_in(&self, id: MoverId, t: Tick, qa: &QueueAhead) -> bool {
+        match self.traffic.mover(id) {
+            Some(m) if m.control().is_some() => self.mover_slot_in(id, t, qa).is_some_and(|d| d >= 0),
+            Some(_) => true,
+            None => false,
+        }
+    }
+
+    /// Where a vehicle under control stands in (or moves up to) its queue at
+    /// `t`: before the start of its route (negative) if the queue is longer
+    /// than the road behind the stop line.
+    fn mover_slot_in(&self, id: MoverId, t: Tick, qa: &QueueAhead) -> Option<i64> {
+        let m = self.traffic.mover(id)?;
+        let c = m.control()?;
         let mut queues = qa.queues.borrow_mut();
         let (ahead, total) = queues.entry((c.junction, c.approach)).or_insert_with(|| {
             let queue = self
@@ -736,11 +829,11 @@ impl World {
             (ahead, back)
         });
         if let Some(a) = ahead.get(&id) {
-            return Some((c.stop_mm - a).max(0));
+            return Some(c.stop_mm - a);
         }
         // Moving up to the back of the queue.
         let back = c.stop_mm - *total;
-        Some(m.mm_at(t).min(back.max(0)).max(0))
+        Some(m.mm_at(t).min(back))
     }
 
     /// Network edits: rebuild every vehicle's junctions from where it is.
