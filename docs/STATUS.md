@@ -29,7 +29,9 @@ from any building, or their way back, is refused. Found and fixed: a ban took 24
 town (each car home routed twice); now 55 ms, P95 within the proposed 100 ms budget at every size.
 Found and recorded: the 10,000 town jams its morning rush with no edits (one road out, everyone for
 the towns leaving within minutes), and the 3,000 town's rush is just over 20 minutes at its last
-junction; the edits do not add to it.
+junction; the edits do not add to it. Review: 1 finding (a plan judged after lifting its old bans
+rather than against the world before it), fixed after a failing test. Suite 851 passed; regression
+against main differs only in timings.
 
 Design: `docs/sections/t30_g5_junctions.md`; evidence: `evidence/t30_g5/`.
 

@@ -210,7 +210,7 @@ placement, recovery time and rejected attempts.
 - Two settlements grow until they touch (Section 66, T-21 at G5): `evidence/t21_g5/` (`report.md` 14 checks), `crates/sim/src/conurbation_tests.rs` (15), the game's `metro_tests` (2), `docs/sections/t21_g5_conurbation.md`.
 - Masterplan, kept land and phased building (Section 67, T-24 at G5): `evidence/t24_g5/` (`report.md` 14 checks, plan view pictures), `crates/sim/src/masterplan_tests.rs` (18), the game's `plan_tests` (7) and `plan_view` tests (4), `docs/sections/t24_g5_masterplan.md`.
 - Markets and fêtes (Section 68, T-26 at G5): `evidence/t26_g5/` (`report.md` 15 checks, pictures), `crates/sim/src/calendar_tests.rs` (18), the game's `calendar_view` tests (5) and `calendar_tests` (1), `docs/sections/t26_g5_market.md`.
-- Many junctions edited at peak demand (Section 69, T-30 at G5): `evidence/t30_g5/` (`report.md` 13 checks), `crates/sim/src/t30g5_tests.rs` (2), `docs/sections/t30_g5_junctions.md`.
+- Many junctions edited at peak demand (Section 69, T-30 at G5): `evidence/t30_g5/` (`report.md` 13 checks), `crates/sim/src/t30g5_tests.rs` (3), `docs/sections/t30_g5_junctions.md`.
 - First-session playtest (T-11 G1): `evidence/t11/` (rehearsal report, 23 checks; the session records both presets would write; `playtest_start.png`, `playtest_delivery_held.png`, `playtest_follow_cart.png`), `crates/sim/tests/playtest.rs`.
 
 See `docs/STATUS.md` for what is done, what is not and the open questions.

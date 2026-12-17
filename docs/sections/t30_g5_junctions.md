@@ -6,7 +6,7 @@ access." The junction editor itself is Section 53 (`docs/sections/t30_junction_e
 section stresses it.
 
 Status: in review. Checks: `ec_headless t30g5` (13 of 13). Evidence: `evidence/t30_g5/`.
-Tests: `crates/sim/src/t30g5_tests.rs` (2).
+Tests: `crates/sim/src/t30g5_tests.rs` (3).
 
 ## What changed in the game
 
@@ -28,8 +28,21 @@ Tests: `crates/sim/src/t30g5_tests.rs` (2).
 - **The car-home check now uses the same search.** It used to route every home with a car to the
   county road and back, two routes per home: about 0.2 s for a ban in the 10,000 town (a ban took
   240 ms there, over the 100 ms budget). Now it is two searches whatever the number of homes, and
-  a ban there takes about 50 ms (most of it the copy of the world a plan with a ban is tried on).
+  a ban there takes 50 to 66 ms from run to run (most of it the copy of the world a plan with a ban
+  is tried on).
   Same answers, same refusals.
+
+- **A plan is judged as a whole against the world before it.** A junction plan lifts its old
+  bans before trying its new ones; the reach its new bans are checked against is taken before any
+  is lifted, so a plan that leaves everyone no worse off is made even where one of its new bans
+  closes a way that one of its lifted bans would have opened (found in review; test
+  `a_plan_is_judged_against_the_world_before_it`).
+
+## Review
+
+One finding (`/code-review`), shown first by a failing test and then fixed: a plan that lifted a
+ban and banned another turn was judged against the world with the first ban already lifted, so it
+could be refused for "cutting off" a place that was out of reach before the plan.
 
 ## The run (`ec_headless t30g5`, about 6 minutes)
 
@@ -58,8 +71,8 @@ invariants, the longest anyone has been on the road, the longest wait at one sto
 | check | town (3,000) | region (seed 52) | town (10,000) |
 |---|---|---|---|
 | edits made / refused | 525 / 16 | 522 / 18 | 525 / 16 |
-| edit time median / P95 / longest | 0.3 / 13.7 / 21.5 ms | 0.1 / 3.1 / 9.7 ms | 1.9 / 52.5 / 69.7 ms |
-| a ban (median) | 13.0 ms | 2.9 ms | 50.4 ms |
+| edit time median / P95 / longest | 0.3 / 13.3 / 19.5 ms | 0.1 / 2.1 / 3.0 ms | 2.4 / 66.9 / 83.6 ms |
+| a ban (median) | 12.4 ms | 2.0 ms | 66.0 ms |
 | vehicles through junctions, with / without edits | 3,075 / 3,075 | 613 / 613 | |
 | mean stop-line wait | 185 s / 167 s | 35.6 s / 33.5 s | |
 | longest wait at one stop line | 21:43 / 22:12 | 4:04 / 4:06 | |
@@ -68,7 +81,7 @@ invariants, the longest anyone has been on the road, the longest wait at one sto
 | fire engine, ambulance (after the call) | 16, 19 min (same) | 16, 18 min (same) | |
 | save during an amber | 08:15:10, identical | 08:18:02, identical | |
 | replay of the journal | same hash | same hash | |
-| peak, simulation and edits only | 1.9 s / 0.5 s | 0.4 s / under 0.1 s | |
+| peak, simulation and edits only | 1.8 s / 0.5 s | 0.3 s / under 0.1 s | |
 
 The proposed budget (SYS-24's route-edit response, 100 ms at the 95th percentile, Section 44) is
 met in this container at every size; G5 judges it on the reference Mac (T-15). Every refusal was a

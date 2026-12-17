@@ -127,3 +127,85 @@ fn reach_agrees_with_routing_for_every_place() {
         }
     }
 }
+
+// Review of PR 75: a plan is judged against the world before it. Here the
+// west arm's homes are already out of reach (bans from an old save, or homes
+// built after them); a plan that lifts one of those bans and bans another
+// turn, leaving them no worse off, was refused because the second ban was
+// judged against the world with the first lifted.
+#[test]
+fn a_plan_is_judged_against_the_world_before_it() {
+    let f = t30::rural(t30::T30_SEED);
+    let mut w = f.w.clone();
+    let j = f.j;
+    // A ring from the end of South Lane round to a new north arm.
+    for (a, b) in [
+        ((0, -250), (-200, -250)),
+        ((-200, -250), (-400, -250)),
+        ((-400, -250), (-400, -25)),
+        ((-400, -25), (-400, 200)),
+        ((-400, 200), (-200, 200)),
+        ((-200, 200), (0, 200)),
+        ((0, 200), (0, 0)),
+    ] {
+        let km = |p: (i64, i64)| ec_sim_core::PosMm::new(p.0 * 1000, p.1 * 1000, 0);
+        w.submit(Command::BuildRoad {
+            a: km(a),
+            b: km(b),
+            kind: crate::geo::EdgeKind::Street,
+            bend: None,
+            raised: false,
+        })
+        .unwrap_or_else(|e| panic!("{a:?} to {b:?}: {e}"));
+    }
+    w.run_until(at(1, 3, 30));
+    // Nobody on the west arm has a car.
+    let west = f
+        .arms
+        .iter()
+        .find(|a| a.name == "Main Street west")
+        .unwrap();
+    let hh: Vec<HouseholdId> = w
+        .households
+        .iter()
+        .filter(|h| west.homes.contains(&h.home))
+        .map(|h| h.id)
+        .collect();
+    for h in hh {
+        w.sell_cars(h);
+    }
+    let s = arm(&w, j, |d| d.1 < -900);
+    let n = arm(&w, j, |d| d.1 > 900);
+    let e = arm(&w, j, |d| d.0 > 900);
+    let wst = arm(&w, j, |d| d.0 < -900);
+    // Every turn into the west arm banned, without the checks.
+    for from in [e, s, n] {
+        w.junctions
+            .set_allowed(turn(&w, j, from, wst), false)
+            .unwrap();
+    }
+    w.sync_turn_bans();
+    let home = west.homes[0];
+    let reach = |w: &World| {
+        let k = crate::transport::kerb_path(&w.graph, w.place(home).node)
+            .map(|k| *k.nodes.last().unwrap())
+            .unwrap();
+        w.service_reach()[0].to[k.index()]
+    };
+    assert!(!reach(&w), "the west arm is out of reach to start with");
+    // Lifting the ban from the north arm alone would open a way in (left
+    // into South Lane, round the ring, back down the north arm, right in).
+    let mut p = w.junction_plan(j).unwrap();
+    p.set_banned(turn(&w, j, n, wst), false);
+    let mut opened = w.clone();
+    opened
+        .submit(Command::EditJunction { plan: p.clone() })
+        .unwrap();
+    assert!(reach(&opened), "lifting it alone opens a way in");
+    // The plan also bans the left turn into South Lane: no worse than
+    // before for anyone, so it is made.
+    p.set_banned(turn(&w, j, e, s), true);
+    let said = w.submit(Command::EditJunction { plan: p });
+    assert!(said.is_ok(), "{said:?}");
+    assert!(!reach(&w), "and the west arm is as it was");
+}

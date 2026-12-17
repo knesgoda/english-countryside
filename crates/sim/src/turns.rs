@@ -39,9 +39,24 @@ impl World {
     }
 
     pub(crate) fn cmd_set_turn(&mut self, m: MovementId, allowed: bool) -> Result<String, String> {
+        self.set_turn_against(m, allowed, None)
+    }
+
+    /// Allow or ban one turn. A ban may not take from emergency vehicles a
+    /// place they could reach (or get back from) in `pre`, or in the world
+    /// as it is now when `pre` is None. A junction plan passes the reach
+    /// from before any of its bans were lifted, so the plan is judged as a
+    /// whole against the world before it.
+    pub(crate) fn set_turn_against(
+        &mut self,
+        m: MovementId,
+        allowed: bool,
+        pre: Option<&[ServiceReach]>,
+    ) -> Result<String, String> {
         let before = self.junctions.clone();
         // Who emergency vehicles can reach now (a ban may not take that away).
-        let reach = (!allowed).then(|| self.service_reach());
+        let reach = (!allowed && pre.is_none()).then(|| self.service_reach());
+        let reach = pre.or(reach.as_deref());
         let msg = self.junctions.set_allowed(m, allowed)?;
         self.sync_turn_bans();
         if allowed {
@@ -59,7 +74,7 @@ impl World {
             return fail(self, why);
         }
         if let Some(pre) = reach {
-            if let Err(why) = self.check_service_reach(&pre) {
+            if let Err(why) = self.check_service_reach(pre) {
                 return fail(self, why);
             }
         }

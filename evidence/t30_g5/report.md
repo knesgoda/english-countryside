@@ -1,10 +1,10 @@
 # Section 69: many junctions edited at peak demand (T-30 at G5)
 
-Build ec_headless 0.1.0 (38924f1, release, linux x86_64), 337.78s. 13/13 checks pass. `cargo run --release -p ec_headless -- t30g5`.
+Build ec_headless 0.1.0 (8c48ede, release, linux x86_64), 324.00s. 13/13 checks pass. `cargo run --release -p ec_headless -- t30g5`.
 
 - [x] Many junctions at peak demand, dense and rural: The town (3000): 3225 people, 1621 cars, 20 junctions with three or more arms; with nothing changed 3075 vehicles went through a junction from 07:00 to 09:30, 945 of them through the busiest, JCT-0000 (Road 3 from the east, Road 1 from the north, Road 4 from the west, Road 1 from the south). Seed 52's region: 823 people, 360 cars, 5 junctions with three or more arms; with nothing changed 613 vehicles went through a junction from 07:00 to 09:30, 202 of them through the busiest, JCT-0000 (Fore Street from the west, Pump Lane from the south, Fore Street from the east)
 - [x] Every edit is answered at once, whole or not at all: The town (3000): 541 edits (91 switching the busiest junction's lights every 10 s from 08:00 to 08:15); 525 made in full (the junction then has exactly the plan sent), 16 refused with a reason and nothing changed. Seed 52's region: 540 edits (90 switching the busiest junction's lights every 10 s from 08:00 to 08:15); 522 made in full (the junction then has exactly the plan sent), 18 refused with a reason and nothing changed. The town at 10000, edit times: 541 edits (91 switching the busiest junction's lights every 10 s from 08:00 to 08:15); 525 made in full (the junction then has exactly the plan sent), 16 refused with a reason and nothing changed
-- [x] Edit response within the proposed budget (this machine): The town (3000): median 0.3 ms, 95th percentile 13.7 ms, longest 21.5 ms (banning a turn: median 13.0 ms, longest 21.5 ms). Seed 52's region: median 0.1 ms, 95th percentile 3.1 ms, longest 9.7 ms (banning a turn: median 2.9 ms, longest 9.7 ms). The town at 10000, edit times: median 1.9 ms, 95th percentile 52.5 ms, longest 69.7 ms (banning a turn: median 50.4 ms, longest 69.7 ms). The proposed SYS-24 budget is 100 ms at the 95th percentile, to be judged on the reference Mac (T-15)
+- [x] Edit response within the proposed budget (this machine): The town (3000): median 0.3 ms, 95th percentile 13.3 ms, longest 19.5 ms (banning a turn: median 12.4 ms, longest 19.5 ms). Seed 52's region: median 0.1 ms, 95th percentile 2.1 ms, longest 3.0 ms (banning a turn: median 2.0 ms, longest 3.0 ms). The town at 10000, edit times: median 2.4 ms, 95th percentile 66.9 ms, longest 83.6 ms (banning a turn: median 66.0 ms, longest 83.6 ms). The proposed SYS-24 budget is 100 ms at the 95th percentile, to be judged on the reference Mac (T-15)
 - [x] The simulation's invariants hold every minute: The town (3000): held at every game minute from 07:00 to 11:00 in both mornings. Seed 52's region: held at every game minute from 07:00 to 11:00 in both mornings. They cover conflicting vehicles in a junction together, queues as recorded, nobody at a red with no change coming, nobody at a kerb 20 minutes, and people and stock accounted for; a queue of over 20 minutes is the next check
 - [x] Queues over 20 minutes come from the demand, not the edits: The town (3000): the longest wait at one stop line 21:43 with edits, 22:12 without; with edits over 20 minutes at 6 minute checks from Day 5 08:54:00 to Day 5 09:00:00 (JCT-0000, JCT-0002); without over 20 minutes at 3 minute checks from Day 5 08:54:00 to Day 5 08:56:00 (JCT-0000); the most vehicles on the road 657 at Day 5 08:46:00. Seed 52's region: the longest wait at one stop line 4:04 with edits, 4:06 without; with edits never over 20 minutes; without never over 20 minutes; the most vehicles on the road 143 at Day 4 08:34:00. Passes if the edits add no more than 5 minutes to the longest wait. The town's queues are its morning rush: everyone working in the towns sets off within a few minutes of each other and there is one road out to the county (T-15's known limit)
 - [x] Nobody and no vehicle is lost; every journey ends: The town (3000): 3223 people and 1621 cars at 11:00 with edits, 3223 and 1621 without (at 00:00 3225 and 1621); the longest anyone had been on the road at a minute check was 0:48 with edits, 0:42 without; 0 vehicles on the road at 11:00 (0 without). Seed 52's region: 823 people and 360 cars at 11:00 with edits, 823 and 360 without (at 00:00 823 and 360); the longest anyone had been on the road at a minute check was 0:24 with edits, 0:24 without; 0 vehicles on the road at 11:00 (0 without)
@@ -14,17 +14,17 @@ Build ec_headless 0.1.0 (38924f1, release, linux x86_64), 337.78s. 13/13 checks 
 - [x] The fire engine and the ambulance get there through the edits: The town (3000): a fire at Block of flats 1, ground floor flat a near the busiest junction at 08:05: the engine there 0:16 after the call with edits, 0:16 after the call without; Imogen Oakes taken ill at home at 08:35: the ambulance there 0:19 after the call with edits, 0:19 after the call without. Seed 52's region: a fire at 4 Fore Street near the busiest junction at 08:05: the engine there 0:16 after the call with edits, 0:16 after the call without; Clara Ashby taken ill at home at 08:35: the ambulance there 0:18 after the call with edits, 0:18 after the call without
 - [x] A save during an amber carries on the same: The town (3000): saved at Day 5 08:15:10 with JCT-0000 on amber (the busiest), reopened, both run to 09:30: identical. Seed 52's region: saved at Day 4 08:18:02 with JCT-0004 on amber, reopened, both run to 09:30: identical
 - [x] The same commands give the same world: The town (3000): the 541 journal entries given again at their seconds, with the same two calls: 8825f2ae30725bbf against 8825f2ae30725bbf. Seed 52's region: the 540 journal entries given again at their seconds, with the same two calls: 70835adb6df65e00 against 70835adb6df65e00
-- [x] The peak runs at a usable pace while being edited: The town (3000): 07:00 to 09:30 took 1.9 s of simulation and edits with edits (79 game minutes a second), 0.5 s without (296). Seed 52's region: 07:00 to 09:30 took 0.4 s of simulation and edits with edits (410 game minutes a second), 0.0 s without (4069); headless, this machine, not counting this report's own checks after each edit
+- [x] The peak runs at a usable pace while being edited: The town (3000): 07:00 to 09:30 took 1.8 s of simulation and edits with edits (84 game minutes a second), 0.5 s without (318). Seed 52's region: 07:00 to 09:30 took 0.3 s of simulation and edits with edits (553 game minutes a second), 0.0 s without (4880); headless, this machine, not counting this report's own checks after each edit
 
 ## The edits
 
 ```
 The town (3000):
-  lights, signal crossings: 99 edits, 99 made, median 0.3 ms, 95th percentile 0.7 ms
+  lights, signal crossings: 99 edits, 99 made, median 0.2 ms, 95th percentile 0.5 ms
   lights, signal plan 15/60: 99 edits, 99 made, median 0.2 ms, 95th percentile 0.5 ms
-  zebras, a Stop sign: 93 edits, 93 made, median 0.3 ms, 95th percentile 0.6 ms
-  a right turn banned: 80 edits, 64 made, median 13.0 ms, 95th percentile 18.4 ms
-  back to automatic: 79 edits, 79 made, median 0.3 ms, 95th percentile 0.6 ms
+  zebras, a Stop sign: 93 edits, 93 made, median 0.2 ms, 95th percentile 0.5 ms
+  a right turn banned: 80 edits, 64 made, median 12.4 ms, 95th percentile 15.9 ms
+  back to automatic: 79 edits, 79 made, median 0.3 ms, 95th percentile 0.5 ms
   lights switched: 91 edits, 91 made, median 0.2 ms, 95th percentile 0.3 ms
   Day 5 07:20:00 JCT-0000 (a right turn banned): refused: the right turn from Road 3 from the east into Road 1 cannot be banned: Block of flats 56, ground floor flat a would have no way back from the towns by car
   Day 5 07:20:40 JCT-0002 (a right turn banned): refused: the right turn from Road 1 from the north into Road 10 cannot be banned: Block of flats 113, ground floor flat a would have no way back from the towns by car
@@ -34,7 +34,7 @@ Seed 52's region:
   lights, signal crossings: 93 edits, 93 made, median 0.1 ms, 95th percentile 0.2 ms
   lights, signal plan 15/60: 92 edits, 92 made, median 0.1 ms, 95th percentile 0.2 ms
   zebras, a Stop sign: 89 edits, 89 made, median 0.1 ms, 95th percentile 0.2 ms
-  a right turn banned: 88 edits, 70 made, median 2.9 ms, 95th percentile 4.2 ms
+  a right turn banned: 88 edits, 70 made, median 2.0 ms, 95th percentile 2.5 ms
   back to automatic: 88 edits, 88 made, median 0.1 ms, 95th percentile 0.2 ms
   lights switched: 90 edits, 90 made, median 0.1 ms, 95th percentile 0.2 ms
   Day 4 07:05:20 JCT-0001 (a right turn banned): refused: the right turn from West End from the east into Well Lane cannot be banned: 20 West End would have no way back from the towns by car
@@ -42,12 +42,12 @@ Seed 52's region:
   Day 4 07:22:00 JCT-0001 (a right turn banned): refused: the right turn from West End from the east into Well Lane cannot be banned: 20 West End would have no way back from the towns by car
   Day 4 07:30:20 JCT-0001 (a right turn banned): refused: the right turn from West End from the east into Well Lane cannot be banned: 20 West End would have no way back from the towns by car
 The town at 10000, edit times:
-  lights, signal crossings: 111 edits, 111 made, median 3.5 ms, 95th percentile 4.9 ms
-  lights, signal plan 15/60: 112 edits, 112 made, median 1.9 ms, 95th percentile 4.4 ms
-  zebras, a Stop sign: 112 edits, 112 made, median 2.2 ms, 95th percentile 4.3 ms
-  a right turn banned: 60 edits, 44 made, median 50.4 ms, 95th percentile 61.3 ms
-  back to automatic: 55 edits, 55 made, median 1.5 ms, 95th percentile 2.2 ms
-  lights switched: 91 edits, 91 made, median 1.7 ms, 95th percentile 2.0 ms
+  lights, signal crossings: 111 edits, 111 made, median 4.0 ms, 95th percentile 6.3 ms
+  lights, signal plan 15/60: 112 edits, 112 made, median 2.8 ms, 95th percentile 6.3 ms
+  zebras, a Stop sign: 112 edits, 112 made, median 3.1 ms, 95th percentile 5.8 ms
+  a right turn banned: 60 edits, 44 made, median 66.0 ms, 95th percentile 79.8 ms
+  back to automatic: 55 edits, 55 made, median 1.5 ms, 95th percentile 2.3 ms
+  lights switched: 91 edits, 91 made, median 2.1 ms, 95th percentile 3.5 ms
   Day 5 07:56:00 JCT-0000 (a right turn banned): refused: the right turn from Road 5 from the east into Road 3 cannot be banned: Block of flats 56, ground floor flat a would have no way back from the towns by car
   Day 5 07:56:40 JCT-0002 (a right turn banned): refused: the right turn from Road 2 from the north into Road 12 cannot be banned: Block of flats 113, ground floor flat a would have no way back from the towns by car
   Day 5 07:57:20 JCT-0004 (a right turn banned): refused: the right turn from Road 2 from the north into Road 18 cannot be banned: Block of flats 224, ground floor flat a would have no way back from the towns by car
