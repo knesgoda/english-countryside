@@ -1,6 +1,6 @@
 # Section 73: ground with height (ADR-0003 phase 1, terrain first)
 
-Build ec_headless 0.1.0 (d0d46e8, release, linux x86_64), 11.40s. 10/10 checks pass.
+Build ec_headless 0.1.0 (98d7e2f, release, linux x86_64), 11.43s. 10/10 checks pass.
 
 - [x] The same seed shapes the same land; other seeds other land: 21 regions generated twice: same heights and same world each time (yes); made again from the saved recipe alone: the same; 21 different lands
 - [x] Inside the brook's valley the ground is the brook's own: 116000 points across the valleys (every 20 m along, every metre across): 0 differ from the bed, banks, meadow and valley side the water model uses; the valley top steps at most 14 mm into the land (allowed 50); land within 300 m beyond the valley stands at most 4 mm below the top (the plain the water model never floods)
@@ -11,7 +11,7 @@ Build ec_headless 0.1.0 (d0d46e8, release, linux x86_64), 11.40s. 10/10 checks p
 - [x] Earthworks reshape open ground and nothing else: raised 2.0 m at the middle of a 40 m circle: 3347 m³, £66940 in the works book (recorded); lowered the same: every height back as it was (yes); levelled: the ground 10 m around the middle within 0.3 m of it (yes); smoothed: made; on a home: refused, "Village shop 1 stands there: the earthworks would tilt it"; on a street: refused, "Station Approach runs there: the ground under a way stays as it is"; in the brook's valley: refused, "Rye Brook shapes its own valley: keep earthworks 65 m from its line"; on the railway: refused, "The railway runs there: the ground under a way stays as it is"; past the edge of the land: refused, "The earthworks would reach past the edge of the shaped land"; the journal played again on a blank map makes the same land and the same world (yes)
 - [x] Nothing else changes yet: seed 52 built on shaped land and on flat land, both lived in for two days: every part of the world but the land and the journal is the same (bc2bae60c7d322b7 / bc2bae60c7d322b7)
 - [x] The panels say how the ground lies: a home: height, fall across it and where its rain goes (2 lines); a street: climb and steepest stretch (1); open ground: height, slope and where rain goes (3); examples below
-- [x] Quick and small (this container): shaping seed 52's land (1.86 by 2.1 km, 39457 points): 20 ms (budget 1000); opening its save, heights made again: 22 ms (budget 1000); one ground height: 316 ns (budget 2000); the largest land allowed (8 km square, 641601 points, 2.4 MB): 357 ms (budget 5000)
+- [x] Quick and small (this container): shaping seed 52's land (1.86 by 2.1 km, 39457 points): 20 ms (budget 1000); opening its save, heights made again: 23 ms (budget 1000); one ground height: 320 ns (budget 2000); the largest land allowed (8 km square, 641601 points, 2.4 MB): 362 ms (budget 5000)
 
 ## Seed 52's ground
 

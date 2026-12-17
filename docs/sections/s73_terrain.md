@@ -7,8 +7,8 @@ rivers, floodplains"; "Editor can raise/lower/smooth terrain ... MVP can begin w
 editor operations"; "Map generator requires reproducibility, playable access, drainage, gradients".
 SYS-13: "Flood risk: terrain elevation, water stage and drainage capacity".
 
-Status: in review. Checks: `ec_headless terrain` (10). Evidence: `evidence/s73_terrain/`. Tests:
-`crates/sim/src/terrain_tests.rs` (10).
+Status: merged (PR #81). Checks: `ec_headless terrain` (10). Evidence: `evidence/s73_terrain/`.
+Tests: `crates/sim/src/terrain_tests.rs` (13).
 
 ## Why now, and why this small
 
@@ -31,7 +31,9 @@ from the ground, and nothing in the simulation reads the ground's height yet apa
   valley side. The valley carries on straight beyond both ends of the brook's line (it comes from
   land upstream and flows on out of the map). So when the water model starts reading the ground
   (the next water step), no flood level moves. Outside the valley, the land never starts lower
-  than the valley top.
+  than the valley top. With more than one brook, every brook is asked, not just the nearest (a
+  farther brook can have the wider valley): the land is the lowest any of them leaves, and where
+  valleys meet the ground is the lowest valley's.
 - **Seeded, whole numbers only.** The land rises from the valley top over about 600 m (540 to
   780 m, varying along the valley so its sides have spurs and bays) to between 35% and all of its
   relief, smoothly. On top of that is rolling value noise in four sizes (800, 400, 200 and 100 m)
@@ -53,11 +55,15 @@ fading smoothly to nothing at its rim. Raise and lower take 0.1 to 10 m; level a
 height. It is public works, priced at £20 a cubic metre of earth moved, which is the middle of 2026
 UK machine excavation prices (£15 to £25 a m³, trade2base groundworks guide, June 2026). It is
 paid like any other works: Creative records it, Management pays from the council where it is. It
-is refused in these cases:
+is refused in these cases. Grid points move only inside the circle, but the ground between grid
+points is read off the four around it, so it moves up to a cell's diagonal (14.1 m) past the rim.
+The clearances are measured from that reach, not from the rim:
 
-- where a building, castle piece, field or flood defence is within the circle;
-- where a way or the railway is within 5 m of it (they would tilt or sink with it);
-- in or within 10 m of a brook's valley (the brook shapes that);
+- where a building, castle piece, field or flood defence is within 14.1 m of the circle;
+- where a way or the railway is within 19.1 m of it (they would tilt or sink with it);
+- in or within 10 m of any brook's valley (the brook shapes that);
+- where any point it moves would end higher than 1,000 m (higher than any hill in England) or more
+  than 10 m below the sea;
 - past the edge of the shaped land.
 
 Raising and lowering by the same amount in the same place undo one another exactly.
@@ -119,13 +125,25 @@ is unchanged.
 - Larger buildings (farmyard, church, school, stations) stand on up to 2.4 m of fall. Levelling
   under buildings comes with building on slopes.
 
+## Review
+
+`/code-review` found 3 important issues, each fixed test-first:
+
+1. Clearances were measured from the rim, but the ground between grid points moves up to 14.1 m
+   beyond it, so an accepted earthwork could move the ground under a house or street. Now
+   measured from the reach (`REACH_MM`).
+2. Only the nearest brook was asked, so a point inside the wider valley of a farther brook was
+   treated as open land. Now every brook is asked (`near_each`).
+3. The height limits were checked only at the middle; a ring of lower ground could be dug below
+   them. Now every point the edit moves is checked.
+
 ## Limits
 
 - Nothing reads the ground's height yet. Walking and driving speeds, building on slopes, water on
   the ground and drawing the hills in the game are later steps, each its own section. The game
   still draws flat ground. Only the building and way panels show the land.
 - One grid over one rectangle, no streaming chunks. 8 km square at most (2.4 MB).
-- Valleys of two brooks meeting are not joined (each point takes its nearest brook).
+- Where two brooks' valleys meet, the ground takes the lower valley; there is no confluence shape.
 - A brook cannot be added once the land is shaped. Old worlds and the frozen fixtures stay flat.
 - Earthworks keep clear of anything built, and under ways. No undo beyond the opposite edit.
 - Digging below the brook's flood level near it floods nothing until the water step.

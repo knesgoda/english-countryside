@@ -22,7 +22,9 @@ numbers only and is the same on every machine, with each brook's valley cut into
 water model has always assumed it. Hollows are filled so rain anywhere runs down to the brook or
 off the land. New regions shape their land before building (`GEN_VERSION` 2): 18 to 32 m of hills
 from the seed. `ShapeGround` raises, lowers, levels or smooths a circle of open ground as public
-works at £20 a cubic metre. It is refused where anything stands or runs and in the brook's valley.
+works at £20 a cubic metre. It is refused within 14 m of anything standing (the ground between grid
+points moves that far past the rim), within 19 m of a way, in any brook's valley and past 1,000 m
+or 10 m below the sea at any point.
 The save keeps a recipe, the edits and a hash of every height: about 100 bytes, made again and
 checked on loading. Panels say how a way climbs, how much the ground falls across a building and
 where rain runs. Nothing else changes yet. A region built on shaped land and the same region on
@@ -34,7 +36,8 @@ terrain` passes 10 of 10 over 21 regions:
 - 0 hollows;
 - 0 of 116,000 valley points off the water model.
 
-Found for later: the railway lies on the land at up to 1 in 14 (cuttings and embankments come when
+Review: 3 findings fixed test-first (earthwork reach past the rim, a farther brook's wider valley,
+height limits at every point). Found for later: the railway lies on the land at up to 1 in 14 (cuttings and embankments come when
 ways read the ground). Evidence: `evidence/s73_terrain/`; design: `docs/sections/s73_terrain.md`.
 
 ## Section 72: the stress day (T-20 at G5): merged (PR #79, 81c14be)
