@@ -37,7 +37,7 @@ use bevy::render::{
     view::{ExtractedView, NoIndirectDrawing},
     Render, RenderApp, RenderStartup, RenderSystems,
 };
-use bevy::window::{PresentMode, PrimaryWindow, WindowResolution};
+use bevy::window::{MonitorSelection, PresentMode, PrimaryWindow, WindowMode, WindowResolution};
 use bytemuck::{Pod, Zeroable};
 use ec_engine_spike::report::Bench;
 use ec_engine_spike::scene::{self, PALETTE, PEOPLE, VEHICLES};
@@ -93,6 +93,11 @@ fn main() {
                     title: format!("EC engine spike: {mode:?}"),
                     resolution: WindowResolution::new(res.0, res.1).with_scale_factor_override(1.0),
                     present_mode: PresentMode::AutoNoVsync,
+                    mode: if Bench::fullscreen() {
+                        WindowMode::BorderlessFullscreen(MonitorSelection::Primary)
+                    } else {
+                        WindowMode::Windowed
+                    },
                     ..default()
                 }),
                 ..default()

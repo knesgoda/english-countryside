@@ -10,7 +10,7 @@ export EC_SPIKE_FRAMES="${EC_SPIKE_FRAMES:-1200}" EC_SPIKE_WARMUP="${EC_SPIKE_WA
 cargo build --release -p ec_engine_spike
 for detail in low high; do
   export EC_SPIKE_PERSON=$detail
-  for run in 1 2; do
+  for run in $(seq 1 "${EC_SPIKE_RUNS:-2}"); do
     for mode in naive batched plugin; do
       ./target/release/spike_bevy "$mode" 2>/dev/null | grep -E "^(mode|adapter|scene|frame_ms)"
     done

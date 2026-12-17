@@ -140,6 +140,7 @@ pub mod report {
     use std::path::PathBuf;
 
     pub struct Bench {
+        pub done: bool,
         pub warmup: u32,
         pub frames: u32,
         pub frame: u32,
@@ -155,6 +156,7 @@ pub mod report {
                     .unwrap_or(d)
             };
             Bench {
+                done: false,
                 warmup: get("EC_SPIKE_WARMUP", 120),
                 frames: get("EC_SPIKE_FRAMES", 1200),
                 frame: 0,
@@ -169,11 +171,21 @@ pub mod report {
 
         /// Record one frame; true when done.
         pub fn tick(&mut self, dt_s: f32) -> bool {
+            if self.done {
+                return false; // the app may draw a frame or two while exiting
+            }
             self.frame += 1;
             if self.frame > self.warmup {
                 self.ms.push(dt_s * 1000.0);
             }
-            self.frame >= self.warmup + self.frames
+            self.done = self.frame >= self.warmup + self.frames;
+            self.done
+        }
+
+        /// EC_SPIKE_FULLSCREEN=1: borderless fullscreen at the display's own
+        /// resolution, so macOS does not hold a background window to 60 Hz.
+        pub fn fullscreen() -> bool {
+            std::env::var("EC_SPIKE_FULLSCREEN").is_ok_and(|v| v == "1")
         }
 
         pub fn write(
@@ -196,7 +208,7 @@ pub mod report {
                 "# Engine spike frame benchmark\nrenderer: {renderer}\nmode: {mode}\nadapter: {adapter}\n\
 os: {} {}\nresolution: {}x{} physical\npresent_mode: no vsync\n\
 scene: {} people ({} person mesh), {} vehicles, {} buildings (synthetic 30k town)\n\
-route: fixed orbit, {} frames after {} warmup\n\
+window: {}\nroute: fixed orbit, {} frames after {} warmup\n\
 frame_ms: mean={mean:.3} p50={:.3} p95={:.3} p99={:.3} max={:.3}\nfps_mean: {:.1}\nnotes: {notes}\n",
                 std::env::consts::OS,
                 std::env::consts::ARCH,
@@ -206,6 +218,7 @@ frame_ms: mean={mean:.3} p50={:.3} p95={:.3} p99={:.3} max={:.3}\nfps_mean: {:.1
                 crate::scene::person_detail().0,
                 crate::scene::VEHICLES,
                 crate::scene::buildings().len(),
+                if Self::fullscreen() { "borderless fullscreen" } else { "windowed" },
                 self.frames,
                 self.warmup,
                 pct(0.5),

@@ -314,7 +314,10 @@ impl ApplicationHandler for App {
         }
         let attrs = Window::default_attributes()
             .with_title("EC engine spike: raw wgpu")
-            .with_inner_size(winit::dpi::PhysicalSize::new(self.res.0, self.res.1));
+            .with_inner_size(winit::dpi::PhysicalSize::new(self.res.0, self.res.1))
+            .with_fullscreen(
+                Bench::fullscreen().then_some(winit::window::Fullscreen::Borderless(None)),
+            );
         let window = Arc::new(el.create_window(attrs).expect("window"));
         self.gpu = Some(Gpu::new(window));
     }
