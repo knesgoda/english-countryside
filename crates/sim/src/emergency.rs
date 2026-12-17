@@ -63,10 +63,15 @@ pub const VET_DAYS_MINOR: i64 = 1;
 pub const DISCHARGE_AT: Tick = 10 * TICKS_PER_HOUR;
 
 /// Chance (per thousand) of a severe injury or worse, and of death, by
-/// impact speed (tenths of a mph). Tefft (2011), AAA Foundation for Traffic
-/// Safety: severe 10% at 16 mph, 25% at 23, 50% at 31, 75% at 39, 90% at
-/// 46; death 10% at 23, 25% at 32, 50% at 42, 75% at 50, 90% at 58. Ends
-/// are joined to 0 and 1,000 in straight lines (provisional).
+/// impact speed (tenths of a mph). Severe: Tefft (2011), AAA Foundation for
+/// Traffic Safety: 10% at 16 mph, 25% at 23, 50% at 31, 75% at 39, 90% at
+/// 46. Death: UK figures (Richards 2010, DfT Road Safety Web Publication
+/// 16, as cited by the NI Assembly research paper on speed): about 9% at 30
+/// mph and 50% at 40, on a logistic curve through those two (1% at 20, 3%
+/// at 25, 24% at 35, 76% at 45, 91% at 50). Section 70 moved death from
+/// Tefft's US curve (20% at 30 mph), which made deaths about ten times
+/// GB's share of pedestrian casualties. Ends are joined to 0 and 1,000 in
+/// straight lines (provisional).
 const SEVERE: [(i64, i64); 8] = [
     (45, 0),
     (160, 100),
@@ -77,15 +82,18 @@ const SEVERE: [(i64, i64); 8] = [
     (600, 990),
     (800, 1000),
 ];
-const DEATH: [(i64, i64); 8] = [
+const DEATH: [(i64, i64); 11] = [
     (100, 0),
-    (230, 100),
-    (320, 250),
-    (420, 500),
-    (500, 750),
-    (580, 900),
-    (700, 990),
-    (900, 1000),
+    (150, 3),
+    (200, 10),
+    (250, 30),
+    (300, 90),
+    (350, 240),
+    (400, 500),
+    (450, 760),
+    (500, 910),
+    (600, 990),
+    (800, 1000),
 ];
 
 /// How badly someone was hurt (COL-02 outcome classes).
@@ -1171,6 +1179,45 @@ impl World {
             cum += ed.length_mm;
         }
         None
+    }
+
+    /// Room (mm) on `route` between `from_mm` and `to_mm` (a junction it
+    /// is about to cross, and the next stop line or its end) before the
+    /// back of the traffic held at an open collision scene there, and the
+    /// road's name; None if no scene holds traffic there. A junction lets
+    /// nobody onto a road with no room left (Section 70: cars let on
+    /// regardless all stopped where they came on, one on top of another,
+    /// and everyone crossing there walked into the stack).
+    pub(crate) fn scene_room_on(
+        &self,
+        route: &Route,
+        from_mm: i64,
+        to_mm: i64,
+    ) -> Option<(i64, String)> {
+        let mut best: Option<(i64, String)> = None;
+        for c in &self.emergency.cases {
+            if !c.open() {
+                continue;
+            }
+            let Some((sd, fwd)) = self.scene_on_route(&c.scene, route) else {
+                continue;
+            };
+            if sd <= from_mm || sd > to_mm {
+                continue;
+            }
+            let ahead: i64 = c
+                .scene
+                .held
+                .iter()
+                .filter(|h| h.forward == fwd && !h.bay)
+                .map(|h| h.length_mm)
+                .sum();
+            let room = sd - CORDON_MM - ahead - from_mm;
+            if best.as_ref().is_none_or(|b| room < b.0) {
+                best = Some((room, c.scene.road.clone()));
+            }
+        }
+        best
     }
 
     /// Every vehicle on its way to the new scene of case `id` stops short.

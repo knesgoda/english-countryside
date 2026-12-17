@@ -182,6 +182,11 @@ pub fn new_game_systems() -> Vec<Command> {
     vec![
         Command::SetHealthcare { on: true },
         Command::SetHarm { on: true },
+        // Now and then someone on foot steps out without looking, about as
+        // often as in Great Britain per mile walked (Section 70).
+        Command::SetLapses {
+            per_million: crate::safety::LAPSE_PER_MILLION,
+        },
         Command::SetMedical { on: true },
         Command::SetWeather { on: true },
         Command::SetWinterRoads { on: true },

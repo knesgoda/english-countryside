@@ -428,8 +428,10 @@ fn services(w: &World, ci: usize) -> Vec<Service> {
         .unwrap_or_default()
 }
 
+/// Rounded up, so that `mph10` of it is the whole mph again (rounded down
+/// it read 19.9 mph for 20, a tenth of a mph off the curve's points).
 fn mph_mm_s(mph: i64) -> i64 {
-    mph * 1_609_344 / 3600
+    (mph * 1_609_344 + 3599) / 3600
 }
 
 /// The fronts of `id` at watched seconds.
@@ -1109,7 +1111,15 @@ pub fn report(seed: u64) -> G2Report {
 
     // ---------------------------------------------------------- L odds
     let pts_s = [(16, 100), (23, 250), (31, 500), (39, 750), (46, 900)];
-    let pts_d = [(23, 100), (32, 250), (42, 500), (50, 750), (58, 900)];
+    let pts_d = [
+        (20, 10),
+        (25, 30),
+        (30, 90),
+        (35, 240),
+        (40, 500),
+        (45, 760),
+        (50, 910),
+    ];
     let mut worst = 0;
     let mut l1 = Vec::new();
     for (mph, want) in pts_s {
@@ -1123,7 +1133,7 @@ pub fn report(seed: u64) -> G2Report {
         l1.push(format!("killed {mph} mph {}%", got / 10));
     }
     rep.checks.push(check(
-        "The odds of serious injury and of death follow the published curves (Tefft 2011, AAA Foundation)",
+        "The odds of serious injury and of death follow the published curves (serious: Tefft 2011, AAA Foundation; killed: Richards 2010, DfT)",
         worst <= 5,
         format!("{} (at most {} per thousand off)", l1.join(", "), worst),
     ));

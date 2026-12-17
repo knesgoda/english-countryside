@@ -116,6 +116,7 @@ fn main() -> ExitCode {
         Some("conurbation") => conurbation_cmd(&out),
         Some("masterplan") => masterplan_cmd(&out),
         Some("t30g5") => t30g5_cmd(&out),
+        Some("t31g5") => t31g5_cmd(&out),
         Some("market") => market_cmd(&out),
         Some("wet") => wet_cmd(&out),
         Some("review") => review_cmd(&out),
@@ -163,7 +164,7 @@ fn main() -> ExitCode {
             ladder_cmd(&out, &sizes)
         }
         _ => {
-            eprintln!("usage: ec-headless acceptance | t04 | t05 | t07 | t11 | t11g3 | t22 | t28 | gp | t30 | t31 | t31g2 | t31g2b | t31g2c | t31g2d | t31g4 | t33g4 | t34g4 | t09 | t09b | t09c | t09d | t09e | works | regional | funerals | eras | condition | defences | winter | villages | shared | fire | medical | rail | t19 | soak | grants | tenure | gateway | visitors | watch | packs | utilities | transit | wildlife | housing | delegation | placement | zoning | region | junctions | redevelop | recovery | register | inspection | castles | landmarks | conurbation | masterplan | market | t30g5 | wet | review | saveinfo FILE... | migrate FILE... [--dry-run] | recover FILE | checkpack FILE... | life [--years N] | bench [--days N] | ladder [--sizes A,B] [--out DIR] | scale [--sizes A,B] [--report-only]");
+            eprintln!("usage: ec-headless acceptance | t04 | t05 | t07 | t11 | t11g3 | t22 | t28 | gp | t30 | t31 | t31g2 | t31g2b | t31g2c | t31g2d | t31g4 | t33g4 | t34g4 | t09 | t09b | t09c | t09d | t09e | works | regional | funerals | eras | condition | defences | winter | villages | shared | fire | medical | rail | t19 | soak | grants | tenure | gateway | visitors | watch | packs | utilities | transit | wildlife | housing | delegation | placement | zoning | region | junctions | redevelop | recovery | register | inspection | castles | landmarks | conurbation | masterplan | market | t30g5 | t31g5 | wet | review | saveinfo FILE... | migrate FILE... [--dry-run] | recover FILE | checkpack FILE... | life [--years N] | bench [--days N] | ladder [--sizes A,B] [--out DIR] | scale [--sizes A,B] [--report-only]");
             ExitCode::from(2)
         }
     }
@@ -1146,6 +1147,24 @@ fn t30g5_cmd(out: &Path) -> ExitCode {
     let wall = format!("{:.2?}", t0.elapsed());
     let path = out.join("t30g5_report.md");
     fs::write(&path, t30g5::markdown(&rep, &build_id(), &wall)).expect("write Section 69 report");
+    println!("Wrote {}", path.display());
+    for c in &rep.checks {
+        println!("{} {}", if c.pass { "PASS" } else { "FAIL" }, c.name);
+    }
+    if rep.all_pass() {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
+}
+
+fn t31g5_cmd(out: &Path) -> ExitCode {
+    use ec_sim::t31g5;
+    let t0 = Instant::now();
+    let rep = t31g5::run();
+    let wall = format!("{:.2?}", t0.elapsed());
+    let path = out.join("t31g5_report.md");
+    fs::write(&path, t31g5::markdown(&rep, &build_id(), &wall)).expect("write Section 70 report");
     println!("Wrote {}", path.display());
     for c in &rep.checks {
         println!("{} {}", if c.pass { "PASS" } else { "FAIL" }, c.name);

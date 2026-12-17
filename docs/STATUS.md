@@ -15,7 +15,31 @@ is `docs/decisions/G4_review.md`, also sent to Kevin as a Claude Doc. G4's engin
 performance (one run on the reference Mac) and usability (fresh players). Building carries on
 into G5 on the recommended answers.
 
-## Section 69: many junctions edited at peak demand (T-30 at G5): in review
+## Section 70: harm across fidelity tiers over long runs (T-31 at G5): in review (PR #76)
+
+`ec_headless t31g5` runs seed 52's region (rural) and the T-15 town of 3,000 (dense) as new games
+with harm on, each a fortnight with lapses off, at the new-game rate, at one in five and with every
+gap wait a lapse, and eight weeks at one in 20. New: now and then someone on foot steps out
+without looking where the gap in the traffic is the one thing to wait for (a lapse, `SetLapses`,
+journal tag `lapses`, saved part `safety`); new games start at one gap wait in 1,600, set so people
+on foot are hurt about as often per mile walked as in Great Britain (1,234 per billion miles
+against DfT 2024's 1,262). Killed or seriously hurt 46% (GB 32.5%); killed 12% (GB 2.1%), because
+every impact here is at traffic speed (no acceleration or slow manoeuvres), recorded as a limit.
+Death odds by speed are now the UK's (Richards 2010). Found and fixed by the long runs: lawful
+crossers hit (drivers checked only their own arms' crossings; braked only for people out of turn;
+walkers jumped up to 10 m back into the road where a short way meets a junction); standing cars
+"hitting" people picking their way between them; cars let onto a road held by a scene stacking
+into one spot; scenes that never cleared (ambulances and an animal rescue van queued behind
+traffic held for their own scene); a queue held for a scene called stranded. Review: 4 findings,
+3 fixed after failing tests (a lapse walked people past a car over the crossing; people waited for
+cars nowhere near their crossing; a van without blue lights jumped a queued-back road), 1
+declined (drivers brake for lawful crossers in their way). 14 of 14. Suite 860 passed, game 162;
+regression against main passes the same checks everywhere (numbers and hashes differ: new games
+have lapses, people pass between standing cars without contact, junction waits changed).
+
+Design: `docs/sections/t31_g5_safety.md`; evidence: `evidence/t31_g5/`.
+
+## Section 69: many junctions edited at peak demand (T-30 at G5): merged (PR #75, 20e42b9)
 
 `ec_headless t30g5` takes the T-15 town at 3,000 people (20 junctions) and seed 52's region (5)
 through a weekday morning twice, once with a junction edit every 20 seconds from 07:00 to 09:30

@@ -1069,6 +1069,12 @@ pub enum Command {
     SetHarm {
         on: bool,
     },
+    /// How often people on foot step out without looking where they should
+    /// wait for a gap: chances in a million (0: never). Off in worlds made
+    /// before it existed (SYS-27 COL-05/06, Section 70).
+    SetLapses {
+        per_million: u32,
+    },
     /// Turn the weather on (or off) (SYS-13). Off in worlds made before it
     /// existed and in the frozen fixtures.
     SetWeather {
@@ -1685,6 +1691,10 @@ impl Persist for Command {
                 e.tag("harm");
                 e.bool(*on)
             }
+            Command::SetLapses { per_million } => {
+                e.tag("lapses");
+                e.u32(*per_million)
+            }
             Command::SetWeather { on } => {
                 e.tag("weather");
                 e.bool(*on)
@@ -2202,6 +2212,9 @@ impl Persist for Command {
             "districts" => Command::SetDistricts { metres: d.u32()? },
             "healthcare" => Command::SetHealthcare { on: d.bool()? },
             "harm" => Command::SetHarm { on: d.bool()? },
+            "lapses" => Command::SetLapses {
+                per_million: d.u32()?,
+            },
             "weather" => Command::SetWeather { on: d.bool()? },
             "wxhold" => Command::HoldWeather { sky: d.get()? },
             "brook" => Command::AddBrook {
@@ -2593,6 +2606,8 @@ pub struct World {
     pub masterplan: crate::masterplan::Masterplan,
     /// Markets and fêtes on the community calendar (Section 68).
     pub community: crate::calendar::Community,
+    /// Everyday lapses on foot (Section 70).
+    pub safety: crate::safety::Safety,
     /// Transient human-readable trace. Not part of saved state or the hash.
     pub trace: Vec<String>,
     pub trace_enabled: bool,
@@ -3120,6 +3135,7 @@ impl World {
             Command::SetDistricts { metres } => self.cmd_set_districts(*metres),
             Command::SetHealthcare { on } => self.cmd_set_healthcare(*on),
             Command::SetHarm { on } => self.cmd_set_harm(*on),
+            Command::SetLapses { per_million } => self.cmd_set_lapses(*per_million),
             Command::SetWeather { on } => self.cmd_set_weather(*on),
             Command::HoldWeather { sky } => self.cmd_hold_weather(*sky),
             Command::AddBrook {
@@ -3413,6 +3429,7 @@ impl World {
             conurbs: Default::default(),
             masterplan: Default::default(),
             community: Default::default(),
+            safety: Default::default(),
             trace: Vec::new(),
             trace_enabled: false,
             rejected_motion: 0,
@@ -3655,6 +3672,11 @@ pub fn command_label(c: &Command) -> String {
         Command::SetHealthcare { on: false } => "no GP visits".into(),
         Command::SetHarm { on: true } => "people and dogs can be hurt".into(),
         Command::SetHarm { on: false } => "nobody is hurt in collisions".into(),
+        Command::SetLapses { per_million: 0 } => "people on foot always wait for a gap".into(),
+        Command::SetLapses { per_million } => format!(
+            "people on foot step out without looking at {} kerbs",
+            crate::safety::odds(*per_million)
+        ),
         Command::SetWeather { on: true } => "weather on".into(),
         Command::SetWeather { on: false } => "weather off".into(),
         Command::HoldWeather { sky: Some(s) } => format!("hold the sky: {}", s.label()),

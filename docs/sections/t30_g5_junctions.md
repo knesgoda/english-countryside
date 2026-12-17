@@ -5,7 +5,7 @@ peak demand against agreed Mac budgets; verify pedestrian accessibility and esse
 access." The junction editor itself is Section 53 (`docs/sections/t30_junction_editor.md`); this
 section stresses it.
 
-Status: in review. Checks: `ec_headless t30g5` (13 of 13). Evidence: `evidence/t30_g5/`.
+Status: merged (PR #75, 20e42b9). Checks: `ec_headless t30g5` (13 of 13). Evidence: `evidence/t30_g5/`.
 Tests: `crates/sim/src/t30g5_tests.rs` (3).
 
 ## What changed in the game

@@ -63,6 +63,13 @@ pub const STREET_ZONE_MM: i64 = 3_000;
 /// Prefix of a vehicle's wait reason when people on foot hold it.
 pub const FOR_PEOPLE: &str = "giving way to people";
 
+/// A vehicle's way through a junction, from its stop line, looked at this
+/// far for anyone on a crossing (Section 70).
+pub const PATH_STEPS: i64 = 20;
+pub const PATH_STEP_MM: i64 = 1_000;
+/// Room to spare between a vehicle's side and someone crossing.
+pub const PATH_CLEAR_MM: i64 = 300;
+
 /// After waiting this long to cross between junctions, they look for a
 /// junction to cross at instead (G1 decision 8: "about 60 s").
 pub const REPLAN_WAIT: Tick = 60;
@@ -449,10 +456,38 @@ impl World {
                 })
             })
             .collect();
-        match self.may_cross(rid, &k) {
+        let mut verdict = self.may_cross(rid, &k, true);
+        // Their first look at this kerb, and only a gap to wait for: once in
+        // a while, they do not look properly and step out anyway (Section
+        // 70). Not into a vehicle standing over the crossing, nor against a
+        // red man: a lapse is not looking for a gap, nothing more.
+        let first_look = self.walkers.walker(rid).is_some_and(|w| !w.held);
+        let gap_wait =
+            matches!(&verdict, Err((_, why)) if why.starts_with(crate::safety::GAP_WAIT));
+        let lapse =
+            first_look && gap_wait && self.may_cross(rid, &k, false).is_ok() && self.lapse_now(rid);
+        if lapse {
+            verdict = Ok(());
+        }
+        match verdict {
             Ok(()) => {
-                for m in members {
-                    self.step_on(m);
+                let road = if lapse {
+                    match k.junction {
+                        Some(_) => k
+                            .legs
+                            .first()
+                            .map(|l| self.approach_label(*l))
+                            .unwrap_or_else(|| "the road".into()),
+                        None => self.street_name(&k),
+                    }
+                } else {
+                    String::new()
+                };
+                for m in &members {
+                    self.step_on(*m);
+                }
+                if lapse {
+                    self.stepped_out(&members, road);
                 }
             }
             Err((retry, why)) => {
@@ -741,10 +776,18 @@ impl World {
 
     /// May `rid` step off kerb `k` now? Err with when to look again (None:
     /// when the green man shows) and why they wait.
-    fn may_cross(&self, rid: ResidentId, k: &Kerb) -> Result<(), (Option<Tick>, String)> {
+    /// May `rid` step off kerb `k` now? With `gaps` false, gaps in the
+    /// traffic are not waited for (what is left: whether a lapse may take
+    /// them across).
+    fn may_cross(
+        &self,
+        rid: ResidentId,
+        k: &Kerb,
+        gaps: bool,
+    ) -> Result<(), (Option<Tick>, String)> {
         let now = self.tick;
         let Some(j) = k.junction else {
-            return self.may_cross_street(rid, k);
+            return self.may_cross_street(rid, k, gaps);
         };
         let w = self.walkers.walker(rid).unwrap();
         let waited_here = if w.held { now - w.held_at } else { 0 };
@@ -756,17 +799,25 @@ impl World {
             if kind == CrossingKind::Signal && !self.green_man(j) {
                 return Err((None, format!("waiting for the green man to cross {road}")));
             }
-            // A vehicle already over the crossing.
+            // A vehicle in the junction coming from or going to this arm,
+            // or any other whose way out passes over this crossing (Section
+            // 70: a car turning right on a tight T crosses the third arm;
+            // people do not step out in front of it). Not one going
+            // straight through on the other road.
             if let Some(t) = jt.and_then(|t| {
                 t.inside
                     .iter()
-                    .filter(|i| i.until > now && self.uses_leg(i.movement, *leg))
+                    .filter(|i| {
+                        i.until > now
+                            && (self.uses_leg(i.movement, *leg)
+                                || self.way_over(rid, i.who, i.until, k))
+                    })
                     .map(|i| i.until)
                     .max()
             }) {
                 return Err((Some(t), format!("waiting for a vehicle to clear {road}")));
             }
-            if kind == CrossingKind::Unmarked {
+            if kind == CrossingKind::Unmarked && gaps {
                 let gap = if waited_here >= PATIENCE {
                     SHORT_GAP
                 } else {
@@ -788,7 +839,7 @@ impl World {
                 if coming {
                     return Err((
                         Some(now + 1),
-                        format!("waiting for a gap in the traffic on {road}"),
+                        format!("{} on {road}", crate::safety::GAP_WAIT),
                     ));
                 }
             }
@@ -801,7 +852,12 @@ impl World {
     /// are over, as if every vehicle near moved off at once at full speed,
     /// with `STREET_GAP` to spare. Vehicles standing over the crossing (a
     /// queue) are waited for too.
-    fn may_cross_street(&self, rid: ResidentId, k: &Kerb) -> Result<(), (Option<Tick>, String)> {
+    fn may_cross_street(
+        &self,
+        rid: ResidentId,
+        k: &Kerb,
+        gaps: bool,
+    ) -> Result<(), (Option<Tick>, String)> {
         let now = self.tick;
         let w = self.walkers.walker(rid).unwrap();
         let cross_t = ((k.off_mm - k.kerb_mm + w.speed - 1) / w.speed) as Tick;
@@ -816,6 +872,11 @@ impl World {
             // working out where they are (a queued vehicle's place is found
             // by walking its queue). The same answer, sooner (T-15).
             if !route.nodes.contains(&k.node) {
+                continue;
+            }
+            // Not on the road yet (its queue reaches back past where its
+            // route starts): nothing there to wait for.
+            if !self.mover_on_road_in(m.id, now, &qa) {
                 continue;
             }
             let front = self.mover_mm_at_in(m.id, now, &qa).unwrap_or(0);
@@ -857,14 +918,54 @@ impl World {
             }
             let go = (m.start + m.waited).max(now);
             let arrive = go + ((at - STREET_ZONE_MM - front) / m.speed.max(1)) as Tick;
-            if arrive <= horizon {
+            if gaps && arrive <= horizon {
                 return Err((
                     Some(now + 1),
-                    format!("waiting for a gap in the traffic on {road}"),
+                    format!("{} on {road}", crate::safety::GAP_WAIT),
                 ));
             }
         }
         Ok(())
+    }
+
+    /// Does vehicle `id`, in a junction until `until`, pass over the
+    /// crossing at kerb `k` on its way out: its body within reach of
+    /// someone (`rid`) on it, from its back now to its front when it is
+    /// clear? If where it is cannot be told, it is taken to.
+    fn way_over(&self, rid: ResidentId, id: MoverId, until: Tick, k: &Kerb) -> bool {
+        let now = self.tick;
+        let (Some((route, _)), Some(front), Some(m)) = (
+            self.mover_route_ref(id),
+            self.mover_mm_at(id, now),
+            self.traffic.mover(id),
+        ) else {
+            return true;
+        };
+        let span = k.off_mm - k.kerb_mm;
+        if k.path.len() < 2 || span <= 0 {
+            return true;
+        }
+        let pts: Vec<ec_sim_core::PosMm> = (0..=span / 500)
+            .map(|i| i * 500)
+            .chain(std::iter::once(span))
+            .map(|d| crate::bodies::path_at(&k.path, d, span))
+            .collect();
+        let reach =
+            self.body_half_width(id) + self.actor_radius(Actor::Resident(rid)) + PATH_CLEAR_MM;
+        let to =
+            (front + m.speed * until.saturating_sub(now) as i64 + PATH_STEP_MM).min(m.route_mm);
+        let mut d = (front - self.body_len(id)).max(0);
+        while d <= to {
+            let q = self.lane_pos(route, d);
+            if pts
+                .iter()
+                .any(|p| crate::bodies::same_level(q, *p) && q.dist_mm(*p) <= reach)
+            {
+                return true;
+            }
+            d += PATH_STEP_MM;
+        }
+        false
     }
 
     /// The road crossed at a kerb between junctions.
@@ -876,6 +977,75 @@ impl World {
             },
             None => "the road".into(),
         }
+    }
+
+    /// Is anyone on a crossing at `c`'s junction that vehicle `id`'s way
+    /// through it passes over, whichever arm the crossing is on? The
+    /// junction's rules only look at the arms a movement comes from and goes
+    /// to (Section 70: on a tight T junction a car turning right drove over
+    /// the crossing on the third arm, at 30 mph, with someone on it).
+    /// People lying in the road at a scene are left to its cordon.
+    pub(crate) fn walker_in_path(
+        &self,
+        id: MoverId,
+        c: &Control,
+    ) -> Option<crate::traffic::Blocked> {
+        if !self.walkers.tracking {
+            return None;
+        }
+        let j = c.junction;
+        let people = self.walkers.at(j);
+        if people.is_empty() {
+            return None;
+        }
+        let now = self.tick;
+        let (route, _) = self.mover_route_ref(id)?;
+        let hw = self.body_half_width(id);
+        let mut path: Option<Vec<ec_sim_core::PosMm>> = None;
+        for who in people {
+            let Some(w) = self.walkers.walker(*who) else {
+                continue;
+            };
+            if w.down_mm.is_some() {
+                continue;
+            }
+            for (ki, k) in w.kerbs.iter().enumerate() {
+                if k.junction != Some(j) || !w.on_crossing(ki, now) {
+                    continue;
+                }
+                let path = path.get_or_insert_with(|| {
+                    (0..=PATH_STEPS)
+                        .map(|i| self.lane_pos(route, c.stop_mm + i * PATH_STEP_MM))
+                        .collect()
+                });
+                let reach = hw + self.actor_radius(Actor::Resident(*who)) + PATH_CLEAR_MM;
+                let until = w.time_to(k.off_mm).max(now + 1);
+                let mut t = now;
+                while t <= until {
+                    let Some(p) = self.walker_body_at(*who, t) else {
+                        break;
+                    };
+                    if path
+                        .iter()
+                        .any(|q| crate::bodies::same_level(*q, p) && q.dist_mm(p) <= reach)
+                    {
+                        let road = k
+                            .legs
+                            .first()
+                            .map(|l| self.approach_label(*l))
+                            .unwrap_or_else(|| "the road".into());
+                        let xing = k
+                            .legs
+                            .first()
+                            .and_then(|l| self.junctions.crossing_on(*l))
+                            .map(|x| x.id);
+                        return Some((Some(until), format!("{FOR_PEOPLE} crossing {road}"), xing));
+                    }
+                    t += 1;
+                }
+            }
+        }
+        None
     }
 
     /// Must vehicle `id`, at the head of its approach, wait for people on

@@ -607,6 +607,8 @@ impl World {
         }
         let mut cum = 0i64;
         let mut floor = 0i64;
+        // Knots up to the end of the last crossing (kept by `to_kerb`).
+        let mut crossed_to = plan.knots.len();
         for i in 1..k {
             cum += self.graph.edge(edges[i - 1]).length_mm;
             let n = nodes[i];
@@ -615,7 +617,7 @@ impl World {
                 // itself, at its height.
                 if with_knots && side[i - 1] == OFF && edges[i - 1] != edges[i] {
                     let at = cum.max(floor);
-                    plan.knots.push((at, self.graph.node(n).pos));
+                    node_knot(&mut plan.knots, cum, floor, self.graph.node(n).pos);
                     floor = at;
                 }
                 continue;
@@ -629,7 +631,7 @@ impl World {
                 let at = cum.max(floor);
                 if way[i] == 0 {
                     if with_knots {
-                        plan.knots.push((at, self.corner_at(n, sp, c0)));
+                        node_knot(&mut plan.knots, cum, floor, self.corner_at(n, sp, c0));
                     }
                     floor = at;
                     continue;
@@ -641,8 +643,10 @@ impl World {
                 let kerb_mm = (cum - half).max(floor).min(len);
                 let off_mm = (cum + half).min(len).max(kerb_mm);
                 if with_knots {
+                    to_kerb(&mut plan.knots, crossed_to, kerb_mm);
                     plan.knots.push((kerb_mm, pts[0]));
                     plan.knots.push((off_mm, pts[1]));
+                    crossed_to = plan.knots.len();
                 }
                 floor = off_mm;
                 plan.kerbs.push(Kerb {
@@ -664,7 +668,7 @@ impl World {
             if w.count == 0 {
                 let at = cum.max(floor);
                 if with_knots {
-                    plan.knots.push((at, self.corner_at(n, sp, w.c0)));
+                    node_knot(&mut plan.knots, cum, floor, self.corner_at(n, sp, w.c0));
                 }
                 floor = at;
                 continue;
@@ -679,6 +683,7 @@ impl World {
             let off_mm = (cum + half).min(len).max(kerb_mm);
             let span = off_mm - kerb_mm;
             if with_knots {
+                to_kerb(&mut plan.knots, crossed_to, kerb_mm);
                 let mut walked = 0;
                 for (pi, p) in pts.iter().enumerate() {
                     if pi > 0 {
@@ -687,6 +692,7 @@ impl World {
                     let at = kerb_mm + span * walked / ground.max(1);
                     plan.knots.push((at, *p));
                 }
+                crossed_to = plan.knots.len();
             }
             floor = off_mm;
             let mut roads = w.crossed().filter(|x| sp[*x].road).peekable();
@@ -966,6 +972,25 @@ pub fn path_at(path: &[PosMm], d: i64, span: i64) -> PosMm {
 }
 
 /// Point at `d` along knots (mm, point).
+/// A knot at a node `cum` along a walk. A node inside the last crossing's
+/// span (a short way beside a junction) gets none: they walked past it
+/// while crossing, and a knot there, at the crossing's end, would make
+/// them jump back into the road (Section 70).
+fn node_knot(knots: &mut Vec<(i64, PosMm)>, cum: i64, floor: i64, p: PosMm) {
+    if cum >= floor {
+        knots.push((cum, p));
+    }
+}
+
+/// Before a crossing from `kerb_mm`: knots at or past it (nodes within the
+/// crossing's span) go, for the same reason; the start of the walk and the
+/// ends of earlier crossings (the first `keep`) stay.
+fn to_kerb(knots: &mut Vec<(i64, PosMm)>, keep: usize, kerb_mm: i64) {
+    while knots.len() > keep && knots.last().is_some_and(|k| k.0 >= kerb_mm) {
+        knots.pop();
+    }
+}
+
 pub fn knot_at(knots: &[(i64, PosMm)], d: i64) -> PosMm {
     if knots.is_empty() {
         return PosMm::default();

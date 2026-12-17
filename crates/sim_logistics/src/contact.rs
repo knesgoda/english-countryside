@@ -286,7 +286,9 @@ pub struct ContactStats {
     /// Pair-ticks whose footprints overlapped on the map but on different
     /// levels (bridges): not contact.
     pub layer_apart: u64,
-    /// Drivers who braked for someone in the road; of those, stopped short.
+    /// Drivers who braked for someone in the road (out of turn, on a lapse,
+    /// or, where the rules left a gap, crossing lawfully in their way); of
+    /// those, stopped short.
     pub brakes: u32,
     pub stopped_short: u32,
     /// Crossings between junctions, and waits there.
