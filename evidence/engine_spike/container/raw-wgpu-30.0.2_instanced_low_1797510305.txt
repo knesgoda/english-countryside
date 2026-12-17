@@ -1,0 +1,12 @@
+# Engine spike frame benchmark
+renderer: raw-wgpu-30.0.2
+mode: instanced
+adapter: llvmpipe (LLVM 20.1.2, 256 bits) (Vulkan, Cpu)
+os: linux x86_64
+resolution: 640x360 physical
+present_mode: no vsync
+scene: 30000 people (low person mesh), 3000 vehicles, 11664 buildings (synthetic 30k town)
+route: fixed orbit, 300 frames after 60 warmup
+frame_ms: mean=70.382 p50=70.196 p95=107.186 p99=114.708 max=122.862
+fps_mean: 14.2
+notes: own minimal renderer: lambert sun+sky, 3 instanced draws, no culling/LOD/shadows/UI

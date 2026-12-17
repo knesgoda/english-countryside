@@ -1,0 +1,15 @@
+[package]
+name = "ec_engine_spike"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Isolated engine research spike (ADR-0002). Not part of the game; not a default member."
+
+[dependencies]
+bevy = { version = "=0.20.1", default-features = false, features = ["default_app", "std", "bevy_winit", "default_font", "multi_threaded", "x11", "3d_bevy_render", "ui_api", "ui_bevy_render", "png"] }
+bytemuck = { version = "1", features = ["derive"] }
+wgpu = "=30.0.2"
+winit = "=0.30.13"
+glam = { version = "0.33", features = ["bytemuck"] }
+pollster = "0.4"
