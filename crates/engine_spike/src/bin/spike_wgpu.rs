@@ -358,6 +358,18 @@ impl ApplicationHandler for App {
                 let proj = Mat4::perspective_rh(std::f32::consts::FRAC_PI_4, aspect, 0.5, 4000.0);
                 let viewm =
                     Mat4::look_at_rh(Vec3::from_array(eye), Vec3::from_array(target), Vec3::Y);
+                let frame = match g.surface.get_current_texture() {
+                    wgpu::CurrentSurfaceTexture::Success(f)
+                    | wgpu::CurrentSurfaceTexture::Suboptimal(f) => f,
+                    wgpu::CurrentSurfaceTexture::Timeout
+                    | wgpu::CurrentSurfaceTexture::Occluded => return,
+                    _ => {
+                        g.surface.configure(&g.device, &g.config);
+                        return;
+                    }
+                };
+                // Upload only once a frame is acquired, so a hidden window
+                // (locked screen) cannot pile up staged writes.
                 g.queue.write_buffer(
                     &g.view_buf,
                     0,
@@ -367,14 +379,6 @@ impl ApplicationHandler for App {
                     .write_buffer(&g.people, 0, bytemuck::cast_slice(&self.people));
                 g.queue
                     .write_buffer(&g.vehicles, 0, bytemuck::cast_slice(&self.vehicles));
-                let frame = match g.surface.get_current_texture() {
-                    wgpu::CurrentSurfaceTexture::Success(f)
-                    | wgpu::CurrentSurfaceTexture::Suboptimal(f) => f,
-                    _ => {
-                        g.surface.configure(&g.device, &g.config);
-                        return;
-                    }
-                };
                 let view = frame.texture.create_view(&Default::default());
                 let mut enc = g.device.create_command_encoder(&Default::default());
                 {
