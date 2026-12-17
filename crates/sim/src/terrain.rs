@@ -16,14 +16,17 @@
 //! - **The brook's valley is the brook's.** Inside a brook's valley the
 //!   ground is exactly the valley `water.rs` has always assumed: the bed,
 //!   falling downstream at the brook's own rate and reaching the sea-level
-//!   datum at its lower end, then the banks, the meadow and the valley
-//!   side. So switching the water model over to read the ground (the next
+//!   datum at the last point of its line, then the banks, the meadow and
+//!   the valley side. The valley carries on straight beyond both ends of
+//!   the line (the brook comes from land upstream and flows on out of the
+//!   map), to the edge of the shaped land. So switching the water model over to read the ground (the next
 //!   water step) moves no flood level. Outside the valley the land never
 //!   starts lower than the top of the valley side ("the plain").
 //! - **Seeded and the same everywhere.** The land rises from the valley
-//!   top over 600 m to between 35% and all of its relief (smoothly), with
-//!   rolling value noise in four sizes (800, 400, 200 and 100 m) and a
-//!   gentle 1 in 200 rise away from the brook beyond. Whole numbers only,
+//!   top over about 600 m (540 to 780 m, varying along the valley so its
+//!   sides have spurs and bays) to between 35% and all of its relief
+//!   (smoothly), with rolling value noise in four sizes (800, 400, 200 and
+//!   100 m) and a gentle 1 in 200 rise away from the brook beyond. Whole numbers only,
 //!   from the world's seed: the same seed makes the same ground on every
 //!   machine.
 //! - **It drains.** Rain falling anywhere runs downhill to a brook or off
@@ -36,9 +39,9 @@
 //!   rim. It is public works: priced by the cubic metre of earth moved
 //!   (£20, the middle of 2026 UK machine excavation prices, £15 to £25 a
 //!   m³) and paid like any other works. Refused where something stands or
-//!   runs (a building, castle, way, railway, field or flood defence: they
-//!   would tilt or sink with it) and in or near a brook's valley (the
-//!   brook shapes that). Raising and lowering by the same amount in the
+//!   runs (a building, castle, field or flood defence within the circle, a
+//!   way or the railway within 5 m of it: they would tilt or sink with
+//!   it) and in or near a brook's valley (the brook shapes that). Raising and lowering by the same amount in the
 //!   same place undo one another exactly.
 //! - **Saved small.** The save keeps the recipe (seed, rectangle, relief,
 //!   datum), the edits in order and a hash of every height. Loading makes
@@ -88,6 +91,8 @@ pub const RAMP_MM: i64 = 600_000;
 pub const LOW_PM: i64 = 350;
 /// ... and keeps rising this much per metre beyond (mm: 1 in 200).
 pub const TILT_PER_M: i64 = 5;
+/// The climb is drawn out or squeezed between these (thousandths).
+pub const STRETCH_PM: (i64, i64) = (900, 1300);
 /// Rolling noise: wavelength (mm) and weight of each size.
 pub const WAVES: [(i64, i64); 4] = [(800_000, 8), (400_000, 4), (200_000, 2), (100_000, 1)];
 /// The rise per step the drainage pass leaves in a filled hollow (mm).
@@ -349,33 +354,64 @@ pub struct Near {
     pub off_mm: i64,
 }
 
+///
+/// A brook runs on beyond both ends of its line (it comes from land
+/// upstream and flows on out of the map), so its first and last pieces
+/// carry on straight: `along_mm` is below 0 above its first point and past
+/// its length below its last.
 pub fn near_brook(brooks: &[Brook], p: PosMm) -> Option<Near> {
     let p = flat(p);
     let mut best: Option<Near> = None;
     for (bi, b) in brooks.iter().enumerate() {
+        let n = b.points.len();
         let mut s0 = 0i64;
-        for seg in b.points.windows(2) {
+        for (k, seg) in b.points.windows(2).enumerate() {
             let (a, c) = (flat(seg[0]), flat(seg[1]));
-            let (q, _, _) = closest_on_segment(p, a, c);
+            let len = a.dist_mm(c);
+            let (q, along) = beyond(p, a, c, len, k == 0, k + 2 == n);
             let d = q.dist_mm(p);
             if best.is_none_or(|n| d < n.off_mm) {
                 best = Some(Near {
                     brook: bi,
-                    along_mm: s0 + a.dist_mm(q),
+                    along_mm: s0 + along,
                     off_mm: d,
                 });
             }
-            s0 += a.dist_mm(c);
+            s0 += len;
         }
     }
     best
 }
 
+/// The nearest point to `p` on the piece a-c (carried on before `a` if
+/// `first`, after `c` if `last`) and how far along from `a` it is (mm).
+fn beyond(p: PosMm, a: PosMm, c: PosMm, len: i64, first: bool, last: bool) -> (PosMm, i64) {
+    let (dx, dy) = ((c.x - a.x) as i128, (c.y - a.y) as i128);
+    let den = dx * dx + dy * dy;
+    if den == 0 {
+        return (a, 0);
+    }
+    let mut num = (p.x - a.x) as i128 * dx + (p.y - a.y) as i128 * dy;
+    if !first {
+        num = num.max(0);
+    }
+    if !last {
+        num = num.min(den);
+    }
+    let q = PosMm::new(
+        a.x + (dx * num / den) as i64,
+        a.y + (dy * num / den) as i64,
+        0,
+    );
+    (q, (len as i128 * num / den) as i64)
+}
+
 /// A brook's bed this far along it (mm above sea level): it reaches the
-/// datum at its lower end and rises upstream at its own fall.
+/// datum at the last point of its line, rises upstream at its own fall and
+/// carries on falling beyond, off the land.
 pub fn bed_mm(b: &Brook, datum_mm: i64, along_mm: i64) -> i64 {
-    let below = (b.length_mm() - along_mm).max(0) as i128;
-    datum_mm + (b.fall_mm_per_km as i128 * below / 1_000_000) as i64
+    let below = (b.length_mm() - along_mm) as i128;
+    datum_mm + (b.fall_mm_per_km as i128 * below).div_euclid(1_000_000) as i64
 }
 
 /// The ground inside a brook's valley, if `p` is in one.
@@ -439,10 +475,17 @@ fn ramp_pm(away: i64) -> i64 {
     smooth(away.clamp(0, RAMP_MM) * 1024 / RAMP_MM) * 1000 / 1024
 }
 
-/// The land's height above the plain this far beyond a valley top.
-fn hills_mm(r: &Recipe, away: i64, noise: i64) -> i64 {
+/// The land's height above the plain this far beyond a valley top, at
+/// (x, y): the climb is drawn out or squeezed (0.9 to 1.3 times, by a
+/// 400 m noise of its own) so the valley side has spurs and bays rather
+/// than running straight.
+fn hills_mm(r: &Recipe, away: i64, noise: i64, x: i64, y: i64) -> i64 {
     let share = LOW_PM + (1000 - LOW_PM) * noise / 1000;
-    (r.relief_mm as i128 * ramp_pm(away) as i128 * share as i128 / 1_000_000) as i64
+    let stretch = STRETCH_PM.0
+        + (STRETCH_PM.1 - STRETCH_PM.0) * value_noise(r.seed ^ 0x5EED_5EED, x, y, 400_000, 7)
+            / 1000;
+    let climb = away * 1000 / stretch;
+    (r.relief_mm as i128 * ramp_pm(climb) as i128 * share as i128 / 1_000_000) as i64
         + away * TILT_PER_M / 1000
 }
 
@@ -485,7 +528,7 @@ pub fn generate(r: &Recipe, brooks: &[Brook]) -> Grid {
                         }
                         None => {
                             let away = nb.off_mm - b.valley_half_mm();
-                            land[i] = top + hills_mm(r, away, noise);
+                            land[i] = top + hills_mm(r, away, noise, p.x, p.y);
                             water[i] = land[i];
                         }
                     }
@@ -1141,8 +1184,15 @@ impl World {
         if let Some(d) = self.defence_under(&square) {
             return Err(format!("{d} stands there: earthworks would breach it"));
         }
-        if let Some(why) = self.rail_under(&square) {
-            return Err(format!("The earthworks {why}"));
+        if !self.rail.sections.is_empty() {
+            let pts = self.line_points();
+            let near = pts.windows(2).any(|s| {
+                let (k, _, _) = closest_on_segment(c, flat(s[0]), flat(s[1]));
+                k.dist_mm(c) < rad + WAY_CLEAR_MM
+            });
+            if near {
+                return Err("The railway runs there: the ground under a way stays as it is".into());
+            }
         }
         let e = GroundEdit {
             at: self.tick,
