@@ -15,7 +15,7 @@ is `docs/decisions/G4_review.md`, also sent to Kevin as a Claude Doc. G4's engin
 performance (one run on the reference Mac) and usability (fresh players). Building carries on
 into G5 on the recommended answers.
 
-## Section 72: the stress day (T-20 at G5): in review (PR #79)
+## Section 72: the stress day (T-20 at G5): merged (PR #79, 81c14be)
 
 `ec_headless t20g5` lives a weekday in T-15's regions at 1,000, 3,000 and 10,000 people twice, left
 alone and under stress through ordinary commands: a building command every 30 game seconds and a

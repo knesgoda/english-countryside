@@ -3,7 +3,7 @@
 Source: T-20 (G5, SYS-24, SYS-25): "Stress rapid construction, route edits, saves, accelerated
 speed, peak travel and weather; profile memory/frame/tick/queue, retain evidence."
 
-Status: in review (PR #79). Checks: `ec_headless t20g5` (10). Evidence: `evidence/t20_g5/`. Tests:
+Status: merged (PR #79, 81c14be). Checks: `ec_headless t20g5` (10). Evidence: `evidence/t20_g5/`. Tests:
 `crates/sim/src/t20g5_tests.rs` (8), `folk.rs` `section72` and `section72_kin` (2).
 
 ## The stress day
