@@ -321,3 +321,79 @@ fn a_new_house_leaves_drivers_elsewhere_on_their_way() {
         w.graph.edges.len()
     );
 }
+
+/// Review finding (Section 72): only the vehicles already queued when the
+/// head of the queue was first held at the scene were noted as held up; a
+/// car that joined the queue after that never was, so its driver's child
+/// could still be counted as left alone at school. Every vehicle that
+/// joins a queue held for a scene is held up on its way.
+#[test]
+fn a_car_joining_a_queue_held_for_a_scene_is_held_up_too() {
+    use crate::controls::Broke;
+    use crate::emergency::Hurt;
+    use crate::model::{MoverId, VehicleState};
+    use crate::t30::{self, Control};
+    use crate::t31g2d::{self, Scn, Split};
+    use crate::traffic::SCENE_HELD;
+    let f = t30::crossroads_on_foot(t31g2d::SEED);
+    let base = t31g2d::prepared(&f, Control::OnFootSignals);
+    let (driver, delay) =
+        t31g2d::find_driver(&f, &base, Control::OnFootSignals, Broke::PedLights, true)
+            .expect("a driver");
+    let s = Scn {
+        control: Control::OnFootSignals,
+        driver,
+        delay,
+        ignore: true,
+        scripted: vec![Hurt::Serious],
+        end: ec_sim_core::time::at(1, 5, 0),
+    };
+    let mut w = t31g2d::play(&f, &base, &s, &Split::Jump).w;
+    let note = format!("{}: a collision ahead on ", crate::folk::HELD_UP[1]);
+    let driver_of = |w: &World, id: MoverId| -> Option<ResidentId> {
+        let MoverId::Car(v) = id else { return None };
+        match w.transport.vehicles[v.index()].state {
+            VehicleState::Driven(r) => Some(r),
+            _ => None,
+        }
+    };
+    // A queue whose head is held for the scene, and the last car in it.
+    let j = f.j;
+    let (approach, last) = w.traffic.junctions[j.index()]
+        .queues
+        .iter()
+        .find(|q| {
+            q.waiting.len() >= 2
+                && q.waiting
+                    .first()
+                    .and_then(|id| w.traffic.mover(*id))
+                    .is_some_and(|m| m.why.starts_with(SCENE_HELD))
+                && driver_of(&w, *q.waiting.last().unwrap()).is_some()
+        })
+        .map(|q| (q.approach, *q.waiting.last().unwrap()))
+        .expect("a queue held for the scene");
+    let r = driver_of(&w, last).unwrap();
+    // As if it had only now reached the back of the queue: not yet noted,
+    // not yet in the queue, at its stop line now.
+    w.residents[r.index()]
+        .exceptions
+        .retain(|(_, n)| !n.starts_with(&note));
+    w.traffic
+        .at_mut(j)
+        .queue_mut(approach)
+        .retain(|x| *x != last);
+    w.traffic.mover_mut(last).unwrap().queued = false;
+    let now = w.tick;
+    w.traffic_step_at(last, now + 1);
+    w.run_until(now + 30);
+    let q = w.traffic.at(j).unwrap().queue(approach).to_vec();
+    assert_eq!(q.last(), Some(&last), "back in the queue");
+    assert!(
+        w.resident(r)
+            .exceptions
+            .iter()
+            .any(|(_, n)| n.starts_with(&note)),
+        "joined a queue held for the scene, not held up: {:?}",
+        w.resident(r).exceptions.last()
+    );
+}

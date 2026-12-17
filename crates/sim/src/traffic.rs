@@ -393,6 +393,7 @@ impl World {
                     .queue_mut(c.approach)
                     .insert(at, id);
                 if at > 0 {
+                    self.note_if_scene_ahead(id, &c);
                     self.traffic.mover_mut(id).unwrap().why =
                         format!("queueing at {} behind {at} let through first", c.junction);
                     return;
@@ -403,6 +404,7 @@ impl World {
                         .at_mut(c.junction)
                         .queue_mut(c.approach)
                         .push(id);
+                    self.note_if_scene_ahead(id, &c);
                     let n = ahead as u32 + 1;
                     let s = self.traffic.stats_mut(c.approach);
                     s.most_queued = s.most_queued.max(n);
@@ -474,6 +476,23 @@ impl World {
                     None => self.lights_demand(c.junction),
                 }
             }
+        }
+    }
+
+    /// Joining a queue whose head is held back by a collision scene: those
+    /// aboard are held up on their way too (Section 72 review: the queue was
+    /// noted only when its head was first held).
+    fn note_if_scene_ahead(&mut self, id: MoverId, c: &Control) {
+        let road = self
+            .traffic
+            .at(c.junction)
+            .and_then(|t| t.queue(c.approach).first().copied())
+            .filter(|h| *h != id)
+            .and_then(|h| self.traffic.mover(h))
+            .and_then(|m| m.why.strip_prefix(SCENE_HELD).map(str::to_string));
+        if let Some(road) = road {
+            let note = format!("{}: a collision ahead on {road}", crate::folk::HELD_UP[1]);
+            self.note_aboard(id, &note);
         }
     }
 
