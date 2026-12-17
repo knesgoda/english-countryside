@@ -124,6 +124,7 @@ pub mod t31g2d;
 pub mod t31g5;
 pub mod tenure;
 pub mod tenure_report;
+pub mod terrain;
 pub mod town;
 pub mod traffic;
 pub mod transport;

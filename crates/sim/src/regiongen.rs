@@ -42,10 +42,14 @@
 //! street may leave plots out (or a whole frontage, where nothing fits),
 //! which is not a failure; anything else refused is.
 //!
-//! Limits: the ground is flat apart from the brook's channel and meadow
-//! (no hills or gradients: the sim has no terrain heights yet); one brook;
-//! two settlements; the shops have no carrier's yard, so nothing is
-//! delivered to them yet.
+//! **The land** (Section 73, `GEN_VERSION` 2): once the brook is laid
+//! out, the land around everything planned is shaped (`ShapeLand`), rising
+//! 18 to 32 m from the brook's valley (from the seed), before anything is
+//! built on it.
+//!
+//! Limits: nothing reads the land's height yet (ways, houses and people
+//! stand as on flat ground); one brook; two settlements; the shops have no
+//! carrier's yard, so nothing is delivered to them yet.
 
 use crate::construction::{road_points, street_pose};
 use crate::eras::EraMode;
@@ -55,8 +59,13 @@ use crate::zoning::ZoneKind;
 use ec_sim_core::ids::*;
 use ec_sim_core::PosMm;
 
-/// Bumped when the same seed would make a different region.
-pub const GEN_VERSION: u32 = 1;
+/// Bumped when the same seed would make a different region (2: the land
+/// has height, Section 73).
+pub const GEN_VERSION: u32 = 2;
+/// The land rises this high from the brook's valley (m), from the seed.
+pub const RELIEF_M: (i64, i64) = (18, 32);
+/// The shaped land reaches this far beyond everything planned (m).
+pub const LAND_MARGIN_M: i64 = 250;
 /// Plans drawn for a seed before giving up.
 pub const MAX_ATTEMPTS: u32 = 12;
 /// Streets keep at least this far from the brook's line (m).
@@ -255,6 +264,8 @@ pub struct Plan {
     pub viaduct_x: i64,
     /// The farmyard's spot beside the lane.
     pub farm_near: Pt,
+    /// How high the land rises from the brook's valley (m, Section 73).
+    pub relief_m: u32,
 }
 
 const FIRST: [&str; 24] = [
@@ -598,6 +609,7 @@ pub fn draw_unchecked(seed: u64, attempt: u32) -> Plan {
         line_y,
         viaduct_x,
         farm_near,
+        relief_m: r.range(RELIEF_M.0, RELIEF_M.1) as u32,
     }
 }
 
@@ -611,6 +623,32 @@ pub fn rail_line(p: &Plan) -> Vec<PosMm> {
     }
     v.push(mm((p.west.station_front().0 - 120, p.line_y)));
     v
+}
+
+/// The rectangle of land to shape (low and high corners, on the 10 m
+/// grid): everything planned, the regional road and the rail junction,
+/// with `LAND_MARGIN_M` to spare.
+pub fn land_box(p: &Plan) -> (PosMm, PosMm) {
+    let mut pts: Vec<Pt> = p.brook.clone();
+    for s in p.east.streets().into_iter().chain(p.west.streets()) {
+        pts.extend(s.points().iter().map(|q| (q.x / 1000, q.y / 1000)));
+    }
+    for (a, b, _) in &p.link {
+        pts.push(*a);
+        pts.push(*b);
+    }
+    pts.extend(rail_line(p).iter().map(|q| (q.x / 1000, q.y / 1000)));
+    let (flo, fhi) = farm_land(p);
+    pts.extend([flo, fhi, RAIL_JUNCTION]);
+    pts.push((crate::blank::MAP_HALF_X / 1000, 0));
+    let cell = crate::terrain::CELL_MM / 1000;
+    let lo = |v: i64| (v - LAND_MARGIN_M).div_euclid(cell) * cell;
+    let hi = |v: i64| (v + LAND_MARGIN_M + cell - 1).div_euclid(cell) * cell;
+    let x0 = pts.iter().map(|q| q.0).min().unwrap_or(0);
+    let x1 = pts.iter().map(|q| q.0).max().unwrap_or(0);
+    let y0 = pts.iter().map(|q| q.1).min().unwrap_or(0);
+    let y1 = pts.iter().map(|q| q.1).max().unwrap_or(0);
+    (mm((lo(x0), lo(y0))), mm((hi(x1), hi(y1))))
 }
 
 /// Where the branch leaves the main line: a blank map's rail gateway
@@ -978,6 +1016,17 @@ pub fn build(plan: Plan) -> Generated {
 /// Build a plan on a blank map, the calendar starting in `start_year`
 /// under `mode`.
 pub fn build_in(plan: Plan, start_year: u32, mode: EraMode) -> Generated {
+    build_with(plan, start_year, mode, true)
+}
+
+/// The same region on flat land: its `ShapeLand` asks for no hills and is
+/// refused, so the journal keeps its length (for showing that the land's
+/// height changes nothing else yet, Section 73).
+pub fn build_flat(plan: Plan) -> Generated {
+    build_with(plan, crate::eras::BASE_YEAR, EraMode::Historical, false)
+}
+
+fn build_with(plan: Plan, start_year: u32, mode: EraMode, shape: bool) -> Generated {
     let mut b = Builder {
         w: World::blank(plan.seed),
         refused: Vec::new(),
@@ -1005,6 +1054,16 @@ pub fn build_in(plan: Plan, start_year: u32, mode: EraMode) -> Generated {
         catchment_ha: plan.catchment_ha,
         fall_mm_per_km: 2_000,
     });
+    // Then the land around it, before anything stands on it (Section 73).
+    let (from, to) = land_box(&plan);
+    let shaped = b.go(Command::ShapeLand {
+        from,
+        to,
+        relief_m: if shape { plan.relief_m } else { 0 },
+    });
+    if !shape && shaped.is_none() {
+        b.refused.pop();
+    }
     b.go(Command::SetFloodHarm { on: true });
     // The first settlement's streets and what stands at its heart.
     for s in plan.east.streets() {

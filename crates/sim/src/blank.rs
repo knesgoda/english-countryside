@@ -97,6 +97,7 @@ impl World {
             masterplan: Default::default(),
             community: Default::default(),
             safety: Default::default(),
+            terrain: Default::default(),
             trace: vec![],
             trace_enabled: false,
             rejected_motion: 0,
