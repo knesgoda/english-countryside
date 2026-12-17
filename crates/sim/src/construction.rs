@@ -1032,13 +1032,27 @@ impl World {
             unreachable!("only placing commands are placed here")
         };
         let def_id = def_id.to_string();
+        // Built mirrored (Section 74): a definition the same both ways
+        // round is refused with the reason.
+        let mirror = def_id.ends_with(crate::looks::MIRRORED);
+        if mirror {
+            let base = crate::looks::base_def(&def_id);
+            let d = self
+                .def_ref(base)
+                .ok_or_else(|| format!("unknown building `{base}`"))?;
+            crate::looks::mirrored(d)?;
+        }
         let def = self
             .find_def(&def_id)
             .ok_or_else(|| format!("unknown building `{def_id}`"))?;
         let pose = pose?;
         let turned = matches!(c, Command::PlaceBuildingAt { .. });
-        self.build_on(&def, Site::Pose(pose), None, turned)
-            .map(|(_, m)| m)
+        let (b, m) = self.build_on(&def, Site::Pose(pose), None, turned)?;
+        if mirror {
+            self.looks_built_mirrored(b);
+            return Ok(format!("{m} (mirrored)"));
+        }
+        Ok(m)
     }
 
     /// Builds `def` on `site`: named `name` (or as usual), fitted to a plot

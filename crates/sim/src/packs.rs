@@ -1578,6 +1578,10 @@ impl World {
 
     /// A copy of building definition `id`.
     pub fn find_def(&self, id: &str) -> Option<BuildingDef> {
+        // A definition built mirrored (Section 74): `id` with `~mirrored`.
+        if let Some(base) = id.strip_suffix(crate::looks::MIRRORED) {
+            return crate::looks::mirrored(self.def_ref(base)?).ok();
+        }
         self.def_ref(id).cloned()
     }
 
