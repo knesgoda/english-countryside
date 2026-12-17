@@ -1,6 +1,6 @@
 # ADR-0002: grow Bevy into our own engine, one measured plug-in at a time
 
-Status: proposed (17 December 2026; M5 runs the same day). Extends ADR-0001; does not replace it. Research and an
+Status: accepted (17 December 2026; Kevin chose "wait until we need it" on forking). M5 runs the same day. Extends ADR-0001; does not replace it. Research and an
 isolated spike only: nothing in `crates/game` or the sim changed.
 
 ## Context
@@ -77,7 +77,7 @@ All four renderers drew the town correctly on the M5 (screenshots on the Mac,
   at 30,000 residents on the same Mac. The speed pass (after the build-out, per Kevin's
   12 December call) belongs in the sim first.
 
-## Decision (proposed)
+## Decision
 
 1. **Stay on Bevy and grow our engine inside it** as a new crate, `ec_render`, of our own render
    plug-ins. The order:
