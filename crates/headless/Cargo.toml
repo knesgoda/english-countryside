@@ -9,4 +9,5 @@ publish.workspace = true
 ec_sim = { path = "../sim" }
 ec_placeholder_view = { path = "../placeholder_view" }
 ec_sim_core = { path = "../sim_core" }
-
+# The ground picture in the Section 73 report (already in the tree through Bevy).
+png = "0.18"

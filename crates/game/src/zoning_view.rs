@@ -134,6 +134,11 @@ pub fn building_lines(w: &SimWorld, b: BuildingId) -> String {
             raise as f64 / 1000.0
         ));
     }
+    // Where it stands on the land (shaped maps only, Section 73).
+    for line in w.building_ground_lines(b) {
+        s.push_str(&line);
+        s.push('\n');
+    }
     if w.building_address(b).is_some() || raise > 0 {
         s.push_str("PageUp/PageDown raise or lower the floor 15 cm (before anyone moves in)\n");
     }

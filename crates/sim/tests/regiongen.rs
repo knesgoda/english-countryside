@@ -30,7 +30,8 @@ fn the_same_seed_makes_the_same_region() {
 fn seed_52s_plan_is_pinned() {
     // If this changes, the same seed makes a different region: bump
     // GEN_VERSION and say so.
-    assert_eq!(regiongen::GEN_VERSION, 1);
+    // 2: the land has height (Section 73); the plan is otherwise the same.
+    assert_eq!(regiongen::GEN_VERSION, 2);
     let p = plan(52);
     assert_eq!(p.attempt, 2);
     assert_eq!(

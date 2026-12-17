@@ -465,6 +465,11 @@ impl World {
         catchment_ha: u32,
         fall_mm_per_km: u32,
     ) -> Result<String, String> {
+        if self.shaped() {
+            return Err(format!(
+                "The land is already shaped: brooks are laid out before the land is shaped ({name} would cut a valley through it)"
+            ));
+        }
         if name.trim().is_empty() {
             return Err("the brook needs a name".into());
         }

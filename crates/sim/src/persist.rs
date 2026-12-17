@@ -291,6 +291,9 @@ pub(crate) fn chunks(w: &World) -> Vec<(&'static str, String)> {
     if crate::safety::wanted(w) {
         out.push(("safety", crate::safety::save_chunk(w)));
     }
+    if crate::terrain::wanted(w) {
+        out.push(("terrain", crate::terrain::save_chunk(w)));
+    }
     // Optional: only worlds split into districts (T-28).
     if w.partitions.cell_mm != 0 {
         out.push(("districts", crate::partition::save_chunk(w)));
@@ -300,7 +303,7 @@ pub(crate) fn chunks(w: &World) -> Vec<(&'static str, String)> {
 
 /// Every chunk this build reads. A save with any other came from a newer
 /// build: it is refused rather than opened without that part.
-pub const KNOWN_CHUNKS: [&str; 65] = [
+pub const KNOWN_CHUNKS: [&str; 66] = [
     "meta",
     "geography",
     "built",
@@ -366,6 +369,7 @@ pub const KNOWN_CHUNKS: [&str; 65] = [
     "community",
     "districts",
     "safety",
+    "terrain",
 ];
 
 pub const CHUNK_ORDER: [&str; 8] = [
@@ -738,6 +742,10 @@ impl World {
             Some(body) => crate::safety::load_chunk(body)?,
             None => Default::default(),
         };
+        let terrain = match bodies.get("terrain") {
+            Some(body) => crate::terrain::load_chunk(body)?,
+            None => Default::default(),
+        };
         let (partitions, district_checks) = match bodies.get("districts") {
             Some(body) => crate::partition::load_chunk(body)?,
             None => (Default::default(), vec![]),
@@ -824,6 +832,7 @@ impl World {
             masterplan,
             community,
             safety,
+            terrain,
             trace: Vec::new(),
             trace_enabled: false,
             rejected_motion: 0,
@@ -855,6 +864,9 @@ impl World {
             w.conurb_after_load();
         }
         w.water_after_load();
+        // The land's heights, made again from the recipe and the edits
+        // (after the brooks, whose valleys are cut into it).
+        w.terrain_after_load()?;
         if !had_walkers {
             // Saves from before crossings acted on people: turn them on if
             // they already matter.

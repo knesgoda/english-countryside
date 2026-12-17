@@ -4,6 +4,9 @@ Status: **accepted** (17 December 2026; Kevin chose "Approve, terrain first": a 
 heightfield comes before any water integration, changing ADR-0002's order). Each integration
 step still needs his approval before it touches production. Nothing in `crates/sim`, `crates/game` or the save format changed. Evidence:
 `docs/research/water/REPORT.md`, prototype in `crates/water_core` and `crates/water_lab`.
+Phase 1's heightfield: Section 73 (`crates/sim/src/terrain.rs`, `docs/sections/s73_terrain.md`),
+the first step that touches the sim and the save format (a new `terrain` chunk); nothing else
+reads it yet.
 
 ## Context
 

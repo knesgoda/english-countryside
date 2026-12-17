@@ -132,6 +132,19 @@ impl World {
             }
             None => format!("{e}: {length} m long"),
         });
+        // How it lies on the land (shaped maps only, Section 73).
+        if let Some((steepest, rise)) = self.way_gradient(e) {
+            v.push(if steepest < crate::terrain::LEVEL_PM {
+                "Lies level".into()
+            } else {
+                format!(
+                    "{} {:.1} m from one end to the other; steepest {}",
+                    if rise >= 0 { "Climbs" } else { "Falls" },
+                    rise.abs() as f64 / 1000.0,
+                    crate::terrain::gradient_words(steepest)
+                )
+            });
+        }
         for (end, n) in [("One end", ed.a), ("The other end", ed.b)] {
             let meets = self
                 .graph

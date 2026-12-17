@@ -427,6 +427,7 @@ impl World {
                 })
             }
             Command::BuildCastle { .. } | Command::AddCastlePiece { .. } => self.castle_quote(c),
+            Command::ShapeGround { .. } => self.ground_quote(c),
             Command::PlaceBuilding { .. } | Command::PlaceBuildingAt { .. } => {
                 let (def, pose) = crate::construction::placing(c)?;
                 let d = self.find_def(def)?;

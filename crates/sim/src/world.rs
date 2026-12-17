@@ -1096,6 +1096,23 @@ pub enum Command {
         catchment_ha: u32,
         fall_mm_per_km: u32,
     },
+    /// Give the map's land its height (Section 73): rolling ground seeded
+    /// from the world's seed over the rectangle `from`..`to` (metres on a
+    /// 10 m grid), `relief_m` high, with every brook's valley cut into it.
+    /// Once, before anything is built.
+    ShapeLand {
+        from: PosMm,
+        to: PosMm,
+        relief_m: u32,
+    },
+    /// Raise, lower, level or smooth a circle of shaped ground (public
+    /// works, by the cubic metre).
+    ShapeGround {
+        kind: crate::terrain::Edit,
+        at: PosMm,
+        radius_m: u32,
+        amount_mm: u32,
+    },
     /// Turn on (or off) floods closing ways (SYS-13 "only if enabled").
     SetFloodHarm {
         on: bool,
@@ -1703,6 +1720,24 @@ impl Persist for Command {
                 e.tag("wxhold");
                 e.put(sky)
             }
+            Command::ShapeLand { from, to, relief_m } => {
+                e.tag("land");
+                e.put(from);
+                e.put(to);
+                e.u32(*relief_m)
+            }
+            Command::ShapeGround {
+                kind,
+                at,
+                radius_m,
+                amount_mm,
+            } => {
+                e.tag("ground");
+                e.put(kind);
+                e.put(at);
+                e.u32(*radius_m);
+                e.u32(*amount_mm)
+            }
             Command::AddBrook {
                 name,
                 points,
@@ -2217,6 +2252,17 @@ impl Persist for Command {
             },
             "weather" => Command::SetWeather { on: d.bool()? },
             "wxhold" => Command::HoldWeather { sky: d.get()? },
+            "land" => Command::ShapeLand {
+                from: d.get()?,
+                to: d.get()?,
+                relief_m: d.u32()?,
+            },
+            "ground" => Command::ShapeGround {
+                kind: d.get()?,
+                at: d.get()?,
+                radius_m: d.u32()?,
+                amount_mm: d.u32()?,
+            },
             "brook" => Command::AddBrook {
                 name: d.get()?,
                 points: d.get()?,
@@ -2608,6 +2654,8 @@ pub struct World {
     pub community: crate::calendar::Community,
     /// Everyday lapses on foot (Section 70).
     pub safety: crate::safety::Safety,
+    /// The land's height (Section 73).
+    pub terrain: crate::terrain::Terrain,
     /// Transient human-readable trace. Not part of saved state or the hash.
     pub trace: Vec<String>,
     pub trace_enabled: bool,
@@ -3138,6 +3186,13 @@ impl World {
             Command::SetLapses { per_million } => self.cmd_set_lapses(*per_million),
             Command::SetWeather { on } => self.cmd_set_weather(*on),
             Command::HoldWeather { sky } => self.cmd_hold_weather(*sky),
+            Command::ShapeLand { from, to, relief_m } => self.cmd_shape_land(*from, *to, *relief_m),
+            Command::ShapeGround {
+                kind,
+                at,
+                radius_m,
+                amount_mm,
+            } => self.cmd_shape_ground(*kind, *at, *radius_m, *amount_mm),
             Command::AddBrook {
                 name,
                 points,
@@ -3430,6 +3485,7 @@ impl World {
             masterplan: Default::default(),
             community: Default::default(),
             safety: Default::default(),
+            terrain: Default::default(),
             trace: Vec::new(),
             trace_enabled: false,
             rejected_motion: 0,
@@ -3682,6 +3738,29 @@ pub fn command_label(c: &Command) -> String {
         Command::HoldWeather { sky: Some(s) } => format!("hold the sky: {}", s.label()),
         Command::HoldWeather { sky: None } => "let the weather carry on".into(),
         Command::AddBrook { name, .. } => format!("add {name}"),
+        Command::ShapeLand { from, to, relief_m } => format!(
+            "shape the land from ({}, {}) to ({}, {}) m, hills {relief_m} m",
+            from.x / 1000,
+            from.y / 1000,
+            to.x / 1000,
+            to.y / 1000
+        ),
+        Command::ShapeGround {
+            kind,
+            at,
+            radius_m,
+            amount_mm,
+        } => format!(
+            "{} the ground {radius_m} m around ({}, {}){}",
+            kind.verb(),
+            at.x / 1000,
+            at.y / 1000,
+            if kind.takes_amount() {
+                format!(" by {:.2} m", *amount_mm as f64 / 1000.0)
+            } else {
+                String::new()
+            }
+        ),
         Command::SetFloodHarm { on: true } => "flood harm on".into(),
         Command::SetFloodHarm { on: false } => "flood harm off".into(),
         Command::AddField { name, .. } => format!("add field {name}"),
