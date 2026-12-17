@@ -595,3 +595,61 @@ fn spending_at_any_stall_counts_as_food() {
     }
     assert!(traders > 0, "someone bought from a trader");
 }
+
+// Codex on PR 73: a one-off listing that is over still counted against the
+// limit, so after twenty fêtes nothing more could be listed.
+#[test]
+fn listings_that_are_over_free_their_place_on_the_calendar() {
+    let mut w = brookside();
+    let pub_ = place_of(&w, PlaceKind::Pub);
+    // Twenty one-off markets, one a day from day 4 (school days are fine
+    // at the pub).
+    for d in 4..4 + MAX_LISTINGS as u64 {
+        w.submit(market(pub_, d, false)).expect("listed");
+    }
+    refused(w.submit(market(pub_, 40, false)), "holds");
+    // Past all twenty: none has a day to come.
+    run_checked(&mut w, at_time(4 + MAX_LISTINGS as u64, 0, 0));
+    let said = w.submit(market(pub_, 40, false));
+    assert!(said.is_ok(), "the calendar is empty again: {said:?}");
+}
+
+// Codex on PR 73: calling a market off after the shop stalls had set up but
+// before it opened left their runners at the venue with the stock until
+// the time it would have closed.
+#[test]
+fn calling_off_before_opening_sends_the_stall_runners_back_with_the_stock() {
+    let mut w = brookside();
+    let pub_ = place_of(&w, PlaceKind::Pub);
+    w.submit(market(pub_, SAT, false)).expect("listed");
+    run_checked(&mut w, at_time(SAT, 7, 45));
+    let o = w.occasion(1, SAT).expect("arranged").clone();
+    assert_eq!(o.state, State::Arranged);
+    let runners: Vec<ResidentId> = o
+        .stalls
+        .iter()
+        .filter(|s| s.shop.is_some() && s.phase != StallPhase::Booked)
+        .filter_map(|s| s.by)
+        .collect();
+    assert!(
+        !runners.is_empty(),
+        "shop stalls set up by 07:45: {:?}",
+        o.stalls
+    );
+    let said = w
+        .submit(Command::CancelEvent {
+            listing: 1,
+            day: SAT,
+        })
+        .expect("called off");
+    assert!(said.contains("called off"), "{said}");
+    run_checked(&mut w, at_time(SAT, 9, 0));
+    for r in &runners {
+        assert_ne!(
+            w.resident(*r).state,
+            ResState::At(pub_),
+            "runner {r:?} still at the pub an hour later"
+        );
+    }
+    assert_eq!(w.stall_units(), 0, "stock back on the shelves by 09:00");
+}

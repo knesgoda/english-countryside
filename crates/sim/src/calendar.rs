@@ -676,11 +676,13 @@ impl World {
                 ));
             }
         }
+        // Only listings with a day still to come count: a one-off that is
+        // over keeps its record but frees its place.
         let live = self
             .community
             .list
             .iter()
-            .filter(|l| l.stopped.is_none())
+            .filter(|l| l.next_from(today).is_some())
             .count();
         if live >= MAX_LISTINGS {
             return Err(format!("The calendar holds {MAX_LISTINGS} listings"));
@@ -1506,11 +1508,15 @@ impl World {
 
     /// Called off before it opened.
     fn call_off(&mut self, oi: usize, why: &str) {
+        let now = self.tick;
         let o = &mut self.community.days[oi];
         if !o.state.live() {
             return;
         }
         o.state = State::CalledOff;
+        // Shop stalls already set up pack up now, not at the hour it would
+        // have closed.
+        o.closed_at = Some(now);
         o.note = format!("called off: {why}");
         let mut n = 0;
         for g in o.going.iter_mut().filter(|g| g.state == GoState::Planned) {
