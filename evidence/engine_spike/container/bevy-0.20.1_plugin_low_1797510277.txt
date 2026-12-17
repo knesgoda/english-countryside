@@ -1,0 +1,12 @@
+# Engine spike frame benchmark
+renderer: bevy-0.20.1
+mode: plugin
+adapter: llvmpipe (LLVM 20.1.2, 256 bits) (Vulkan, Cpu)
+os: linux x86_64
+resolution: 640x360 physical
+present_mode: no vsync
+scene: 30000 people (low person mesh), 3000 vehicles, 11664 buildings (synthetic 30k town)
+route: fixed orbit, 300 frames after 60 warmup
+frame_ms: mean=80.604 p50=77.934 p95=105.117 p99=116.146 max=132.521
+fps_mean: 12.4
+notes: own instanced pipeline in Bevy, lambert sun+sky shading, 3 draw calls

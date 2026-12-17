@@ -1,0 +1,12 @@
+# Engine spike frame benchmark
+renderer: bevy-0.20.1
+mode: batched
+adapter: llvmpipe (LLVM 20.1.2, 256 bits) (Vulkan, Cpu)
+os: linux x86_64
+resolution: 640x360 physical
+present_mode: no vsync
+scene: 30000 people (low person mesh), 3000 vehicles, 11664 buildings (synthetic 30k town)
+route: fixed orbit, 300 frames after 60 warmup
+frame_ms: mean=108.710 p50=107.556 p95=164.072 p99=174.949 max=219.429
+fps_mean: 9.2
+notes: StandardMaterial, shared meshes, 8-colour palette, automatic batching
