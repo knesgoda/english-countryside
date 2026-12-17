@@ -127,13 +127,22 @@ them), but it means hull-water interaction is visual only.
 | OS | Linux x86_64 | macOS 27.2.1 |
 | Resolution | 1280 x 720 | 3024 x 1964 Retina (planned) |
 | Settings | HDR, default tonemapping, sun with shadows, MSAA off, depth prepass, screen-space transmission + SSR 28 steps, no vsync requested | same |
-| Status | Done | **Not tested yet: needs a time window with Kevin's screen unlocked** |
+| Status | Done | Done 17 Dec 2026: `evidence/water/m5/RESULTS.md` |
 
 Because the container has no GPU, its frame rates say nothing about the game on a Mac. They
 are recorded to show the method works and to give relative costs between scenes, views and
 resolutions. The hydraulics numbers are real CPU numbers and should be faster on the M5.
 
-### Hydraulics alone (CPU, headless) **Verified**
+### M5 summary **Verified** (details `evidence/water/m5/RESULTS.md`)
+
+- Same hashes as Linux for every place, both resolutions, determinism and save/load.
+- Hydraulics 2.4 to 2.9 times faster than the container: a 1 km² zone steps in 4.8 ms.
+- At 1080p every place draws in 2.7 to 5.6 ms (180 to 365 fps) where not held to the display
+  refresh; at 2x cells 5.0 to 7.1 ms. The pond at full Retina fullscreen: 11.1 ms (90 fps).
+- No speckle on Metal. Per-pass GPU timing is unavailable on Apple Silicon through Bevy's
+  diagnostics plugin, so the water pass alone was not separated.
+
+### Hydraulics alone (CPU, headless, container) **Verified**
 
 From `evidence/water/container/water_sim_1797537124.md`.
 

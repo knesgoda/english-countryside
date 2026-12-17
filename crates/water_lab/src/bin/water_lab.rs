@@ -1211,7 +1211,13 @@ fn measure(
         }
     }
     if let Some(d) = lab.done_at {
-        if f >= d + 4 {
+        // Wait for the screenshot to reach disk before exiting (on Metal the
+        // save can take longer than a few frames); give up after 600 frames.
+        let saved = lab
+            .shot
+            .as_ref()
+            .is_none_or(|p| std::path::Path::new(p).exists());
+        if f >= d + 4 && (saved || f >= d + 600) {
             write_result(&lab, adapter.as_deref(), windows.single().ok());
             exit.write(AppExit::Success);
         }
@@ -1281,7 +1287,7 @@ fn write_result(lab: &Lab, adapter: Option<&RenderAdapterInfo>, window: Option<&
     if lab.gpu_ms.is_empty() {
         let _ = writeln!(
             r,
-            "gpu_ms: not available (EC_WATER_GPU unset, or the adapter has no timestamp queries)"
+            "gpu_ms: not available (EC_WATER_GPU unset, or the adapter lacks TIMESTAMP_QUERY_INSIDE_ENCODERS, as Apple Silicon does: use Xcode Metal System Trace there)"
         );
     } else {
         let _ = writeln!(
