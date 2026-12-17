@@ -112,6 +112,9 @@ pub struct Run {
     pub long_at: std::collections::BTreeSet<String>,
     /// The most vehicles on the road at a minute check, and when.
     pub busiest: (Tick, usize),
+    /// The longest anyone had been waiting at a kerb at a minute check
+    /// from 07:00 to 09:30, when, and why they were waiting.
+    pub kerb_now: (Tick, Tick, String),
     /// Vehicles still on the road at the end.
     pub on_road_end: usize,
     /// Wall seconds for the peak (07:00 to 09:30).
@@ -581,6 +584,19 @@ fn morning(mut w: World, pl: &Plan) -> (World, Out) {
                 for q in &queues {
                     if let Some(i) = q.find("JCT-") {
                         out.run.long_at.insert(q[i..i + 8].to_string());
+                    }
+                }
+            }
+            if t <= p1 {
+                for x in w
+                    .walkers
+                    .walkers
+                    .iter()
+                    .filter(|x| x.held && x.down_mm.is_none())
+                {
+                    let held = t.saturating_sub(x.held_at);
+                    if held > out.run.kerb_now.0 {
+                        out.run.kerb_now = (held, t, x.why.clone());
                     }
                 }
             }
@@ -1108,15 +1124,21 @@ fn report(r: &mut T30G5Report) {
                 .filter(|x| x.contains("footway") || x.contains("crossing"))
                 .collect();
             (
-            faults.is_empty() && f.edited.kerb_longest < crate::crossings::WALK_STRANDED,
+            faults.is_empty()
+                && f.edited.kerb_longest < crate::crossings::WALK_STRANDED
+                && f.edited.kerb_now.0 < crate::crossings::WALK_STRANDED,
             format!(
-                "{} crossings of a junction leg with edits ({} without), mean wait at the kerb {:.1} s ({:.1} s), longest {} s ({} s){}",
+                "{} crossings of a junction leg with edits ({} without), mean wait at the kerb {:.1} s ({:.1} s); the longest anyone had been waiting at a kerb at a minute check {} with edits ({}: {}), {} without ({}: {}){}",
                 f.edited.across,
                 f.twin.across,
                 mean(f.edited.kerb_waited, f.edited.across),
                 mean(f.twin.kerb_waited, f.twin.across),
-                f.edited.kerb_longest,
-                f.twin.kerb_longest,
+                mins(f.edited.kerb_now.0),
+                fmt_tick(f.edited.kerb_now.1),
+                f.edited.kerb_now.2,
+                mins(f.twin.kerb_now.0),
+                fmt_tick(f.twin.kerb_now.1),
+                f.twin.kerb_now.2,
                 if faults.is_empty() {
                     String::new()
                 } else {

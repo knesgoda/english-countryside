@@ -15,6 +15,24 @@ is `docs/decisions/G4_review.md`, also sent to Kevin as a Claude Doc. G4's engin
 performance (one run on the reference Mac) and usability (fresh players). Building carries on
 into G5 on the recommended answers.
 
+## Section 69: many junctions edited at peak demand (T-30 at G5): in review
+
+`ec_headless t30g5` takes the T-15 town at 3,000 people (20 junctions) and seed 52's region (5)
+through a weekday morning twice, once with a junction edit every 20 seconds from 07:00 to 09:30
+round every junction (lights, signal plans, zebras and signs, a banned turn, back to automatic)
+and the busiest junction's lights switched every 10 seconds for a quarter of an hour, once without;
+a fire and someone taken ill happen in both. Every edit is made whole or refused with nothing
+changed; footways and a crossing on every arm survive every edit; the fire engine and ambulance
+arrive as without edits; a save in an amber and the journal replay carry on the same. 13 of 13.
+New rule: a turn ban that would cut emergency vehicles (from the county road or a fire station) off
+from any building, or their way back, is refused. Found and fixed: a ban took 240 ms in the 10,000
+town (each car home routed twice); now 55 ms, P95 within the proposed 100 ms budget at every size.
+Found and recorded: the 10,000 town jams its morning rush with no edits (one road out, everyone for
+the towns leaving within minutes), and the 3,000 town's rush is just over 20 minutes at its last
+junction; the edits do not add to it.
+
+Design: `docs/sections/t30_g5_junctions.md`; evidence: `evidence/t30_g5/`.
+
 ## Section 68: markets and fêtes on the community calendar (T-26 at G5): merged (PR #73, 98e8d30)
 
 A community calendar: a weekly market or a fête at a church, school, pub, farm or open castle, with
