@@ -15,7 +15,7 @@ is `docs/decisions/G4_review.md`, also sent to Kevin as a Claude Doc. G4's engin
 performance (one run on the reference Mac) and usability (fresh players). Building carries on
 into G5 on the recommended answers.
 
-## Section 71: player settings kept (T-18 at G5): built, PR open
+## Section 71: player settings kept (T-18 at G5): merged (PR #77, 6b31705)
 
 The player's settings now live in a file of their own beside the saves (`out/settings.ecprefs`,
 plain text, written whole and read back; a file that cannot be read is kept aside, never written

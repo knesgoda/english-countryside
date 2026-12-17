@@ -7,7 +7,7 @@ reduced motion, flashing and camera shake, pause, adjustable speed, input remapp
 order; the junction editor uses text, icons or patterns as well as colour for signal and priority
 state.
 
-Status: built on branch `g5/t18` (PR open). Game only: the simulation is unchanged.
+Status: merged (PR #77, 6b31705). Game only: the simulation is unchanged.
 Evidence: `evidence/t18_g5/` (`report.md`, seven pictures, `qa.sh` that takes them by pressing
 the keys in the real game). Tests: the game's `settings` (8), `captions` (5) and `access_tests`
 (8).
