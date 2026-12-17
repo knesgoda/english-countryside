@@ -142,6 +142,76 @@ impl World {
             })
     }
 
+    /// Is a grown-up of `child`'s on the way to fetch them from `p` now
+    /// (walking, driving, on the bus or the train, with that fetch in hand,
+    /// or next after the way home, or home from it for the stop before
+    /// walking over), having set out before the school's late care ended? The
+    /// school keeps the child for them, as for one held up (Section 72: a
+    /// bus home through the evening rush brought a parent two minutes after
+    /// closing). Not one who set out after closing.
+    pub fn fetcher_on_the_way(&self, child: ResidentId, p: PlaceId) -> bool {
+        let c = self.resident(child);
+        let hh = &self.households[c.household.index()];
+        let now = self.tick;
+        hh.members
+            .iter()
+            .chain(c.kin.iter().map(|k| &k.who))
+            .any(|a| {
+                let a = self.resident(*a);
+                let moving = matches!(
+                    a.state,
+                    ResState::Walking(_)
+                        | ResState::Driving(_)
+                        | ResState::Riding { .. }
+                        | ResState::Train { .. }
+                        | ResState::Line { .. }
+                );
+                let i = (a.plan_idx as usize).min(a.plan.len());
+                let rest = &a.plan[i..];
+                // The fetch in hand, or next after the way home (a commuter
+                // drives home, then walks over).
+                let fetch = match rest {
+                    [x, ..] if x.purpose == Purpose::Collect => Some(x),
+                    [h, x, ..] if h.purpose == Purpose::Home && x.purpose == Purpose::Collect => {
+                        Some(x)
+                    }
+                    _ => None,
+                };
+                // Home from that drive, for the stop before walking over.
+                let home_stop = a.state == ResState::At(a.home)
+                    && i > 0
+                    && a.plan[i - 1].purpose == Purpose::Home
+                    && rest.first().is_some_and(|x| x.purpose == Purpose::Collect);
+                is_adult(a.age)
+                    && (moving || home_stop)
+                    && fetch.is_some_and(|x| {
+                        x.dest == p
+                            && time_of_day(x.depart_at) < LATE_CARE_END
+                            && now.saturating_sub(x.depart_at) <= HELD_UP_FOR
+                    })
+            })
+    }
+
+    /// Who may be with `child` on the way: their household, their kin, and
+    /// the kin of the household's other children (the day planner asks a
+    /// relative of one child to take the household's children together).
+    pub(crate) fn carers_on_the_way(&self, child: ResidentId) -> Vec<ResidentId> {
+        let c = self.resident(child);
+        let hh = &self.households[c.household.index()];
+        let mut v: Vec<ResidentId> = hh.members.clone();
+        v.extend(c.kin.iter().map(|k| k.who));
+        for m in &hh.members {
+            let r = self.resident(*m);
+            if *m != child && !is_adult(r.age) {
+                v.extend(r.kin.iter().map(|k| k.who));
+            }
+        }
+        v.sort();
+        v.dedup();
+        v.retain(|a| *a != child && is_adult(self.resident(*a).age));
+        v
+    }
+
     /// Is `rid` walking on a school run: taking or fetching children, being
     /// walked as a young child, or leading children on the current leg?
     pub(crate) fn on_care_trip(&self, rid: ResidentId) -> bool {
@@ -1123,5 +1193,241 @@ mod section65_review {
         a.exception(now - 20 * MIN, note.clone());
         a.last_note = note;
         assert!(w.fetcher_held_up(child, school));
+    }
+}
+
+#[cfg(test)]
+mod section72 {
+    use super::*;
+
+    /// Found by the stress day (on the unstressed day too): at 3,000
+    /// people a parent left work in the towns early to collect their
+    /// daughter, the county bus home crawled through the evening rush, and
+    /// they stepped off at 18:25 and reached the school at 18:32, two
+    /// minutes after late care closed. She was counted as left with no one
+    /// (42 children so at 18:30). A school keeps a child for a grown-up on
+    /// the way to fetch them, as it does for one held up.
+    #[test]
+    fn the_school_keeps_a_child_for_a_grown_up_on_the_way() {
+        let (mut w, _) = crate::fixture::build(crate::fixture::ACCEPTANCE_SEED);
+        let school = w
+            .places
+            .iter()
+            .find(|p| p.kind == PlaceKind::School)
+            .expect("a school")
+            .id;
+        let child = w
+            .residents
+            .iter()
+            .find(|r| {
+                needs_escort(r.age)
+                    && w.households[r.household.index()]
+                        .members
+                        .iter()
+                        .any(|m| is_adult(w.resident(*m).age))
+            })
+            .expect("a young child with a grown-up")
+            .id;
+        let hh = w.resident(child).household;
+        let adults: Vec<ResidentId> = w.households[hh.index()]
+            .members
+            .iter()
+            .copied()
+            .filter(|m| is_adult(w.resident(*m).age))
+            .collect();
+        let day = 3 * TICKS_PER_DAY;
+        w.tick = day + LATE_CARE_END + 2 * MIN;
+        let now = w.tick;
+        w.residents[child.index()].state = ResState::At(school);
+        let stop = w
+            .places
+            .iter()
+            .find(|p| p.kind == PlaceKind::BusStop)
+            .map(|p| p.id)
+            .unwrap_or(school);
+        for (i, a) in adults.iter().enumerate() {
+            let a = &mut w.residents[a.index()];
+            a.exceptions.clear();
+            if i > 0 {
+                // Anyone else is out of the village, with no plan to fetch.
+                a.plan.clear();
+                a.plan_idx = 0;
+                a.state = ResState::At(a.home);
+                continue;
+            }
+            // Set out from work at 16:55 to be there by the club's end;
+            // walking the last bit from the bus now, an hour late.
+            a.plan = vec![Activity {
+                depart_at: day + 16 * 3600 + 55 * MIN,
+                dest: school,
+                purpose: Purpose::Collect,
+                carry: vec![],
+            }];
+            a.plan_idx = 0;
+            a.state = ResState::Walking(Trip {
+                from: stop,
+                to: school,
+                route: ec_sim_core::Route {
+                    nodes: vec![],
+                    edges: vec![],
+                    length_mm: 0,
+                },
+                depart: now - 5 * MIN,
+                arrive: now + 5 * MIN,
+                purpose: Purpose::Collect,
+            });
+        }
+        let alone = |w: &World| {
+            w.care_violations()
+                .iter()
+                .any(|v| v.starts_with(&format!("{child} (")))
+        };
+        assert!(!alone(&w), "{:?}", w.care_violations());
+        // Not one who only sets out after the school has closed.
+        if let Some(a) = adults.first() {
+            w.residents[a.index()].plan[0].depart_at = day + LATE_CARE_END + MIN;
+        }
+        assert!(alone(&w), "set out after closing");
+        // At 10,000 people: driving home from the towns (to walk over to
+        // the school after), stuck in the evening jam since 17:18.
+        if let Some(a) = adults.first() {
+            let home = w.resident(*a).home;
+            let a = &mut w.residents[a.index()];
+            a.plan = vec![
+                Activity {
+                    depart_at: day + 16 * 3600 + 58 * MIN,
+                    dest: home,
+                    purpose: Purpose::Home,
+                    carry: vec![],
+                },
+                Activity {
+                    depart_at: day + 17 * 3600 + 25 * MIN,
+                    dest: school,
+                    purpose: Purpose::Collect,
+                    carry: vec![],
+                },
+            ];
+            a.plan_idx = 0;
+            a.state = ResState::Driving(Trip {
+                from: stop,
+                to: home,
+                route: ec_sim_core::Route {
+                    nodes: vec![],
+                    edges: vec![],
+                    length_mm: 0,
+                },
+                depart: day + 17 * 3600 + 18 * MIN,
+                arrive: day + 17 * 3600 + 39 * MIN,
+                purpose: Purpose::Home,
+            });
+        }
+        assert!(!alone(&w), "{:?}", w.care_violations());
+        // Home at last at 21:00, for the stop before walking over.
+        if let Some(a) = adults.first() {
+            let a = &mut w.residents[a.index()];
+            a.plan_idx = 1;
+            a.state = ResState::At(a.home);
+        }
+        assert!(!alone(&w), "{:?}", w.care_violations());
+        // But not on the way home for the evening, with no fetch to come.
+        if let Some(a) = adults.first() {
+            let a = &mut w.residents[a.index()];
+            a.plan_idx = 0;
+            a.state = ResState::Walking(Trip {
+                from: stop,
+                to: a.home,
+                route: ec_sim_core::Route {
+                    nodes: vec![],
+                    edges: vec![],
+                    length_mm: 0,
+                },
+                depart: now - 5 * MIN,
+                arrive: now + 5 * MIN,
+                purpose: Purpose::Home,
+            });
+            a.plan[1].purpose = Purpose::Leisure;
+        }
+        assert!(alone(&w), "going home with no fetch to come");
+    }
+}
+
+#[cfg(test)]
+mod section72_kin {
+    use super::*;
+
+    /// Found by the stress day at 10,000 people (on the unstressed day
+    /// too): two families had moved in together that night, and after
+    /// school one child's grandmother walked both children back to her
+    /// flat, as the day planner had asked her to. Her step-grandson was
+    /// counted as walking with no responsible adult, since she is kin of
+    /// the other child, not his. A relative who takes a household's
+    /// children together looks after all of them, as the planner means.
+    #[test]
+    fn a_relative_walking_the_household_children_looks_after_them_all() {
+        let (mut w, _) = crate::fixture::build(crate::fixture::ACCEPTANCE_SEED);
+        let kids: Vec<ResidentId> = w
+            .residents
+            .iter()
+            .filter(|r| needs_escort(r.age))
+            .map(|r| r.id)
+            .collect();
+        let c = kids[0];
+        let d = *kids
+            .iter()
+            .find(|k| w.resident(**k).household != w.resident(c).household)
+            .expect("a child of another household");
+        // d moves in with c's household.
+        let (hc, hd) = (w.resident(c).household, w.resident(d).household);
+        w.households[hd.index()].members.retain(|m| *m != d);
+        w.households[hc.index()].members.push(d);
+        w.residents[d.index()].household = hc;
+        // A grown-up of neither household, kin of d only.
+        let g = w
+            .residents
+            .iter()
+            .find(|r| {
+                is_adult(r.age)
+                    && r.household != hc
+                    && r.household != hd
+                    && r.kin_of(c).is_none()
+                    && w.resident(c).kin_of(r.id).is_none()
+            })
+            .expect("an unrelated grown-up")
+            .id;
+        w.add_kin(g, d, Rel::Grandparent);
+        let school = w
+            .places
+            .iter()
+            .find(|p| p.kind == PlaceKind::School)
+            .unwrap()
+            .id;
+        let to = w.resident(g).home;
+        w.tick = 3 * TICKS_PER_DAY + 15 * 3600 + 30 * MIN;
+        let now = w.tick;
+        for who in [c, d, g] {
+            w.residents[who.index()].state = ResState::Walking(Trip {
+                from: school,
+                to,
+                route: ec_sim_core::Route {
+                    nodes: vec![],
+                    edges: vec![],
+                    length_mm: 0,
+                },
+                depart: now - 5 * MIN,
+                arrive: now + 5 * MIN,
+                purpose: Purpose::Home,
+            });
+        }
+        let alone = |w: &World, k: ResidentId| {
+            w.care_violations()
+                .iter()
+                .any(|v| v.starts_with(&format!("{k} (")))
+        };
+        assert!(!alone(&w, d));
+        assert!(!alone(&w, c), "{:?}", w.care_violations());
+        // Walking on their own with someone else's grandmother: not so.
+        w.households[hc.index()].members.retain(|m| *m != d);
+        w.residents[d.index()].household = hd;
+        assert!(alone(&w, c));
     }
 }
