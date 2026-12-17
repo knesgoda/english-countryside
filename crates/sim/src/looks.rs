@@ -127,6 +127,18 @@ pub enum Walls {
     Unknown,
 }
 
+impl Walls {
+    pub fn label(self) -> &'static str {
+        match self {
+            Walls::Brick => "brick",
+            Walls::Render => "render",
+            Walls::Stone => "stone",
+            Walls::Timber => "timber",
+            Walls::Unknown => "not on record",
+        }
+    }
+}
+
 /// What a building's roof is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Roof {
@@ -137,6 +149,19 @@ pub enum Roof {
     Thatch,
     /// No pitched roof on record (sheet, lead, a shelter).
     Unknown,
+}
+
+impl Roof {
+    pub fn label(self) -> &'static str {
+        match self {
+            Roof::Slate => "slate",
+            Roof::StoneSlate => "stone slate",
+            Roof::ClayTile => "clay tiles",
+            Roof::ConcreteTile => "concrete tiles",
+            Roof::Thatch => "thatch",
+            Roof::Unknown => "no pitched roof on record",
+        }
+    }
 }
 
 /// What a colour may be used on.
@@ -158,6 +183,21 @@ pub struct Colour {
     pub name: &'static str,
     pub rgb: [u8; 3],
     pub fits: &'static [Fit],
+}
+
+impl Fit {
+    pub fn label(self) -> &'static str {
+        match self {
+            Fit::Door => "front doors",
+            Fit::Windows => "window frames",
+            Fit::Render => "rendered walls",
+            Fit::Brick => "brick walls (tinted)",
+            Fit::Slate => "slate roofs",
+            Fit::StoneSlate => "stone slate roofs",
+            Fit::ClayTile => "clay tile roofs",
+            Fit::ConcreteTile => "concrete tile roofs",
+        }
+    }
 }
 
 const fn c(name: &'static str, rgb: [u8; 3], fits: &'static [Fit]) -> Colour {
@@ -597,7 +637,7 @@ impl World {
     }
 
     /// Ground doors that would be painted.
-    fn front_doors(&self, b: BuildingId) -> i64 {
+    pub(crate) fn front_doors(&self, b: BuildingId) -> i64 {
         let mut spots: Vec<(i64, i64)> = self.buildings[b.index()]
             .accesses
             .iter()
@@ -711,7 +751,7 @@ impl World {
 
     /// Its walls' area (m²): all the way round, every storey, less doors
     /// and windows.
-    fn wall_m2(&self, b: BuildingId) -> i64 {
+    pub(crate) fn wall_m2(&self, b: BuildingId) -> i64 {
         let def = self
             .building_defs
             .get(b.index())
@@ -730,7 +770,7 @@ impl World {
     }
 
     /// Windows on `b`: nine to a 93 m² house, in proportion to its floor.
-    fn windows_on(&self, b: BuildingId) -> i64 {
+    pub(crate) fn windows_on(&self, b: BuildingId) -> i64 {
         let def = self
             .building_defs
             .get(b.index())
