@@ -10,6 +10,7 @@
 //!   (or management). The session record goes to out/playtest_<preset>_<time>.md
 //!   whenever a task is reached, and on F10.
 
+use crate::calendar_view;
 use crate::castle_view;
 use crate::damage_view;
 use crate::field_view;
@@ -424,6 +425,9 @@ struct BuildingVis {
 /// A household's caravan on the drive while its home is repaired.
 #[derive(Component)]
 struct CaravanVis(ec_sim_core::ids::PlaceId);
+/// A market stall or fête tent (Section 68), as drawn.
+#[derive(Component)]
+struct StallVis(calendar_view::StallSpot);
 /// A sheep in the view (SYS-12): its number and what it is (a lamb grown
 /// into a ewe would be drawn afresh).
 #[derive(Component)]
@@ -999,6 +1003,7 @@ pub fn run(out_dir: PathBuf, start: Start) {
                 wild_now,
                 wild_vis,
                 damage_vis,
+                stall_vis,
                 castle_vis,
                 sync,
                 draw,
@@ -1494,6 +1499,7 @@ fn input(
     animal_keys(&keys, &mut v);
     switch_keys(&keys, &mut v);
     castle_keys(&keys, &mut v);
+    calendar_keys(&keys, &mut v);
     let ctrl_p = keys.pressed(KeyCode::ControlLeft)
         || keys.pressed(KeyCode::ControlRight)
         || keys.pressed(KeyCode::SuperLeft)
@@ -3267,6 +3273,44 @@ fn reopen_keys(
     false
 }
 
+/// Markets and fêtes (Section 68), with a church, school, pub, farm or
+/// open castle selected: M lists a weekly Saturday market there, Shift+M a
+/// fête next Saturday afternoon, Ctrl+M calls off the next one there.
+fn calendar_keys(keys: &ButtonInput<KeyCode>, v: &mut Village) {
+    if !keys.just_pressed(KeyCode::KeyM) || v.planning.is_some() {
+        return;
+    }
+    let venue = match v.inspect {
+        Inspect::Building(b) => calendar_view::venue_in(&v.w, BuildingId(b)),
+        // A castle open to visitors holds them in its grounds.
+        Inspect::Castle(k) => v.w.opening_of(k).map(|o| o.place),
+        _ => None,
+    };
+    let Some(venue) = venue else {
+        return;
+    };
+    let shift = keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight);
+    let ctrl = [
+        KeyCode::ControlLeft,
+        KeyCode::ControlRight,
+        KeyCode::SuperLeft,
+        KeyCode::SuperRight,
+    ]
+    .iter()
+    .any(|k| keys.pressed(*k));
+    let r = if ctrl {
+        calendar_view::call_off_next(&v.w, venue).and_then(|c| v.w.submit(c))
+    } else if shift {
+        let c = calendar_view::draft_fete(&v.w, venue);
+        v.w.submit(c)
+    } else {
+        let c = calendar_view::draft_market(&v.w, venue);
+        v.w.submit(c)
+    };
+    let m = r.unwrap_or_else(|e| format!("Not done: {e}"));
+    v.msg(m);
+}
+
 /// The castle keys (Section 58): 5 takes up the castle tool (again: the
 /// next kind of piece) or, on a castle's panel, drafts a restoration plan
 /// (again: the next plan); Shift+5 begins the plan, Ctrl+Shift+5 does it at
@@ -4336,6 +4380,92 @@ fn damage_vis(
                         ..default()
                     })),
                     Transform::from_translation(Vec3::Y * 0.1),
+                ));
+            });
+    }
+}
+
+/// Market stalls and fête tents (Section 68): a counter with a striped
+/// awning for each stall trading, a white tent for a fête's teas.
+fn stall_vis(
+    mut commands: Commands,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut mats: ResMut<Assets<StandardMaterial>>,
+    v: Res<Village>,
+    have: Query<(Entity, &StallVis)>,
+    mut cache: Local<(u64, u32, Vec<calendar_view::StallSpot>)>,
+) {
+    // Laid out again once a game minute (it looks for clear ground).
+    let minute = v.w.tick / 60;
+    if cache.0 != minute || cache.1 != v.world_no {
+        *cache = (minute, v.world_no, calendar_view::stall_spots(&v.w));
+    }
+    let wanted = &cache.2;
+    // Anything not drawn exactly where it now stands is drawn again (a
+    // row is laid out afresh as stalls come and go).
+    let (ents, drawn): (Vec<Entity>, Vec<calendar_view::StallSpot>) =
+        have.iter().map(|(e, s)| (e, s.0.clone())).unzip();
+    let (down, up) = calendar_view::redraw(&drawn, wanted);
+    for i in down {
+        commands.entity(ents[i]).despawn();
+    }
+    for s in up.into_iter().map(|i| &wanted[i]) {
+        let (wide, deep) = if s.tent {
+            (calendar_view::TENT_WIDE, calendar_view::TENT_DEEP)
+        } else {
+            (calendar_view::STALL_WIDE, calendar_view::STALL_DEEP)
+        };
+        let size = |w: f32, d: f32, h: f32| {
+            if s.along_x {
+                Vec3::new(w, h, d)
+            } else {
+                Vec3::new(d, h, w)
+            }
+        };
+        let mut mat = |c: Color| {
+            mats.add(StandardMaterial {
+                base_color: c,
+                perceptual_roughness: 0.8,
+                ..default()
+            })
+        };
+        if s.tent {
+            let tent = mat(Color::srgb(0.95, 0.95, 0.92));
+            commands.spawn((
+                Mesh3d(meshes.add(Cuboid::from_size(size(wide, deep, 2.6)))),
+                MeshMaterial3d(tent),
+                Transform::from_translation(s.at + Vec3::Y * 1.3),
+                SceneryVis,
+                StallVis(s.clone()),
+            ));
+            continue;
+        }
+        let counter = mat(Color::srgb(0.55, 0.42, 0.30));
+        let awning = if s.shop {
+            mat(Color::srgb(0.20, 0.55, 0.30))
+        } else {
+            mat(Color::srgb(0.75, 0.20, 0.20))
+        };
+        let stripe = mat(Color::srgb(0.96, 0.96, 0.94));
+        commands
+            .spawn((
+                Mesh3d(meshes.add(Cuboid::from_size(size(wide, deep * 0.6, 0.9)))),
+                MeshMaterial3d(counter),
+                Transform::from_translation(s.at + Vec3::Y * 0.45),
+                SceneryVis,
+                StallVis(s.clone()),
+            ))
+            .with_children(|p| {
+                // The awning over it, a white stripe across.
+                p.spawn((
+                    Mesh3d(meshes.add(Cuboid::from_size(size(wide + 0.2, deep, 0.12)))),
+                    MeshMaterial3d(awning),
+                    Transform::from_translation(Vec3::Y * 1.75),
+                ));
+                p.spawn((
+                    Mesh3d(meshes.add(Cuboid::from_size(size(0.5, deep + 0.02, 0.13)))),
+                    MeshMaterial3d(stripe),
+                    Transform::from_translation(Vec3::Y * 1.75),
                 ));
             });
     }
@@ -7175,6 +7305,11 @@ fn village_text(w: &SimWorld) -> String {
         .into_iter()
         .chain(w.conurbation_lines())
         .chain(
+            w.community_village_lines()
+                .into_iter()
+                .map(|l| format!("On the calendar: {l}")),
+        )
+        .chain(
             (!w.live_conurbations().is_empty())
                 .then(|| "Ctrl+F2 name the villages grown together".to_string()),
         )
@@ -7458,6 +7593,12 @@ fn building_text(w: &SimWorld, b: u32) -> String {
     }
     if let Some(l) = w.guards_line(b.id) {
         s.push_str(&format!(" {l}\n"));
+    }
+    // Markets and fêtes (Section 68).
+    if let Some(venue) = calendar_view::venue_in(w, b.id) {
+        for l in calendar_view::panel_lines(w, venue) {
+            s.push_str(&format!(" {l}\n"));
+        }
     }
     for p in w.places.iter().filter(|p| p.building == b.id) {
         let lines = damage_view::place_lines(w, p.id);
@@ -10919,5 +11060,63 @@ mod plan_tests {
                 "y {y}"
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod calendar_tests {
+    use super::*;
+
+    fn keys(held: &[KeyCode], key: KeyCode) -> ButtonInput<KeyCode> {
+        let mut k = ButtonInput::<KeyCode>::default();
+        for h in held {
+            k.press(*h);
+        }
+        k.press(key);
+        k
+    }
+
+    fn brookside() -> Village {
+        let p = ec_sim::brookside::village_with(false);
+        let mut w = p.w;
+        w.run_until(ec_sim_core::time::at(3, 9, 0));
+        let mut v = Village::fresh(w, PathBuf::from("/tmp"));
+        v.paused = true;
+        v
+    }
+
+    fn building(v: &Village, kind: PlaceKind) -> u32 {
+        v.w.places
+            .iter()
+            .find(|p| p.kind == kind)
+            .map(|p| p.building.0)
+            .expect("a place of that kind")
+    }
+
+    #[test]
+    fn m_lists_a_market_shift_m_a_fete_ctrl_m_calls_off() {
+        let mut v = brookside();
+        // Not on a shop.
+        v.inspect = Inspect::Building(building(&v, PlaceKind::Shop));
+        calendar_keys(&keys(&[], KeyCode::KeyM), &mut v);
+        assert!(v.w.community.list.is_empty());
+        // The pub: a weekly market, then a fête.
+        v.inspect = Inspect::Building(building(&v, PlaceKind::Pub));
+        calendar_keys(&keys(&[], KeyCode::KeyM), &mut v);
+        calendar_keys(&keys(&[KeyCode::ShiftLeft], KeyCode::KeyM), &mut v);
+        assert_eq!(v.w.community.list.len(), 2, "{:?}", v.w.community.log);
+        let text = building_text(&v.w, building(&v, PlaceKind::Pub));
+        assert!(text.contains("Next: "), "{text}");
+        assert!(text.contains("Ctrl+M"), "{text}");
+        // A second market at the same time is refused, and says why.
+        calendar_keys(&keys(&[], KeyCode::KeyM), &mut v);
+        assert_eq!(v.w.community.list.len(), 2);
+        // Ctrl+M calls off the next (the market on Saturday morning).
+        calendar_keys(&keys(&[KeyCode::ControlLeft], KeyCode::KeyM), &mut v);
+        assert_eq!(v.w.community.list[0].off_days, vec![6]);
+        // Plan mode keeps M to itself.
+        v.planning = Some(crate::plan_view::PlanUi::default());
+        calendar_keys(&keys(&[], KeyCode::KeyM), &mut v);
+        assert_eq!(v.w.community.list.len(), 2);
     }
 }

@@ -15,6 +15,7 @@
 #![allow(clippy::type_complexity)] // Bevy query filters are idiomatic here.
 
 mod builder;
+mod calendar_view;
 mod castle_view;
 mod damage_view;
 mod field_view;

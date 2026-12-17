@@ -95,6 +95,7 @@ impl World {
             surface: Default::default(),
             conurbs: Default::default(),
             masterplan: Default::default(),
+            community: Default::default(),
             trace: vec![],
             trace_enabled: false,
             rejected_motion: 0,

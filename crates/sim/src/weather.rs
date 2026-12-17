@@ -721,6 +721,9 @@ pub enum Outing {
     Church,
     /// An afternoon with family in another home.
     Family,
+    /// A fête (Section 68; markets go ahead in any weather, as the
+    /// shopping does).
+    Fete,
 }
 
 /// Whether someone who would `homebody` (0 to 9) rather stay home goes on
@@ -732,7 +735,7 @@ pub fn puts_off(now: &Now, snow_um: i64, homebody: u32, outing: Outing) -> Optio
         _ if snow_um >= DEEP_SNOW_UM => Some("snow lying"),
         Sky::Rain => {
             let limit = match outing {
-                Outing::Pub => 5,
+                Outing::Pub | Outing::Fete => 5,
                 Outing::Family => 4,
                 Outing::Church => 10,
             };
@@ -857,6 +860,9 @@ impl World {
         if here != r.home || !act.carry.is_empty() {
             return None;
         }
+        if self.fete_leg(rid, idx) {
+            return Some(Outing::Fete);
+        }
         match (act.purpose, self.place(act.dest).kind) {
             (Purpose::Leisure, PlaceKind::Pub) => Some(Outing::Pub),
             (Purpose::Leisure, PlaceKind::Church) => Some(Outing::Church),
@@ -900,6 +906,7 @@ impl World {
             Outing::Pub => self.weather.evenings_in += 1,
             Outing::Church => self.weather.church_in += 1,
             Outing::Family => self.weather.visits_in += 1,
+            Outing::Fete => self.event_stayed_in(rid, dest),
         }
         let t = self.tick;
         self.weather.day_mut(day_of(t)).stayed_in += 1;

@@ -183,8 +183,10 @@ pub enum Purpose {
     /// patient (SYS-11 ambulance, Section 34). Not a leg of their day's
     /// plan.
     FirstAid,
+    /// To a market or a fête on the community calendar (SYS-07, T-26).
+    Event,
 }
-persist_unit_enum!(Purpose { Home = 0, Work = 1, Shopping = 2, School = 3, Leisure = 4, Escort = 5, Collect = 6, Visit = 7, Leaving = 8, Appointment = 9, TurnedBack = 10, FarmWork = 11, Funeral = 12, FireCall = 13, FirstAid = 14 });
+persist_unit_enum!(Purpose { Home = 0, Work = 1, Shopping = 2, School = 3, Leisure = 4, Escort = 5, Collect = 6, Visit = 7, Leaving = 8, Appointment = 9, TurnedBack = 10, FarmWork = 11, Funeral = 12, FireCall = 13, FirstAid = 14, Event = 15 });
 
 impl Purpose {
     pub fn label(self) -> &'static str {
@@ -204,6 +206,7 @@ impl Purpose {
             Purpose::Funeral => "going to a funeral",
             Purpose::FireCall => "answering the fire pager",
             Purpose::FirstAid => "answering a first responder call",
+            Purpose::Event => "going to the market or fête",
         }
     }
     /// "going to work at Joiner's workshop 1"
@@ -224,6 +227,7 @@ impl Purpose {
             Purpose::Funeral => format!("going to a funeral at {dest}"),
             Purpose::FireCall => format!("answering the fire pager: to {dest}"),
             Purpose::FirstAid => format!("answering a first responder call: to {dest}"),
+            Purpose::Event => format!("going to the market or fête at {dest}"),
         }
     }
 }

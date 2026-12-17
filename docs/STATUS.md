@@ -15,7 +15,24 @@ is `docs/decisions/G4_review.md`, also sent to Kevin as a Claude Doc. G4's engin
 performance (one run on the reference Mac) and usability (fresh players). Building carries on
 into G5 on the recommended answers.
 
-## Section 67: masterplan, kept land and phased building (T-24 at G5): in review
+## Section 68: markets and fêtes on the community calendar (T-26 at G5): in review
+
+A community calendar: a weekly market or a fête at a church, school, pub, farm or open castle, with
+a wet-weather venue for a fête and a room limit. At 03:30 each day's is arranged before anyone
+plans their day: village shops take stalls run by their own staff (stock carried out and back,
+paid as their shift), traders come over the county road, and households decide to go, each with its
+own time, walking there as a leg of their day; markets replace that day's shop trip. Rain, snow,
+flood or no stalls call it off or move it, and households re-plan (market households shop at the
+village shops instead); the organisers can call a day off or close it early. Admissions, teas and
+pitch fees go to the venue's council through the ledger. Game: venue panels with the keys M,
+Shift+M and Ctrl+M; stalls and tents drawn behind the venue. `ec_headless market` passes 15 of 15
+in Brookside (and a market on seed 52). The report found people waiting at the venue until their
+next errand after a visit, and a fête moved indoors keeping the school's room; both fixed.
+Review: 8 findings (6 from the separate review, 2 from the automatic one), all fixed, each first
+shown by a failing test. Suite 848 passed; regression against main differs only in timings.
+Design: `docs/sections/t26_g5_market.md`; evidence: `evidence/t26_g5/`.
+
+## Section 67: masterplan, kept land and phased building (T-24 at G5): merged (PR #72, 9d03ef3)
 
 A plan layer over the map that builds nothing until a phase of it is built. While planning (Ctrl+P)
 the road, building and zone tools draw onto the plan, in groups and phases 1 to 9; groups move,

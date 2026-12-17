@@ -10,7 +10,7 @@ saved, revised, grouped, phased and applied when valid; do not charge or simulat
 until committed. Support multi-select/group/align/nudge, reusable block and neighborhood
 templates ... with preview and undo. Never sacrifice precision hand placement for bulk tools."
 
-Status: in review. Checks: `ec_headless masterplan` (14 of 14). Evidence: `evidence/t24_g5/`.
+Status: merged (PR #72, 9d03ef3). Checks: `ec_headless masterplan` (14 of 14). Evidence: `evidence/t24_g5/`.
 Tests: `crates/sim/src/masterplan_tests.rs` (18), the game's `plan_tests` (7) and `plan_view`
 tests (4), and one region test.
 

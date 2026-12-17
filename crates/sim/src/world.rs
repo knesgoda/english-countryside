@@ -284,6 +284,22 @@ pub enum Event {
     MasterplanDay {
         day: u64,
     },
+    /// 03:30: the day's markets and fêtes are arranged (Section 68).
+    CalendarDay {
+        day: u64,
+    },
+    /// A market's or fête's next stage on `day` (gate check, opening,
+    /// rounds, closing, wrap).
+    CalendarStep {
+        listing: u32,
+        day: u64,
+        stage: u32,
+    },
+    /// A trader's stall's next step (if `step` is still its latest).
+    StallStep {
+        stall: u32,
+        step: u64,
+    },
     /// 16:00: the builders' day on each project (Section 54).
     ProjectDay {
         day: u64,
@@ -364,6 +380,9 @@ impl Event {
             Event::WildDay { .. } => "WildDay",
             Event::ZoneDay { .. } => "ZoneDay",
             Event::MasterplanDay { .. } => "MasterplanDay",
+            Event::CalendarDay { .. } => "CalendarDay",
+            Event::CalendarStep { .. } => "CalendarStep",
+            Event::StallStep { .. } => "StallStep",
             Event::ProjectDay { .. } => "ProjectDay",
             Event::CastleDay { .. } => "CastleDay",
             Event::LandmarkDraw { .. } => "LandmarkDraw",
@@ -544,6 +563,25 @@ impl Persist for Event {
             Event::MasterplanDay { day } => {
                 e.tag("masterplan_day");
                 e.u64(*day)
+            }
+            Event::CalendarDay { day } => {
+                e.tag("calendar_day");
+                e.u64(*day)
+            }
+            Event::CalendarStep {
+                listing,
+                day,
+                stage,
+            } => {
+                e.tag("calendar_step");
+                e.u32(*listing);
+                e.u64(*day);
+                e.u32(*stage)
+            }
+            Event::StallStep { stall, step } => {
+                e.tag("stall_step");
+                e.u32(*stall);
+                e.u64(*step)
             }
             Event::ProjectDay { day } => {
                 e.tag("project_day");
@@ -740,6 +778,16 @@ impl Persist for Event {
             "wild_day" => Event::WildDay { day: d.u64()? },
             "zone_day" => Event::ZoneDay { day: d.u64()? },
             "masterplan_day" => Event::MasterplanDay { day: d.u64()? },
+            "calendar_day" => Event::CalendarDay { day: d.u64()? },
+            "calendar_step" => Event::CalendarStep {
+                listing: d.u32()?,
+                day: d.u64()?,
+                stage: d.u32()?,
+            },
+            "stall_step" => Event::StallStep {
+                stall: d.u32()?,
+                step: d.u64()?,
+            },
             "project_day" => Event::ProjectDay { day: d.u64()? },
             "castle_day" => Event::CastleDay { day: d.u64()? },
             "landmark_draw" => Event::LandmarkDraw { at: d.u64()? },
@@ -1178,6 +1226,27 @@ pub enum Command {
     /// Build a phase on a day (0: no longer).
     SchedulePhase {
         phase: u32,
+        day: u64,
+    },
+    /// Put a market or fête on the community calendar (Section 68): at
+    /// `venue` (a fête at `wet_venue` in the rain), from `day`, once or
+    /// every week, `starts` to `ends` (times of day), `admission_p` a
+    /// grown-up (fêtes), `capacity` people at once (0: the venue's room).
+    ScheduleEvent {
+        kind: crate::calendar::Kind,
+        name: String,
+        venue: PlaceId,
+        wet_venue: Option<PlaceId>,
+        day: u64,
+        weekly: bool,
+        starts: Tick,
+        ends: Tick,
+        admission_p: i64,
+        capacity: u32,
+    },
+    /// Call off a listing on `day`, or every day to come (`day` 0).
+    CancelEvent {
+        listing: u32,
         day: u64,
     },
     /// Name villages that have grown into one built-up area (Section 66);
@@ -1774,6 +1843,35 @@ impl Persist for Command {
                 e.u32(*phase);
                 e.u64(*day)
             }
+            Command::ScheduleEvent {
+                kind,
+                name,
+                venue,
+                wet_venue,
+                day,
+                weekly,
+                starts,
+                ends,
+                admission_p,
+                capacity,
+            } => {
+                e.tag("event");
+                e.put(kind);
+                e.put(name);
+                e.put(venue);
+                e.put(wet_venue);
+                e.u64(*day);
+                e.bool(*weekly);
+                e.u64(*starts);
+                e.u64(*ends);
+                e.put(admission_p);
+                e.u32(*capacity)
+            }
+            Command::CancelEvent { listing, day } => {
+                e.tag("cancelevent");
+                e.u32(*listing);
+                e.u64(*day)
+            }
             Command::ShareSchool {
                 school,
                 partner,
@@ -2186,6 +2284,22 @@ impl Persist for Command {
                 phase: d.u32()?,
                 day: d.u64()?,
             },
+            "event" => Command::ScheduleEvent {
+                kind: d.get()?,
+                name: d.get()?,
+                venue: d.get()?,
+                wet_venue: d.get()?,
+                day: d.u64()?,
+                weekly: d.bool()?,
+                starts: d.u64()?,
+                ends: d.u64()?,
+                admission_p: d.get()?,
+                capacity: d.u32()?,
+            },
+            "cancelevent" => Command::CancelEvent {
+                listing: d.u32()?,
+                day: d.u64()?,
+            },
             "shareschool" => Command::ShareSchool {
                 school: d.get()?,
                 partner: d.get()?,
@@ -2477,6 +2591,8 @@ pub struct World {
     pub conurbs: crate::conurbation::Conurbations,
     /// The masterplan and land kept (Section 67).
     pub masterplan: crate::masterplan::Masterplan,
+    /// Markets and fêtes on the community calendar (Section 68).
+    pub community: crate::calendar::Community,
     /// Transient human-readable trace. Not part of saved state or the hash.
     pub trace: Vec<String>,
     pub trace_enabled: bool,
@@ -2754,6 +2870,13 @@ impl World {
             Event::WildDay { day } => self.on_wild_day(day),
             Event::ZoneDay { day } => self.on_zone_day(day),
             Event::MasterplanDay { day } => self.on_plan_day(day),
+            Event::CalendarDay { day } => self.on_calendar_day(day),
+            Event::CalendarStep {
+                listing,
+                day,
+                stage,
+            } => self.on_calendar_step(listing, day, stage),
+            Event::StallStep { stall, step } => self.on_stall_step(stall, step),
             Event::ProjectDay { day } => self.on_project_day(day),
             Event::CastleDay { day } => self.on_castle_day(day),
             Event::LandmarkDraw { at } => self.on_landmark_draw(at),
@@ -2817,6 +2940,8 @@ impl World {
                 | Command::LiftReserve { .. }
                 | Command::EditPlan { .. }
                 | Command::SchedulePhase { .. }
+                | Command::ScheduleEvent { .. }
+                | Command::CancelEvent { .. }
         ) {
             return self.run_command(command);
         }
@@ -3061,6 +3186,30 @@ impl World {
             Command::EditPlan { edit } => self.cmd_edit_plan(edit),
             Command::BuildPhase { phase } => self.build_phase(*phase, false),
             Command::SchedulePhase { phase, day } => self.cmd_schedule_phase(*phase, *day),
+            Command::ScheduleEvent {
+                kind,
+                name,
+                venue,
+                wet_venue,
+                day,
+                weekly,
+                starts,
+                ends,
+                admission_p,
+                capacity,
+            } => self.cmd_schedule_event(
+                *kind,
+                name,
+                *venue,
+                *wet_venue,
+                *day,
+                *weekly,
+                *starts,
+                *ends,
+                *admission_p,
+                *capacity,
+            ),
+            Command::CancelEvent { listing, day } => self.cmd_cancel_event(*listing, *day),
             Command::NameConurbation { conurbation, name } => {
                 self.cmd_name_conurbation(*conurbation, name)
             }
@@ -3263,6 +3412,7 @@ impl World {
             surface: Default::default(),
             conurbs: Default::default(),
             masterplan: Default::default(),
+            community: Default::default(),
             trace: Vec::new(),
             trace_enabled: false,
             rejected_motion: 0,
@@ -3567,6 +3717,13 @@ pub fn command_label(c: &Command) -> String {
         Command::BuildPhase { phase } => format!("build phase {phase} of the plan"),
         Command::SchedulePhase { phase, day: 0 } => format!("no day for phase {phase}"),
         Command::SchedulePhase { phase, day } => format!("build phase {phase} on day {day}"),
+        Command::ScheduleEvent {
+            kind, venue, day, ..
+        } => format!("hold a {} at {venue} from day {day}", kind.label()),
+        Command::CancelEvent { listing, day: 0 } => {
+            format!("take listing {listing} off the calendar")
+        }
+        Command::CancelEvent { listing, day } => format!("call off listing {listing} on day {day}"),
         Command::NameConurbation { conurbation, name } if name.trim().is_empty() => {
             format!("take the name off conurbation {conurbation}")
         }

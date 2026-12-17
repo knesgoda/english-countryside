@@ -669,6 +669,9 @@ impl World {
         if let Some(end) = self.funeral_for(who, place, slot) {
             return (Purpose::Funeral, end, ARRIVE_EARLY);
         }
+        if let Some(end) = self.event_visit_for(who, place, slot) {
+            return (Purpose::Event, end, 0);
+        }
         let stay = if self.is_region(place) {
             crate::health::TOWNS_VISIT
         } else {

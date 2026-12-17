@@ -244,6 +244,12 @@ pub fn castle_text(
     }
     if open {
         s.push_str("[ ] admission £1 lower or higher\n");
+        // Markets and fêtes in its grounds (Section 68).
+        if let Some(o) = w.opening_of(id) {
+            for l in crate::calendar_view::panel_lines(w, o.place) {
+                s.push_str(&format!("{l}\n"));
+            }
+        }
     }
     let choosing = reopen.filter(|r| r.castle == id && !open);
     if let Some(r) = choosing {

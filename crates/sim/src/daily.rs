@@ -1006,6 +1006,13 @@ impl World {
             .filter_map(|m| {
                 let r = self.resident(*m);
                 let j = &self.jobs[r.job?.index()];
+                // Running the shop's market stall today (Section 68): the
+                // shift is at the stall, from setting up to packing up.
+                if j.holder == Some(*m) {
+                    if let Some((_, venue, from, to, _)) = self.stall_duty(*m, day) {
+                        return Some((*m, (venue, from, to)));
+                    }
+                }
                 // A workplace shut for flood repairs (SYS-13): nobody works.
                 (j.holder == Some(*m)
                     && j.works_on(wd)
@@ -1449,8 +1456,12 @@ impl World {
                 }
             }
 
-            // ---- shopping
-            if self.households[h.index()].shop_list > 0 && !adults.is_empty() {
+            // ---- shopping (not for a household going to a market today:
+            // they buy at the stalls; Section 68)
+            if self.households[h.index()].shop_list > 0
+                && !adults.is_empty()
+                && !self.shops_at_market(h, day)
+            {
                 let fetching = |a: &ResidentId| {
                     duties
                         .get(a)
@@ -1521,7 +1532,14 @@ impl World {
                     place: *place,
                     slot: *slot,
                 }),
-                None => kid_notes.push((*who, "nobody could take them to the doctor".into())),
+                None => {
+                    let what = match self.visit_kind(*who, *place, *slot).0 {
+                        Purpose::Event => "the market or fête",
+                        Purpose::Funeral => "the funeral",
+                        _ => "the doctor",
+                    };
+                    kid_notes.push((*who, format!("nobody could take them to {what}")))
+                }
             }
         }
 
@@ -1594,6 +1612,15 @@ impl World {
             }
             // In a place a flood has shut (SYS-13): home first.
             if at != r.home && self.shut_now(at) {
+                tl.go(self, r.home, Purpose::Home, tl.t, with(&[]));
+            }
+            // At a market or fête that is over for them (closed early, or
+            // their visit done): home first, unless fetching children from
+            // there, which takes them home anyway (Section 68).
+            let fetching_here = my
+                .iter()
+                .any(|d| matches!(d, Duty::CollectFrom { from, .. } if *from == at));
+            if tl.at == at && at != r.home && !fetching_here && self.done_at_event(m, at) {
                 tl.go(self, r.home, Purpose::Home, tl.t, with(&[]));
             }
             if !is_adult(r.age) {
@@ -1746,6 +1773,10 @@ impl World {
                         Purpose::Visit
                     };
                     tl.go(self, back, purpose, tl.t, with(kids));
+                } else if purpose == Purpose::Event {
+                    // Home from the market or fête rather than stand there
+                    // until the next errand (Section 68).
+                    tl.go(self, r.home, Purpose::Home, tl.t, with(&[]));
                 }
             };
             let early = |g: &[usize]| visits[g[0]].2 % TICKS_PER_DAY < SCHOOL_END;
@@ -1917,6 +1948,21 @@ impl World {
                 }
                 if tl.t < we {
                     let dropped = my.iter().any(|d| matches!(d, Duty::Drop { .. }));
+                    // A market stall's runner collects the stock from the
+                    // shop on the way, and takes back what is left after
+                    // (Section 68).
+                    let stall = self.stall_duty(m, day).filter(|s| s.1 == wp);
+                    if let Some((shop, venue, _, _, true)) = stall {
+                        let walk = self.walk_est(shop, venue);
+                        tl.arrive_by(
+                            self,
+                            shop,
+                            Purpose::Work,
+                            ws.saturating_sub(walk + 15 * MIN),
+                            with(&[]),
+                        );
+                        tl.stay(tl.t + 5 * MIN);
+                    }
                     if dropped && tl.t + HOUR >= ws {
                         // Straight on from the school gate rather than loiter.
                         tl.go(self, wp, Purpose::Work, tl.t, with(&[]));
@@ -1930,6 +1976,12 @@ impl World {
                         );
                     }
                     tl.stay(leave_at.unwrap_or(we).min(we));
+                    if let Some((shop, venue, ..)) = stall {
+                        if shop != venue {
+                            tl.go(self, shop, Purpose::Work, tl.t, with(&[]));
+                            tl.stay(tl.t + 5 * MIN);
+                        }
+                    }
                 }
                 for (ci, c) in collects.iter().enumerate().filter(|(_, c)| c.2 >= ws) {
                     collect_leg(&mut tl, ci, c, &mut shopped);
@@ -2111,7 +2163,10 @@ impl World {
                         dest: a.dest,
                         purpose: if self.place(a.dest).kind == PlaceKind::School {
                             Purpose::School
-                        } else if matches!(a.purpose, Purpose::Appointment | Purpose::Funeral) {
+                        } else if matches!(
+                            a.purpose,
+                            Purpose::Appointment | Purpose::Funeral | Purpose::Event
+                        ) {
                             a.purpose
                         } else if a.dest == self.resident(m).home {
                             Purpose::Home

@@ -892,7 +892,7 @@ impl World {
     }
 
     /// A car's drive between two places now.
-    fn drive_ticks(&mut self, from: PlaceId, to: PlaceId) -> Result<Tick, String> {
+    pub(crate) fn drive_ticks(&mut self, from: PlaceId, to: PlaceId) -> Result<Tick, String> {
         let route = self.drive_route(from, to).map_err(|f| match f {
             ec_sim_geography::graph::RouteFail::Closed { .. } => "the way is closed".to_string(),
             _ => "no road there".to_string(),

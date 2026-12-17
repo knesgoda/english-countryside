@@ -691,6 +691,11 @@ impl World {
             }
             return;
         }
+        // At a market or fête (Section 68): let in, or turned away at the
+        // gate (full, called off, the admission) and re-planned.
+        if purpose == Purpose::Event && self.event_arrived(rid, to, seq) {
+            return;
+        }
         // Shut after a flood (SYS-13), or without power or water (Section
         // 45): turned away at the door, saying why. Fetching children from
         // a shut place is let in.
@@ -723,7 +728,7 @@ impl World {
                     }
                 }
             }
-            Purpose::Leisure | Purpose::Visit => {
+            Purpose::Leisure | Purpose::Visit | Purpose::Event => {
                 self.residents[rid.index()].today.social = true;
             }
             _ => {}
