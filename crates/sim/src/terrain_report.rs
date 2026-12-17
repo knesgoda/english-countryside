@@ -595,9 +595,15 @@ pub fn run() -> TerrainReport {
         w52.buildings[home.index()].name,
         hl.join(". ")
     ));
+    let way_name = w52
+        .graph
+        .edge(way)
+        .road
+        .map(|r| w52.roads[r.index()].name.clone())
+        .filter(|n| !n.is_empty())
+        .unwrap_or_else(|| w52.graph.edge(way).label.clone());
     rep.samples.push(format!(
-        "Its steepest street ({}): {}",
-        w52.graph.edge(way).label,
+        "The steepest piece of street ({way_name}): {}",
         wl.join(". ")
     ));
     rep.samples.push(format!(
@@ -724,7 +730,7 @@ pub fn run() -> TerrainReport {
         m1(station_fall)
     ));
     rep.findings.push(
-        "Larger buildings (farmyard, church, school) stand on up to a metre or more of fall: real ones step their floors or sit on a levelled platform. Levelling under buildings comes with building on slopes.".into(),
+        "Larger buildings (farmyard, church, school, stations) stand on up to a metre or more of fall: real ones step their floors or sit on a levelled platform. Levelling under buildings comes with building on slopes.".into(),
     );
     // The picture.
     let (pic, caption) = picture(w52);

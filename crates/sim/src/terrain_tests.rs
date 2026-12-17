@@ -44,6 +44,11 @@ fn ground(kind: Edit, x: i64, y: i64, radius_m: u32, amount_mm: u32) -> Command 
     }
 }
 
+/// Open ground where an edit of this size could be made.
+fn open_spot(w: &World, radius_m: u32) -> PosMm {
+    crate::terrain_report::open_ground(w, radius_m).expect("open ground")
+}
+
 #[test]
 fn the_same_seed_shapes_the_same_land_and_another_seed_other_land() {
     let (a, b, c) = (shaped(7), shaped(7), shaped(8));
@@ -350,6 +355,32 @@ fn earthworks_are_refused_where_things_stand_and_priced_where_they_are_not() {
         "raised or lowered",
     );
     refused(&mut w, ground(Edit::Level, 0, 0, 30, 50), "takes no height");
+    // Not above any English hill, nor far below the sea.
+    let mut hill = w.clone();
+    hill.terrain.grid.h = std::sync::Arc::new(vec![995_000; hill.terrain.grid.len()]);
+    let spot0 = open_spot(&hill, 25);
+    let e = hill
+        .submit(ground(
+            Edit::Raise,
+            spot0.x / 1000,
+            spot0.y / 1000,
+            25,
+            6_000,
+        ))
+        .unwrap_err();
+    assert!(e.contains("higher than any hill"), "{e}");
+    let mut fen = w.clone();
+    fen.terrain.grid.h = std::sync::Arc::new(vec![-8_000; fen.terrain.grid.len()]);
+    let e = fen
+        .submit(ground(
+            Edit::Lower,
+            spot0.x / 1000,
+            spot0.y / 1000,
+            25,
+            3_000,
+        ))
+        .unwrap_err();
+    assert!(e.contains("below the sea"), "{e}");
     // Open ground: find a spot clear of everything and dig it.
     let spot = (0..200)
         .map(|k| {

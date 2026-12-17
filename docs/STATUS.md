@@ -15,6 +15,28 @@ is `docs/decisions/G4_review.md`, also sent to Kevin as a Claude Doc. G4's engin
 performance (one run on the reference Mac) and usability (fresh players). Building carries on
 into G5 on the recommended answers.
 
+## Section 73: ground with height (ADR-0003 phase 1, terrain first): in review
+
+The land has height. `ShapeLand` gives a map rolling ground on a 10 m grid. It is seeded, uses whole
+numbers only and is the same on every machine, with each brook's valley cut into it exactly as the
+water model has always assumed it. Hollows are filled so rain anywhere runs down to the brook or
+off the land. New regions shape their land before building (`GEN_VERSION` 2): 18 to 32 m of hills
+from the seed. `ShapeGround` raises, lowers, levels or smooths a circle of open ground as public
+works at £20 a cubic metre. It is refused where anything stands or runs and in the brook's valley.
+The save keeps a recipe, the edits and a hash of every height: about 100 bytes, made again and
+checked on loading. Panels say how a way climbs, how much the ground falls across a building and
+where rain runs. Nothing else changes yet. A region built on shaped land and the same region on
+flat land, both lived in for two days, are the same world apart from the land. `ec_headless
+terrain` passes 10 of 10 over 21 regions:
+
+- steepest street 1 in 13;
+- at most 0.93 m of fall across a home;
+- 0 hollows;
+- 0 of 116,000 valley points off the water model.
+
+Found for later: the railway lies on the land at up to 1 in 14 (cuttings and embankments come when
+ways read the ground). Evidence: `evidence/s73_terrain/`; design: `docs/sections/s73_terrain.md`.
+
 ## Section 72: the stress day (T-20 at G5): merged (PR #79, 81c14be)
 
 `ec_headless t20g5` lives a weekday in T-15's regions at 1,000, 3,000 and 10,000 people twice, left

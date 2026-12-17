@@ -111,10 +111,16 @@ pub const EARTH_P_PER_M3: i64 = 2_000;
 pub const WAY_CLEAR_MM: i64 = 5_000;
 /// Ground falling less than this (thousandths) reads as level (1 in 200).
 pub const LEVEL_PM: i64 = 5;
+/// Earthworks keep the ground between these heights (mm above sea level):
+/// higher than any hill in England (Scafell Pike, 978 m) and a little
+/// below the sea (the Fens reach about 2.75 m below).
+pub const GROUND_MAX_MM: i64 = 1_000_000;
+pub const GROUND_MIN_MM: i64 = -10_000;
 
 /// A ground edit's kind.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Edit {
+    #[default]
     Raise,
     Lower,
     /// To the height at the middle.
@@ -195,12 +201,6 @@ persist_struct!(GroundEdit {
     amount_mm,
     moved_m3
 });
-
-impl Default for Edit {
-    fn default() -> Self {
-        Edit::Raise
-    }
-}
 
 /// The heights, every `CELL_MM` (made from the recipe and the edits;
 /// never saved).
@@ -1193,6 +1193,24 @@ impl World {
             if near {
                 return Err("The railway runs there: the ground under a way stays as it is".into());
             }
+        }
+        let middle = self.terrain.grid.land(c.x, c.y);
+        let to = match kind {
+            Edit::Raise => middle + amount_mm as i64,
+            Edit::Lower => middle - amount_mm as i64,
+            Edit::Level | Edit::Smooth => middle,
+        };
+        if to > GROUND_MAX_MM {
+            return Err(format!(
+                "That would raise the ground to {}: higher than any hill in England",
+                metres_1(to)
+            ));
+        }
+        if to < GROUND_MIN_MM {
+            return Err(format!(
+                "That would dig the ground down to {} below the sea",
+                metres_1(-to)
+            ));
         }
         let e = GroundEdit {
             at: self.tick,
