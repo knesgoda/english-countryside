@@ -1,6 +1,6 @@
 # ADR-0002: grow Bevy into our own engine, one measured plug-in at a time
 
-Status: proposed (17 December 2026). Extends ADR-0001; does not replace it. Research and an
+Status: proposed (17 December 2026; M5 runs the same day). Extends ADR-0001; does not replace it. Research and an
 isolated spike only: nothing in `crates/game` or the sim changed.
 
 ## Context
@@ -44,37 +44,47 @@ Files: `evidence/engine_spike/container/`. The contact sheet shows the plug-in, 
 wgpu views drawing the same town. (The sheet caught one real bug before any numbers were kept:
 the plug-in's shader import path was wrong and it drew nothing.)
 
-### Reference Mac (Apple M5, 1920x1080)
+### Reference Mac (Apple M5, 17 December 2026)
 
-PENDING: needs a Remote Control run on Kevin's Mac (`crates/engine_spike/run_bench.sh`).
+Two passes on Kevin's M5 (Metal, on mains power): 17 runs windowed at 1920x1080 and 8 in
+borderless fullscreen at the native 3024x1898. **Most runs were held at exactly 60 fps by macOS**
+even though no vsync was requested, windowed or fullscreen, so they measure the display, not the
+renderer. Those runs are kept on the Mac (`out/engine_spike/mac_windowed_paced/`,
+`out/engine_spike/mac_fullscreen/`) and not used here. The runs that escaped the cap:
 
-## Findings
+| Run | Resolution | People mesh | Mean ms | p95 ms | fps |
+|---|---|---|---|---|---|
+| Bevy naive (today's pattern) | 1920x1080 | high (1,000 tris) | 5.57 | 8.49 | 180 |
+| Bevy batched | 1920x1080 | high | 5.47 | 8.49 | 183 |
+| Bevy batched | 3024x1898 | high | 5.62 | 7.98 | 178 |
+| Raw wgpu | 3024x1898 | low (80 tris) | 3.98 | 8.62 | 251 |
+| Our plug-in in Bevy | 1920x1080 | low | 8.55 (partly capped) | 17.61 | 117 |
 
-1. **Our own plug-ins inside Bevy are the cheap, real win.** The plug-in path drops 33,000
-   entities and draws the town in three calls, and it uses only Bevy's public API (pipelines,
-   render phases, WESL shaders, the view bind group). No change to Bevy itself was needed.
-2. **The Mac matters more than usual.** Bevy's GPU-driven rendering (multi-draw indirect and GPU
-   culling) is not available on Metal; Bevy's platform table lists both as unsupported on macOS
-   and iOS, and the wgpu change that would add Metal indirect command buffers was still under
-   review when checked. On Kevin's M5, Bevy falls back to one draw per batch, so batching our own
-   instances matters more on Mac than on Windows.
-3. **Two cheap fixes for the game, when we do the speed pass** (Kevin, 12 December: build
-   first, optimise after): the game creates a new mesh and a new material for nearly every
-   building (`meshes.add(Cuboid::from_size(..))` per building), which defeats Bevy's batching;
-   and people use the 1,000-triangle capsule at every distance. Shared meshes plus a
-   low-detail person at town zoom are hours of work, not weeks.
-4. **A from-scratch renderer is only a little faster at drawing, and is missing everything
-   else.** The raw wgpu spike beat our Bevy plug-in by about 13% in the container. It has no UI,
-   text, input mapping, asset loading, audio, shadows, culling or level of detail. The game's
-   Bevy UI and tools alone are about 19,000 lines (`crates/game`). Rebuilding those before
-   players see anything new is months, and it would not make the town look or run better.
+All four renderers drew the town correctly on the M5 (screenshots on the Mac,
+`out/engine_spike/mac_windowed_paced/*.png`). Summary: `evidence/engine_spike/mac/summary.md`.
+
+**What the M5 says, honestly:**
+
+- **Stock Bevy already clears ADR-0001's bar for drawing.** 30,000 moving people, 3,000 vehicles
+  and 11,664 buildings ran at about 180 fps (5.5 ms) on the M5, even with today's
+  one-mesh-per-building pattern and 1,000-triangle people, and at the Retina native resolution.
+  The bar was 60 fps at 1080p. (Placeholder boxes, no shadows; real art will cost more.)
+- **The container's ordering did not carry over.** On the M5, naive and batched were the same
+  (5.57 vs 5.47 ms), and the uncapped runs do not show our plug-in ahead of stock Bevy. The
+  ranking between renderers is not settled: it needs GPU timestamp queries or offscreen frames,
+  which macOS cannot pace. That is the first job of `ec_render`, not a reason to wait.
+- **Drawing is not the 30k bottleneck; the simulation is.** T-15 measured a worst tick of 86 ms
+  at 30,000 residents on the same Mac. The speed pass (after the build-out, per Kevin's
+  12 December call) belongs in the sim first.
 
 ## Decision (proposed)
 
 1. **Stay on Bevy and grow our engine inside it** as a new crate, `ec_render`, of our own render
    plug-ins. The order:
-   1. City-scale instancing and level of detail: buildings, people, vehicles (the spike's
-      plug-in, hardened: frustum culling per chunk, 2 or 3 detail levels, shadows).
+   1. A Mac-proof frame benchmark (GPU timestamp queries and offscreen frames, fixed 1920x1080),
+      then city-scale instancing and level of detail for buildings, people and vehicles (the
+      spike's plug-in, hardened: culling per chunk, 2 or 3 detail levels, shadows), adopted
+      only if that benchmark shows it beating stock Bevy.
    2. Water (Rowan's directive; see below).
    3. Terrain (heightfield chunks, chalk, clay and stone ground).
    4. Sky, weather and lighting (time of day, overcast English light, rain, mist).
