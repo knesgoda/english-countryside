@@ -12210,3 +12210,147 @@ mod access_tests {
         assert!(cues.is_empty(), "{cues:?}");
     }
 }
+
+#[cfg(test)]
+mod looks_tests {
+    use super::*;
+    use ec_sim::looks::{Part, COLOURS, MIRRORED};
+    use ec_sim::looks_report::{by_def, small_world};
+
+    fn keys(held: &[KeyCode], key: KeyCode) -> ButtonInput<KeyCode> {
+        let mut k = ButtonInput::<KeyCode>::default();
+        for h in held {
+            k.press(*h);
+        }
+        k.press(key);
+        k
+    }
+
+    fn on_the_shop() -> (Village, BuildingId) {
+        let w = small_world(52);
+        let b = by_def(&w, "ec.shop_with_flat");
+        let mut v = Village::fresh(w, PathBuf::from("/tmp"));
+        v.paused = true;
+        v.inspect = Inspect::Building(b.0);
+        (v, b)
+    }
+
+    /// Insert, Home and End paint the shop's door in the colour chosen;
+    /// the panel shows the look, the colour chosen and its price.
+    #[test]
+    fn insert_home_and_end_paint_a_door() {
+        let (mut v, b) = on_the_shop();
+        let text = building_text(&v.w, b.0);
+        assert!(text.contains("Look: "), "{text}");
+        looks_keys(&keys(&[], KeyCode::End), &mut v);
+        assert!(v.messages[0].contains("Choose a colour first"), "{:?}", v.messages);
+        looks_keys(&keys(&[], KeyCode::Insert), &mut v);
+        assert_eq!(v.look_draft.map(|d| d.part), Some(Part::Door));
+        looks_keys(&keys(&[], KeyCode::Home), &mut v);
+        let c = v.look_draft.and_then(|d| d.colour).expect("a colour chosen");
+        let panel = looks_view::draft_text(&v.w, b, v.look_draft.as_ref());
+        assert!(panel.contains("End paints it"), "{panel}");
+        assert!(panel.contains('£'), "{panel}");
+        looks_keys(&keys(&[], KeyCode::End), &mut v);
+        assert_eq!(
+            v.w.look_of(b).door.and_then(|s| s.paint),
+            Some(c),
+            "{:?}",
+            v.messages
+        );
+        assert!(v.messages[0].contains(COLOURS[c as usize].name));
+        // Undone like any build while paused.
+        undo_redo(&mut v, false);
+        assert_ne!(v.w.look_of(b).door.and_then(|s| s.paint), Some(c));
+    }
+
+    /// Shift+End protects it; End then refuses and says Ctrl+End paints it
+    /// anyway, which it does; Shift+End again lifts the protection.
+    #[test]
+    fn protection_needs_ctrl_end_to_paint_over() {
+        let (mut v, b) = on_the_shop();
+        looks_keys(&keys(&[KeyCode::ShiftLeft], KeyCode::End), &mut v);
+        assert!(v.w.protected(b), "{:?}", v.messages);
+        looks_keys(&keys(&[], KeyCode::Insert), &mut v);
+        looks_keys(&keys(&[], KeyCode::Home), &mut v);
+        let c = v.look_draft.and_then(|d| d.colour).expect("a colour");
+        looks_keys(&keys(&[], KeyCode::End), &mut v);
+        assert!(v.messages[0].contains("Ctrl+End"), "{:?}", v.messages);
+        assert_ne!(v.w.look_of(b).door.and_then(|s| s.paint), Some(c));
+        looks_keys(&keys(&[KeyCode::ControlLeft], KeyCode::End), &mut v);
+        assert_eq!(v.w.look_of(b).door.and_then(|s| s.paint), Some(c));
+        looks_keys(&keys(&[KeyCode::ShiftLeft], KeyCode::End), &mut v);
+        assert!(!v.w.protected(b));
+    }
+
+    /// A part that cannot be painted (stone walls, thatch, no front
+    /// door): Home says why.
+    #[test]
+    fn home_says_why_a_part_cannot_be_painted() {
+        let (mut v, _) = on_the_shop();
+        let (b, part, why) = (0..v.w.buildings.len() as u32)
+            .flat_map(|b| ec_sim::looks::PARTS.map(|p| (BuildingId(b), p)))
+            .find_map(|(b, p)| v.w.paint_choices(b, p).err().map(|e| (b, p, e)))
+            .expect("something that cannot be painted");
+        v.inspect = Inspect::Building(b.0);
+        v.look_draft = Some(looks_view::Draft {
+            building: b,
+            part,
+            colour: None,
+        });
+        looks_keys(&keys(&[], KeyCode::Home), &mut v);
+        assert!(v.messages[0].contains(&why), "{:?}", v.messages);
+        assert!(v.look_draft.is_some_and(|d| d.colour.is_none()));
+    }
+
+    /// Shift+Insert with the building tool out builds the next one
+    /// mirrored; a building the same both ways round is built as drawn.
+    #[test]
+    fn shift_insert_builds_mirrored() {
+        let (mut v, _) = on_the_shop();
+        v.inspect = Inspect::Village;
+        let i = v
+            .defs
+            .iter()
+            .position(|d| d.id == "ec.shop_with_flat")
+            .expect("shop");
+        v.tool = Tool::Building(i);
+        looks_keys(&keys(&[KeyCode::ShiftLeft], KeyCode::Insert), &mut v);
+        assert!(v.mirror);
+        assert_eq!(placing_id(&v, i), format!("ec.shop_with_flat{MIRRORED}"));
+        let at = PosMm::new(200_000, 6_000, 0);
+        v.ghost = Some(ec_sim::construction::Pose::quarter(at, 0));
+        place_ghost(&mut v, i, at);
+        let b = BuildingId(v.w.buildings.len() as u32 - 1);
+        assert!(v.w.mirrored(b), "{:?}", v.messages);
+        // A definition the same both ways round is placed as drawn.
+        let sym = v
+            .defs
+            .iter()
+            .position(|d| ec_sim::looks::mirrored(d).is_err())
+            .expect("a symmetric building");
+        assert_eq!(placing_id(&v, sym), v.defs[sym].id);
+        looks_keys(&keys(&[KeyCode::ShiftLeft], KeyCode::Insert), &mut v);
+        assert!(!v.mirror);
+        assert_eq!(placing_id(&v, i), "ec.shop_with_flat");
+    }
+
+    /// The preview of a mirrored definition that is the same both ways
+    /// round says so, rather than "unknown building".
+    #[test]
+    fn previewing_nothing_to_mirror_says_so() {
+        let (v, _) = on_the_shop();
+        let sym = v
+            .defs
+            .iter()
+            .find(|d| ec_sim::looks::mirrored(d).is_err())
+            .expect("a symmetric building");
+        let p = v.w.preview_building_at(
+            &format!("{}{MIRRORED}", sym.id),
+            ec_sim::construction::Pose::quarter(PosMm::new(220_000, 6_000, 0), 0),
+        );
+        assert!(!p.ok);
+        let r = p.reason.unwrap_or_default();
+        assert!(r.contains("nothing to mirror"), "{r}");
+    }
+}
