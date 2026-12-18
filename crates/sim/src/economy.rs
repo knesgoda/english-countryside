@@ -593,6 +593,7 @@ impl World {
             .businesses
             .iter()
             .filter(|b| b.kind == BusinessKind::Carrier)
+            .filter(|b| self.place(b.place).kind != PlaceKind::Gone)
             .filter_map(|b| b.cart.map(|c| (b.id, c)))
             .collect()
     }

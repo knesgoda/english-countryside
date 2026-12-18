@@ -132,20 +132,20 @@ pub fn run() -> ClosingReport {
     let lived = w.clone().submit(Command::Demolish {
         building: lived_shop,
     });
-    let yard = w
+    let school = w
         .places
         .iter()
-        .find(|p| p.kind == PlaceKind::Depot)
+        .find(|p| p.kind == PlaceKind::School)
         .map(|p| p.building)
-        .expect("a yard");
-    let yard_r = w.clone().submit(Command::Demolish { building: yard });
+        .expect("a school");
+    let school_r = w.clone().submit(Command::Demolish { building: school });
     rep.checks.push(check(
-        "Refused with the reason: people living above the shop; a carrier's yard (not yet)",
+        "Refused with the reason: people living above the shop; a school (public buildings not yet)",
         lived.as_ref().is_err_and(|e| e.contains("live at"))
-            && yard_r
+            && school_r
                 .as_ref()
-                .is_err_and(|e| e.contains("for now only those can be demolished")),
-        format!("{lived:?}; {yard_r:?}"),
+                .is_err_and(|e| e.contains("is a public building")),
+        format!("{lived:?}; {school_r:?}"),
     ));
 
     // 2. The pub: what it had goes to its owner, its staff out of work.

@@ -76,9 +76,7 @@ fn a_shop_with_a_delivery_on_its_way_waits_for_it() {
     let r = w.clone().submit(Command::Demolish { building: b });
     assert_eq!(
         r,
-        Err(format!(
-            "a delivery is on its way to {name}: let it arrive"
-        ))
+        Err(format!("a delivery is on its way to {name}: let it arrive"))
     );
 }
 
@@ -285,4 +283,192 @@ fn premises_shut_for_flood_repairs_wait_for_them() {
     });
     let r = f.demolish_refusal(wb).unwrap_or_default();
     assert!(r.contains("repair"), "{r}");
+}
+
+// Section 95: carriers' yards, post offices and churches.
+
+#[test]
+fn a_carriers_yard_comes_down_once_its_handcart_is_home_and_free() {
+    let (mut w, _) = world();
+    let yards: Vec<BuildingId> = w
+        .places
+        .iter()
+        .filter(|p| p.kind == PlaceKind::Depot)
+        .map(|p| p.building)
+        .collect();
+    assert!(yards.len() >= 2);
+    // Run until one yard may come down, noting any refusal about its cart.
+    let mut said = vec![];
+    let end = w.tick + 3 * TICKS_PER_DAY;
+    let mut free = None;
+    while w.tick < end {
+        for b in &yards {
+            match w.demolish_refusal(*b) {
+                None => free = Some(*b),
+                Some(r) => said.push(r),
+            }
+        }
+        if free.is_some() {
+            break;
+        }
+        let t = w.tick;
+        w.run_until(t + TICKS_PER_HOUR);
+    }
+    let b = free.unwrap_or_else(|| panic!("no yard free in 3 days: {said:?}"));
+    let place = w.places.iter().find(|p| p.building == b).unwrap().id;
+    let biz = w.business_at(place).unwrap();
+    let cart = w.business(biz).cart.unwrap();
+    let m = w.submit(Command::Demolish { building: b }).expect("down");
+    assert!(m.contains("demolished"), "{m}");
+    // No crate is ever ordered for its cart again, and the books balance.
+    let orders = w.finance.orders.len();
+    let t = w.tick;
+    w.run_until(t + 4 * TICKS_PER_DAY);
+    assert!(!w.finance.orders[orders..]
+        .iter()
+        .any(|o| o.cart == Some(cart)));
+    assert!(!w
+        .shipments
+        .iter()
+        .any(|s| s.cart == cart && s.dispatch_at > t));
+    assert_eq!(w.check_invariants(), Vec::<String>::new());
+}
+
+#[test]
+fn a_busy_handcart_keeps_its_yard_standing() {
+    let (mut w, _) = world();
+    let end = w.tick + 7 * TICKS_PER_DAY;
+    while w.tick < end {
+        let t = w.tick;
+        w.run_until(t + TICKS_PER_HOUR / 4);
+        if let Some(s) = w
+            .shipments
+            .iter()
+            .find(|s| s.phase != ec_sim::model::Phase::Done)
+        {
+            let depot = w.carts[s.cart.index()].depot;
+            let b = w.place(depot).building;
+            let r = w.demolish_refusal(b).unwrap_or_default();
+            assert!(r.contains("handcart has a delivery on"), "{r}");
+            return;
+        }
+    }
+    panic!("no delivery in a week");
+}
+
+#[test]
+fn a_church_with_graves_stays() {
+    let (mut w, _) = world();
+    let church = w
+        .places
+        .iter()
+        .find(|p| p.kind == PlaceKind::Church)
+        .unwrap()
+        .clone();
+    // An empty churchyard: it may come down (when nobody is there).
+    let r = w.demolish_refusal(church.building);
+    assert!(
+        r.is_none() || !r.as_ref().unwrap().contains("public building"),
+        "{r:?}"
+    );
+    w.funerals.graves.push(ec_sim::funerals::Grave {
+        church: church.id,
+        number: 1,
+        buried: vec![],
+    });
+    let r = w.demolish_refusal(church.building).unwrap_or_default();
+    assert!(r.contains("1 grave in its churchyard"), "{r}");
+}
+
+#[test]
+fn a_school_is_still_refused_as_a_public_building() {
+    let (w, _) = world();
+    let school = w
+        .places
+        .iter()
+        .find(|p| p.kind == PlaceKind::School)
+        .unwrap()
+        .building;
+    let r = w.demolish_refusal(school).unwrap_or_default();
+    assert!(r.contains("is a public building"), "{r}");
+}
+
+#[test]
+fn the_post_office_comes_down_and_its_staff_are_out_of_work() {
+    let (mut w, _) = ec_sim::fixture::build(7);
+    let po = w
+        .places
+        .iter()
+        .find(|p| p.kind == PlaceKind::PostOffice)
+        .unwrap()
+        .clone();
+    let staff: Vec<_> = w
+        .jobs
+        .iter()
+        .filter(|j| j.place == po.id)
+        .filter_map(|j| j.holder)
+        .collect();
+    let r = w.submit(Command::Demolish {
+        building: po.building,
+    });
+    assert!(r.is_ok(), "{r:?}");
+    assert!(staff.iter().all(|s| w.resident(*s).job.is_none()));
+    assert_eq!(w.place(po.id).kind, PlaceKind::Gone);
+}
+
+/// Review (Section 95): a crate held at the depot does not keep a yard
+/// standing, and once its shop has come down it cannot be retried there.
+#[test]
+fn a_held_crate_neither_keeps_a_yard_nor_goes_to_a_gone_shop() {
+    let (w, _) = world();
+    let mut held = w.clone();
+    let Some(s) = held
+        .shipments
+        .iter()
+        .position(|s| s.phase != ec_sim::model::Phase::Done)
+    else {
+        // Find one by running on.
+        let mut w = w;
+        let end = w.tick + 7 * TICKS_PER_DAY;
+        while w.tick < end
+            && !w
+                .shipments
+                .iter()
+                .any(|s| s.phase != ec_sim::model::Phase::Done)
+        {
+            let t = w.tick;
+            w.run_until(t + TICKS_PER_HOUR / 4);
+        }
+        return check_held(w);
+    };
+    held.shipments[s].on_hold = true;
+    held.shipments[s].phase = ec_sim::model::Phase::Scheduled;
+    check_held(held);
+}
+
+fn check_held(mut w: World) {
+    let s = w
+        .shipments
+        .iter()
+        .position(|s| s.phase != ec_sim::model::Phase::Done)
+        .expect("a delivery");
+    let cart = w.shipments[s].cart;
+    // Every crate for that handcart held at the depot.
+    for x in w.shipments.iter_mut().filter(|x| x.cart == cart) {
+        if x.phase != ec_sim::model::Phase::Done {
+            x.on_hold = true;
+            x.phase = ec_sim::model::Phase::Scheduled;
+        }
+    }
+    let yard = w.place(w.carts[cart.index()].depot).building;
+    let r = w.demolish_refusal(yard).unwrap_or_default();
+    assert!(!r.contains("handcart"), "{r}");
+    // Its shop comes down (in a copy where nobody is about): no retry.
+    let shop = w.shipments[s].shop;
+    let sp = w.shops[shop.index()].place;
+    w.places[sp.index()].kind = PlaceKind::Gone;
+    let r = w.submit(Command::RetryDelivery {
+        shipment: ec_sim_core::ids::ShipmentId(s as u32),
+    });
+    assert!(r.as_ref().is_err_and(|e| e.contains("came down")), "{r:?}");
 }

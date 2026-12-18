@@ -15,6 +15,13 @@ is `docs/decisions/G4_review.md`, also sent to Kevin as a Claude Doc. G4's engin
 performance (one run on the reference Mac) and usability (fresh players). Building carries on
 into G5 on the recommended answers.
 
+## Section 95: demolishing carriers' yards, post offices and churches (register L1: GP-094 part 3): merged
+
+Carriers' yards (once the handcart is home with nothing to fetch), post offices and churches (without
+graves or a funeral arranged) can now be demolished; the yard's business closes as in Section 94 and
+its handcart goes with it. Design: `docs/sections/s95_yards_churches.md`. Also: the T-15 game frame
+bench on the M5 (p50 2.5 ms at 3024x1720, p99 under 16.7 ms): `evidence/bench_mac/t15_frames_2026-12-18.md`.
+
 ## Section 94: demolishing shops, pubs and workshops (register L1: GP-094 part 2): merged
 
 Shops, pubs and workshops can now be demolished; their business is wound down as they go: region
