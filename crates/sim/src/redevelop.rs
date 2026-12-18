@@ -984,7 +984,7 @@ impl World {
                     - Footprint::from_corners(b, old).area_mm2();
                 vec![Phase {
                     step: Step::Extend,
-                    days: EXTEND_DAYS,
+                    days: self.phase_days(EXTEND_DAYS),
                     cost_p: price((added * 2 * EXTEND_P_PER_M2 as i128 / 1_000_000) as i64),
                 }]
             }
@@ -1003,19 +1003,19 @@ impl World {
                     vec![
                         Phase {
                             step: Step::Door,
-                            days: DOOR_DAYS,
+                            days: self.phase_days(DOOR_DAYS),
                             cost_p: price(DOOR_P),
                         },
                         Phase {
                             step: Step::FitOut,
-                            days: FITOUT_DAYS,
+                            days: self.phase_days(FITOUT_DAYS),
                             cost_p: price(fit),
                         },
                     ]
                 } else {
                     vec![Phase {
                         step: Step::Whole,
-                        days: DOOR_DAYS + FITOUT_DAYS,
+                        days: self.phase_days(DOOR_DAYS + FITOUT_DAYS),
                         cost_p: price(DOOR_P + fit),
                     }]
                 }
@@ -1341,7 +1341,7 @@ impl World {
         }
         self.condition_note(ask.building, format!("works begun: {}", ask.work.label()));
         self.projects_ensure_ticking();
-        Ok(format!(
+        let begun = format!(
             "Works begun at {name}: {} ({}, {} days of work)",
             ask.work.label(),
             if cost > 0 {
@@ -1354,7 +1354,15 @@ impl World {
                 .iter()
                 .map(|p| p.days)
                 .sum::<u32>()
-        ))
+        );
+        // Instant building works (Section 93): finished as soon as begun.
+        if self.speeds.speed == crate::build_speed::BuildSpeed::Instant {
+            return Ok(match self.finish_at_once(id as usize) {
+                Ok(m) => format!("{begun}; {m}"),
+                Err(e) => format!("{begun}; not finished at once ({e}), so they go on day by day"),
+            });
+        }
+        Ok(begun)
     }
 
     fn project_index(&self, project: u32, delegate: bool) -> Result<usize, String> {

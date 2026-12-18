@@ -1298,6 +1298,11 @@ pub enum Command {
     SetUnlocks {
         mode: crate::unlocks::UnlockMode,
     },
+    /// How long building works take (Section 93): realistic, accelerated
+    /// or instant.
+    SetBuildSpeed {
+        speed: crate::build_speed::BuildSpeed,
+    },
     /// Building records (heritage, SYS-14): every building's history and
     /// the wear on its parts, kept up by its owner. `parish_repairs` off:
     /// the parish pays for no repairs to its buildings.
@@ -2063,6 +2068,10 @@ impl Persist for Command {
                 e.tag("unlocks");
                 e.put(mode)
             }
+            Command::SetBuildSpeed { speed } => {
+                e.tag("buildspeed");
+                e.put(speed)
+            }
             Command::SetBuildingCondition { on, parish_repairs } => {
                 e.tag("condition");
                 e.bool(*on);
@@ -2791,6 +2800,7 @@ impl Persist for Command {
                 mode: d.get()?,
             },
             "unlocks" => Command::SetUnlocks { mode: d.get()? },
+            "buildspeed" => Command::SetBuildSpeed { speed: d.get()? },
             t => return Err(DecodeError(format!("bad command `{t}`"))),
         })
     }
@@ -3005,6 +3015,8 @@ pub struct World {
     pub hog_gaps: crate::hog_ways::HogGaps,
     /// Unlock setting and fictional choices (Section 92).
     pub unlocks: crate::unlocks::Unlocks,
+    /// Construction speed (Section 93).
+    pub speeds: crate::build_speed::Speeds,
     /// How the water sees the land (derived from the ground; never saved).
     pub lie: crate::ponds::Lie,
     /// Transient human-readable trace. Not part of saved state or the hash.
@@ -3642,6 +3654,7 @@ impl World {
             Command::SetFunerals { on } => self.cmd_set_funerals(*on),
             Command::SetCalendar { start_year, mode } => self.cmd_set_calendar(*start_year, *mode),
             Command::SetUnlocks { mode } => self.cmd_set_unlocks(*mode),
+            Command::SetBuildSpeed { speed } => self.cmd_set_build_speed(*speed),
             Command::SetBuildingCondition { on, parish_repairs } => {
                 self.cmd_set_condition(*on, *parish_repairs)
             }
@@ -3908,6 +3921,7 @@ impl World {
             modules: Default::default(),
             hog_gaps: Default::default(),
             unlocks: Default::default(),
+            speeds: Default::default(),
             lie: Default::default(),
             trace: Vec::new(),
             trace_enabled: false,
@@ -4333,6 +4347,7 @@ pub fn command_label(c: &Command) -> String {
             format!("calendar from {start_year}, {}", mode.label())
         }
         Command::SetUnlocks { mode } => format!("unlocks: {}", mode.label()),
+        Command::SetBuildSpeed { speed } => format!("building works: {}", speed.label()),
         Command::SetBuildingCondition { on: false, .. } => "building records off".into(),
         Command::SetBuildingCondition {
             on: true,

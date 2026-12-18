@@ -7,6 +7,8 @@ pub mod audit;
 pub mod blank;
 pub mod bodies;
 pub mod brookside;
+pub mod build_speed;
+pub mod build_speed_report;
 pub mod bus;
 pub mod calendar;
 pub mod calendar_report;

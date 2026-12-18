@@ -315,6 +315,9 @@ pub(crate) fn chunks(w: &World) -> Vec<(&'static str, String)> {
     if crate::unlocks::wanted(w) {
         out.push(("unlocks", crate::unlocks::save_chunk(w)));
     }
+    if crate::build_speed::wanted(w) {
+        out.push(("buildspeed", crate::build_speed::save_chunk(w)));
+    }
     if crate::ground_paint::wanted(w) {
         out.push(("groundpaint", crate::ground_paint::save_chunk(w)));
     }
@@ -330,7 +333,7 @@ pub(crate) fn chunks(w: &World) -> Vec<(&'static str, String)> {
 
 /// Every chunk this build reads. A save with any other came from a newer
 /// build: it is refused rather than opened without that part.
-pub const KNOWN_CHUNKS: [&str; 75] = [
+pub const KNOWN_CHUNKS: [&str; 76] = [
     "meta",
     "geography",
     "built",
@@ -406,6 +409,7 @@ pub const KNOWN_CHUNKS: [&str; 75] = [
     "modules",
     "hoggaps",
     "unlocks",
+    "buildspeed",
 ];
 
 pub const CHUNK_ORDER: [&str; 8] = [
@@ -802,6 +806,10 @@ impl World {
             Some(body) => crate::unlocks::load_chunk(body)?,
             None => Default::default(),
         };
+        let speeds = match bodies.get("buildspeed") {
+            Some(body) => crate::build_speed::load_chunk(body)?,
+            None => Default::default(),
+        };
         let modules = match bodies.get("modules") {
             Some(body) => crate::modules::load_chunk(body)?,
             None => Default::default(),
@@ -914,6 +922,7 @@ impl World {
             modules,
             hog_gaps,
             unlocks,
+            speeds,
             lie: Default::default(),
             trace: Vec::new(),
             trace_enabled: false,

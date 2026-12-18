@@ -15,6 +15,14 @@ is `docs/decisions/G4_review.md`, also sent to Kevin as a Claude Doc. G4's engin
 performance (one run on the reference Mac) and usability (fresh players). Building carries on
 into G5 on the recommended answers.
 
+## Section 93: construction speeds (register L1: GP-093): merged
+
+Alt+Shift+F1 chooses how long building works take: realistic (each phase its full days, the
+default), accelerated (a quarter of them) or instant (done as begun). Price, payment, homes and
+residents come out the same at every speed; it covers house works and castle restoration.
+`ec_headless buildspeed` 7/7. Evidence: `evidence/s93_build_speeds/`; design:
+`docs/sections/s93_build_speeds.md`.
+
 ## Section 92: custom unlock settings (register L1: GP-092): merged
 
 Alt+F1 chooses when content opens: everything at once (the default) or as the village grows (school

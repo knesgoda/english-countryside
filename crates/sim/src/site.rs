@@ -275,6 +275,13 @@ impl World {
             .iter()
             .position(|p| p.id == project)
             .ok_or("no such works")?;
+        self.finish_at_once(pi)
+    }
+
+    /// The rest of project `pi` now, its days worked and paid with no time
+    /// passing (Creative's "finish now"; instant building works, Section
+    /// 93). Nothing changes if it cannot finish.
+    pub(crate) fn finish_at_once(&mut self, pi: usize) -> Result<String, String> {
         let name = self.buildings[self.redevelop.projects[pi].ask.building.index()]
             .name
             .clone();

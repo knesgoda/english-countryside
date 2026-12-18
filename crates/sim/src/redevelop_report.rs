@@ -233,7 +233,7 @@ fn surname(w: &World, home: PlaceId) -> String {
         .unwrap_or_else(|| "nobody".into())
 }
 
-fn spent_on_works(w: &World) -> i64 {
+pub fn spent_on_works(w: &World) -> i64 {
     w.ledger
         .iter()
         .filter(|e| {
