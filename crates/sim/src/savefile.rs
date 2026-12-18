@@ -837,7 +837,13 @@ pub fn rebuild_within(text: &str, limit: Option<std::time::Duration>) -> Result<
         };
         // Part by part, in order: the checksum the save recorded, under the
         // name it recorded (or a damaged name in its place).
-        let now = crate::persist::chunks(&w);
+        let mut now = crate::persist::chunks(&w);
+        // A save from before Section 92 has no `unlocks` part: replaying
+        // its journal may now note fictional choices it never recorded,
+        // which are not a difference in the world it saved (review).
+        if !p.parts.iter().any(|x| x.name == "unlocks") {
+            now.retain(|(n, _)| *n != "unlocks");
+        }
         let same = now.len() == p.parts.len()
             && now.iter().zip(&p.parts).all(|((n, b), x)| {
                 (*n == x.name || !KNOWN_CHUNKS.contains(&x.name.as_str()))

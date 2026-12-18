@@ -106,6 +106,7 @@ impl World {
             ground_paint: Default::default(),
             modules: Default::default(),
             hog_gaps: Default::default(),
+            unlocks: Default::default(),
             lie: Default::default(),
             trace: vec![],
             trace_enabled: false,

@@ -885,6 +885,7 @@ impl World {
         // money.
         let planned = self
             .available_now(def_id)
+            .and_then(|_| self.unlocked(def_id))
             .and_then(|_| self.plan_building(&mut g, &def, Site::Pose(pose), None, c.placed_free()))
             .and_then(|(_, warnings)| match self.works_refusal(&q) {
                 Some(why) => Err(why),

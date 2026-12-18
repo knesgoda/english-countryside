@@ -156,6 +156,8 @@ pub mod town;
 pub mod traffic;
 pub mod transport;
 pub mod turns;
+pub mod unlocks;
+pub mod unlocks_report;
 pub mod utilities;
 pub mod utilities_report;
 pub mod villages_report;
