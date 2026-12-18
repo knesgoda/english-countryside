@@ -15,6 +15,14 @@ is `docs/decisions/G4_review.md`, also sent to Kevin as a Claude Doc. G4's engin
 performance (one run on the reference Mac) and usability (fresh players). Building carries on
 into G5 on the recommended answers.
 
+## Section 92: custom unlock settings (register L1: GP-092): merged
+
+Alt+F1 chooses when content opens: everything at once (the default) or as the village grows (school
+at 50 residents, fire station at 150, stations at 400; a step reached stays open). Separately, in
+relaxed (creative) era mode each thing built before its time is noted as a fictional choice, and the
+panel says whether the village is historically authentic. `ec_headless unlocks` 8/8. Evidence:
+`evidence/s92_unlocks/`; design: `docs/sections/s92_unlocks.md`.
+
 ## Section 91: world statistics export (register L1: GP-091): merged
 
 Alt+F5 exports 19 population, economy and transport metrics (or one group: Alt+Shift+F5) to a dated

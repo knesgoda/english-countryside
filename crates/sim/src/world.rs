@@ -1293,6 +1293,11 @@ pub enum Command {
         start_year: u32,
         mode: crate::eras::EraMode,
     },
+    /// When content opens up (Section 92): everything at once or as the
+    /// village grows.
+    SetUnlocks {
+        mode: crate::unlocks::UnlockMode,
+    },
     /// Building records (heritage, SYS-14): every building's history and
     /// the wear on its parts, kept up by its owner. `parish_repairs` off:
     /// the parish pays for no repairs to its buildings.
@@ -2054,6 +2059,10 @@ impl Persist for Command {
                 e.put(start_year);
                 e.put(mode)
             }
+            Command::SetUnlocks { mode } => {
+                e.tag("unlocks");
+                e.put(mode)
+            }
             Command::SetBuildingCondition { on, parish_repairs } => {
                 e.tag("condition");
                 e.bool(*on);
@@ -2781,6 +2790,7 @@ impl Persist for Command {
                 start_year: d.get()?,
                 mode: d.get()?,
             },
+            "unlocks" => Command::SetUnlocks { mode: d.get()? },
             t => return Err(DecodeError(format!("bad command `{t}`"))),
         })
     }
@@ -2993,6 +3003,8 @@ pub struct World {
     pub modules: crate::modules::Modules,
     /// Hedgehog gaps cut in fence panels (Section 85).
     pub hog_gaps: crate::hog_ways::HogGaps,
+    /// Unlock setting and fictional choices (Section 92).
+    pub unlocks: crate::unlocks::Unlocks,
     /// How the water sees the land (derived from the ground; never saved).
     pub lie: crate::ponds::Lie,
     /// Transient human-readable trace. Not part of saved state or the hash.
@@ -3366,9 +3378,12 @@ impl World {
         // cannot pay (G1 decision 3): then nothing is built and no money
         // moves.
         let quote = self.works_quote(command);
+        // What it builds, asked before it runs (Section 92).
+        let unlock_defs = self.unlock_defs(command);
         // Nothing is built before its time (heritage part 2, SYS-15).
         let refusal = self
             .era_refusal(command)
+            .or_else(|| self.unlock_refusal(command))
             .or_else(|| self.reserve_refusal(command))
             .or_else(|| self.works_refusal(&quote));
         // What the conurbations' history gains, for the message (naming
@@ -3382,6 +3397,8 @@ impl World {
             None => self.run_command(command),
         };
         result.map(|m| {
+            // The unlock peak, and fictional choices (Section 92).
+            self.unlocks_after(unlock_defs);
             // New buildings and roads take their village before they are
             // paid for.
             self.region_catch_up();
@@ -3624,6 +3641,7 @@ impl World {
             Command::SetRegionalEconomy { on } => self.cmd_set_regional_economy(*on),
             Command::SetFunerals { on } => self.cmd_set_funerals(*on),
             Command::SetCalendar { start_year, mode } => self.cmd_set_calendar(*start_year, *mode),
+            Command::SetUnlocks { mode } => self.cmd_set_unlocks(*mode),
             Command::SetBuildingCondition { on, parish_repairs } => {
                 self.cmd_set_condition(*on, *parish_repairs)
             }
@@ -3889,6 +3907,7 @@ impl World {
             ground_paint: Default::default(),
             modules: Default::default(),
             hog_gaps: Default::default(),
+            unlocks: Default::default(),
             lie: Default::default(),
             trace: Vec::new(),
             trace_enabled: false,
@@ -4313,6 +4332,7 @@ pub fn command_label(c: &Command) -> String {
         Command::SetCalendar { start_year, mode } => {
             format!("calendar from {start_year}, {}", mode.label())
         }
+        Command::SetUnlocks { mode } => format!("unlocks: {}", mode.label()),
         Command::SetBuildingCondition { on: false, .. } => "building records off".into(),
         Command::SetBuildingCondition {
             on: true,

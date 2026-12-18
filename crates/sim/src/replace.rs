@@ -449,6 +449,7 @@ impl World {
         let fd = self.def_or_reason(from)?;
         let td = self.def_or_reason(to)?;
         self.available_now(to)?;
+        self.unlocked(to)?;
         if let Some(why) = unlike(&fd, &td) {
             return Err(why);
         }
@@ -553,7 +554,10 @@ impl World {
                 let Ok(td) = self.def_or_reason(&t) else {
                     continue;
                 };
-                if self.available_now(&t).is_ok() && unlike(&from, &td).is_none() {
+                if self.available_now(&t).is_ok()
+                    && self.unlocked(&t).is_ok()
+                    && unlike(&from, &td).is_none()
+                {
                     let name = if t.ends_with(crate::looks::MIRRORED) {
                         format!("{} (mirrored)", td.name)
                     } else {
