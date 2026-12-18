@@ -123,6 +123,8 @@ pub mod sheep;
 pub mod site;
 pub mod site_report;
 pub mod soak;
+pub mod stats_export;
+pub mod stats_export_report;
 pub mod surface;
 pub mod t04;
 pub mod t05;

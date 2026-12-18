@@ -1,0 +1,27 @@
+date,day,time,tick,group,metric,name,value,unit,kind,fidelity
+"Spring, year 2",30,12:00,2548800,population,residents,Residents,196,people,now,exact
+"Spring, year 2",30,12:00,2548800,population,households,Households,73,households,now,exact
+"Spring, year 2",30,12:00,2548800,population,homes,Homes,74,homes,now,exact
+"Spring, year 2",30,12:00,2548800,population,homes_empty,Empty homes,1,homes,now,exact
+"Spring, year 2",30,12:00,2548800,population,village_jobs,Village jobs,17,posts,now,exact
+"Spring, year 2",30,12:00,2548800,population,village_jobs_filled,Village jobs filled,15,posts,now,exact
+"Spring, year 2",30,12:00,2548800,population,regional_jobs_held,Jobs held in the towns,86,posts,now,modelled
+"Spring, year 2",30,12:00,2548800,economy,council_cash,Council account,458763.79,GBP,now,exact
+"Spring, year 2",30,12:00,2548800,economy,household_cash,Households' money,749680.85,GBP,now,modelled
+"Spring, year 2",30,12:00,2548800,economy,shop_sales,Shop sales,4423,units,total,modelled
+"Spring, year 2",30,12:00,2548800,economy,shop_unmet,Shop visits left empty-handed,380,visits,total,exact
+"Spring, year 2",30,12:00,2548800,transport,roads,Roads,34,roads,now,exact
+"Spring, year 2",30,12:00,2548800,transport,road_length,Road length,5297.620,m,now,exact
+"Spring, year 2",30,12:00,2548800,transport,junctions,Junctions,6,junctions,now,exact
+"Spring, year 2",30,12:00,2548800,transport,cars,Cars,61,cars,now,exact
+"Spring, year 2",30,12:00,2548800,transport,car_distance,Distance driven,33960.099,km,total,modelled
+"Spring, year 2",30,12:00,2548800,transport,bus_boardings,Bus boardings,468,boardings,total,exact
+"Spring, year 2",30,12:00,2548800,transport,bus_left_behind,Left behind by a full bus,0,times,total,exact
+"Spring, year 2",30,12:00,2548800,transport,failed_drives,Drives that could not set off,0,drives,total,exact
+"Spring, year 2",30,12:00,2548800,population,residents,Residents,196,people,now,exact
+"Spring, year 2",30,12:00,2548800,population,households,Households,73,households,now,exact
+"Spring, year 2",30,12:00,2548800,population,homes,Homes,74,homes,now,exact
+"Spring, year 2",30,12:00,2548800,population,homes_empty,Empty homes,1,homes,now,exact
+"Spring, year 2",30,12:00,2548800,population,village_jobs,Village jobs,17,posts,now,exact
+"Spring, year 2",30,12:00,2548800,population,village_jobs_filled,Village jobs filled,15,posts,now,exact
+"Spring, year 2",30,12:00,2548800,population,regional_jobs_held,Jobs held in the towns,86,posts,now,modelled
