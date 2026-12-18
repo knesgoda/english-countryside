@@ -617,7 +617,8 @@ impl World {
                 roster.push(r);
             }
         }
-        if roster.len() < POSTS {
+        let posts = self.fire_posts(place);
+        if roster.len() < posts {
             let sp = self.graph.node(self.place(place).node).pos;
             // Five minutes' walk is never more than this far in a line.
             let reach_mm = ON_CALL_REACH as i64 * crate::folk::WALK_MM_PER_TICK;
@@ -650,7 +651,7 @@ impl World {
             }
             near.sort();
             for (_, r) in near {
-                if roster.len() >= POSTS {
+                if roster.len() >= posts {
                     break;
                 }
                 roster.push(r);
@@ -1755,8 +1756,9 @@ impl World {
             .map(|x| self.resident(*x).name.clone())
             .collect();
         v.push(format!(
-            "On call: {} of {POSTS} ({})",
+            "On call: {} of {} ({})",
             st.roster.len(),
+            self.fire_posts(st.place),
             if names.is_empty() {
                 "nobody within five minutes' walk".into()
             } else {

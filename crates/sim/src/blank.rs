@@ -104,6 +104,7 @@ impl World {
             road_design: Default::default(),
             props: Default::default(),
             ground_paint: Default::default(),
+            modules: Default::default(),
             lie: Default::default(),
             trace: vec![],
             trace_enabled: false,

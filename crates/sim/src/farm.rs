@@ -872,7 +872,7 @@ impl World {
                 }
             }
         }
-        if let Some(why) = self.prop_in_shape(&c) {
+        if let Some(why) = self.prop_in_shape(&c).or_else(|| self.annexe_in_shape(&c)) {
             return Err(why);
         }
         for fp in &self.graph.footprints {

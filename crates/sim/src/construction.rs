@@ -659,6 +659,14 @@ impl World {
                 if let Some(why) = self.prop_in_way(w[0], w[1], kind) {
                     return Err(why);
                 }
+                let clear = if kind == EdgeKind::Street {
+                    crate::bodies::KERB_EDGE_MM
+                } else {
+                    crate::props::WAY_CLEAR_MM
+                };
+                if let Some(why) = self.annexe_near_line(w[0], w[1], clear) {
+                    return Err(why);
+                }
             }
             // The railway is crossed on a bridge (Section 35).
             if let Some(why) = self.rail_in_way_of_road(w[0], w[1]) {
@@ -969,6 +977,9 @@ impl World {
             return Err(why);
         }
         if let Some(why) = self.prop_under(&fp) {
+            return Err(why);
+        }
+        if let Some(why) = self.annexe_under(&fp) {
             return Err(why);
         }
         if let Some(b) = self.brook_under(&fp) {

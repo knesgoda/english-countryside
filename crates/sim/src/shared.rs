@@ -201,6 +201,7 @@ impl World {
     /// Pupils a school can take.
     pub fn school_capacity(&self, s: PlaceId) -> u32 {
         SCHOOL_ROLL
+            + self.classroom_places(s)
             + self
                 .shared
                 .extra_seats

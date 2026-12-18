@@ -68,6 +68,63 @@ pub fn sig(w: &SimWorld) -> i64 {
     s
 }
 
+/// Modules on public buildings (Section 83): each annexe as a solid box
+/// 3.5 m high, in the stand-in style (one mesh for all).
+pub fn modules_mesh(w: &SimWorld) -> Option<Mesh> {
+    if w.modules.list.is_empty() {
+        return None;
+    }
+    let mut pos: Vec<[f32; 3]> = Vec::new();
+    let mut nor: Vec<[f32; 3]> = Vec::new();
+    let mut idx: Vec<u32> = Vec::new();
+    let mut quad = |q: [Vec3; 4], n: Vec3| {
+        let n0 = pos.len() as u32;
+        pos.extend(q.map(|p| p.to_array()));
+        nor.extend([n.to_array(); 4]);
+        idx.extend([n0, n0 + 1, n0 + 2, n0, n0 + 2, n0 + 3]);
+        idx.extend([n0, n0 + 2, n0 + 1, n0, n0 + 3, n0 + 2]);
+    };
+    for (i, m) in w.modules.list.iter().enumerate() {
+        // Every other module on a building a little lower, so a stack of
+        // them reads as separate blocks.
+        let nth = w.modules.list[..i]
+            .iter()
+            .filter(|x| x.building == m.building)
+            .count();
+        let up = Vec3::new(0.0, if nth % 2 == 0 { 3.5 } else { 3.0 }, 0.0);
+        let c: Vec<Vec3> = m.corners.iter().map(|p| flat(*p, 0.0)).collect();
+        quad([c[0] + up, c[1] + up, c[2] + up, c[3] + up], Vec3::Y);
+        let mid = (c[0] + c[1] + c[2] + c[3]) / 4.0;
+        for i in 0..4 {
+            let (a, b) = (c[i], c[(i + 1) % 4]);
+            let n = ((a + b) / 2.0 - mid).normalize_or_zero();
+            quad([a, b, b + up, a + up], n);
+        }
+    }
+    Some(
+        Mesh::new(
+            PrimitiveTopology::TriangleList,
+            RenderAssetUsages::default(),
+        )
+        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, pos)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, nor)
+        .with_inserted_indices(Indices::U32(idx)),
+    )
+}
+
+/// What the modules' mesh shows depends on: each one's corners.
+pub fn modules_sig(w: &SimWorld) -> i64 {
+    let mut s: i64 = w.modules.list.len() as i64;
+    for m in &w.modules.list {
+        for c in &m.corners {
+            s = s
+                .wrapping_mul(1_000_003)
+                .wrapping_add(c.x ^ c.y.wrapping_mul(31));
+        }
+    }
+    s
+}
+
 /// What a preview depends on: the material, the start, the cursor's
 /// square, the width, box or band, and the world's journal (anything
 /// built since).

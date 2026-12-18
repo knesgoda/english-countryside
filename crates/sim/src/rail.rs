@@ -671,7 +671,10 @@ impl World {
 
     /// Why a piece of new line p-q cannot be built, if it cannot.
     fn line_piece_blocked(&self, p: PosMm, q: PosMm, earlier: &[PosMm]) -> Option<String> {
-        if let Some(why) = self.prop_near_line(p, q, crate::bodies::KERB_EDGE_MM) {
+        if let Some(why) = self
+            .prop_near_line(p, q, crate::bodies::KERB_EDGE_MM)
+            .or_else(|| self.annexe_near_line(p, q, crate::bodies::KERB_EDGE_MM))
+        {
             return Some(why);
         }
         if let Some(f) = self

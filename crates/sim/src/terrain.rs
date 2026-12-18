@@ -1186,6 +1186,15 @@ impl World {
                 ));
             }
         }
+        for m in &self.modules.list {
+            if footprint_off(&m.footprint(), c) < moves {
+                return Err(format!(
+                    "{}'s {} stands there: the earthworks would tilt it",
+                    self.buildings[m.building.index()].name,
+                    crate::modules::KINDS[m.kind as usize].name
+                ));
+            }
+        }
         for f in &self.graph.footprints {
             if footprint_off(f, c) < moves {
                 return Err(format!(

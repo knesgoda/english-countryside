@@ -545,10 +545,17 @@ impl World {
     }
 
     /// Slots at `surgery` already taken.
-    fn taken(&self, surgery: PlaceId, slot: Tick) -> bool {
-        self.health.open.iter().any(|q| {
-            matches!(q.state, ReqState::Booked { at, slot: s, .. } if at == surgery && s == slot)
-        })
+    /// Full: every room booked (the GP's and each consulting room,
+    /// Section 83).
+    pub(crate) fn taken(&self, surgery: PlaceId, slot: Tick) -> bool {
+        self.health
+            .open
+            .iter()
+            .filter(|q| {
+                matches!(q.state, ReqState::Booked { at, slot: s, .. } if at == surgery && s == slot)
+            })
+            .count()
+            >= self.surgery_rooms(surgery)
     }
 
     /// Book the first slot from tomorrow that fits the patient's day.

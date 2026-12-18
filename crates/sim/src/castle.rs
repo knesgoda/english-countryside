@@ -1231,7 +1231,7 @@ impl World {
                 continue;
             };
             let n = cap(&what(s, i));
-            if let Some(why) = self.prop_under(&fp) {
+            if let Some(why) = self.prop_under(&fp).or_else(|| self.annexe_under(&fp)) {
                 return Err(format!("{n} {why}"));
             }
             if let Some(o) = self.graph.footprints.iter().find(|f| f.overlaps(&fp)) {
