@@ -329,7 +329,7 @@ persist_struct!(Look {
 });
 
 impl Look {
-    fn chosen(&self, p: Part) -> Option<u32> {
+    pub fn chosen(&self, p: Part) -> Option<u32> {
         match p {
             Part::Door => self.door,
             Part::Windows => self.windows,
