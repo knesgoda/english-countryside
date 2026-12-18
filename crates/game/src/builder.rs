@@ -349,6 +349,14 @@ struct Village {
     fav_group: usize,
     fav_at: Option<usize>,
     fav_naming: Option<String>,
+    /// Photos (Section 88): the album, a photo asked for (of a place, or a
+    /// new one), the place being compared.
+    album: crate::photos::Album,
+    /// False when the album there could not be read: left as it is.
+    album_writable: bool,
+    photo_req: Option<Option<u32>>,
+    compare: Option<u32>,
+    compare_dirty: bool,
     /// The eyedropper's building colours (door, windows, walls, roof), for
     /// the building type it took up (Section 87).
     drop_look: Option<(usize, [Option<u32>; 4])>,
@@ -372,6 +380,7 @@ impl Village {
         let defs = w.all_defs();
         let fav_path = crate::favourites::path(&crate::settings::path(&out_dir));
         let (fav, fav_note, fav_writable) = crate::favourites::Favourites::load(&fav_path);
+        let (album, album_note, album_writable) = crate::photos::Album::open(&out_dir);
         let w_tick = w.tick;
         Village {
             w,
@@ -450,13 +459,18 @@ impl Village {
             notes_told: None,
             wild_hits: None,
             people_of: None,
-            messages: fav_note.into_iter().collect(),
+            messages: fav_note.into_iter().chain(album_note).collect(),
             fav,
             fav_path,
             fav_writable,
             fav_group: 0,
             fav_at: None,
             fav_naming: None,
+            album,
+            album_writable,
+            photo_req: None,
+            compare: None,
+            compare_dirty: false,
             drop_look: None,
             out_dir,
             spawned_buildings: 0,
@@ -1142,6 +1156,7 @@ pub fn run(out_dir: PathBuf, start: Start) {
                 sync,
                 draw,
                 camera,
+                photo_system,
                 wild_tags,
                 text_size,
                 settings_keep,
@@ -1717,6 +1732,7 @@ fn input(
     module_keys(&keys, &mut v);
     hog_keys(&keys, &mut v);
     fav_keys(&keys, &mut v);
+    photo_keys(&keys, &mut v);
     if keys.just_pressed(KeyCode::KeyI)
         && (keys.pressed(KeyCode::AltLeft) || keys.pressed(KeyCode::AltRight))
     {
@@ -1728,7 +1744,10 @@ fn input(
         || keys.pressed(KeyCode::ControlRight)
         || keys.pressed(KeyCode::SuperLeft)
         || keys.pressed(KeyCode::SuperRight);
-    if keys.just_pressed(KeyCode::KeyP) && !ctrl_p {
+    if keys.just_pressed(KeyCode::KeyP)
+        && !ctrl_p
+        && !(keys.pressed(KeyCode::AltLeft) || keys.pressed(KeyCode::AltRight))
+    {
         next_person(&mut v);
     }
     let shift_f = keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight);
@@ -7762,7 +7781,7 @@ fn plan_keys(keys: &ButtonInput<KeyCode>, v: &mut Village) {
     .any(|k| keys.pressed(*k));
     let shift = keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight);
     let alt = keys.pressed(KeyCode::AltLeft) || keys.pressed(KeyCode::AltRight);
-    if ctrl && keys.just_pressed(KeyCode::KeyP) {
+    if ctrl && !alt && keys.just_pressed(KeyCode::KeyP) {
         match (v.planning.is_some(), v.inspect == Inspect::Plan) {
             (false, _) => {
                 v.planning = Some(crate::plan_view::PlanUi::default());
@@ -8253,6 +8272,254 @@ fn follow_target(v: &Village) -> Option<PosMm> {
 fn qa_no_panels() -> bool {
     static NO_PANELS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *NO_PANELS.get_or_init(|| std::env::var("EC_NO_PANELS").is_ok())
+        || PHOTO_HIDE.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Panels hidden while a photo is taken (Section 88).
+static PHOTO_HIDE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The old photo shown beside the view as it is now.
+#[derive(Component)]
+struct PhotoInset;
+
+/// Before-and-after photos (Section 88): takes a photo asked for (panels
+/// hidden for a few frames), and shows a place's first photo in a corner
+/// while comparing, the camera where it stood.
+fn photo_system(
+    mut commands: Commands,
+    mut v: ResMut<Village>,
+    view_mode: Res<Viewer>,
+    mut cams: Query<&mut MainCamera>,
+    mut images: ResMut<Assets<Image>>,
+    insets: Query<Entity, With<PhotoInset>>,
+    mut taking: Local<Option<(u32, crate::photos::Photo)>>,
+) {
+    use crate::photos::{self, View};
+    use std::sync::atomic::Ordering;
+    // A photo asked for.
+    if taking.is_none() {
+        if let Some(place) = v.photo_req.take() {
+            if view_mode.mode != ViewMode::Aerial {
+                v.msg("Photos are taken from above for now: ` to come back up first");
+                return;
+            }
+            if !v.album_writable {
+                v.msg("Photo not taken: the album beside the saves could not be read, so it is left as it is");
+                return;
+            }
+            let Ok(mut c) = cams.single_mut() else { return };
+            let now = View {
+                focus: (c.focus.x, c.focus.z),
+                dist: c.dist,
+                yaw: c.yaw,
+            };
+            // Another from a place: from exactly where its first was.
+            let view = v.album.view_for(place, now);
+            c.focus = Vec3::new(view.focus.0, 0.0, view.focus.1);
+            c.dist = view.dist;
+            c.yaw = view.yaw;
+            v.follow = None;
+            let date = photo_date(&v.w);
+            let out = v.out_dir.clone();
+            let e = v
+                .album
+                .entry_in(&out, place, v.w.seed, v.w.tick, date, view);
+            for i in &insets {
+                commands.entity(i).despawn();
+            }
+            PHOTO_HIDE.store(true, Ordering::Relaxed);
+            *taking = Some((0, e));
+        }
+    }
+    if let Some((n, e)) = taking.as_mut() {
+        *n += 1;
+        if *n == 3 {
+            let d = photos::dir(&v.out_dir);
+            if let Err(err) = std::fs::create_dir_all(&d) {
+                PHOTO_HIDE.store(false, Ordering::Relaxed);
+                *taking = None;
+                v.msg(format!("Photo not taken: {err}"));
+                return;
+            }
+            commands
+                .spawn(bevy::render::view::screenshot::Screenshot::primary_window())
+                .observe(bevy::render::view::screenshot::save_to_disk(
+                    d.join(&e.file),
+                ));
+        }
+        // The picture is written a few frames later: wait for it (up to
+        // about two seconds), and say so if it never comes.
+        let file = photos::dir(&v.out_dir).join(&e.file);
+        let there = file.metadata().is_ok_and(|m| m.len() > 0);
+        if *n >= 120 && !there {
+            PHOTO_HIDE.store(false, Ordering::Relaxed);
+            *taking = None;
+            v.msg(format!(
+                "Photo not taken: the picture could not be written to {}",
+                file.display()
+            ));
+            return;
+        }
+        if *n >= 10 && there {
+            PHOTO_HIDE.store(false, Ordering::Relaxed);
+            let e = e.clone();
+            *taking = None;
+            let n_here = v.album.at_place(e.place).len() + 1;
+            v.album.photos.push(e.clone());
+            let out = v.out_dir.clone();
+            let kept = v.album.save(&out).err();
+            let m = match kept {
+                Some(err) => format!("Photo taken but not kept: {err}"),
+                None if n_here > 1 => format!(
+                    "Photo taken from the same spot: {} ({n_here} photos here; Alt+Shift+P compares)",
+                    e.date
+                ),
+                None => format!(
+                    "Photo taken: {} (photos/{}; Alt+Shift+P to come back and compare)",
+                    e.date, e.file
+                ),
+            };
+            v.msg(m);
+            v.compare_dirty = v.compare.is_some();
+        }
+        return;
+    }
+    if !v.compare_dirty {
+        return;
+    }
+    v.compare_dirty = false;
+    for i in &insets {
+        commands.entity(i).despawn();
+    }
+    let Some(place) = v.compare else { return };
+    if view_mode.mode != ViewMode::Aerial {
+        v.compare = None;
+        v.msg("Comparing is from above for now: ` to come back up first");
+        return;
+    }
+    let here = v.album.at_place(place);
+    let (Some(first), Some(last)) = (
+        here.first().map(|p| (*p).clone()),
+        here.last().map(|p| (*p).clone()),
+    ) else {
+        return;
+    };
+    if let Ok(mut c) = cams.single_mut() {
+        c.focus = Vec3::new(first.view.focus.0, 0.0, first.view.focus.1);
+        c.dist = first.view.dist;
+        c.yaw = first.view.yaw;
+    }
+    v.follow = None;
+    let path = photos::dir(&v.out_dir).join(&first.file);
+    let img = std::fs::read(&path).ok().and_then(|b| {
+        Image::from_buffer(
+            &b,
+            bevy::image::ImageType::Extension("png"),
+            bevy::image::CompressedImageFormats::NONE,
+            true,
+            bevy::image::ImageSampler::default(),
+            bevy::asset::RenderAssetUsages::RENDER_WORLD,
+        )
+        .ok()
+    });
+    let caption = format!(
+        "BEFORE: {}{}\nNOW: {}  (Ctrl+Alt+P photo from here; Alt+Shift+P next place)",
+        first.date,
+        if last.id != first.id {
+            format!("  (latest photo here: {})", last.date)
+        } else {
+            String::new()
+        },
+        photo_date(&v.w)
+    );
+    let mut node = commands.spawn((
+        PhotoInset,
+        Node {
+            position_type: PositionType::Absolute,
+            left: Val::Px(12.0),
+            bottom: Val::Px(12.0),
+            width: Val::Px(480.0),
+            flex_direction: FlexDirection::Column,
+            ..default()
+        },
+        BackgroundColor(Color::srgba(0.1, 0.1, 0.1, 0.85)),
+        GlobalZIndex(100),
+    ));
+    node.with_children(|p| {
+        match img {
+            Some(i) => {
+                let h = images.add(i);
+                p.spawn((
+                    ImageNode::new(h),
+                    Node {
+                        width: Val::Px(480.0),
+                        height: Val::Px(270.0),
+                        ..default()
+                    },
+                ));
+            }
+            None => {
+                p.spawn(Text::new(format!(
+                    "(the photo {} is not there now)",
+                    first.file
+                )));
+            }
+        }
+        p.spawn((Text::new(caption), TextFont::from_font_size(13.0)));
+    });
+}
+
+/// The game's date and time, as the clock line shows it.
+fn photo_date(w: &SimWorld) -> String {
+    let mut s = fmt_tick(w.tick);
+    if w.life.enabled {
+        s.push_str(&format!(
+            "  {}",
+            w.date_label(w.tick / ec_sim_core::TICKS_PER_DAY + 1)
+        ));
+    }
+    s
+}
+
+/// Photo keys (Section 88): Alt+P takes a photo; Alt+Shift+P goes to the
+/// next place photographed in this village and compares (past the last:
+/// stops comparing); Ctrl+Alt+P takes another from the place compared.
+fn photo_keys(keys: &ButtonInput<KeyCode>, v: &mut Village) {
+    let alt = keys.pressed(KeyCode::AltLeft) || keys.pressed(KeyCode::AltRight);
+    if !alt || !keys.just_pressed(KeyCode::KeyP) || v.typing() {
+        return;
+    }
+    let shift = keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight);
+    let ctrl = keys.pressed(KeyCode::ControlLeft) || keys.pressed(KeyCode::ControlRight);
+    match (ctrl, shift) {
+        (false, false) => {
+            v.photo_req = Some(None);
+            v.compare = None;
+            v.compare_dirty = true;
+        }
+        (true, _) => match v.compare {
+            Some(place) => v.photo_req = Some(Some(place)),
+            None => v.msg("Alt+Shift+P to go back to a place photographed first, then Ctrl+Alt+P takes another from there"),
+        },
+        (false, true) => {
+            v.compare = v.album.next_place(v.w.seed, v.compare);
+            v.compare_dirty = true;
+            let m = match v.compare {
+                Some(p) => {
+                    let n = v.album.at_place(p).len();
+                    format!(
+                        "Comparing: the camera where it stood for the first photo here ({n} photo{} from this spot)",
+                        if n == 1 { "" } else { "s" }
+                    )
+                }
+                None if v.album.places(v.w.seed).is_empty() => {
+                    "No photos of this village yet: Alt+P takes one".to_string()
+                }
+                None => "Comparing ended".to_string(),
+            };
+            v.msg(m);
+        }
+    }
 }
 
 fn review_quiet(
@@ -8264,6 +8531,7 @@ fn review_quiet(
         (&mut Visibility, Has<ClockText>),
         Or<(With<PanelText>, With<HelpText>, With<ClockText>)>,
     >,
+    mut hid: Local<bool>,
 ) {
     if run.is_none() {
         if qa_no_panels() {
@@ -8272,6 +8540,15 @@ fn review_quiet(
                     *vis = Visibility::Hidden;
                 }
             }
+            *hid = true;
+        } else if *hid {
+            // A photo taken (Section 88): the panels come back.
+            for (mut vis, clock) in &mut ui {
+                if !clock {
+                    *vis = Visibility::Inherited;
+                }
+            }
+            *hid = false;
         }
         return;
     }
@@ -10165,7 +10442,7 @@ fn ui(
         t.0 = s;
     }
     if let Ok(mut t) = help.single_mut() {
-        t.0 = crate::settings::help_head(&settings.prefs.keys) + "BUILD A VILLAGE\nR road tool (again: street,\n  footpath, service lane)\nC curved road on/off\nV bridge on/off\nShift+R railway: click where the\n  line goes next (C curve, V bridge)\nB building tool (again: next type)\nShift+B use the content packs in\n  the packs folder (their buildings\n  join the B list)\nX turn building a quarter; , . a\n  degree (Shift: 15); / face the\n  street, ; ' its setback\nAlt+arrows nudge 10 cm (Shift: 1 m);\n  just placed: nudges and turns\n  move it; Backslash 1 m grid\nShift+Backslash freedom mode: walls\n  may tuck 1 m into a neighbour's\n  (doors and streets still checked)\nCtrl+Z undo, Ctrl+Shift+Z redo\n  (while paused: time moving on\n  ends the undo history)\nEsc/right-click stop\nBackspace bulldozer (remove a road;\n  again: clear an area of buildings,\n  roads, both, props or everything:\n  click two corners)\nCtrl+Backspace on a building: demolish\n  it (empty homes, for now)\nH field: click its corners near a\n  farmyard, Enter to finish\nField: G grass/arable, K buy ewes,\n  M move the flock there\nJ flood wall (again: bank): click\n  its line, Enter; [ ] lower/raise\nU flood guards on the building\nShift+U the council buys its\n  empty homes for social rent\nCtrl+U its council: Affordable\n  Rent or social rent on new lets\n  (Ctrl+Shift+U: homelessness\n  prevention service on/off)\nN newcomers welcome / closed\nShift+N shut the county road for\n  a day (again: open it)\nClick (no tool) inspect a building,\n  person, animal, handcart,\n  junction or street\nP people in a building / family\nF follow the person, animal or\n  handcart\n  (a person is watched: panning\n  away keeps them on the watch list)\nShift+F watch the person only\n  (again: stop watching)\nI the delivery for a shop or yard\nJunction: Tab arm, G sign,\n  Z crossing, T automatic,\n  L lights, K plan, M turn,\n  Y ban/allow turn: a draft;\n  Enter applies it, Shift+Enter\n  estimates it, Esc drops it;\n  Ctrl+Z undoes a junction edit\nO sky preview (look only)\nShift+O hold the weather / let go\nF6 grit the road you point at\n  (again: take it off the route)\nCtrl+F6 collisions shown: standard\n  or gentle (no falls; anyone lying\n  under a blanket)\nF7 found a new village here, with\n  its own council (Shift: looked\n  after by the first village's)\nF8 on a school: share 10 places\n  with the other village; again:\n  propose 30 more (Shift+F8 its\n  council agrees, Ctrl+F8 declines)\nF8 on a fire station: cover the\n  other village (it pays 40%);\n  again: stop\nF11 first responders for the\n  village you point at (again:\n  wind up); Shift+F11 they cover\n  the other village (it pays 40%)\nF12 on a metro station or tram\n  stop: add it to a new line;\n  Ctrl+F12 opens the line;\n  Shift+F12 stops it 30 min\n  (again: restarts it)\nF3 on a building: what a delegate\n  would do for its council (again:\n  hand it over, or take it back);\n  Shift+F3 approve the oldest\n  request, Ctrl+F3 decline it\nAnimal (out at night): Enter name\n  it, T follow in the journal,\n  Shift+T forget it\nF4 wildlife journal (PageUp/\n  PageDown choose, Enter open)\n  Shift+F4 journal notes on/off\n  (each note shown as it comes)\nCtrl+F4 text size: normal,\n  larger, largest\nCtrl+Shift+F4 reduced motion: the\n  camera following holds still and\n  moves in one cut\nWild animals: drawn as themselves\n  close up, as markers further up,\n  as counts from far up; named ones\n  always with their name, and a\n  pin where each followed one was\n  last seen; at street level the\n  clock says where they are\nF1 who pays for public works:\n  Creative or Management (a preview\n  first; F1 again to switch)\n5 castle tool (again: keep, tower,\n  wall, gatehouse, hall,\n  battlements); [ ] height, Shift+\n  [ ] width; Enter builds (joined\n  to a castle: adds to it)\nCastle: 5 draft a restoration plan\n  (again: the next), Shift+5 begin\n  it (Ctrl: at once, Creative)\nShift+Z zone a street's frontage\n  (again: terraced, Georgian, semi-\n  detached, detached): click beside\n  the street, then where it ends\nPlot: Enter build its house,\n  Shift+Enter every free plot, Tab\n  build as homes are wanted, F2\n  name the street, Shift+Backspace\n  unzone\nHouse on a plot: 6 draft a rear\n  extension (again: deeper), 7 a\n  shop below (again: move them out\n  instead), 8 begin the works\n  (Ctrl+8: the delegate decides;\n  Alt+8 gives it that power),\n  9 pause/resume, Shift+9 cancel,\n  Shift+8 finish it at once\n  (Creative); a site shows its\n  scaffold, kit and builders\n0 divide a plot in half, Shift+0\n  join it with one beside it\nPageUp/PageDown raise or lower a\n  building's ground floor 15 cm\nBuilding's look: Insert the part\n  (door, windows, walls, roof),\n  Home/Shift+Home its colour, End\n  paint it (Ctrl+End: though it is\n  protected), Shift+End protect it\n  (again: lift the protection)\nShift+Insert (building tool): build\n  it mirrored (again: as drawn)\nCtrl+Insert on a building: rebuild\n  it as another like it inside (again:\n  the next); Ctrl+Shift+Insert this\n  one, Alt+Insert every one like it\n  within 100 m (its people stay)\nCtrl+B props tool (again: bench,\n  bin, planter, fingerpost, fence,\n  lamp, bollard, picnic table, tree,\n  hedge); [ ] turn it 15 degrees;\n  Shift+click a line's ends (Alt+\n  click bends it), , . its spacing\nProp (click it): Alt+arrows move\n  50 cm (Shift: 10 cm), [ ] turn,\n  Ctrl+Backspace take it away\nFence panel: Alt+H cut a 13 cm\n  hedgehog gap (again: fill it);\n  house: Alt+Shift+H fence its\n  street's back gardens, a gap in\n  each (hedgehogs pass only by\n  gaps; hedges let them through)\nSchool, surgery or fire station:\n  Alt+M build a module behind it\n  (classroom block, consulting\n  room, crew room; up to 3), Alt+\n  Shift+M take the last one off\nAlt+I eyedropper: on a building or\n  prop clicked (or painted ground\n  pointed at), take up another\n  like it: type, mirroring, turn\n  and colours\nAlt+F keep the building, prop or\n  paint in hand in your favourites\n  (again: drop it); Alt+Shift+F\n  take up the next (ones not\n  installed now are passed over);\n  Ctrl+Alt+F next group, Ctrl+Alt+\n  Shift+F name it (kept between\n  games, beside the settings)\nCtrl+G paint the ground (again:\n  grass, mud, gravel, paving, brick,\n  cobbles, natural ground to lift\n  it): click, then click where the\n  band ends (Shift: a box); Alt+\n  click a dab; , . its width\nStreet (click beside it): Tab the\n  part of its cross-section (lanes,\n  pavements, verges, cycle lanes,\n  parking, trees, median, surface,\n  lines); PageUp/PageDown change it\nShift+F10 (a region started with\n  --region SEED): the next seed's\n  region, until you change this one\nSpace pause   1-4 speed\nWASD pan  Q/E rotate  wheel zoom\n` street level: walk at eye height\n  (again: back up)\nShift+` ride the nearest train or\n  bus from a window seat\nF5 save   F9 load (a damaged save\n  is recovered)   Shift+F9 the\n  newest autosave (one a day, 03:00)\n\nHow it works: the white ball in the\neast is the road to the region. New\nhouseholds arrive there on their\nown, on foot or in their own cars,\nfor an empty home they can reach.\nFront doors need a street within\n25 m. A shop's goods-in (orange)\nneeds a cart way behind it. A\nparish church holds the funerals;\nclick it to see its churchyard.";
+        t.0 = crate::settings::help_head(&settings.prefs.keys) + "BUILD A VILLAGE\nR road tool (again: street,\n  footpath, service lane)\nC curved road on/off\nV bridge on/off\nShift+R railway: click where the\n  line goes next (C curve, V bridge)\nB building tool (again: next type)\nShift+B use the content packs in\n  the packs folder (their buildings\n  join the B list)\nX turn building a quarter; , . a\n  degree (Shift: 15); / face the\n  street, ; ' its setback\nAlt+arrows nudge 10 cm (Shift: 1 m);\n  just placed: nudges and turns\n  move it; Backslash 1 m grid\nShift+Backslash freedom mode: walls\n  may tuck 1 m into a neighbour's\n  (doors and streets still checked)\nCtrl+Z undo, Ctrl+Shift+Z redo\n  (while paused: time moving on\n  ends the undo history)\nEsc/right-click stop\nBackspace bulldozer (remove a road;\n  again: clear an area of buildings,\n  roads, both, props or everything:\n  click two corners)\nCtrl+Backspace on a building: demolish\n  it (empty homes, for now)\nH field: click its corners near a\n  farmyard, Enter to finish\nField: G grass/arable, K buy ewes,\n  M move the flock there\nJ flood wall (again: bank): click\n  its line, Enter; [ ] lower/raise\nU flood guards on the building\nShift+U the council buys its\n  empty homes for social rent\nCtrl+U its council: Affordable\n  Rent or social rent on new lets\n  (Ctrl+Shift+U: homelessness\n  prevention service on/off)\nN newcomers welcome / closed\nShift+N shut the county road for\n  a day (again: open it)\nClick (no tool) inspect a building,\n  person, animal, handcart,\n  junction or street\nP people in a building / family\nF follow the person, animal or\n  handcart\n  (a person is watched: panning\n  away keeps them on the watch list)\nShift+F watch the person only\n  (again: stop watching)\nI the delivery for a shop or yard\nJunction: Tab arm, G sign,\n  Z crossing, T automatic,\n  L lights, K plan, M turn,\n  Y ban/allow turn: a draft;\n  Enter applies it, Shift+Enter\n  estimates it, Esc drops it;\n  Ctrl+Z undoes a junction edit\nO sky preview (look only)\nShift+O hold the weather / let go\nF6 grit the road you point at\n  (again: take it off the route)\nCtrl+F6 collisions shown: standard\n  or gentle (no falls; anyone lying\n  under a blanket)\nF7 found a new village here, with\n  its own council (Shift: looked\n  after by the first village's)\nF8 on a school: share 10 places\n  with the other village; again:\n  propose 30 more (Shift+F8 its\n  council agrees, Ctrl+F8 declines)\nF8 on a fire station: cover the\n  other village (it pays 40%);\n  again: stop\nF11 first responders for the\n  village you point at (again:\n  wind up); Shift+F11 they cover\n  the other village (it pays 40%)\nF12 on a metro station or tram\n  stop: add it to a new line;\n  Ctrl+F12 opens the line;\n  Shift+F12 stops it 30 min\n  (again: restarts it)\nF3 on a building: what a delegate\n  would do for its council (again:\n  hand it over, or take it back);\n  Shift+F3 approve the oldest\n  request, Ctrl+F3 decline it\nAnimal (out at night): Enter name\n  it, T follow in the journal,\n  Shift+T forget it\nF4 wildlife journal (PageUp/\n  PageDown choose, Enter open)\n  Shift+F4 journal notes on/off\n  (each note shown as it comes)\nCtrl+F4 text size: normal,\n  larger, largest\nCtrl+Shift+F4 reduced motion: the\n  camera following holds still and\n  moves in one cut\nWild animals: drawn as themselves\n  close up, as markers further up,\n  as counts from far up; named ones\n  always with their name, and a\n  pin where each followed one was\n  last seen; at street level the\n  clock says where they are\nF1 who pays for public works:\n  Creative or Management (a preview\n  first; F1 again to switch)\n5 castle tool (again: keep, tower,\n  wall, gatehouse, hall,\n  battlements); [ ] height, Shift+\n  [ ] width; Enter builds (joined\n  to a castle: adds to it)\nCastle: 5 draft a restoration plan\n  (again: the next), Shift+5 begin\n  it (Ctrl: at once, Creative)\nShift+Z zone a street's frontage\n  (again: terraced, Georgian, semi-\n  detached, detached): click beside\n  the street, then where it ends\nPlot: Enter build its house,\n  Shift+Enter every free plot, Tab\n  build as homes are wanted, F2\n  name the street, Shift+Backspace\n  unzone\nHouse on a plot: 6 draft a rear\n  extension (again: deeper), 7 a\n  shop below (again: move them out\n  instead), 8 begin the works\n  (Ctrl+8: the delegate decides;\n  Alt+8 gives it that power),\n  9 pause/resume, Shift+9 cancel,\n  Shift+8 finish it at once\n  (Creative); a site shows its\n  scaffold, kit and builders\n0 divide a plot in half, Shift+0\n  join it with one beside it\nPageUp/PageDown raise or lower a\n  building's ground floor 15 cm\nBuilding's look: Insert the part\n  (door, windows, walls, roof),\n  Home/Shift+Home its colour, End\n  paint it (Ctrl+End: though it is\n  protected), Shift+End protect it\n  (again: lift the protection)\nShift+Insert (building tool): build\n  it mirrored (again: as drawn)\nCtrl+Insert on a building: rebuild\n  it as another like it inside (again:\n  the next); Ctrl+Shift+Insert this\n  one, Alt+Insert every one like it\n  within 100 m (its people stay)\nCtrl+B props tool (again: bench,\n  bin, planter, fingerpost, fence,\n  lamp, bollard, picnic table, tree,\n  hedge); [ ] turn it 15 degrees;\n  Shift+click a line's ends (Alt+\n  click bends it), , . its spacing\nProp (click it): Alt+arrows move\n  50 cm (Shift: 10 cm), [ ] turn,\n  Ctrl+Backspace take it away\nFence panel: Alt+H cut a 13 cm\n  hedgehog gap (again: fill it);\n  house: Alt+Shift+H fence its\n  street's back gardens, a gap in\n  each (hedgehogs pass only by\n  gaps; hedges let them through)\nSchool, surgery or fire station:\n  Alt+M build a module behind it\n  (classroom block, consulting\n  room, crew room; up to 3), Alt+\n  Shift+M take the last one off\nAlt+I eyedropper: on a building or\n  prop clicked (or painted ground\n  pointed at), take up another\n  like it: type, mirroring, turn\n  and colours\nAlt+P photo of the view (dated,\n  kept with where you stood);\n  Alt+Shift+P back to a place\n  photographed, old photo beside\n  the view now; Ctrl+Alt+P\n  another from that spot\nAlt+F keep the building, prop or\n  paint in hand in your favourites\n  (again: drop it); Alt+Shift+F\n  take up the next (ones not\n  installed now are passed over);\n  Ctrl+Alt+F next group, Ctrl+Alt+\n  Shift+F name it (kept between\n  games, beside the settings)\nCtrl+G paint the ground (again:\n  grass, mud, gravel, paving, brick,\n  cobbles, natural ground to lift\n  it): click, then click where the\n  band ends (Shift: a box); Alt+\n  click a dab; , . its width\nStreet (click beside it): Tab the\n  part of its cross-section (lanes,\n  pavements, verges, cycle lanes,\n  parking, trees, median, surface,\n  lines); PageUp/PageDown change it\nShift+F10 (a region started with\n  --region SEED): the next seed's\n  region, until you change this one\nSpace pause   1-4 speed\nWASD pan  Q/E rotate  wheel zoom\n` street level: walk at eye height\n  (again: back up)\nShift+` ride the nearest train or\n  bus from a window seat\nF5 save   F9 load (a damaged save\n  is recovered)   Shift+F9 the\n  newest autosave (one a day, 03:00)\n\nHow it works: the white ball in the\neast is the road to the region. New\nhouseholds arrive there on their\nown, on foot or in their own cars,\nfor an empty home they can reach.\nFront doors need a street within\n25 m. A shop's goods-in (orange)\nneeds a cart way behind it. A\nparish church holds the funerals;\nclick it to see its churchyard.";
     }
 }
 
@@ -14484,5 +14761,84 @@ mod eyedrop_tests {
         v.tool = Tool::None;
         assert!(eyedrop(&mut v).contains("click a building or prop first"));
         assert_eq!(v.tool, Tool::None);
+    }
+}
+
+#[cfg(test)]
+mod photo_tests {
+    use super::*;
+    use crate::photos::View;
+
+    fn keys(held: &[KeyCode], key: KeyCode) -> ButtonInput<KeyCode> {
+        let mut k = ButtonInput::<KeyCode>::default();
+        for h in held {
+            k.press(*h);
+        }
+        k.press(key);
+        k
+    }
+
+    #[test]
+    fn alt_p_asks_for_a_photo_and_alt_shift_p_goes_through_this_villages_places() {
+        let w = ec_sim::redevelop_report::street_world();
+        let seed = w.seed;
+        let mut v = Village::fresh(w, std::env::temp_dir().join("ec_photo_keys_none"));
+        v.paused = true;
+        v.album = Default::default();
+        photo_keys(
+            &keys(&[KeyCode::AltLeft, KeyCode::ShiftLeft], KeyCode::KeyP),
+            &mut v,
+        );
+        assert!(v.messages[0].contains("No photos"), "{}", v.messages[0]);
+        photo_keys(&keys(&[KeyCode::AltLeft], KeyCode::KeyP), &mut v);
+        assert_eq!(v.photo_req, Some(None));
+        let view = View {
+            focus: (1.0, 2.0),
+            dist: 50.0,
+            yaw: 0.0,
+        };
+        for (place, s) in [
+            (None, seed),
+            (None, seed + 1),
+            (Some(0), seed),
+            (None, seed),
+        ] {
+            let e = v.album.entry(place, s, 0, "Day 1".into(), view);
+            v.album.photos.push(e);
+        }
+        photo_keys(
+            &keys(&[KeyCode::AltLeft, KeyCode::ShiftLeft], KeyCode::KeyP),
+            &mut v,
+        );
+        assert_eq!(v.compare, Some(0));
+        assert!(v.messages[0].contains("2 photos"), "{}", v.messages[0]);
+        photo_keys(
+            &keys(&[KeyCode::ControlLeft, KeyCode::AltLeft], KeyCode::KeyP),
+            &mut v,
+        );
+        assert_eq!(v.photo_req, Some(Some(0)));
+        photo_keys(
+            &keys(&[KeyCode::AltLeft, KeyCode::ShiftLeft], KeyCode::KeyP),
+            &mut v,
+        );
+        assert_eq!(v.compare, Some(3));
+        photo_keys(
+            &keys(&[KeyCode::AltLeft, KeyCode::ShiftLeft], KeyCode::KeyP),
+            &mut v,
+        );
+        assert_eq!(v.compare, None);
+        assert!(v.messages[0].contains("ended"));
+    }
+
+    #[test]
+    fn plain_p_and_ctrl_p_are_not_taken_by_alt_p() {
+        let w = ec_sim::redevelop_report::street_world();
+        let mut v = Village::fresh(w, std::env::temp_dir().join("ec_photo_keys_none"));
+        v.paused = true;
+        plan_keys(
+            &keys(&[KeyCode::ControlLeft, KeyCode::AltLeft], KeyCode::KeyP),
+            &mut v,
+        );
+        assert!(v.planning.is_none());
     }
 }
