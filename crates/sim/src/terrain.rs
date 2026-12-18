@@ -61,7 +61,8 @@
 //!   them without anything moving. Nothing reads the ground's height yet
 //!   apart from the panels: gradients for walking and driving, building on
 //!   slopes, water on the ground and drawing the hills come in later
-//!   sections, each its own step.
+//!   sections, each its own step (the water reads the ground from Section
+//!   77, `ponds.rs`).
 //!
 //! Shape the land before building: `ShapeLand` is refused once anything
 //! stands on the map, and a brook can no longer be added once the land is
@@ -949,6 +950,13 @@ impl World {
         if let Some(d) = self.drain_from(p) {
             v.push(self.drain_words(&d));
         }
+        let pond = self.pond_at(p);
+        if pond > 0 {
+            v.push(format!(
+                "Rain water stands here {} deep, in a hollow with no way out",
+                crate::water::fmt_m(pond)
+            ));
+        }
         v
     }
 
@@ -1099,6 +1107,11 @@ impl World {
             heights_hash: grid.hash(),
             grid,
         };
+        // Rain gathers in hollows from now on, brooks or none (Section 77).
+        self.lie_rebuild();
+        if self.water.brooks.is_empty() {
+            self.water_start_steps();
+        }
         Ok(format!(
             "The land is shaped: {} by {} km, from {} to {} above sea level{}",
             w as f64 / 1_000_000.0,
@@ -1284,6 +1297,8 @@ impl World {
         self.terrain.heights_hash = self.terrain.grid.hash();
         let after = self.ground_mm(e.centre);
         self.terrain.edits.push(e.clone());
+        self.lie_rebuild();
+        self.water_closures();
         Ok(format!(
             "{} the ground {} m around ({}, {}): {} m³ of earth moved; the middle now stands {} above sea level ({}{:.2} m)",
             kind.done(),

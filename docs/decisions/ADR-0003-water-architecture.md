@@ -7,6 +7,9 @@ step still needs his approval before it touches production. Nothing in `crates/s
 Phase 1's heightfield: Section 73 (`crates/sim/src/terrain.rs`, `docs/sections/s73_terrain.md`),
 the first step that touches the sim and the save format (a new `terrain` chunk); nothing else
 reads it yet.
+Phase 2's first step, the water reading the ground: Section 77 (`crates/sim/src/ponds.rs`,
+`docs/sections/s77_ponds.md`), approved by Kevin on 18 December: rain gathers in hollows, a brook
+over the top of its valley spreads onto the land beyond (still the lumped G1 brook; no G2 zones yet).
 
 ## Context
 

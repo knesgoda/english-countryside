@@ -468,6 +468,9 @@ struct WildVis {
     id: u32,
     species: ec_sim::wildlife::Species,
 }
+/// Water standing on shaped land (Section 77): what its mesh shows now.
+#[derive(Component)]
+struct StandingVis(i64);
 /// A brook's water in the view: its channel, or its meadow when flooded.
 #[derive(Component)]
 struct BrookVis {
@@ -1056,6 +1059,7 @@ pub fn run(out_dir: PathBuf, start: Start) {
                 spawn_new,
                 fit_ground,
                 brook_view,
+                standing_vis,
                 wet_vis,
                 field_vis,
                 sheep_vis,
@@ -7682,6 +7686,49 @@ fn start_brook() -> Command {
         meadow_mm: 20_000,
         catchment_ha: 1_200,
         fall_mm_per_km: 2_000,
+    }
+}
+
+/// Keeps the water standing on shaped land in the view (Section 77): rain
+/// in hollows and a brook beyond its valley top, one mesh, made again when
+/// a level moves 5 cm.
+fn standing_vis(
+    mut commands: Commands,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut mats: ResMut<Assets<StandardMaterial>>,
+    v: Res<Village>,
+    mut shown: Query<(&mut StandingVis, &mut Mesh3d, &mut Visibility)>,
+) {
+    let sig = water_view::standing_sig(&v.w);
+    let Ok((mut sv, mut mesh, mut vis)) = shown.single_mut() else {
+        let Some(m) = water_view::standing_mesh(&v.w) else {
+            return;
+        };
+        commands.spawn((
+            Mesh3d(meshes.add(m)),
+            MeshMaterial3d(mats.add(StandardMaterial {
+                base_color: Color::srgba(0.30, 0.42, 0.48, 0.9),
+                perceptual_roughness: 0.15,
+                alpha_mode: AlphaMode::Blend,
+                ..default()
+            })),
+            Transform::default(),
+            Visibility::Inherited,
+            StandingVis(sig),
+            SceneryVis,
+        ));
+        return;
+    };
+    if sv.0 == sig {
+        return;
+    }
+    sv.0 = sig;
+    match water_view::standing_mesh(&v.w) {
+        Some(m) => {
+            mesh.0 = meshes.add(m);
+            *vis = Visibility::Inherited;
+        }
+        None => *vis = Visibility::Hidden,
     }
 }
 

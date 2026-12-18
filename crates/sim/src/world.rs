@@ -2761,6 +2761,10 @@ pub struct World {
     pub looks: crate::looks::Looks,
     /// Buildings demolished (Section 76).
     pub demolition: crate::demolition::Demolition,
+    /// Water standing in hollows (Section 77).
+    pub ponds: crate::ponds::Ponds,
+    /// How the water sees the land (derived from the ground; never saved).
+    pub lie: crate::ponds::Lie,
     /// Transient human-readable trace. Not part of saved state or the hash.
     pub trace: Vec<String>,
     pub trace_enabled: bool,
@@ -3615,6 +3619,8 @@ impl World {
             terrain: Default::default(),
             looks: Default::default(),
             demolition: Default::default(),
+            ponds: Default::default(),
+            lie: Default::default(),
             trace: Vec::new(),
             trace_enabled: false,
             rejected_motion: 0,

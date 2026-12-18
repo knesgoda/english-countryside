@@ -300,6 +300,9 @@ pub(crate) fn chunks(w: &World) -> Vec<(&'static str, String)> {
     if crate::demolition::wanted(w) {
         out.push(("demolition", crate::demolition::save_chunk(w)));
     }
+    if crate::ponds::wanted(w) {
+        out.push(("ponds", crate::ponds::save_chunk(w)));
+    }
     // Optional: only worlds split into districts (T-28).
     if w.partitions.cell_mm != 0 {
         out.push(("districts", crate::partition::save_chunk(w)));
@@ -309,7 +312,7 @@ pub(crate) fn chunks(w: &World) -> Vec<(&'static str, String)> {
 
 /// Every chunk this build reads. A save with any other came from a newer
 /// build: it is refused rather than opened without that part.
-pub const KNOWN_CHUNKS: [&str; 68] = [
+pub const KNOWN_CHUNKS: [&str; 69] = [
     "meta",
     "geography",
     "built",
@@ -378,6 +381,7 @@ pub const KNOWN_CHUNKS: [&str; 68] = [
     "terrain",
     "looks",
     "demolition",
+    "ponds",
 ];
 
 pub const CHUNK_ORDER: [&str; 8] = [
@@ -762,6 +766,10 @@ impl World {
             Some(body) => crate::demolition::load_chunk(body)?,
             None => Default::default(),
         };
+        let ponds = match bodies.get("ponds") {
+            Some(body) => crate::ponds::load_chunk(body)?,
+            None => Default::default(),
+        };
         let (partitions, district_checks) = match bodies.get("districts") {
             Some(body) => crate::partition::load_chunk(body)?,
             None => (Default::default(), vec![]),
@@ -851,6 +859,8 @@ impl World {
             terrain,
             looks,
             demolition,
+            ponds,
+            lie: Default::default(),
             trace: Vec::new(),
             trace_enabled: false,
             rejected_motion: 0,
@@ -885,6 +895,13 @@ impl World {
         // The land's heights, made again from the recipe and the edits
         // (after the brooks, whose valleys are cut into it).
         w.terrain_after_load()?;
+        // The hollows and the water standing on the land beyond the
+        // valleys, from the heights (Section 77).
+        w.lie_rebuild();
+        if w.shaped() && w.water.brooks.is_empty() && !w.water_step_queued() {
+            // Saves from before rain gathered on shaped land with no brook.
+            w.water_start_steps();
+        }
         if !had_walkers {
             // Saves from before crossings acted on people: turn them on if
             // they already matter.
