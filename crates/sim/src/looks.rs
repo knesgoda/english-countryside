@@ -466,7 +466,9 @@ fn mix(mut z: u64) -> u64 {
 }
 
 fn pick(seed: u64, b: BuildingId, part: Part, n: usize) -> usize {
-    (mix(seed ^ (b.0 as u64).wrapping_mul(0xA24B_AED4_963E_E407) ^ (part as u64 + 1) * 0x9FB2_1C65)
+    (mix(seed
+        ^ (b.0 as u64).wrapping_mul(0xA24B_AED4_963E_E407)
+        ^ ((part as u64 + 1) * 0x9FB2_1C65))
         % n as u64) as usize
 }
 
