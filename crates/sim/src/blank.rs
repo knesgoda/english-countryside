@@ -105,6 +105,7 @@ impl World {
             props: Default::default(),
             ground_paint: Default::default(),
             modules: Default::default(),
+            hog_gaps: Default::default(),
             lie: Default::default(),
             trace: vec![],
             trace_enabled: false,

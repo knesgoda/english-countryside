@@ -403,6 +403,11 @@ impl World {
                 .map(|x| format!("ponds: {x}")),
         );
         v.extend(
+            self.hog_violations()
+                .into_iter()
+                .map(|x| format!("hedgehog gaps: {x}")),
+        );
+        v.extend(
             self.module_violations()
                 .into_iter()
                 .map(|x| format!("modules: {x}")),

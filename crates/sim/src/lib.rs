@@ -56,6 +56,8 @@ pub mod grants_report;
 pub mod ground_paint;
 pub mod ground_paint_report;
 pub mod health;
+pub mod hog_ways;
+pub mod hog_ways_report;
 pub mod housing;
 pub mod housing_report;
 pub mod inspect;

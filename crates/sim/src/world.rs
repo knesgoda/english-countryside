@@ -1020,6 +1020,18 @@ pub enum Command {
         bend: Option<PosMm>,
         spacing_mm: i64,
     },
+    /// Cut a 13 cm hedgehog gap in fence panel `prop` (or fill it in)
+    /// (GP-010A, Section 85).
+    HedgehogGap {
+        prop: u32,
+        on: bool,
+    },
+    /// Fence the back gardens of frontage `zone`'s built plots, with a
+    /// hedgehog gap in each boundary if `gaps` (GP-010A, Section 85).
+    FenceGardens {
+        zone: u32,
+        gaps: bool,
+    },
     /// Finish building works now, by the same steps the days would take
     /// (Creative; GP-010, Section 84).
     FinishProject {
@@ -1788,6 +1800,16 @@ impl Persist for Command {
                 e.put(bend);
                 e.put(spacing_mm)
             }
+            Command::HedgehogGap { prop, on } => {
+                e.tag("hoggap");
+                e.u32(*prop);
+                e.put(on)
+            }
+            Command::FenceGardens { zone, gaps } => {
+                e.tag("gardenfence");
+                e.u32(*zone);
+                e.put(gaps)
+            }
             Command::FinishProject { project } => {
                 e.tag("finishnow");
                 e.u32(*project)
@@ -2466,6 +2488,14 @@ impl Persist for Command {
                 spacing_mm: d.get()?,
             },
             "finishnow" => Command::FinishProject { project: d.u32()? },
+            "hoggap" => Command::HedgehogGap {
+                prop: d.u32()?,
+                on: d.get()?,
+            },
+            "gardenfence" => Command::FenceGardens {
+                zone: d.u32()?,
+                gaps: d.get()?,
+            },
             "module" => Command::AddModule { building: d.get()? },
             "unmodule" => Command::RemoveModule { building: d.get()? },
             "groundpaint" => Command::PaintGround {
@@ -2961,6 +2991,8 @@ pub struct World {
     pub ground_paint: crate::ground_paint::GroundPaint,
     /// Modules built onto public buildings (Section 83).
     pub modules: crate::modules::Modules,
+    /// Hedgehog gaps cut in fence panels (Section 85).
+    pub hog_gaps: crate::hog_ways::HogGaps,
     /// How the water sees the land (derived from the ground; never saved).
     pub lie: crate::ponds::Lie,
     /// Transient human-readable trace. Not part of saved state or the hash.
@@ -3451,6 +3483,8 @@ impl World {
             } => self.cmd_paint_ground(*mat, *a, *b, *width_mm, *boxed),
             Command::AddModule { building } => self.cmd_add_module(*building),
             Command::FinishProject { project } => self.cmd_finish_project(*project),
+            Command::HedgehogGap { prop, on } => self.cmd_hog_gap(*prop, *on),
+            Command::FenceGardens { zone, gaps } => self.cmd_fence_gardens(*zone, *gaps),
             Command::RemoveModule { building } => self.cmd_remove_module(*building),
             Command::PlaceBuilding { .. }
             | Command::PlaceBuildingAt { .. }
@@ -3854,6 +3888,7 @@ impl World {
             props: Default::default(),
             ground_paint: Default::default(),
             modules: Default::default(),
+            hog_gaps: Default::default(),
             lie: Default::default(),
             trace: Vec::new(),
             trace_enabled: false,
@@ -4096,6 +4131,17 @@ pub fn command_label(c: &Command) -> String {
         Command::FinishProject { project } => {
             format!("finish works {} at once", project + 1)
         }
+        Command::HedgehogGap { prop, on: true } => {
+            format!("cut a hedgehog gap in prop {}", prop + 1)
+        }
+        Command::HedgehogGap { prop, on: false } => {
+            format!("fill in the hedgehog gap in prop {}", prop + 1)
+        }
+        Command::FenceGardens { zone, gaps } => format!(
+            "fence the back gardens of frontage {}{}",
+            zone + 1,
+            if *gaps { " with hedgehog gaps" } else { "" }
+        ),
         Command::RemoveModule { building } => {
             format!("take the last module off building {}", building.0 + 1)
         }
