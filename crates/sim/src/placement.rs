@@ -174,6 +174,8 @@ pub fn undoable(c: &Command) -> bool {
             | Command::RemoveProp { .. }
             | Command::PropLine { .. }
             | Command::PaintGround { .. }
+            | Command::AddModule { .. }
+            | Command::RemoveModule { .. }
     )
 }
 

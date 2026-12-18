@@ -914,6 +914,9 @@ impl World {
         if let Some(why) = self.castle_under(&fp) {
             return Err(format!("{name}: it {why}"));
         }
+        if let Some(why) = self.annexe_under(&fp) {
+            return Err(format!("{name}: it {why}"));
+        }
         if let Some(why) = self
             .brook_under(&fp)
             .or_else(|| self.field_under(&fp))

@@ -215,7 +215,7 @@ pub(crate) fn pt_seg(p: PosMm, a: PosMm, b: PosMm) -> i64 {
 }
 
 /// Distance from a footprint to the segment a-b (0 if it crosses it).
-fn fp_seg(f: &Footprint, a: PosMm, b: PosMm) -> i64 {
+pub(crate) fn fp_seg(f: &Footprint, a: PosMm, b: PosMm) -> i64 {
     if f.contains(a) || f.contains(b) || f.blocks_segment(a, b) {
         return 0;
     }

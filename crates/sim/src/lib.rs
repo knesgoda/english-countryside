@@ -77,6 +77,8 @@ pub mod medical;
 pub mod medical_report;
 pub mod model;
 pub mod modeswitch;
+pub mod modules;
+pub mod modules_report;
 pub mod packs;
 pub mod packs_report;
 pub mod paired;

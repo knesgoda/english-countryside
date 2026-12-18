@@ -563,6 +563,24 @@ impl World {
                 }
             }
         }
+        // Modules behind public buildings (Section 83, review): as for a
+        // building, no side may grow into one.
+        for m in &self.modules.list {
+            let f = m.footprint();
+            let c = f.corners();
+            for (a, b) in &pieces {
+                let d = fp_dist(&f, &c, *a, *b);
+                let mid = PosMm::new((c[0].x + c[2].x) / 2, (c[0].y + c[2].y) / 2, 0);
+                let left = left_of(*a, *b, mid);
+                if blocked(left, d, 0) {
+                    return Some(format!(
+                        "it would run into {}'s {}: take it off first",
+                        self.buildings[m.building.index()].name,
+                        crate::modules::KINDS[m.kind as usize].name
+                    ));
+                }
+            }
+        }
         // Props beside it may not end up in the carriageway (review).
         let (ch_new, ch_now) = (s.carriageway_half(), now.carriageway_half());
         for (i, _, f) in self.props_standing() {

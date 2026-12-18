@@ -1020,6 +1020,15 @@ pub enum Command {
         bend: Option<PosMm>,
         spacing_mm: i64,
     },
+    /// Build the next module (a classroom block, consulting room or crew
+    /// room) behind public building `building` (GP-009, Section 83).
+    AddModule {
+        building: BuildingId,
+    },
+    /// Take the last module off `building`.
+    RemoveModule {
+        building: BuildingId,
+    },
     /// Paint the ground with material `mat` (0 lifts it): a band
     /// `width_mm` wide from `a` to `b`, or the box with corners `a` and `b`
     /// (GP-008, Section 82).
@@ -1774,6 +1783,14 @@ impl Persist for Command {
                 e.put(bend);
                 e.put(spacing_mm)
             }
+            Command::AddModule { building } => {
+                e.tag("module");
+                e.put(building)
+            }
+            Command::RemoveModule { building } => {
+                e.tag("unmodule");
+                e.put(building)
+            }
             Command::PaintGround {
                 mat,
                 a,
@@ -2439,6 +2456,8 @@ impl Persist for Command {
                 bend: d.get()?,
                 spacing_mm: d.get()?,
             },
+            "module" => Command::AddModule { building: d.get()? },
+            "unmodule" => Command::RemoveModule { building: d.get()? },
             "groundpaint" => Command::PaintGround {
                 mat: d.u32()?,
                 a: d.get()?,
@@ -2930,6 +2949,8 @@ pub struct World {
     pub props: crate::props::Props,
     /// Painted ground (Section 82).
     pub ground_paint: crate::ground_paint::GroundPaint,
+    /// Modules built onto public buildings (Section 83).
+    pub modules: crate::modules::Modules,
     /// How the water sees the land (derived from the ground; never saved).
     pub lie: crate::ponds::Lie,
     /// Transient human-readable trace. Not part of saved state or the hash.
@@ -3418,6 +3439,8 @@ impl World {
                 width_mm,
                 boxed,
             } => self.cmd_paint_ground(*mat, *a, *b, *width_mm, *boxed),
+            Command::AddModule { building } => self.cmd_add_module(*building),
+            Command::RemoveModule { building } => self.cmd_remove_module(*building),
             Command::PlaceBuilding { .. }
             | Command::PlaceBuildingAt { .. }
             | Command::PlaceBuildingFree { .. } => self.cmd_place_building(command),
@@ -3819,6 +3842,7 @@ impl World {
             road_design: Default::default(),
             props: Default::default(),
             ground_paint: Default::default(),
+            modules: Default::default(),
             lie: Default::default(),
             trace: Vec::new(),
             trace_enabled: false,
@@ -4055,6 +4079,12 @@ pub fn command_label(c: &Command) -> String {
             b.x as f64 / 1000.0,
             b.y as f64 / 1000.0
         ),
+        Command::AddModule { building } => {
+            format!("build a module behind building {}", building.0 + 1)
+        }
+        Command::RemoveModule { building } => {
+            format!("take the last module off building {}", building.0 + 1)
+        }
         Command::PaintGround {
             mat,
             a,

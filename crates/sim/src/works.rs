@@ -437,6 +437,7 @@ impl World {
             }
             Command::PropLine { .. } => self.prop_line_quote(c),
             Command::PaintGround { .. } => self.paint_ground_quote(c),
+            Command::AddModule { .. } | Command::RemoveModule { .. } => self.module_quote(c),
             Command::PlaceBuilding { .. }
             | Command::PlaceBuildingAt { .. }
             | Command::PlaceBuildingFree { .. } => {

@@ -721,6 +721,9 @@ impl World {
                 return Some(format!("{} runs through it", e.label));
             }
         }
+        if let Some(why) = self.annexe_under(fp) {
+            return Some(format!("it {why}"));
+        }
         if let Some(b) = self.brook_under(fp) {
             return Some(format!("{b} runs through it"));
         }

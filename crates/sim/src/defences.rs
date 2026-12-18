@@ -439,10 +439,10 @@ impl World {
         if reaches.is_empty() {
             return Err("too far from any brook to hold its water back (up on the plain)".into());
         }
-        if let Some(why) = points
-            .windows(2)
-            .find_map(|s| self.prop_near_line(s[0], s[1], half))
-        {
+        if let Some(why) = points.windows(2).find_map(|s| {
+            self.prop_near_line(s[0], s[1], half)
+                .or_else(|| self.annexe_near_line(s[0], s[1], half))
+        }) {
             return Err(why);
         }
         for f in &self.graph.footprints {

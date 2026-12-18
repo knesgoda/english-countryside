@@ -135,6 +135,7 @@ fn main() -> ExitCode {
         Some("props") => props_cmd(&out),
         Some("proplines") => proplines_cmd(&out),
         Some("paint") => paint_cmd(&out),
+        Some("modules") => modules_cmd(&out),
         Some("review") => review_cmd(&out),
         Some("saveinfo") => saveinfo_cmd(&args[2..]),
         Some("migrate") => migrate_cmd(&args[2..]),
@@ -180,7 +181,7 @@ fn main() -> ExitCode {
             ladder_cmd(&out, &sizes)
         }
         _ => {
-            eprintln!("usage: ec-headless acceptance | t04 | t05 | t07 | t11 | t11g3 | t22 | t28 | gp | t30 | t31 | t31g2 | t31g2b | t31g2c | t31g2d | t31g4 | t33g4 | t34g4 | t09 | t09b | t09c | t09d | t09e | works | regional | funerals | eras | condition | defences | winter | villages | shared | fire | medical | rail | t19 | soak | grants | tenure | gateway | visitors | watch | packs | utilities | transit | wildlife | housing | delegation | placement | zoning | region | junctions | redevelop | recovery | register | inspection | castles | landmarks | conurbation | masterplan | market | t30g5 | t31g5 | t20g5 [--sizes A,B] | wet | terrain | looks | freedom | demolition | ponds | replace | roads | props | proplines | paint | review | saveinfo FILE... | migrate FILE... [--dry-run] | recover FILE | checkpack FILE... | life [--years N] | bench [--days N] | ladder [--sizes A,B] [--out DIR] | scale [--sizes A,B] [--report-only]");
+            eprintln!("usage: ec-headless acceptance | t04 | t05 | t07 | t11 | t11g3 | t22 | t28 | gp | t30 | t31 | t31g2 | t31g2b | t31g2c | t31g2d | t31g4 | t33g4 | t34g4 | t09 | t09b | t09c | t09d | t09e | works | regional | funerals | eras | condition | defences | winter | villages | shared | fire | medical | rail | t19 | soak | grants | tenure | gateway | visitors | watch | packs | utilities | transit | wildlife | housing | delegation | placement | zoning | region | junctions | redevelop | recovery | register | inspection | castles | landmarks | conurbation | masterplan | market | t30g5 | t31g5 | t20g5 [--sizes A,B] | wet | terrain | looks | freedom | demolition | ponds | replace | roads | props | proplines | paint | modules | review | saveinfo FILE... | migrate FILE... [--dry-run] | recover FILE | checkpack FILE... | life [--years N] | bench [--days N] | ladder [--sizes A,B] [--out DIR] | scale [--sizes A,B] [--report-only]");
             ExitCode::from(2)
         }
     }
@@ -1457,6 +1458,32 @@ fn paint_cmd(out: &Path) -> ExitCode {
     println!("Wrote {}", dir.join("report.md").display());
     let save = dir.join("paint_lane.ecsave");
     pr::painted().save_to_path(&save).expect("write the lane");
+    println!("Wrote {}", save.display());
+    for c in &rep.checks {
+        println!("{} {}", if c.pass { "PASS" } else { "FAIL" }, c.name);
+    }
+    if rep.all_pass() {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
+}
+
+fn modules_cmd(out: &Path) -> ExitCode {
+    use ec_sim::modules_report as pr;
+    let t0 = Instant::now();
+    let rep = pr::run();
+    let wall = format!("{:.2?}", t0.elapsed());
+    let dir = out.join("modules");
+    fs::create_dir_all(&dir).expect("make out/modules");
+    fs::write(
+        dir.join("report.md"),
+        pr::markdown(&rep, &build_id(), &wall),
+    )
+    .expect("write Section 83 report");
+    println!("Wrote {}", dir.join("report.md").display());
+    let save = dir.join("modules_lane.ecsave");
+    pr::extended().save_to_path(&save).expect("write the lane");
     println!("Wrote {}", save.display());
     for c in &rep.checks {
         println!("{} {}", if c.pass { "PASS" } else { "FAIL" }, c.name);

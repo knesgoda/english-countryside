@@ -15,6 +15,16 @@ is `docs/decisions/G4_review.md`, also sent to Kevin as a Claude Doc. G4's engin
 performance (one run on the reference Mac) and usability (fresh players). Building carries on
 into G5 on the recommended answers.
 
+## Section 83: modules for public buildings (register L1: GP-009): merged
+
+Schools, surgeries and fire stations can be extended with up to three modules built behind them: a
+classroom block (30 more places), a consulting room (one more appointment in each slot) or a crew
+room (4 more on-call posts). The building keeps its identity; the capacity is real and read by
+admissions, booking and the on-call roster. Annexes keep their ground, cannot come off while in use,
+undo as one build and are paid for in Management. In the game: Alt+M on the panel (Alt+Shift+M takes
+the last off). `ec_headless modules` passes 7 of 7. Evidence: `evidence/s83_modules/`; design:
+`docs/sections/s83_modules.md`.
+
 ## Section 82: painting the ground (register L1: GP-008): merged
 
 The ground can be painted with grass, mud, gravel, paving slabs, brick paviours or cobbles, in 1 m
