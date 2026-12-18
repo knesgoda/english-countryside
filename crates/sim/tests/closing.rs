@@ -1,0 +1,288 @@
+//! Section 94: winding down a business as its premises come down.
+
+use ec_sim::closing_report::{run, world};
+use ec_sim::model::PlaceKind;
+use ec_sim::world::{Command, World};
+use ec_sim_core::ids::BuildingId;
+use ec_sim_core::time::{day_of, TICKS_PER_DAY, TICKS_PER_HOUR};
+use ec_sim_economy::finance::Accrual;
+
+fn building_of(w: &World, k: PlaceKind) -> BuildingId {
+    w.places.iter().find(|p| p.kind == k).unwrap().building
+}
+
+#[test]
+fn the_report_passes() {
+    let r = run();
+    for c in &r.checks {
+        assert!(c.pass, "{}: {}", c.name, c.detail);
+    }
+}
+
+#[test]
+fn a_pub_holding_a_fete_stays_until_it_is_off_the_calendar() {
+    let (mut w, _) = world();
+    let pub_b = building_of(&w, PlaceKind::Pub);
+    let venue = w
+        .places
+        .iter()
+        .find(|p| p.kind == PlaceKind::Pub)
+        .unwrap()
+        .id;
+    let day = day_of(w.tick) + 3;
+    w.submit(Command::ScheduleEvent {
+        kind: ec_sim::calendar::Kind::Fete,
+        name: "Summer fete".into(),
+        venue,
+        wet_venue: None,
+        day,
+        weekly: false,
+        starts: 11 * TICKS_PER_HOUR,
+        ends: 16 * TICKS_PER_HOUR,
+        admission_p: 200,
+        capacity: 100,
+    })
+    .expect("a fete");
+    let r = w.submit(Command::Demolish { building: pub_b });
+    assert_eq!(
+        r,
+        Err("Summer fete is held at Pub 1: take it off the calendar first".to_string())
+    );
+    assert!(!w.demolished(pub_b));
+    let listing = w.community.list.last().unwrap().id;
+    w.submit(Command::CancelEvent { listing, day: 0 })
+        .expect("called off");
+    w.submit(Command::Demolish { building: pub_b })
+        .expect("down");
+}
+
+#[test]
+fn a_shop_with_a_delivery_on_its_way_waits_for_it() {
+    let (mut w, _) = world();
+    let end = w.tick + 7 * TICKS_PER_DAY;
+    let mut seen = None;
+    while w.tick < end && seen.is_none() {
+        let t = w.tick;
+        w.run_until(t + TICKS_PER_HOUR / 4);
+        seen = w
+            .shipments
+            .iter()
+            .find(|s| s.phase != ec_sim::model::Phase::Done)
+            .map(|s| s.shop);
+    }
+    let shop = seen.expect("a delivery under way within a week");
+    let b = w.place(w.shops[shop.index()].place).building;
+    let name = w.buildings[b.index()].name.clone();
+    let r = w.clone().submit(Command::Demolish { building: b });
+    assert_eq!(
+        r,
+        Err(format!(
+            "a delivery is on its way to {name}: let it arrive"
+        ))
+    );
+}
+
+#[test]
+fn wages_owed_are_paid_when_the_business_closes() {
+    let (mut w, new) = world();
+    let wb = new[0];
+    let place = w.places.iter().find(|p| p.building == wb).unwrap().id;
+    let biz = w.business_at(place).unwrap();
+    // An employee who worked eight hours since payday.
+    let job = w
+        .jobs
+        .iter()
+        .find(|j| j.place == place && !w.is_proprietor_job(j.id))
+        .unwrap()
+        .id;
+    let r = w
+        .residents
+        .iter()
+        .find(|r| r.job.is_none() && r.age >= 25 * 28 && r.age < 60 * 28)
+        .map(|r| r.id);
+    let r = r.unwrap_or_else(|| w.residents.iter().find(|r| r.job.is_none()).unwrap().id);
+    w.jobs[job.index()].holder = Some(r);
+    w.residents[r.index()].job = Some(job);
+    w.finance.accruals.push(Accrual {
+        job,
+        resident: r,
+        ticks: 8 * TICKS_PER_HOUR,
+    });
+    let due = 8 * ec_sim::content::wage_rate_p(&w.jobs[job.index()].title);
+    w.finance.businesses[biz.index()].cash_p += due;
+    let h = w.resident(r).household;
+    let cash = w.households[h.index()].cash_p;
+    let m = w.submit(Command::Demolish { building: wb }).expect("down");
+    assert!(m.contains("out of work"), "{m}");
+    assert_eq!(w.households[h.index()].cash_p - cash, due);
+    assert!(!w.finance.accruals.iter().any(|a| a.job == job));
+    assert!(w.resident(r).job.is_none() && w.resident(r).seeking_work);
+    assert!(!w.hiring(job));
+}
+
+fn employ(
+    w: &mut World,
+    wb: BuildingId,
+    hours: u64,
+) -> (ec_sim_core::ids::JobId, ec_sim_core::ids::ResidentId) {
+    let place = w.places.iter().find(|p| p.building == wb).unwrap().id;
+    let job = w
+        .jobs
+        .iter()
+        .find(|j| j.place == place && !w.is_proprietor_job(j.id) && j.holder.is_none())
+        .unwrap()
+        .id;
+    let r = w.residents.iter().find(|r| r.job.is_none()).unwrap().id;
+    w.jobs[job.index()].holder = Some(r);
+    w.residents[r.index()].job = Some(job);
+    w.finance.accruals.push(Accrual {
+        job,
+        resident: r,
+        ticks: hours * TICKS_PER_HOUR,
+    });
+    (job, r)
+}
+
+#[test]
+fn a_workshop_closing_is_paid_for_the_joinery_its_staff_did() {
+    let (mut w, new) = world();
+    let wb = new[0];
+    let (job, _) = employ(&mut w, wb, 8);
+    let place = w.jobs[job.index()].place;
+    let biz = w.business_at(place).unwrap();
+    // Nothing in hand: the joinery done pays the wages.
+    let acct = w.business_account(biz);
+    let hours: u64 = w
+        .finance
+        .accruals
+        .iter()
+        .filter(|a| w.jobs[a.job.index()].place == place)
+        .map(|a| a.ticks)
+        .sum();
+    let n = w.ledger.len();
+    w.submit(Command::Demolish { building: wb }).expect("down");
+    let sold: i64 = w.ledger[n..]
+        .iter()
+        .filter(|e| e.reason == "joinery sold to the region" && e.to == acct)
+        .map(|e| e.amount)
+        .sum();
+    assert!(hours >= 8 * TICKS_PER_HOUR);
+    assert_eq!(
+        sold,
+        hours as i64 * ec_sim::economy::JOINERY_P_PER_HOUR / TICKS_PER_HOUR as i64
+    );
+}
+
+#[test]
+fn wages_the_business_cannot_pay_are_noted_and_said() {
+    let (mut w, new) = world();
+    // The shop: no work sold to the region, and an empty till.
+    let wb = new[2];
+    let (job, r) = employ(&mut w, wb, 40);
+    let place = w.jobs[job.index()].place;
+    let biz = w.business_at(place).unwrap();
+    let sid = w.business(biz).shop.unwrap();
+    w.shops[sid.index()].till_p = 0;
+    let m = w.submit(Command::Demolish { building: wb }).expect("down");
+    assert!(m.contains("wages short"), "{m}");
+    assert!(w.finance.businesses[biz.index()].week.wages_short_p > 0);
+    assert!(
+        w.resident(r).last_note.contains("of"),
+        "{}",
+        w.resident(r).last_note
+    );
+}
+
+#[test]
+fn clearing_an_area_says_which_businesses_close() {
+    let (mut w, new) = world();
+    let f = w
+        .graph
+        .footprints
+        .iter()
+        .find(|f| f.building == new[0])
+        .unwrap()
+        .clone();
+    let a = ec_sim_core::PosMm::new(f.min.x - 500, f.min.y - 500, 0);
+    let b = ec_sim_core::PosMm::new(f.max.x + 500, f.max.y + 500, 0);
+    let pv = w.preview_clear(a, b, ec_sim::demolition::PICK_BUILDINGS);
+    assert!(
+        pv.line(&w).contains("Joiner's workshop 1 closes"),
+        "{}",
+        pv.line(&w)
+    );
+    let m = w
+        .submit(Command::ClearArea {
+            a,
+            b,
+            pick: ec_sim::demolition::PICK_BUILDINGS,
+        })
+        .expect("cleared");
+    assert!(m.contains("out of work"), "{m}");
+}
+
+#[test]
+fn nobody_new_takes_a_job_at_a_demolished_workshop() {
+    let (mut w, new) = world();
+    let wb = new[0];
+    let title = {
+        let place = w.places.iter().find(|p| p.building == wb).unwrap().id;
+        w.jobs
+            .iter()
+            .find(|j| j.place == place)
+            .unwrap()
+            .title
+            .clone()
+    };
+    w.submit(Command::Demolish { building: new[0] })
+        .expect("down");
+    w.submit(Command::Demolish { building: new[1] })
+        .expect("down");
+    if let Some(j) = w.open_job_titled(&title) {
+        assert_ne!(w.place(w.jobs[j].place).kind, PlaceKind::Gone);
+    }
+}
+
+#[test]
+fn a_held_delivery_does_not_stop_the_shop_coming_down_forever() {
+    let (w, _) = world();
+    let mut held = w.clone();
+    let Some(s) = held
+        .shipments
+        .iter()
+        .position(|s| s.phase != ec_sim::model::Phase::Done)
+    else {
+        return;
+    };
+    held.shipments[s].on_hold = true;
+    held.shipments[s].phase = ec_sim::model::Phase::Scheduled;
+    let shop = held.shipments[s].shop;
+    let b = held.place(held.shops[shop.index()].place).building;
+    let r = held.demolish_refusal(b).unwrap_or_default();
+    assert!(!r.contains("delivery"), "{r}");
+}
+
+#[test]
+fn premises_shut_for_flood_repairs_wait_for_them() {
+    let (w, new) = world();
+    let wb = new[0];
+    let place = w.places.iter().find(|p| p.building == wb).unwrap().id;
+    let mut f = w.clone();
+    f.damage.wet.push(ec_sim::damage::Wet {
+        place,
+        building: wb,
+        kind: PlaceKind::Workshop,
+        area_m2: 40,
+        water_in: f.tick,
+        water_out: Some(f.tick),
+        deepest_mm: 200,
+        until: Some(f.tick + 5 * TICKS_PER_DAY),
+        damage_p: 0,
+        excess_p: 0,
+        stock_lost: 0,
+        done: false,
+        household: None,
+    });
+    let r = f.demolish_refusal(wb).unwrap_or_default();
+    assert!(r.contains("repair"), "{r}");
+}

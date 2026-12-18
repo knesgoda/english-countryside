@@ -499,6 +499,12 @@ impl World {
                 }
                 // Bought at the shop's market stall (Section 68).
                 (Ledger::Money, Account::Household(_), Account::ShopTill(_), "market sale") => true,
+                (
+                    Ledger::Money,
+                    Account::ShopTill(_),
+                    Account::Household(_),
+                    crate::demolition::CLOSING_MONEY,
+                ) => true,
                 (Ledger::Money, Account::ShopTill(_), Account::Household(_), "wages")
                 | (
                     Ledger::Money,

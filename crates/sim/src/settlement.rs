@@ -557,11 +557,7 @@ impl World {
             }
             r.seeking_work = *wants_work && is_adult(*age) && !is_retired(*age);
             if let Some(title) = job_title {
-                if let Some(j) = self
-                    .jobs
-                    .iter()
-                    .position(|j| j.holder.is_none() && &j.title == title)
-                {
+                if let Some(j) = self.open_job_titled(title) {
                     self.jobs[j].holder = Some(rid);
                     r.job = Some(JobId(j as u32));
                     r.seeking_work = false;
@@ -801,7 +797,11 @@ impl World {
                 let open = self
                     .jobs
                     .iter()
-                    .filter(|j| j.holder.is_none() && &j.title == t)
+                    .filter(|j| {
+                        j.holder.is_none()
+                            && &j.title == t
+                            && self.place(j.place).kind != PlaceKind::Gone
+                    })
                     .count();
                 if open == 0 {
                     return Err(format!("no vacant job called {t}"));

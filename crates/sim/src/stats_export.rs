@@ -111,7 +111,9 @@ fn n(x: usize) -> i64 {
 }
 
 fn village_jobs(w: &World) -> impl Iterator<Item = &Job> {
-    w.jobs.iter().filter(|j| !w.is_regional_job(j.id))
+    w.jobs.iter().filter(|j| {
+        !w.is_regional_job(j.id) && w.place(j.place).kind != crate::model::PlaceKind::Gone
+    })
 }
 
 /// Append-only: ids are what a series is joined on.

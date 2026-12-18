@@ -15,6 +15,14 @@ is `docs/decisions/G4_review.md`, also sent to Kevin as a Claude Doc. G4's engin
 performance (one run on the reference Mac) and usability (fresh players). Building carries on
 into G5 on the recommended answers.
 
+## Section 94: demolishing shops, pubs and workshops (register L1: GP-094 part 2): merged
+
+Shops, pubs and workshops can now be demolished; their business is wound down as they go: region
+work and wages since payday paid, orders called off, stock sold off, what is left to the owner, staff
+out of work and looking again. Refused while a delivery is coming, a stall is booked, a fete is held
+at the pub, or flood repairs are under way. `ec_headless closing` 8/8. Evidence:
+`evidence/s94_closing/`; design: `docs/sections/s94_closing.md`.
+
 ## Section 93: construction speeds (register L1: GP-093): merged
 
 Alt+Shift+F1 chooses how long building works take: realistic (each phase its full days, the

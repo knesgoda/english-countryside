@@ -14,6 +14,7 @@ pub mod calendar;
 pub mod calendar_report;
 pub mod castle;
 pub mod castle_report;
+pub mod closing_report;
 pub mod condition;
 pub mod condition_report;
 pub mod construction;

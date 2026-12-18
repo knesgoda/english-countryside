@@ -54,6 +54,33 @@ pub const PICK_PROPS: u32 = 4;
 /// Demolition, pence a square metre of floor (2026).
 pub const DEMOLISH_P_PER_M2: i64 = 8_000;
 
+/// Premises that may come down (Section 94: shops, pubs and workshops,
+/// their business wound down as they go; carriers' yards, post offices
+/// and public buildings not yet).
+pub fn may_come_down(k: PlaceKind) -> bool {
+    matches!(
+        k,
+        PlaceKind::Home | PlaceKind::Shop | PlaceKind::Pub | PlaceKind::Workshop
+    )
+}
+
+/// A delivery still coming to its shop: not done, not on the way home
+/// with an empty cart, and not held at the depot (a held one never sets
+/// off unless retried, so it does not keep a closing shop standing).
+fn delivery_coming(x: &crate::model::Shipment) -> bool {
+    use crate::model::Phase;
+    match x.phase {
+        Phase::Done | Phase::Returning => false,
+        Phase::Scheduled => !x.on_hold,
+        _ => true,
+    }
+}
+
+/// The ledger reason for what a closing business had in hand.
+pub const CLOSING_MONEY: &str = "closing: the business's money";
+/// The ledger reason for a closing shop's stock.
+pub const CLOSING_STOCK: &str = "closing: stock sold off";
+
 /// A building taken down.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Demolished {
@@ -152,6 +179,20 @@ impl ClearPreview {
         };
         if self.cost_p > 0 {
             s.push_str(&format!(", {}", w.pounds_of_day(self.cost_p)));
+        }
+        // Businesses that close as their premises come down (Section 94).
+        let closing: Vec<String> = self
+            .buildings
+            .iter()
+            .flat_map(|b| w.places.iter().filter(move |p| p.building == *b))
+            .filter(|p| p.kind != PlaceKind::Home && w.business_at(p.id).is_some())
+            .map(|p| format!("{} closes", p.name))
+            .collect();
+        if !closing.is_empty() {
+            s.push_str(&format!(
+                "; {} (staff laid off, stock sold off)",
+                closing.join(", ")
+            ));
         }
         if !self.kept.is_empty() {
             let why: Vec<String> = self
@@ -262,14 +303,13 @@ impl World {
         if self.project_on(b).is_some_and(|p| p.active()) {
             return Some(format!("works are under way at {name}"));
         }
-        if places.is_empty()
-            || places
-                .iter()
-                .any(|p| self.place(*p).kind != PlaceKind::Home)
-        {
+        if places.is_empty() || places.iter().any(|p| !may_come_down(self.place(*p).kind)) {
             return Some(format!(
-                "{name} is not only homes: for now only empty homes can be demolished"
+                "{name} is not only homes, shops, pubs and workshops: for now only those can be demolished"
             ));
+        }
+        if let Some(why) = self.business_refusal(&places, name) {
+            return Some(why);
         }
         let living: usize = self
             .households
@@ -328,9 +368,237 @@ impl World {
         None
     }
 
-    /// Takes `b` down (checked by the caller).
-    fn knock_down(&mut self, b: BuildingId) {
+    /// The first vacancy called `title` where the premises still stand.
+    pub fn open_job_titled(&self, title: &str) -> Option<usize> {
+        self.jobs.iter().position(|j| {
+            j.holder.is_none() && j.title == title && self.place(j.place).kind != PlaceKind::Gone
+        })
+    }
+
+    /// Why the business at `places` cannot be wound down now (Section 94).
+    fn business_refusal(&self, places: &[PlaceId], name: &str) -> Option<String> {
+        let today = ec_sim_core::time::day_of(self.tick);
+        for p in places {
+            let kind = self.place(*p).kind;
+            if kind == PlaceKind::Home {
+                continue;
+            }
+            if self.shut_for_repairs(*p) {
+                return Some(format!(
+                    "{name} is shut for flood repairs: wait until they are done"
+                ));
+            }
+            if let Some(si) = self.shops.iter().position(|s| s.place == *p) {
+                let sid = self.shops[si].id;
+                if self
+                    .shipments
+                    .iter()
+                    .any(|x| x.shop == sid && delivery_coming(x))
+                {
+                    return Some(format!("a delivery is on its way to {name}: let it arrive"));
+                }
+                let stall = self.community.days.iter().any(|o| {
+                    o.stalls.iter().any(|st| {
+                        st.shop == Some(sid)
+                            && matches!(
+                                st.phase,
+                                crate::calendar::StallPhase::Booked
+                                    | crate::calendar::StallPhase::Coming
+                                    | crate::calendar::StallPhase::Trading
+                                    | crate::calendar::StallPhase::Packed
+                            )
+                    })
+                });
+                if stall {
+                    return Some(format!(
+                        "{name} has a stall booked at a market: wait until the day is over"
+                    ));
+                }
+            }
+            if let Some(l) = self.community.list.iter().find(|l| {
+                l.stopped.is_none()
+                    && (l.weekly || l.first_day >= today)
+                    && (l.venue == *p || l.wet_venue == Some(*p))
+            }) {
+                return Some(format!(
+                    "{} is held at {name}: take it off the calendar first",
+                    l.name
+                ));
+            }
+        }
+        None
+    }
+
+    /// Winds down the businesses at `b` (Section 94): wages worked are
+    /// paid, orders with the wholesaler called off, the stock on the shelf
+    /// sold off, what is left in hand goes to the owner (or the council if
+    /// it has none), and everyone working there is out of work. What
+    /// happened, for the message.
+    fn wind_down(&mut self, b: BuildingId) -> Vec<String> {
+        let mut said = Vec::new();
+        for p in self.places_of(b) {
+            if self.place(p).kind == PlaceKind::Home {
+                continue;
+            }
+            let place_name = self.place(p).name.clone();
+            let jobs: Vec<JobId> = self
+                .jobs
+                .iter()
+                .filter(|j| j.place == p)
+                .map(|j| j.id)
+                .collect();
+            if let Some(biz) = self.business_at(p) {
+                let owner = self.owner_of(biz);
+                let acct = self.business_account(biz);
+                // Wages for time worked, now rather than on payday.
+                let due: Vec<(usize, ResidentId, JobId, u64)> = self
+                    .finance
+                    .accruals
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, a)| jobs.contains(&a.job))
+                    .map(|(i, a)| (i, a.resident, a.job, a.ticks))
+                    .collect();
+                // Work done for the region since payday is sold now, as
+                // payday would (joinery, haulage).
+                let rate = match self.business(biz).kind {
+                    ec_sim_economy::finance::BusinessKind::Workshop => {
+                        crate::economy::JOINERY_P_PER_HOUR
+                    }
+                    ec_sim_economy::finance::BusinessKind::Carrier => {
+                        crate::economy::HAULAGE_P_PER_HOUR
+                    }
+                    _ => 0,
+                };
+                let worked: u64 = due.iter().map(|d| d.3).sum();
+                let sold = worked as i64 * rate / ec_sim_core::TICKS_PER_HOUR as i64;
+                if sold > 0 {
+                    let reason = match self.business(biz).kind {
+                        ec_sim_economy::finance::BusinessKind::Workshop => {
+                            "joinery sold to the region"
+                        }
+                        _ => "regional haulage",
+                    };
+                    let paid = self.move_money(Account::External, acct, sold, reason, None);
+                    self.finance.businesses[biz.index()].week.takings_p += paid;
+                }
+                let mut short = 0;
+                for (_, r, j, ticks) in due.iter() {
+                    if self.is_proprietor_job(*j) {
+                        continue;
+                    }
+                    let rate = crate::content::wage_rate_p(&self.jobs[j.index()].title);
+                    let want = *ticks as i64 * rate / ec_sim_core::TICKS_PER_HOUR as i64;
+                    let h = self.resident(*r).household;
+                    let paid = self.move_money(acct, Account::Household(h), want, "wages", None);
+                    self.budget_mut(h).week.wages_p += paid;
+                    let wk = &mut self.finance.businesses[biz.index()].week;
+                    wk.wages_p += paid;
+                    wk.wages_short_p += want - paid;
+                    if paid < want {
+                        short += want - paid;
+                        let note = format!(
+                            "paid {} of {} wages: {place_name} closed short of money",
+                            self.money_of_day(paid),
+                            self.money_of_day(want)
+                        );
+                        let t = self.tick;
+                        let res = &mut self.residents[r.index()];
+                        res.exception(t, note.clone());
+                        res.last_note = note;
+                    }
+                }
+                if short > 0 {
+                    said.push(format!("{} of wages short", self.money_of_day(short)));
+                }
+                for (i, ..) in due.iter().rev() {
+                    self.finance.accruals.remove(*i);
+                }
+                if let Some(sid) = self.business(biz).shop {
+                    let mut called_off = 0;
+                    for o in self.finance.orders.iter_mut() {
+                        if o.shop == sid && o.reserved() {
+                            o.cancelled = true;
+                            called_off += 1;
+                        }
+                    }
+                    let units = self.shops[sid.index()].shelf_units;
+                    if units > 0 {
+                        self.shops[sid.index()].shelf_units = 0;
+                        self.transfer(
+                            crate::model::Ledger::Stock,
+                            Account::Shelf(sid),
+                            Account::External,
+                            units,
+                            CLOSING_STOCK,
+                            None,
+                        );
+                    }
+                    if units > 0 || called_off > 0 {
+                        said.push(format!(
+                            "{units} units of stock sold off{}",
+                            if called_off > 0 {
+                                format!(", {called_off} orders called off")
+                            } else {
+                                String::new()
+                            }
+                        ));
+                    }
+                }
+                let left = self.balance(acct).min(match acct {
+                    Account::Business(x) => self.business(x).cash_p,
+                    _ => i64::MAX,
+                });
+                let to = match owner {
+                    Some(h) => Account::Household(h),
+                    None => self.council_of_place(p),
+                };
+                let paid = self.move_money(acct, to, left, CLOSING_MONEY, None);
+                if paid > 0 {
+                    said.push(format!(
+                        "{} in hand to {}",
+                        self.money_of_day(paid),
+                        match owner {
+                            Some(h) => self.households[h.index()].name.clone(),
+                            None => self.council_label(to),
+                        }
+                    ));
+                }
+            }
+            let mut out = 0;
+            for j in jobs {
+                let Some(r) = self.jobs[j.index()].holder.take() else {
+                    continue;
+                };
+                if let Ok(i) = self.finance.on_shift.binary_search_by_key(&r, |e| e.0) {
+                    self.finance.on_shift.remove(i);
+                }
+                let t = self.tick;
+                let res = &mut self.residents[r.index()];
+                res.job = None;
+                res.seeking_work = true;
+                let note = format!("out of work: {place_name} closed and came down");
+                res.exception(t, note.clone());
+                if !res.last_note.contains("closed short of money") {
+                    res.last_note = note;
+                }
+                out += 1;
+            }
+            if out > 0 {
+                said.push(format!(
+                    "{out} {} out of work",
+                    if out == 1 { "person" } else { "people" }
+                ));
+            }
+        }
+        said
+    }
+
+    /// Takes `b` down (checked by the caller). What winding down its
+    /// business did, if it had one.
+    fn knock_down(&mut self, b: BuildingId) -> Vec<String> {
         let name = self.buildings[b.index()].name.clone();
+        let said = self.wind_down(b);
         // Its doors, and the landings above them.
         let mut nodes: Vec<NodeId> = self.buildings[b.index()]
             .accesses
@@ -384,6 +652,7 @@ impl World {
             .gone
             .insert(i, Demolished { building: b, at });
         let _ = name;
+        said
     }
 
     /// `Demolish`.
@@ -392,9 +661,16 @@ impl World {
             return Err(why);
         }
         let name = self.buildings[b.index()].name.clone();
-        self.knock_down(b);
+        let said = self.knock_down(b);
         self.network_changed();
-        Ok(format!("demolished {name}"))
+        Ok(if said.is_empty() {
+            format!("demolished {name}")
+        } else {
+            format!(
+                "demolished {name}; its business closed: {}",
+                said.join(", ")
+            )
+        })
     }
 
     /// What clearing the box `a`-`b` of `pick` would do.
@@ -566,20 +842,34 @@ impl World {
             });
         }
         let line = pv.line(self).replacen("would ", "", 1);
-        self.apply_clear(&pv, pick)?;
-        Ok(format!("cleared {}: {line}", pick_label(pick)))
+        let said = self.apply_clear(&pv, pick)?;
+        let mut m = format!("cleared {}: {line}", pick_label(pick));
+        for x in said {
+            m.push_str("; ");
+            m.push_str(&x);
+        }
+        Ok(m)
     }
 
     /// Carries out a clearing preview whole, or changes nothing (review):
     /// the work is done on a copy, kept only if every part of it went.
-    pub(crate) fn apply_clear(&mut self, pv: &ClearPreview, pick: u32) -> Result<(), String> {
+    pub(crate) fn apply_clear(
+        &mut self,
+        pv: &ClearPreview,
+        pick: u32,
+    ) -> Result<Vec<String>, String> {
         let _ = pick;
         let mut c = self.clone();
+        let mut said = Vec::new();
         for bld in &pv.buildings {
             if let Some(why) = c.demolish_refusal(*bld) {
                 return Err(why);
             }
-            c.knock_down(*bld);
+            let name = c.buildings[bld.index()].name.clone();
+            let s = c.knock_down(*bld);
+            if !s.is_empty() {
+                said.push(format!("{name} closed: {}", s.join(", ")));
+            }
         }
         if !pv.buildings.is_empty() {
             c.network_changed();
@@ -594,7 +884,7 @@ impl World {
             c.cmd_remove_prop(*p)?;
         }
         *self = c;
-        Ok(())
+        Ok(said)
     }
 
     /// The works quote for demolishing (SYS-16).
