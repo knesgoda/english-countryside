@@ -15,7 +15,7 @@ is `docs/decisions/G4_review.md`, also sent to Kevin as a Claude Doc. G4's engin
 performance (one run on the reference Mac) and usability (fresh players). Building carries on
 into G5 on the recommended answers.
 
-## Section 75: construction freedom mode (register L1: GP-001): in review
+## Section 75: construction freedom mode (register L1: GP-001): merged (PR #83, 7046474)
 
 Shift+Backslash with the building tool turns freedom mode on: a building's walls may run up to
 1.0 m into a neighbour's (eaves, a porch, a bay tucked under the next roof), and the grid goes off.
