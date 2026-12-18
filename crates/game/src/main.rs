@@ -33,6 +33,7 @@ mod saves;
 mod scene_view;
 mod settings;
 mod sheep_view;
+mod site_view;
 mod sky;
 mod street_view;
 mod water_view;

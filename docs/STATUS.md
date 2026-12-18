@@ -15,6 +15,15 @@ is `docs/decisions/G4_review.md`, also sent to Kevin as a Claude Doc. G4's engin
 performance (one run on the reference Mac) and usability (fresh players). Building carries on
 into G5 on the recommended answers.
 
+## Section 84: watching building works (register L1: GP-010): merged
+
+Staged works now have a site you can watch: an extension's walls rise day by day inside
+scaffolding, a new door gets scaffolding at the front, with a skip, a pallet of materials, a mixer
+and the builders' van, and two or three builders in hi-vis at work between 08:00 and 16:00. The
+panel says the stage and how far on. Shift+8 (Creative) finishes the works at once, ending exactly
+as the days would. Nothing new is saved. `ec_headless site` passes 7 of 7. Evidence:
+`evidence/s84_site/`; design: `docs/sections/s84_site.md`.
+
 ## Section 83: modules for public buildings (register L1: GP-009): merged
 
 Schools, surgeries and fire stations can be extended with up to three modules built behind them: a

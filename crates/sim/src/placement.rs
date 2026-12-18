@@ -176,6 +176,7 @@ pub fn undoable(c: &Command) -> bool {
             | Command::PaintGround { .. }
             | Command::AddModule { .. }
             | Command::RemoveModule { .. }
+            | Command::FinishProject { .. }
     )
 }
 

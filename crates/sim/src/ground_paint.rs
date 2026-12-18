@@ -522,4 +522,4 @@ impl World {
 
 #[cfg(test)]
 #[path = "ground_paint_tests.rs"]
-mod tests;
+pub(crate) mod tests;

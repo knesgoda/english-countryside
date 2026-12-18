@@ -1548,6 +1548,16 @@ impl World {
         }
     }
 
+    /// One step of project `pi` with no time passing (`FinishProject`,
+    /// Section 84): materials ordered are here now; otherwise as its day.
+    pub(crate) fn project_step_now(&mut self, pi: usize) {
+        let p = &self.redevelop.projects[pi];
+        if !p.begun && p.due.is_some_and(|t| t > self.tick) {
+            self.redevelop.projects[pi].due = Some(self.tick);
+        }
+        self.project_day(pi);
+    }
+
     fn project_wait(&mut self, pi: usize, why: String) {
         self.redevelop.projects[pi].wait = why;
     }
