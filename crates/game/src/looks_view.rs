@@ -374,7 +374,9 @@ pub fn step_colour(w: &SimWorld, d: &Draft, back: bool) -> Result<u32, String> {
 /// The panel's lines for a draft: the part, the colour chosen and what
 /// painting it would cost (or why it cannot be), and the keys.
 pub fn draft_text(w: &SimWorld, b: BuildingId, d: Option<&Draft>) -> String {
-    let mut s = String::from("Look: Insert part, Home colour, End paint, Shift+End protect\n");
+    let mut s = String::from(
+        "Look: Insert part, Home colour, End paint, Shift+End protect;\n Ctrl+Insert rebuild as another like it\n",
+    );
     let Some(d) = d.filter(|d| d.building == b) else {
         return s;
     };

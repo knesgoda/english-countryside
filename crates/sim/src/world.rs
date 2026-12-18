@@ -974,6 +974,16 @@ pub enum Command {
         b: PosMm,
         pick: u32,
     },
+    /// Replace every standing `from` building with its front in the box
+    /// `a`-`b` with `to`, like for like inside, keeping each one's id,
+    /// people and place (GP-095, Section 78). What cannot be swapped is
+    /// left and said why.
+    ReplaceBuildings {
+        from: String,
+        to: String,
+        a: PosMm,
+        b: PosMm,
+    },
     /// Divide a zoned plot `at_mm` along its front (Section 54).
     SplitPlot {
         zone: u32,
@@ -1676,6 +1686,13 @@ impl Persist for Command {
                 e.put(b);
                 e.u32(*pick)
             }
+            Command::ReplaceBuildings { from, to, a, b } => {
+                e.tag("replace");
+                e.str(from);
+                e.str(to);
+                e.put(a);
+                e.put(b)
+            }
             Command::RemoveRoad { road } => {
                 e.tag("unroad");
                 e.put(road)
@@ -2294,6 +2311,12 @@ impl Persist for Command {
                 a: d.get()?,
                 b: d.get()?,
                 pick: d.u32()?,
+            },
+            "replace" => Command::ReplaceBuildings {
+                from: d.str()?,
+                to: d.str()?,
+                a: d.get()?,
+                b: d.get()?,
             },
             "sign" => Command::SetApproachSign {
                 approach: d.get()?,
@@ -3222,6 +3245,7 @@ impl World {
             Command::ProtectBuilding { building, on } => self.cmd_protect(*building, *on),
             Command::Demolish { building } => self.cmd_demolish(*building),
             Command::ClearArea { a, b, pick } => self.cmd_clear_area(*a, *b, *pick),
+            Command::ReplaceBuildings { from, to, a, b } => self.cmd_replace(from, to, *a, *b),
             Command::PlaceBuilding { .. }
             | Command::PlaceBuildingAt { .. }
             | Command::PlaceBuildingFree { .. } => self.cmd_place_building(command),
@@ -3821,6 +3845,13 @@ pub fn command_label(c: &Command) -> String {
         }
         Command::RemoveRoad { road } => format!("remove road {road}"),
         Command::Demolish { building } => format!("demolish {building}"),
+        Command::ReplaceBuildings { from, to, a, b } => format!(
+            "replace {from} with {to} from ({:.1}, {:.1}) to ({:.1}, {:.1})",
+            a.x as f64 / 1000.0,
+            a.y as f64 / 1000.0,
+            b.x as f64 / 1000.0,
+            b.y as f64 / 1000.0
+        ),
         Command::ClearArea { a, b, pick } => format!(
             "clear {} from ({:.1}, {:.1}) to ({:.1}, {:.1})",
             crate::demolition::pick_label(*pick),

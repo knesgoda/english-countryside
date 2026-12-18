@@ -895,7 +895,7 @@ impl World {
 
     /// Lays out the footprint and door connections on `g`. Returns the access
     /// nodes in definition order, plus warnings.
-    fn plan_building(
+    pub(crate) fn plan_building(
         &self,
         g: &mut Graph,
         def: &BuildingDef,

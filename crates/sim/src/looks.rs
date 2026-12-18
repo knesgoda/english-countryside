@@ -1008,6 +1008,35 @@ impl World {
         self.condition_note(b, "built mirrored: its doors on the other side".into());
     }
 
+    /// A building rebuilt from another definition (Section 78): built
+    /// mirrored or not, as its new definition says.
+    pub(crate) fn looks_set_mirrored(&mut self, b: BuildingId, on: bool) {
+        if self.mirrored(b) == on {
+            return;
+        }
+        self.look_mut(b).mirrored = on;
+        self.looks_tidy(b);
+    }
+
+    /// Clear any chosen colour `b` can no longer take (after a rebuild as
+    /// something made of other stuff); the parts cleared.
+    pub(crate) fn looks_unsuited_go(&mut self, b: BuildingId) -> Vec<&'static str> {
+        let Some(l) = self.look_record(b).cloned() else {
+            return vec![];
+        };
+        let mut gone = Vec::new();
+        for p in PARTS {
+            if let Some(c) = l.chosen(p) {
+                if !self.paint_choices(b, p).is_ok_and(|ok| ok.contains(&c)) {
+                    self.look_mut(b).set(p, None);
+                    gone.push(p.label());
+                }
+            }
+        }
+        self.looks_tidy(b);
+        gone
+    }
+
     /// Keep the chunk small: an entry with nothing chosen, no flags and no
     /// history is dropped.
     fn looks_tidy(&mut self, b: BuildingId) {
