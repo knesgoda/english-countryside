@@ -306,6 +306,9 @@ pub(crate) fn chunks(w: &World) -> Vec<(&'static str, String)> {
     if crate::props::wanted(w) {
         out.push(("props", crate::props::save_chunk(w)));
     }
+    if crate::ground_paint::wanted(w) {
+        out.push(("groundpaint", crate::ground_paint::save_chunk(w)));
+    }
     if crate::road_design::wanted(w) {
         out.push(("roaddesign", crate::road_design::save_chunk(w)));
     }
@@ -318,7 +321,7 @@ pub(crate) fn chunks(w: &World) -> Vec<(&'static str, String)> {
 
 /// Every chunk this build reads. A save with any other came from a newer
 /// build: it is refused rather than opened without that part.
-pub const KNOWN_CHUNKS: [&str; 71] = [
+pub const KNOWN_CHUNKS: [&str; 72] = [
     "meta",
     "geography",
     "built",
@@ -390,6 +393,7 @@ pub const KNOWN_CHUNKS: [&str; 71] = [
     "ponds",
     "roaddesign",
     "props",
+    "groundpaint",
 ];
 
 pub const CHUNK_ORDER: [&str; 8] = [
@@ -778,6 +782,10 @@ impl World {
             Some(body) => crate::props::load_chunk(body)?,
             None => Default::default(),
         };
+        let ground_paint = match bodies.get("groundpaint") {
+            Some(body) => crate::ground_paint::load_chunk(body)?,
+            None => Default::default(),
+        };
         let road_design = match bodies.get("roaddesign") {
             Some(body) => crate::road_design::load_chunk(body)?,
             None => Default::default(),
@@ -878,6 +886,7 @@ impl World {
             ponds,
             road_design,
             props,
+            ground_paint,
             lie: Default::default(),
             trace: Vec::new(),
             trace_enabled: false,

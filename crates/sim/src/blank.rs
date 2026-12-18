@@ -103,6 +103,7 @@ impl World {
             ponds: Default::default(),
             road_design: Default::default(),
             props: Default::default(),
+            ground_paint: Default::default(),
             lie: Default::default(),
             trace: vec![],
             trace_enabled: false,

@@ -15,6 +15,16 @@ is `docs/decisions/G4_review.md`, also sent to Kevin as a Claude Doc. G4's engin
 performance (one run on the reference Mac) and usability (fresh players). Building carries on
 into G5 on the recommended answers.
 
+## Section 82: painting the ground (register L1: GP-008): merged
+
+The ground can be painted with grass, mud, gravel, paving slabs, brick paviours or cobbles, in 1 m
+squares, as a band or a box, and lifted back to natural ground. When laid, paint keeps out from under
+buildings, the carriageway, brooks, fields, defences, the railway and castles; hard surfaces keep
+off steep ground. Each stroke is one build (one undo), saved as rows, and in Management the council
+pays per square metre that changes. In the game: Ctrl+G, click, click (Shift: a box, Alt: a dab),
+, . width. `ec_headless paint` passes 7 of 7. Evidence: `evidence/s82_paint/`; design:
+`docs/sections/s82_paint.md`.
+
 ## Section 81: lines of props (register L1: GP-004): merged
 
 Trees, hedges, fences, lamps or any other prop can be drawn as a line, straight or curved, with a

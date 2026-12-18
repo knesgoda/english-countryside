@@ -22,6 +22,7 @@ mod damage_view;
 mod field_view;
 mod folk_ui;
 mod looks_view;
+mod paint_view;
 mod placing;
 mod plan_view;
 mod prop_view;
