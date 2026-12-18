@@ -563,6 +563,20 @@ impl World {
                 }
             }
         }
+        // Props beside it may not end up in the carriageway (review).
+        let (ch_new, ch_now) = (s.carriageway_half(), now.carriageway_half());
+        for (i, _, f) in self.props_standing() {
+            let c = f.corners();
+            for (a, b) in &pieces {
+                let d = fp_dist(&f, &c, *a, *b);
+                if d < ch_new && (d >= ch_now || ch_new > ch_now) {
+                    return Some(format!(
+                        "it would run into {}: move or remove it first",
+                        self.prop_name(i)
+                    ));
+                }
+            }
+        }
         // Other streets alongside (not those it meets at a junction).
         let ends: Vec<NodeId> = self
             .graph

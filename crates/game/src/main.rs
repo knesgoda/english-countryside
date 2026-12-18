@@ -24,6 +24,7 @@ mod folk_ui;
 mod looks_view;
 mod placing;
 mod plan_view;
+mod prop_view;
 mod region_view;
 mod review_run;
 mod road_view;

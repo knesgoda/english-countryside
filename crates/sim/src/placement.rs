@@ -169,6 +169,9 @@ pub fn undoable(c: &Command) -> bool {
             | Command::ClearArea { .. }
             | Command::ReplaceBuildings { .. }
             | Command::DesignRoad { .. }
+            | Command::PlaceProp { .. }
+            | Command::MoveProp { .. }
+            | Command::RemoveProp { .. }
     )
 }
 
