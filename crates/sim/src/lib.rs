@@ -96,6 +96,8 @@ pub mod regional;
 pub mod regional_report;
 pub mod regiongen;
 pub mod regiongen_report;
+pub mod replace;
+pub mod replace_report;
 pub mod responders;
 pub mod review;
 pub mod review_report;

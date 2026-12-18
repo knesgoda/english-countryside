@@ -15,6 +15,18 @@ is `docs/decisions/G4_review.md`, also sent to Kevin as a Claude Doc. G4's engin
 performance (one run on the reference Mac) and usability (fresh players). Building carries on
 into G5 on the recommended answers.
 
+## Section 78: replacing buildings like for like (register L1: GP-095): merged
+
+A building can now be rebuilt as another like it inside (the same homes, shops, workplaces, doors
+and jobs), one at a time or every one of a kind in a box. It keeps its id, name, people, jobs and
+history, where its front stands and which way it faces; its size, shape, doors and look change.
+What cannot be swapped (protected, someone on the way, works under way, would not fit, someone
+else's in Management ...) is left and named with the reason. In Management the parish pays to take
+down and build anew. In the game: Ctrl+Insert on a building's panel offers what it could become,
+Ctrl+Shift+Insert rebuilds it, Alt+Insert rebuilds every one like it within 100 m.
+`ec_headless replace` passes 9 of 9. Evidence: `evidence/s78_replace/`; design:
+`docs/sections/s78_replace.md`.
+
 ## Section 77: water on ground with height (ADR-0003 phase 2): merged
 
 Water now reads the land's heights (Kevin approved, 18 December). Rain gathers in hollows people

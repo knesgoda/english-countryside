@@ -175,7 +175,7 @@ impl World {
             .map(|d| d.at)
     }
 
-    fn places_of(&self, b: BuildingId) -> Vec<PlaceId> {
+    pub(crate) fn places_of(&self, b: BuildingId) -> Vec<PlaceId> {
         self.places
             .iter()
             .filter(|p| p.building == b)

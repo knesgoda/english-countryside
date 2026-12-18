@@ -167,6 +167,7 @@ pub fn undoable(c: &Command) -> bool {
             | Command::ProtectBuilding { .. }
             | Command::Demolish { .. }
             | Command::ClearArea { .. }
+            | Command::ReplaceBuildings { .. }
     )
 }
 
