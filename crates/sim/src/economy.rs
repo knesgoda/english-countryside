@@ -98,6 +98,11 @@ impl World {
             .map(|b| b.id)
     }
 
+    /// Closed for good: its premises came down (Section 94).
+    pub fn business_closed(&self, b: BusinessId) -> bool {
+        self.place(self.business(b).place).kind == PlaceKind::Gone
+    }
+
     pub fn business_of_shop(&self, s: ShopId) -> Option<BusinessId> {
         self.finance
             .businesses
@@ -419,6 +424,10 @@ impl World {
     /// beyond its stock money.
     pub fn hiring(&self, job: JobId) -> bool {
         let j = &self.jobs[job.index()];
+        // Nobody works where the building has come down (Section 94).
+        if self.place(j.place).kind == PlaceKind::Gone {
+            return false;
+        }
         if j.title == RELIEF_CARTER {
             // Only while the yard's own carter is away; the owner pays a
             // relief from their own savings where the yard cannot.
@@ -801,7 +810,7 @@ impl World {
             .finance
             .businesses
             .iter()
-            .filter(|b| b.retail.is_some())
+            .filter(|b| b.retail.is_some() && self.place(b.place).kind != PlaceKind::Gone)
             .map(|b| b.id)
             .collect();
         // Shared by every shop tonight: the yards, the work each cart has on
@@ -1285,7 +1294,7 @@ impl World {
         // pay none).
         for i in 0..self.finance.businesses.len() {
             let b = BusinessId(i as u32);
-            if self.business(b).kind == BusinessKind::Farm {
+            if self.business(b).kind == BusinessKind::Farm || self.business_closed(b) {
                 continue;
             }
             let from = self.business_account(b);
@@ -1298,6 +1307,9 @@ impl World {
         // Owners take what the business does not need as a float.
         for i in 0..self.finance.businesses.len() {
             let b = BusinessId(i as u32);
+            if self.business_closed(b) {
+                continue;
+            }
             let Some(owner) = self.owner_of(b) else {
                 continue;
             };
@@ -1456,6 +1468,9 @@ impl World {
     /// rather than swing.
     fn review_prices(&mut self, day: u64) {
         for i in 0..self.finance.businesses.len() {
+            if self.business_closed(BusinessId(i as u32)) {
+                continue;
+            }
             let Some(s) = self.finance.businesses[i].shop else {
                 continue;
             };
