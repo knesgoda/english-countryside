@@ -15,6 +15,13 @@ is `docs/decisions/G4_review.md`, also sent to Kevin as a Claude Doc. G4's engin
 performance (one run on the reference Mac) and usability (fresh players). Building carries on
 into G5 on the recommended answers.
 
+## Section 90: cinematic camera routes (register L1: GP-090): merged
+
+Alt+V adds the view from above as a key of a camera route, timed by the pause since the last;
+Alt+Shift+V previews it, Ctrl+Alt+V keeps it beside the saves, Ctrl+Alt+Shift+V plays this
+village's routes in turn. Playing glides through the keys (panels hidden); with reduced motion it
+cuts from key to key. Evidence: `evidence/s90_routes/`; design: `docs/sections/s90_routes.md`.
+
 ## Section 89: Street View photography (register L1: GP-089): merged
 
 At street level, Alt+P takes a panorama: four quarter turns of the walker's eye joined into one wide
