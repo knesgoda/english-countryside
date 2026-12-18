@@ -14,7 +14,7 @@ SYS-16 (who pays for works), SYS-20 (UI).
 
 Status: built, in review. Checks: `ec_headless looks` (10). Evidence: `evidence/s74_looks/`
 (`report.md`, six pictures from the real game, `shots.sh` that took them). Tests:
-`crates/sim/src/looks_tests.rs` (10), `crates/game/src/looks_view.rs` (6) and the game's
+`crates/sim/src/looks_tests.rs` (11), `crates/game/src/looks_view.rs` (7) and the game's
 `looks_tests` (5).
 
 ## What a player can do
@@ -147,6 +147,18 @@ refused when opening.
 9. The panels.
 10. Speed: reading one building's look takes well under a microsecond.
 
+## Review
+
+`/code-review medium` found 2 important issues. Each got a failing test first, then the fix:
+
+1. After a nudge or turn of a building just placed, its roof, doors and windows stayed where it
+   had stood: the drawing was redone only when a count or a look changed. Where each building
+   stands (its footprint) and its storeys are now in what decides a redraw, and any change of
+   world (undo, a nudge, opening a save) redraws.
+2. With a historical calendar, the preview of a mirrored building was refused ("has no era
+   metadata") while building it worked: the era check was asked about the id with `~mirrored` on
+   it. The era check now asks about the building itself.
+
 ## Limits
 
 - Buildings already standing cannot be mirrored (see above).
@@ -158,5 +170,5 @@ refused when opening.
 - Windows are priced in proportion to the floor, so a large shop with a flat is priced for 28
   windows. The view draws fewer.
 - The view's pieces are placeholders (flat panels, one roof shape). Production art comes with T-12.
-- The whole looks mesh is rebuilt when anything changes: fine for a village, to be split into
-  pieces for a city.
+- The whole looks mesh is rebuilt when anything changes, and every footprint is read each frame
+  to know when: fine for a village, to be split into pieces for a city.

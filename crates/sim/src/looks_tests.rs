@@ -468,3 +468,27 @@ fn lifting_protection_twice_is_refused_and_a_bare_look_is_not_kept() {
     assert_eq!(w.look_record(b).unwrap().notes.len(), 2);
     assert!(!w.protected(b));
 }
+
+/// Review: with a historical calendar the preview of a mirrored building
+/// was refused ("has no era metadata": the era check was asked about the
+/// id with `~mirrored` on it) while placing it worked. The preview and
+/// the build agree.
+#[test]
+fn a_mirrored_building_is_previewed_as_it_is_built_in_a_historical_year() {
+    let mut w = small_world(3);
+    w.submit(Command::SetCalendar {
+        start_year: 2016,
+        mode: crate::eras::EraMode::Historical,
+    })
+    .expect("calendar");
+    let id = format!("ec.shop_with_flat{MIRRORED}");
+    let pose = crate::construction::Pose::quarter(m(200, 6), 0);
+    let p = w.preview_building_at(&id, pose);
+    assert!(p.ok, "{:?}", p.reason);
+    w.submit(Command::PlaceBuilding {
+        def: id,
+        front: m(200, 6),
+        rot: 0,
+    })
+    .expect("built mirrored");
+}

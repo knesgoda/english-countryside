@@ -48,12 +48,21 @@ pub fn colour(rgb: [u8; 3]) -> Color {
     Color::srgb_u8(rgb[0], rgb[1], rgb[2])
 }
 
-/// What the drawn looks show: redrawn when this changes.
+/// What the drawn looks show: redrawn when this changes. Where each
+/// building stands and how tall it is are in it, so a building nudged,
+/// turned or extended is drawn afresh.
 pub fn signature(w: &SimWorld, world_no: u32) -> u64 {
     let mut h = std::collections::hash_map::DefaultHasher::new();
     world_no.hash(&mut h);
     w.buildings.len().hash(&mut h);
     w.accesses.len().hash(&mut h);
+    w.units.len().hash(&mut h);
+    for f in &w.graph.footprints {
+        (f.building.0, f.min.x, f.min.y, f.max.x, f.max.y).hash(&mut h);
+        for p in f.turn.iter().flatten() {
+            (p.x, p.y).hash(&mut h);
+        }
+    }
     for l in &w.looks.list {
         (l.building.0, l.door, l.windows, l.walls, l.roof, l.mirrored).hash(&mut h);
     }
@@ -526,6 +535,27 @@ mod tests {
                 assert!(all.faces_in(r.rgb) >= 2, "{}", b.name);
             }
         }
+    }
+
+    /// Review: a building nudged or turned just after placing keeps every
+    /// count, so its roof, doors and windows were left where it stood.
+    /// Where each building stands is in the signature.
+    #[test]
+    fn a_building_moved_is_drawn_afresh() {
+        let place = |x: i64| {
+            let mut w = small_world(52);
+            w.submit(ec_sim::Command::PlaceBuilding {
+                def: "ec.pub".into(),
+                front: ec_sim_core::PosMm::new(x, 6_000, 0),
+                rot: 0,
+            })
+            .expect("the pub");
+            w
+        };
+        let (a, b) = (place(230_000), place(231_000));
+        assert_eq!(a.buildings.len(), b.buildings.len());
+        assert_eq!(a.accesses.len(), b.accesses.len());
+        assert_ne!(signature(&a, 0), signature(&b, 0));
     }
 
     /// Insert goes round the parts; Home round the colours a part could be,

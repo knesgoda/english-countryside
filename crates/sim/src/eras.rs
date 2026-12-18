@@ -710,8 +710,10 @@ impl World {
         ))
     }
 
-    /// Whether `id` can be built now (always, with no calendar).
+    /// Whether `id` can be built now (always, with no calendar). A
+    /// definition built mirrored (Section 74) is asked as itself.
     pub fn available_now(&self, id: &str) -> Result<(), String> {
+        let id = crate::looks::base_def(id);
         match self.era_year() {
             Some(y) => self.available_in_year(id, y),
             None => Ok(()),

@@ -2855,6 +2855,8 @@ fn world_swapped(v: &mut Village) {
     v.hover_road = None;
     v.delegate_pending = None;
     v.look_draft = None;
+    // The looks are drawn again for the world as it now is.
+    v.looks_sig = 0;
     let places = v.w.places.len();
     v.line_stops.retain(|p| p.index() < places);
     let gone = match v.inspect {
