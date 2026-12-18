@@ -1011,6 +1011,15 @@ pub enum Command {
     RemoveProp {
         prop: u32,
     },
+    /// A line of props of `kind` from `a` to `b` (curved through `bend`),
+    /// one every `spacing_mm`, as one build (GP-004, Section 81).
+    PropLine {
+        kind: u32,
+        a: PosMm,
+        b: PosMm,
+        bend: Option<PosMm>,
+        spacing_mm: i64,
+    },
     /// Divide a zoned plot `at_mm` along its front (Section 54).
     SplitPlot {
         zone: u32,
@@ -1741,6 +1750,20 @@ impl Persist for Command {
                 e.tag("unprop");
                 e.u32(*prop)
             }
+            Command::PropLine {
+                kind,
+                a,
+                b,
+                bend,
+                spacing_mm,
+            } => {
+                e.tag("propline");
+                e.u32(*kind);
+                e.put(a);
+                e.put(b);
+                e.put(bend);
+                e.put(spacing_mm)
+            }
             Command::DesignRoad { road, section } => {
                 e.tag("roaddesign");
                 e.put(road);
@@ -2385,6 +2408,13 @@ impl Persist for Command {
                 face_y: d.get()?,
             },
             "unprop" => Command::RemoveProp { prop: d.u32()? },
+            "propline" => Command::PropLine {
+                kind: d.u32()?,
+                a: d.get()?,
+                b: d.get()?,
+                bend: d.get()?,
+                spacing_mm: d.get()?,
+            },
             "roaddesign" => Command::DesignRoad {
                 road: d.get()?,
                 section: d.get()?,
@@ -3341,6 +3371,13 @@ impl World {
                 face_y,
             } => self.cmd_move_prop(*prop, *at, *face_x, *face_y),
             Command::RemoveProp { prop } => self.cmd_remove_prop(*prop),
+            Command::PropLine {
+                kind,
+                a,
+                b,
+                bend,
+                spacing_mm,
+            } => self.cmd_prop_line(*kind, *a, *b, *bend, *spacing_mm),
             Command::PlaceBuilding { .. }
             | Command::PlaceBuildingAt { .. }
             | Command::PlaceBuildingFree { .. } => self.cmd_place_building(command),
@@ -3960,6 +3997,23 @@ pub fn command_label(c: &Command) -> String {
             at.y as f64 / 1000.0
         ),
         Command::RemoveProp { prop } => format!("take away prop {}", prop + 1),
+        Command::PropLine {
+            kind,
+            a,
+            b,
+            spacing_mm,
+            ..
+        } => format!(
+            "a line of {}s every {:.1} m from ({:.1}, {:.1}) to ({:.1}, {:.1})",
+            crate::props::KINDS
+                .get(*kind as usize)
+                .map_or("prop", |k| k.id),
+            *spacing_mm as f64 / 1000.0,
+            a.x as f64 / 1000.0,
+            a.y as f64 / 1000.0,
+            b.x as f64 / 1000.0,
+            b.y as f64 / 1000.0
+        ),
         Command::ReplaceBuildings { from, to, a, b } => format!(
             "replace {from} with {to} from ({:.1}, {:.1}) to ({:.1}, {:.1})",
             a.x as f64 / 1000.0,

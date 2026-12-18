@@ -175,6 +175,30 @@ pub fn footprint(kind: u32, at: PosMm, fx: i64, fy: i64) -> Option<Footprint> {
     ))
 }
 
+/// Do a `kind` at `at` (footprint `f`) and an `other` at `oat` (footprint
+/// `of`) get in each other's way? Fences and hedges of a run may meet end
+/// to end, overlapping by a post: their middles nearly a whole panel apart
+/// (review: not merely outside each other's footprint, which let two
+/// panels lie along each other).
+pub(crate) fn clash(
+    kind: u32,
+    at: PosMm,
+    f: &Footprint,
+    other: u32,
+    oat: PosMm,
+    of: &Footprint,
+) -> bool {
+    if !of.overlaps(f) {
+        return false;
+    }
+    let (k, o) = (KINDS[kind as usize], KINDS[other as usize]);
+    let apart = ec_sim_core::isqrt(
+        ((oat.x - at.x) as i128 * (oat.x - at.x) as i128
+            + (oat.y - at.y) as i128 * (oat.y - at.y) as i128) as u128,
+    ) as i64;
+    !(k.run && o.run && apart >= (k.w_mm + o.w_mm) / 2 - POST_MM)
+}
+
 /// Distance from `p` to the segment a-b, mm.
 fn pt_seg(p: PosMm, a: PosMm, b: PosMm) -> i64 {
     let (dx, dy) = ((b.x - a.x) as i128, (b.y - a.y) as i128);
@@ -347,21 +371,10 @@ impl World {
             }
         }
         for (i, x, pf) in self.props_standing() {
-            if Some(i) == skip || !pf.overlaps(&f) {
+            if Some(i) == skip {
                 continue;
             }
-            // Fences and hedges of a run may meet end to end: a run of
-            // panels overlaps by its posts, never through the middle.
-            // Ends meet when the middles are nearly a whole panel apart
-            // (review: not merely outside each other's footprint, which let
-            // two panels lie along each other).
-            let apart = ec_sim_core::isqrt(
-                ((x.at.x - at.x) as i128 * (x.at.x - at.x) as i128
-                    + (x.at.y - at.y) as i128 * (x.at.y - at.y) as i128) as u128,
-            ) as i64;
-            let reach = (k.w_mm + KINDS[x.kind as usize].w_mm) / 2 - POST_MM;
-            let ends = k.run && KINDS[x.kind as usize].run && apart >= reach;
-            if !ends {
+            if clash(kind, at, &f, x.kind, x.at, &pf) {
                 return Some(format!("{} is in the way", self.prop_name(i)));
             }
         }
@@ -396,7 +409,7 @@ impl World {
                 }
             }
         }
-        for why in [
+        [
             self.brook_under(&f)
                 .map(|b| format!("a {name} cannot stand in {b}")),
             self.field_under(&f)
@@ -408,10 +421,7 @@ impl World {
         ]
         .into_iter()
         .flatten()
-        {
-            return Some(why);
-        }
-        None
+        .next()
     }
 
     /// `PlaceProp`.
