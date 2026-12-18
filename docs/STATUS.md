@@ -15,6 +15,18 @@ is `docs/decisions/G4_review.md`, also sent to Kevin as a Claude Doc. G4's engin
 performance (one run on the reference Mac) and usability (fresh players). Building carries on
 into G5 on the recommended answers.
 
+## Section 79: designing a street's cross-section (register L1: GP-002): merged
+
+Every street now has a cross-section: lanes, a median, cycle lanes, parking, verges with trees and
+pavements on each side, a surface and markings. Standard streets are as they were. `DesignRoad`
+changes no node or way, so the network and everything joined to it carry on unchanged; a side
+widened into a building or another street is refused, naming it, and narrowing is always allowed;
+a new building may not stand inside a designed street.
+In Management the street's council pays for what changes. In the game: click beside a street, Tab
+through its parts, PageUp/PageDown to change them; the street is drawn as designed.
+`ec_headless roads` passes 9 of 9. Evidence: `evidence/s79_roads/`; design:
+`docs/sections/s79_roads.md`.
+
 ## Section 78: replacing buildings like for like (register L1: GP-095): merged
 
 A building can now be rebuilt as another like it inside (the same homes, shops, workplaces, doors
