@@ -1020,6 +1020,11 @@ pub enum Command {
         bend: Option<PosMm>,
         spacing_mm: i64,
     },
+    /// Finish building works now, by the same steps the days would take
+    /// (Creative; GP-010, Section 84).
+    FinishProject {
+        project: u32,
+    },
     /// Build the next module (a classroom block, consulting room or crew
     /// room) behind public building `building` (GP-009, Section 83).
     AddModule {
@@ -1783,6 +1788,10 @@ impl Persist for Command {
                 e.put(bend);
                 e.put(spacing_mm)
             }
+            Command::FinishProject { project } => {
+                e.tag("finishnow");
+                e.u32(*project)
+            }
             Command::AddModule { building } => {
                 e.tag("module");
                 e.put(building)
@@ -2456,6 +2465,7 @@ impl Persist for Command {
                 bend: d.get()?,
                 spacing_mm: d.get()?,
             },
+            "finishnow" => Command::FinishProject { project: d.u32()? },
             "module" => Command::AddModule { building: d.get()? },
             "unmodule" => Command::RemoveModule { building: d.get()? },
             "groundpaint" => Command::PaintGround {
@@ -3440,6 +3450,7 @@ impl World {
                 boxed,
             } => self.cmd_paint_ground(*mat, *a, *b, *width_mm, *boxed),
             Command::AddModule { building } => self.cmd_add_module(*building),
+            Command::FinishProject { project } => self.cmd_finish_project(*project),
             Command::RemoveModule { building } => self.cmd_remove_module(*building),
             Command::PlaceBuilding { .. }
             | Command::PlaceBuildingAt { .. }
@@ -4081,6 +4092,9 @@ pub fn command_label(c: &Command) -> String {
         ),
         Command::AddModule { building } => {
             format!("build a module behind building {}", building.0 + 1)
+        }
+        Command::FinishProject { project } => {
+            format!("finish works {} at once", project + 1)
         }
         Command::RemoveModule { building } => {
             format!("take the last module off building {}", building.0 + 1)

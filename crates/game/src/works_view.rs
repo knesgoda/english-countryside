@@ -75,8 +75,13 @@ pub fn works_text(w: &SimWorld, b: BuildingId, draft: Option<&Ask>) -> String {
             && x.accesses.len() == 1
             && w.units[x.units[0].index()].usage == ec_sim::model::UnitUse::Dwelling
     });
+    if let Some(site) = w.works_site(b) {
+        s.push_str(&site_line(&site));
+        s.push('\n');
+    }
     if w.project_on(b).is_some() {
         s.push_str("9 pause or resume the works, Shift+9 cancel them (Ctrl: as the delegate)\n");
+        s.push_str("Shift+8 finish the works at once (Creative)\n");
     } else if house {
         s.push_str(
             "6 draft a rear extension (again: deeper), 7 a shop below (again: moving them out)\n",
@@ -90,6 +95,23 @@ pub fn works_text(w: &SimWorld, b: BuildingId, draft: Option<&Ask>) -> String {
         s.push_str(
             "0 divide a plot off this one's free side, Shift+0 join a free plot beside it\n",
         );
+    }
+    s
+}
+
+/// The site in one line: the stage, how far on, and who and what is there.
+pub fn site_line(site: &ec_sim::site::Site) -> String {
+    let mut s = format!("On site: {} ({}% done)", site.stage, site.progress_pm / 10);
+    if site.paused {
+        s.push_str(", paused");
+    } else if site.workers.is_empty() {
+        s.push_str(", no builders here now");
+    } else {
+        s.push_str(&format!(", {} builders at work", site.workers.len()));
+    }
+    if !site.kit.is_empty() {
+        let kit: Vec<&str> = site.kit.iter().map(|(k, _)| k.label()).collect();
+        s.push_str(&format!("; {}", kit.join(", ")));
     }
     s
 }
