@@ -15,6 +15,13 @@ is `docs/decisions/G4_review.md`, also sent to Kevin as a Claude Doc. G4's engin
 performance (one run on the reference Mac) and usability (fresh players). Building carries on
 into G5 on the recommended answers.
 
+## Section 87: eyedropper (register L1: GP-087): merged
+
+Alt+I on a building or prop that is clicked, or on painted ground under the pointer, takes up
+another like it: a building's type, mirroring, heading and chosen colours (painted on when it is
+placed); a prop's kind and turn; the paint. Placing still checks everything as usual. Evidence:
+`evidence/s87_eyedropper/`; design: `docs/sections/s87_eyedropper.md`.
+
 ## Section 86: favourites and asset collections (register L1: GP-086): merged
 
 Buildings, props and ground paints can be kept in named favourites groups: Alt+F keeps the tool in
