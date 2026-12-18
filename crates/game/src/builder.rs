@@ -251,6 +251,9 @@ struct Village {
     /// Building tool: build mirrored (Shift+Insert), where the building
     /// has a side to mirror.
     mirror: bool,
+    /// Construction freedom mode (GP-001, Section 75; Shift+Backslash):
+    /// buildings may tuck up to 1 m into a neighbour; the grid is off.
+    free: bool,
     /// Naming a zoned street (F2 on a plot): its zone and the name so far.
     street_naming: Option<(u32, String)>,
     /// Naming villages grown together (Ctrl+F2 on the village panel): the
@@ -361,6 +364,7 @@ impl Village {
             looks_sig: 0,
             look_draft: None,
             mirror: false,
+            free: false,
             street_naming: None,
             metro_naming: None,
             zone_layout: None,
@@ -1925,7 +1929,11 @@ fn input(
             },
             (Tool::Building(i), Some(_)) if v.ghost.is_some() => {
                 let pose = v.ghost.expect("ghost");
-                let p = v.w.preview_building_at(&placing_id(&v, i), pose);
+                let p = if v.free {
+                    v.w.preview_building_free(&placing_id(&v, i), pose)
+                } else {
+                    v.w.preview_building_at(&placing_id(&v, i), pose)
+                };
                 let mut money = String::new();
                 // The council of the village nearest the spot pays for it
                 // (or is paid its levy).
@@ -2606,7 +2614,7 @@ fn refresh_ghost(v: &mut Village) {
 /// stands (the cursor at `c`).
 fn place_ghost(v: &mut Village, i: usize, c: PosMm) {
     let Some(pose) = v.ghost else { return };
-    let cmd = placing::place_command(&placing_id(v, i), pose);
+    let cmd = placing::place_command_as(&placing_id(v, i), pose, v.free);
     match build(v, cmd) {
         Ok(m) => {
             v.msg(m);
@@ -2952,6 +2960,21 @@ fn last_placed_words(v: &Village) -> String {
     }
 }
 
+/// Freedom mode on or off (GP-001): on, the grid goes off with it and
+/// buildings may tuck into a neighbour; off, the grid comes back.
+fn toggle_freedom(v: &mut Village) {
+    v.free = !v.free;
+    v.grid = !v.free;
+    v.msg(if v.free {
+        format!(
+            "Freedom mode on: walls may tuck up to {:.1} m into a neighbour's (eaves, a porch, a bay); doors, streets and land are still checked. Grid off",
+            ec_sim::construction::FREE_OVERLAP_MM as f64 / 1000.0
+        )
+    } else {
+        "Freedom mode off: buildings stand clear of one another. Grid on".to_string()
+    });
+}
+
 /// Placing precisely (Section 50). X a quarter turn; , and . a degree left
 /// or right (Shift: 15); Alt+arrows nudge 10 cm (Shift: 1 m); / face the
 /// nearest street, ; and ' its setback; Backslash the 1 m grid. Ctrl+Z
@@ -2980,7 +3003,9 @@ fn placing_keys(keys: &ButtonInput<KeyCode>, v: &mut Village) {
         }
         return;
     }
-    if keys.just_pressed(KeyCode::Backslash) {
+    if shift && keys.just_pressed(KeyCode::Backslash) {
+        toggle_freedom(v);
+    } else if keys.just_pressed(KeyCode::Backslash) {
         v.grid = !v.grid;
         v.msg(if v.grid {
             "Grid on: the cursor keeps to whole metres"
@@ -8230,6 +8255,10 @@ fn building_text(w: &SimWorld, b: u32) -> String {
     for l in w.look_lines(b.id) {
         s.push_str(&format!(" {l}\n"));
     }
+    // Tucked into a neighbour in freedom mode (Section 75).
+    if let Some(l) = w.overlaps_line(b.id) {
+        s.push_str(&format!(" {l}\n"));
+    }
     // Heritage: when it was built, its condition and its history.
     for l in w.record_lines(b.id) {
         s.push_str(&format!(" {l}\n"));
@@ -8702,7 +8731,11 @@ fn ui(
                     v.defs[i].name,
                     v.defs[i].width_mm / 1000,
                     v.defs[i].depth_mm / 1000,
-                    if v.grid { "" } else { ", grid off" },
+                    match (v.free, v.grid) {
+                        (true, _) => ", freedom mode",
+                        (false, true) => "",
+                        (false, false) => ", grid off",
+                    },
                     match (
                         v.mirror,
                         placing_id(v, i).ends_with(ec_sim::looks::MIRRORED)
@@ -8860,7 +8893,7 @@ fn ui(
         t.0 = s;
     }
     if let Ok(mut t) = help.single_mut() {
-        t.0 = crate::settings::help_head(&settings.prefs.keys) + "BUILD A VILLAGE\nR road tool (again: street,\n  footpath, service lane)\nC curved road on/off\nV bridge on/off\nShift+R railway: click where the\n  line goes next (C curve, V bridge)\nB building tool (again: next type)\nShift+B use the content packs in\n  the packs folder (their buildings\n  join the B list)\nX turn building a quarter; , . a\n  degree (Shift: 15); / face the\n  street, ; ' its setback\nAlt+arrows nudge 10 cm (Shift: 1 m);\n  just placed: nudges and turns\n  move it; Backslash 1 m grid\nCtrl+Z undo, Ctrl+Shift+Z redo\n  (while paused: time moving on\n  ends the undo history)\nEsc/right-click stop\nBackspace bulldozer (remove a road)\nH field: click its corners near a\n  farmyard, Enter to finish\nField: G grass/arable, K buy ewes,\n  M move the flock there\nJ flood wall (again: bank): click\n  its line, Enter; [ ] lower/raise\nU flood guards on the building\nShift+U the council buys its\n  empty homes for social rent\nCtrl+U its council: Affordable\n  Rent or social rent on new lets\n  (Ctrl+Shift+U: homelessness\n  prevention service on/off)\nN newcomers welcome / closed\nShift+N shut the county road for\n  a day (again: open it)\nClick (no tool) inspect a building,\n  person, animal, handcart,\n  junction or street\nP people in a building / family\nF follow the person, animal or\n  handcart\n  (a person is watched: panning\n  away keeps them on the watch list)\nShift+F watch the person only\n  (again: stop watching)\nI the delivery for a shop or yard\nJunction: Tab arm, G sign,\n  Z crossing, T automatic,\n  L lights, K plan, M turn,\n  Y ban/allow turn: a draft;\n  Enter applies it, Shift+Enter\n  estimates it, Esc drops it;\n  Ctrl+Z undoes a junction edit\nO sky preview (look only)\nShift+O hold the weather / let go\nF6 grit the road you point at\n  (again: take it off the route)\nCtrl+F6 collisions shown: standard\n  or gentle (no falls; anyone lying\n  under a blanket)\nF7 found a new village here, with\n  its own council (Shift: looked\n  after by the first village's)\nF8 on a school: share 10 places\n  with the other village; again:\n  propose 30 more (Shift+F8 its\n  council agrees, Ctrl+F8 declines)\nF8 on a fire station: cover the\n  other village (it pays 40%);\n  again: stop\nF11 first responders for the\n  village you point at (again:\n  wind up); Shift+F11 they cover\n  the other village (it pays 40%)\nF12 on a metro station or tram\n  stop: add it to a new line;\n  Ctrl+F12 opens the line;\n  Shift+F12 stops it 30 min\n  (again: restarts it)\nF3 on a building: what a delegate\n  would do for its council (again:\n  hand it over, or take it back);\n  Shift+F3 approve the oldest\n  request, Ctrl+F3 decline it\nAnimal (out at night): Enter name\n  it, T follow in the journal,\n  Shift+T forget it\nF4 wildlife journal (PageUp/\n  PageDown choose, Enter open)\n  Shift+F4 journal notes on/off\n  (each note shown as it comes)\nCtrl+F4 text size: normal,\n  larger, largest\nCtrl+Shift+F4 reduced motion: the\n  camera following holds still and\n  moves in one cut\nWild animals: drawn as themselves\n  close up, as markers further up,\n  as counts from far up; named ones\n  always with their name, and a\n  pin where each followed one was\n  last seen; at street level the\n  clock says where they are\nF1 who pays for public works:\n  Creative or Management (a preview\n  first; F1 again to switch)\n5 castle tool (again: keep, tower,\n  wall, gatehouse, hall,\n  battlements); [ ] height, Shift+\n  [ ] width; Enter builds (joined\n  to a castle: adds to it)\nCastle: 5 draft a restoration plan\n  (again: the next), Shift+5 begin\n  it (Ctrl: at once, Creative)\nShift+Z zone a street's frontage\n  (again: terraced, Georgian, semi-\n  detached, detached): click beside\n  the street, then where it ends\nPlot: Enter build its house,\n  Shift+Enter every free plot, Tab\n  build as homes are wanted, F2\n  name the street, Shift+Backspace\n  unzone\nHouse on a plot: 6 draft a rear\n  extension (again: deeper), 7 a\n  shop below (again: move them out\n  instead), 8 begin the works\n  (Ctrl+8: the delegate decides;\n  Alt+8 gives it that power),\n  9 pause/resume, Shift+9 cancel\n0 divide a plot in half, Shift+0\n  join it with one beside it\nPageUp/PageDown raise or lower a\n  building's ground floor 15 cm\nBuilding's look: Insert the part\n  (door, windows, walls, roof),\n  Home/Shift+Home its colour, End\n  paint it (Ctrl+End: though it is\n  protected), Shift+End protect it\n  (again: lift the protection)\nShift+Insert (building tool): build\n  it mirrored (again: as drawn)\nShift+F10 (a region started with\n  --region SEED): the next seed's\n  region, until you change this one\nSpace pause   1-4 speed\nWASD pan  Q/E rotate  wheel zoom\n` street level: walk at eye height\n  (again: back up)\nShift+` ride the nearest train or\n  bus from a window seat\nF5 save   F9 load (a damaged save\n  is recovered)   Shift+F9 the\n  newest autosave (one a day, 03:00)\n\nHow it works: the white ball in the\neast is the road to the region. New\nhouseholds arrive there on their\nown, on foot or in their own cars,\nfor an empty home they can reach.\nFront doors need a street within\n25 m. A shop's goods-in (orange)\nneeds a cart way behind it. A\nparish church holds the funerals;\nclick it to see its churchyard.";
+        t.0 = crate::settings::help_head(&settings.prefs.keys) + "BUILD A VILLAGE\nR road tool (again: street,\n  footpath, service lane)\nC curved road on/off\nV bridge on/off\nShift+R railway: click where the\n  line goes next (C curve, V bridge)\nB building tool (again: next type)\nShift+B use the content packs in\n  the packs folder (their buildings\n  join the B list)\nX turn building a quarter; , . a\n  degree (Shift: 15); / face the\n  street, ; ' its setback\nAlt+arrows nudge 10 cm (Shift: 1 m);\n  just placed: nudges and turns\n  move it; Backslash 1 m grid\nShift+Backslash freedom mode: walls\n  may tuck 1 m into a neighbour's\n  (doors and streets still checked)\nCtrl+Z undo, Ctrl+Shift+Z redo\n  (while paused: time moving on\n  ends the undo history)\nEsc/right-click stop\nBackspace bulldozer (remove a road)\nH field: click its corners near a\n  farmyard, Enter to finish\nField: G grass/arable, K buy ewes,\n  M move the flock there\nJ flood wall (again: bank): click\n  its line, Enter; [ ] lower/raise\nU flood guards on the building\nShift+U the council buys its\n  empty homes for social rent\nCtrl+U its council: Affordable\n  Rent or social rent on new lets\n  (Ctrl+Shift+U: homelessness\n  prevention service on/off)\nN newcomers welcome / closed\nShift+N shut the county road for\n  a day (again: open it)\nClick (no tool) inspect a building,\n  person, animal, handcart,\n  junction or street\nP people in a building / family\nF follow the person, animal or\n  handcart\n  (a person is watched: panning\n  away keeps them on the watch list)\nShift+F watch the person only\n  (again: stop watching)\nI the delivery for a shop or yard\nJunction: Tab arm, G sign,\n  Z crossing, T automatic,\n  L lights, K plan, M turn,\n  Y ban/allow turn: a draft;\n  Enter applies it, Shift+Enter\n  estimates it, Esc drops it;\n  Ctrl+Z undoes a junction edit\nO sky preview (look only)\nShift+O hold the weather / let go\nF6 grit the road you point at\n  (again: take it off the route)\nCtrl+F6 collisions shown: standard\n  or gentle (no falls; anyone lying\n  under a blanket)\nF7 found a new village here, with\n  its own council (Shift: looked\n  after by the first village's)\nF8 on a school: share 10 places\n  with the other village; again:\n  propose 30 more (Shift+F8 its\n  council agrees, Ctrl+F8 declines)\nF8 on a fire station: cover the\n  other village (it pays 40%);\n  again: stop\nF11 first responders for the\n  village you point at (again:\n  wind up); Shift+F11 they cover\n  the other village (it pays 40%)\nF12 on a metro station or tram\n  stop: add it to a new line;\n  Ctrl+F12 opens the line;\n  Shift+F12 stops it 30 min\n  (again: restarts it)\nF3 on a building: what a delegate\n  would do for its council (again:\n  hand it over, or take it back);\n  Shift+F3 approve the oldest\n  request, Ctrl+F3 decline it\nAnimal (out at night): Enter name\n  it, T follow in the journal,\n  Shift+T forget it\nF4 wildlife journal (PageUp/\n  PageDown choose, Enter open)\n  Shift+F4 journal notes on/off\n  (each note shown as it comes)\nCtrl+F4 text size: normal,\n  larger, largest\nCtrl+Shift+F4 reduced motion: the\n  camera following holds still and\n  moves in one cut\nWild animals: drawn as themselves\n  close up, as markers further up,\n  as counts from far up; named ones\n  always with their name, and a\n  pin where each followed one was\n  last seen; at street level the\n  clock says where they are\nF1 who pays for public works:\n  Creative or Management (a preview\n  first; F1 again to switch)\n5 castle tool (again: keep, tower,\n  wall, gatehouse, hall,\n  battlements); [ ] height, Shift+\n  [ ] width; Enter builds (joined\n  to a castle: adds to it)\nCastle: 5 draft a restoration plan\n  (again: the next), Shift+5 begin\n  it (Ctrl: at once, Creative)\nShift+Z zone a street's frontage\n  (again: terraced, Georgian, semi-\n  detached, detached): click beside\n  the street, then where it ends\nPlot: Enter build its house,\n  Shift+Enter every free plot, Tab\n  build as homes are wanted, F2\n  name the street, Shift+Backspace\n  unzone\nHouse on a plot: 6 draft a rear\n  extension (again: deeper), 7 a\n  shop below (again: move them out\n  instead), 8 begin the works\n  (Ctrl+8: the delegate decides;\n  Alt+8 gives it that power),\n  9 pause/resume, Shift+9 cancel\n0 divide a plot in half, Shift+0\n  join it with one beside it\nPageUp/PageDown raise or lower a\n  building's ground floor 15 cm\nBuilding's look: Insert the part\n  (door, windows, walls, roof),\n  Home/Shift+Home its colour, End\n  paint it (Ctrl+End: though it is\n  protected), Shift+End protect it\n  (again: lift the protection)\nShift+Insert (building tool): build\n  it mirrored (again: as drawn)\nShift+F10 (a region started with\n  --region SEED): the next seed's\n  region, until you change this one\nSpace pause   1-4 speed\nWASD pan  Q/E rotate  wheel zoom\n` street level: walk at eye height\n  (again: back up)\nShift+` ride the nearest train or\n  bus from a window seat\nF5 save   F9 load (a damaged save\n  is recovered)   Shift+F9 the\n  newest autosave (one a day, 03:00)\n\nHow it works: the white ball in the\neast is the road to the region. New\nhouseholds arrive there on their\nown, on foot or in their own cars,\nfor an empty home they can reach.\nFront doors need a street within\n25 m. A shop's goods-in (orange)\nneeds a cart way behind it. A\nparish church holds the funerals;\nclick it to see its churchyard.";
     }
 }
 
@@ -9636,6 +9669,51 @@ mod placing_tests {
         };
         refresh_ghost(v);
         place_ghost(v, i, c);
+    }
+
+    /// Section 75 (GP-001): Shift+Backslash turns freedom mode on (and the
+    /// grid off); a cottage tucked 0.5 m into its neighbour is then built,
+    /// journalled as free, undone exactly; with the mode off it is refused.
+    #[test]
+    fn freedom_mode_tucks_a_cottage_in_and_undo_takes_it_back() {
+        use ec_sim::freedom_report as fr;
+        let mut v = Village::fresh(fr::street(), PathBuf::from("/tmp"));
+        let i = v
+            .defs
+            .iter()
+            .position(|d| d.id == COTTAGE)
+            .expect("cottage");
+        v.tool = Tool::Building(i);
+        v.paused = true;
+        press(&mut v, &[KeyCode::ShiftLeft], KeyCode::Backslash);
+        assert!(v.free && !v.grid);
+        let before = v.w.state_hash();
+        let n = v.w.buildings.len();
+        v.cursor = Some(fr::mm(57_500, 20_000));
+        click(&mut v);
+        assert_eq!(v.w.buildings.len(), n + 1, "{:?}", v.messages.front());
+        let last = &v.w.journal[v.w.journal.len() - 1].command;
+        assert!(last.placed_free(), "{last:?}");
+        let b = v.w.buildings[n].id;
+        assert_eq!(
+            v.w.overlaps_line(b).as_deref(),
+            Some("Walls run 0.5 m into Cottage 1 (freedom mode)")
+        );
+        // Turning it keeps the mode.
+        assert!(placing::turned(last, 10).is_some_and(|c| c.placed_free()));
+        press(&mut v, &[KeyCode::ControlLeft], KeyCode::KeyZ);
+        assert_eq!(v.w.state_hash(), before);
+        press(&mut v, &[KeyCode::ShiftLeft], KeyCode::Backslash);
+        assert!(!v.free && v.grid);
+        click(&mut v);
+        assert_eq!(v.w.buildings.len(), n);
+        assert!(
+            v.messages
+                .front()
+                .is_some_and(|m| m.ends_with("Not built: overlaps Cottage 1")),
+            "{:?}",
+            v.messages.front()
+        );
     }
 
     fn last_footprint(v: &Village) -> ec_sim::geo::Footprint {

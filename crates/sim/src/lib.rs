@@ -41,6 +41,8 @@ pub mod fire;
 pub mod fire_report;
 pub mod fixture;
 pub mod folk;
+pub mod freedom;
+pub mod freedom_report;
 pub mod funerals;
 pub mod funerals_report;
 pub mod gateway;

@@ -429,7 +429,9 @@ impl World {
             Command::BuildCastle { .. } | Command::AddCastlePiece { .. } => self.castle_quote(c),
             Command::ShapeGround { .. } => self.ground_quote(c),
             Command::PaintBuilding { .. } => self.paint_quote(c),
-            Command::PlaceBuilding { .. } | Command::PlaceBuildingAt { .. } => {
+            Command::PlaceBuilding { .. }
+            | Command::PlaceBuildingAt { .. }
+            | Command::PlaceBuildingFree { .. } => {
                 let (def, pose) = crate::construction::placing(c)?;
                 let d = self.find_def(def)?;
                 let p = building_price(&d)?;

@@ -120,8 +120,12 @@ pub fn draft_lines(w: &SimWorld, c: &Command) -> Vec<(PosMm, PosMm)> {
             .windows(2)
             .map(|s| (s[0], s[1]))
             .collect(),
-        Command::PlaceBuilding { .. } | Command::PlaceBuildingAt { .. } => {
-            let (Command::PlaceBuilding { def, .. } | Command::PlaceBuildingAt { def, .. }) = c
+        Command::PlaceBuilding { .. }
+        | Command::PlaceBuildingAt { .. }
+        | Command::PlaceBuildingFree { .. } => {
+            let (Command::PlaceBuilding { def, .. }
+            | Command::PlaceBuildingAt { def, .. }
+            | Command::PlaceBuildingFree { def, .. }) = c
             else {
                 return vec![];
             };

@@ -87,6 +87,20 @@ pub fn place_command(def: &str, pose: Pose) -> Command {
     }
 }
 
+/// The command that builds `def` at `pose`, in freedom mode when `free`
+/// (GP-001: always at an angle, so the mode travels with it).
+pub fn place_command_as(def: &str, pose: Pose, free: bool) -> Command {
+    if !free {
+        return place_command(def, pose);
+    }
+    Command::PlaceBuildingFree {
+        def: def.into(),
+        front: pose.front,
+        face_x: pose.face.0,
+        face_y: pose.face.1,
+    }
+}
+
 fn quarter(def: &str, front: PosMm, rot: u32) -> Command {
     Command::PlaceBuilding {
         def: def.into(),
@@ -100,6 +114,12 @@ pub fn pose_of(c: &Command) -> Option<Pose> {
     match c {
         Command::PlaceBuilding { front, rot, .. } => Some(Pose::quarter(*front, *rot)),
         Command::PlaceBuildingAt {
+            front,
+            face_x,
+            face_y,
+            ..
+        }
+        | Command::PlaceBuildingFree {
             front,
             face_x,
             face_y,
@@ -118,12 +138,13 @@ pub fn turned(c: &Command, by: i32) -> Option<Command> {
     let pose = pose_of(c)?;
     let def = c.placed_def()?;
     let h = heading_of(pose.face) + by;
-    Some(place_command(
+    Some(place_command_as(
         def,
         Pose {
             front: pose.front,
             face: face_of(h),
         },
+        c.placed_free(),
     ))
 }
 

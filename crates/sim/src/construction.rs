@@ -22,6 +22,11 @@ pub const MAX_ROAD_MM: i64 = 300_000;
 pub const DOOR_REACH_MM: i64 = 25_000;
 /// Points closer than this to a road end use that end instead of a new junction.
 const MERGE_MM: i64 = 1_000;
+/// In freedom mode (GP-001, Section 75) a building's walls may run this
+/// far into a neighbour's: eaves (300 to 600 mm on an English house), a
+/// porch or a bay window tucked under the next roof. Any further and the
+/// two would share rooms, which is not decoration: refused.
+pub const FREE_OVERLAP_MM: i64 = 1_000;
 /// Height of one storey, for stair landings.
 pub const STOREY_MM: i64 = 3_000;
 /// One storey of stairs as level walking that takes as long: 13 m, about
@@ -810,7 +815,18 @@ impl World {
         })
     }
 
-    /// The preview of a `PlaceBuilding` or `PlaceBuildingAt` command.
+    /// What placing a building in freedom mode would do (GP-001).
+    pub fn preview_building_free(&self, def_id: &str, pose: Pose) -> BuildingPreview {
+        self.preview_place(&Command::PlaceBuildingFree {
+            def: def_id.to_string(),
+            front: pose.front,
+            face_x: pose.face.0,
+            face_y: pose.face.1,
+        })
+    }
+
+    /// The preview of a `PlaceBuilding`, `PlaceBuildingAt` or
+    /// `PlaceBuildingFree` command.
     pub(crate) fn preview_place(&self, c: &Command) -> BuildingPreview {
         let Some((def_id, pose)) = placing(c) else {
             unreachable!("only placing commands are previewed here")
@@ -853,7 +869,7 @@ impl World {
         // money.
         let planned = self
             .available_now(def_id)
-            .and_then(|_| self.plan_building(&mut g, &def, Site::Pose(pose), None))
+            .and_then(|_| self.plan_building(&mut g, &def, Site::Pose(pose), None, c.placed_free()))
             .and_then(|(_, warnings)| match self.works_refusal(&q) {
                 Some(why) => Err(why),
                 None => Ok(warnings),
@@ -883,13 +899,51 @@ impl World {
         def: &BuildingDef,
         site: Site,
         own_plot: Option<(u32, u32)>,
+        free: bool,
     ) -> Result<(Vec<NodeId>, Vec<String>), String> {
         site.check()?;
         let fp = site.footprint(def, BuildingId(self.buildings.len() as u32));
-        if let Some(o) = g.footprints.iter().find(|f| f.overlaps(&fp)) {
-            return Err(format!(
-                "overlaps {}",
-                self.buildings[o.building.index()].name
+        let mut warnings = Vec::new();
+        for o in g.footprints.iter().filter(|f| f.overlaps(&fp)) {
+            let name = &self.buildings[o.building.index()].name;
+            if !free {
+                return Err(format!("overlaps {name}"));
+            }
+            // Freedom mode (GP-001): decoration may overlap, structure and
+            // ways in may not.
+            let depth = o.overlap_depth_mm(&fp);
+            if depth > FREE_OVERLAP_MM {
+                return Err(format!(
+                    "runs {} into {name}: even in freedom mode walls may run into a neighbour's by {} at most",
+                    metres(depth),
+                    metres(FREE_OVERLAP_MM)
+                ));
+            }
+            if let Some(a) = self.buildings[o.building.index()]
+                .accesses
+                .iter()
+                .find(|a| {
+                    let n = g.node(self.accesses[a.index()].node).pos;
+                    n.z == 0 && fp.inside(n)
+                })
+            {
+                let label = &self.accesses[a.index()].label;
+                let door = label.strip_prefix(name.as_str()).unwrap_or(label).trim();
+                return Err(format!("would block {name}'s {}", door.to_lowercase()));
+            }
+            if let Some(a) = def
+                .accesses
+                .iter()
+                .find(|a| a.floor == 0 && o.inside(site.access(def, a)))
+            {
+                return Err(format!(
+                    "its {} would open into {name}",
+                    a.label.to_lowercase()
+                ));
+            }
+            warnings.push(format!(
+                "walls run {} into {name} (freedom mode)",
+                metres(depth)
             ));
         }
         for e in &g.edges {
@@ -923,7 +977,6 @@ impl World {
         }
         g.footprints.push(fp);
         let mut nodes = Vec::new();
-        let mut warnings = Vec::new();
         // Door and landing nodes by (x, y, floor), shared by doors at one spot.
         let mut spots: std::collections::BTreeMap<(i64, i64, u32), NodeId> = Default::default();
         for a in &def.accesses {
@@ -1038,8 +1091,11 @@ impl World {
         let mirror = def_id.ends_with(crate::looks::MIRRORED);
         let def = self.def_or_reason(&def_id)?;
         let pose = pose?;
-        let turned = matches!(c, Command::PlaceBuildingAt { .. });
-        let (b, m) = self.build_on(&def, Site::Pose(pose), None, turned)?;
+        let turned = matches!(
+            c,
+            Command::PlaceBuildingAt { .. } | Command::PlaceBuildingFree { .. }
+        );
+        let (b, m) = self.build_on_free(&def, Site::Pose(pose), None, turned, c.placed_free())?;
         if mirror {
             self.looks_built_mirrored(b);
             return Ok(format!("{m} (mirrored)"));
@@ -1058,11 +1114,23 @@ impl World {
         named: Option<(String, (u32, u32))>,
         record: bool,
     ) -> Result<(BuildingId, String), String> {
+        self.build_on_free(def, site, named, record, false)
+    }
+
+    /// [`World::build_on`], in freedom mode when `free` (GP-001).
+    pub(crate) fn build_on_free(
+        &mut self,
+        def: &BuildingDef,
+        site: Site,
+        named: Option<(String, (u32, u32))>,
+        record: bool,
+        free: bool,
+    ) -> Result<(BuildingId, String), String> {
         let def = def.clone();
         let front = site.front();
         let own_plot = named.as_ref().map(|n| n.1);
         let mut g = self.graph.clone();
-        let (nodes, warnings) = self.plan_building(&mut g, &def, site, own_plot)?;
+        let (nodes, warnings) = self.plan_building(&mut g, &def, site, own_plot, free)?;
         self.graph = g;
         let bid = BuildingId(self.buildings.len() as u32);
         let same = self.building_defs.iter().filter(|d| *d == def.id).count();
@@ -1840,6 +1908,12 @@ pub(crate) fn placing(c: &Command) -> Option<(&str, Result<Pose, String>)> {
             front,
             face_x,
             face_y,
+        }
+        | Command::PlaceBuildingFree {
+            def,
+            front,
+            face_x,
+            face_y,
         } => {
             let pose = Pose {
                 front: *front,
@@ -1860,10 +1934,20 @@ impl Command {
     /// Where a placing command puts the building's front centre.
     pub fn placed_front(&self) -> Option<PosMm> {
         match self {
-            Command::PlaceBuilding { front, .. } | Command::PlaceBuildingAt { front, .. } => {
-                Some(*front)
-            }
+            Command::PlaceBuilding { front, .. }
+            | Command::PlaceBuildingAt { front, .. }
+            | Command::PlaceBuildingFree { front, .. } => Some(*front),
             _ => None,
         }
     }
+
+    /// Whether a placing command is in freedom mode (GP-001).
+    pub fn placed_free(&self) -> bool {
+        matches!(self, Command::PlaceBuildingFree { .. })
+    }
+}
+
+/// A length in mm for a message: "0.6 m".
+fn metres(mm: i64) -> String {
+    format!("{:.1} m", mm as f64 / 1000.0)
 }

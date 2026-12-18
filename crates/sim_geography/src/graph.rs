@@ -273,6 +273,50 @@ impl Footprint {
         true
     }
 
+    /// How far the two footprints run into one another, mm: the least
+    /// distance one would have to move to stand clear (0 when they only
+    /// touch or stand apart). Exact for boxes and turned shapes alike, by
+    /// the same separating axes as [`Footprint::overlaps`].
+    pub fn overlap_depth_mm(&self, o: &Footprint) -> i64 {
+        let boxes = self.min.x < o.max.x
+            && self.max.x > o.min.x
+            && self.min.y < o.max.y
+            && self.max.y > o.min.y;
+        if !boxes {
+            return 0;
+        }
+        let (a, b) = (self.corners(), o.corners());
+        let mut least = i128::MAX;
+        for poly in [&a, &b] {
+            for i in 0..4 {
+                let (p, q) = (poly[i], poly[(i + 1) % 4]);
+                let (nx, ny) = (-(q.y - p.y) as i128, (q.x - p.x) as i128);
+                let len = ec_sim_core::isqrt((nx * nx + ny * ny) as u128) as i128;
+                if len == 0 {
+                    continue;
+                }
+                let proj = |c: &[PosMm; 4]| {
+                    let d: Vec<i128> = c
+                        .iter()
+                        .map(|v| v.x as i128 * nx + v.y as i128 * ny)
+                        .collect();
+                    (*d.iter().min().unwrap(), *d.iter().max().unwrap())
+                };
+                let ((a0, a1), (b0, b1)) = (proj(&a), proj(&b));
+                let pen = (a1 - b0).min(b1 - a0);
+                if pen <= 0 {
+                    return 0;
+                }
+                least = least.min(pen / len);
+            }
+        }
+        if least == i128::MAX {
+            0
+        } else {
+            least as i64
+        }
+    }
+
     /// The footprint grown by `by` mm on every side (for clearances).
     pub fn grown(&self, by: i64) -> Footprint {
         match self.turn {
