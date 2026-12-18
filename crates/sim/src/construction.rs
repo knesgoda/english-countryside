@@ -654,6 +654,12 @@ impl World {
                     self.buildings[f.building.index()].name
                 ));
             }
+            // Props keep their ground (Section 80); a bridge passes over.
+            if !raised {
+                if let Some(why) = self.prop_in_way(w[0], w[1], kind) {
+                    return Err(why);
+                }
+            }
             // The railway is crossed on a bridge (Section 35).
             if let Some(why) = self.rail_in_way_of_road(w[0], w[1]) {
                 return Err(why);
@@ -960,6 +966,9 @@ impl World {
             }
         }
         if let Some(why) = self.designed_street_under(&fp) {
+            return Err(why);
+        }
+        if let Some(why) = self.prop_under(&fp) {
             return Err(why);
         }
         if let Some(b) = self.brook_under(&fp) {

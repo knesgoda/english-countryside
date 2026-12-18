@@ -86,6 +86,8 @@ pub mod playtest;
 pub mod police;
 pub mod ponds;
 pub mod ponds_report;
+pub mod props;
+pub mod props_report;
 pub mod rail;
 pub mod rail_report;
 pub mod recovery_report;

@@ -489,7 +489,7 @@ fn sides(c: &[PosMm]) -> impl Iterator<Item = (PosMm, PosMm)> + '_ {
 }
 
 /// Do two polygons overlap (or touch)?
-fn polys_meet(a: &[PosMm], b: &[PosMm]) -> bool {
+pub(crate) fn polys_meet(a: &[PosMm], b: &[PosMm]) -> bool {
     sides(a).any(|(p, q)| sides(b).any(|(r, s)| segs_meet(p, q, r, s)))
         || inside(a, b[0])
         || inside(b, a[0])
@@ -871,6 +871,9 @@ impl World {
                     return Err(format!("it overlaps the plot of {}", self.address(zi, pi)));
                 }
             }
+        }
+        if let Some(why) = self.prop_in_shape(&c) {
+            return Err(why);
         }
         for fp in &self.graph.footprints {
             // Its true shape, turned or not (Section 50).

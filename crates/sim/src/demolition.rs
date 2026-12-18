@@ -49,6 +49,8 @@ pub const GONE_NODE: &str = "demolished";
 /// Clearing filters, combined as bits.
 pub const PICK_BUILDINGS: u32 = 1;
 pub const PICK_ROADS: u32 = 2;
+/// Props (Section 80).
+pub const PICK_PROPS: u32 = 4;
 /// Demolition, pence a square metre of floor (2026).
 pub const DEMOLISH_P_PER_M2: i64 = 8_000;
 
@@ -88,11 +90,19 @@ pub(crate) fn load_chunk(s: &str) -> Result<Demolition, DecodeError> {
 
 /// What a filter picks, in words: "buildings and roads".
 pub fn pick_label(pick: u32) -> String {
-    match (pick & PICK_BUILDINGS != 0, pick & PICK_ROADS != 0) {
-        (true, true) => "buildings and roads".into(),
-        (true, false) => "buildings".into(),
-        (false, true) => "roads".into(),
-        (false, false) => "nothing".into(),
+    let v: Vec<&str> = [
+        (PICK_BUILDINGS, "buildings"),
+        (PICK_ROADS, "roads"),
+        (PICK_PROPS, "props"),
+    ]
+    .iter()
+    .filter(|(b, _)| pick & b != 0)
+    .map(|(_, n)| *n)
+    .collect();
+    match v.len() {
+        0 => "nothing".into(),
+        1 => v[0].into(),
+        n => format!("{} and {}", v[..n - 1].join(", "), v[n - 1]),
     }
 }
 
@@ -101,6 +111,8 @@ pub fn pick_label(pick: u32) -> String {
 pub struct ClearPreview {
     pub buildings: Vec<BuildingId>,
     pub roads: Vec<RoadId>,
+    /// Props (by number) taken away (Section 80).
+    pub props: Vec<u32>,
     /// What the filter picked but stays, and why.
     pub kept: Vec<(String, String)>,
     /// The price (Management), pence.
@@ -124,6 +136,13 @@ impl ClearPreview {
                 "remove {} road{}",
                 self.roads.len(),
                 if self.roads.len() == 1 { "" } else { "s" }
+            ));
+        }
+        if !self.props.is_empty() {
+            done.push(format!(
+                "take away {} prop{}",
+                self.props.len(),
+                if self.props.len() == 1 { "" } else { "s" }
             ));
         }
         let mut s = if done.is_empty() {
@@ -515,6 +534,17 @@ impl World {
                 }
             }
         }
+        if pick & PICK_PROPS != 0 {
+            for (i, _, f) in self.props_standing() {
+                if f.corners().iter().all(|c| in_box(*c, lo, hi)) {
+                    out.props.push(i);
+                }
+            }
+            // Paid as taking each away by hand (review).
+            if self.works.mode == WorksMode::Management {
+                out.cost_p += self.props_removal_p(&out.props);
+            }
+        }
         out
     }
 
@@ -525,11 +555,11 @@ impl World {
         b: PosMm,
         pick: u32,
     ) -> Result<String, String> {
-        if pick & (PICK_BUILDINGS | PICK_ROADS) == 0 {
-            return Err("pick buildings, roads or both to clear".into());
+        if pick & (PICK_BUILDINGS | PICK_ROADS | PICK_PROPS) == 0 {
+            return Err("pick buildings, roads or props to clear".into());
         }
         let pv = self.preview_clear(a, b, pick);
-        if pv.buildings.is_empty() && pv.roads.is_empty() {
+        if pv.buildings.is_empty() && pv.roads.is_empty() && pv.props.is_empty() {
             return Err(match pv.kept.is_empty() {
                 true => format!("no {} wholly inside the area", pick_label(pick)),
                 false => format!("nothing can be cleared: {}", pv.line(self)),
@@ -560,6 +590,9 @@ impl World {
             }
             c.cmd_remove_road(*r)?;
         }
+        for p in &pv.props {
+            c.cmd_remove_prop(*p)?;
+        }
         *self = c;
         Ok(())
     }
@@ -574,17 +607,25 @@ impl World {
                 (
                     format!("{} demolished", self.buildings[building.index()].name),
                     self.demolish_p(*building),
-                    *building,
+                    self.council_of_building(*building),
                 )
             }
             Command::ClearArea { a, b, pick } => {
                 let pv = self.preview_clear(*a, *b, *pick);
-                let first = *pv.buildings.first()?;
-                (
-                    format!("{} buildings demolished", pv.buildings.len()),
-                    pv.cost_p,
-                    first,
-                )
+                let payer = match (pv.buildings.first(), pv.props.first()) {
+                    (Some(b), _) => self.council_of_building(*b),
+                    // Props only: the council where the first one stands.
+                    (None, Some(p)) => self.council_at(self.props.list[*p as usize].at),
+                    (None, None) => return None,
+                };
+                let mut what = Vec::new();
+                if !pv.buildings.is_empty() {
+                    what.push(format!("{} buildings demolished", pv.buildings.len()));
+                }
+                if !pv.props.is_empty() {
+                    what.push(format!("{} props taken away", pv.props.len()));
+                }
+                (what.join(" and "), pv.cost_p, payer)
             }
             _ => return None,
         };
@@ -596,7 +637,7 @@ impl World {
             p,
             lights: None,
             crossings: vec![],
-            payer: self.council_of_building(at),
+            payer: at,
             grant: None,
         })
     }

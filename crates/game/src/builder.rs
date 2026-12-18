@@ -75,6 +75,9 @@ enum Tool {
     /// then Enter (or click the first corner). The kind, by its place in
     /// `ReserveKind::ALL`.
     Reserve(usize),
+    /// Placing props (Section 80): the kind, by its place in
+    /// `props::KINDS`.
+    Prop(usize),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -101,6 +104,8 @@ enum Inspect {
     Plan,
     /// A castle (Section 58).
     Castle(u32),
+    /// A prop (Section 80), by number.
+    Prop(u32),
 }
 
 /// What the camera follows (F).
@@ -257,6 +262,9 @@ struct Village {
     /// The part of a street's cross-section the designer is on (Tab on a
     /// street's panel; GP-002, Section 79).
     road_part: usize,
+    /// Which way a new prop faces, degrees clockwise from north ([ ] turn
+    /// it 15 degrees; Section 80).
+    prop_deg: i32,
     /// Building tool: build mirrored (Shift+Insert), where the building
     /// has a side to mirror.
     mirror: bool,
@@ -379,6 +387,7 @@ impl Village {
             replace_pick: None,
             replace_pick_shown: false,
             road_part: 0,
+            prop_deg: 180,
             mirror: false,
             free: false,
             clear: None,
@@ -1553,7 +1562,24 @@ fn input(
         v.msg(m);
     }
     let shift_b = keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight);
-    if keys.just_pressed(KeyCode::KeyB) && shift_b {
+    let ctrl_b = [
+        KeyCode::ControlLeft,
+        KeyCode::ControlRight,
+        KeyCode::SuperLeft,
+        KeyCode::SuperRight,
+    ]
+    .iter()
+    .any(|k| keys.pressed(*k));
+    if keys.just_pressed(KeyCode::KeyB) && ctrl_b {
+        // Props (Section 80): again for the next kind.
+        let n = ec_sim::props::KINDS.len();
+        v.tool = match v.tool {
+            Tool::Prop(i) => Tool::Prop((i + 1) % n),
+            _ => Tool::Prop(0),
+        };
+        v.road_start = None;
+        v.road_bend = None;
+    } else if keys.just_pressed(KeyCode::KeyB) && shift_b {
         // Content packs (T-13): use every pack in the packs folder.
         let dir = packs_dir();
         let said = use_packs(&mut v.w, &dir);
@@ -1630,6 +1656,7 @@ fn input(
     castle_keys(&keys, &mut v);
     looks_keys(&keys, &mut v);
     road_keys(&keys, &mut v);
+    prop_keys(&keys, &mut v);
     calendar_keys(&keys, &mut v);
     let ctrl_p = keys.pressed(KeyCode::ControlLeft)
         || keys.pressed(KeyCode::ControlRight)
@@ -2066,6 +2093,7 @@ fn input(
             None => v.msg("Point at a road you built to remove it"),
         },
         Tool::Building(i) => place_ghost(&mut v, i, c),
+        Tool::Prop(k) => prop_click(&mut v, k, c),
         Tool::Field => {
             if closes_field(&v.field_corners, c) {
                 finish_field(&mut v);
@@ -2913,6 +2941,7 @@ fn world_swapped(v: &mut Village) {
         }
         Inspect::Field(f) => f as usize >= v.w.farm.fields.len(),
         Inspect::Way(e) => v.w.graph.edges.get(e as usize).is_none_or(|x| x.removed),
+        Inspect::Prop(p) => v.w.prop_footprint(p).is_none(),
         Inspect::Plot(z, p) => {
             v.w.zoning
                 .zones
@@ -2997,14 +3026,17 @@ fn last_placed_words(v: &Village) -> String {
 }
 
 /// Backspace or Delete: the bulldozer; again, it clears an area of
-/// buildings, then roads, then both, then removes one road again
-/// (Section 76).
+/// buildings, then roads, then both, then props, then everything, then
+/// removes one road again (Sections 76, 80).
 fn bulldozer_key(v: &mut Village) {
     if v.tool == Tool::Bulldoze {
         v.clear = match v.clear {
             None => Some(ec_sim::demolition::PICK_BUILDINGS),
             Some(1) => Some(ec_sim::demolition::PICK_ROADS),
             Some(2) => Some(ec_sim::demolition::PICK_BUILDINGS | ec_sim::demolition::PICK_ROADS),
+            // Props (Section 80), then everything.
+            Some(3) => Some(ec_sim::demolition::PICK_PROPS),
+            Some(4) => Some(7),
             _ => None,
         };
     } else {
@@ -3043,6 +3075,17 @@ fn clear_click(v: &mut Village, c: PosMm) {
 
 /// Ctrl+Backspace (Ctrl+Delete) on a building's panel: demolish it.
 fn demolish_inspected(v: &mut Village) {
+    if let Inspect::Prop(p) = v.inspect {
+        let r = build(v, Command::RemoveProp { prop: p });
+        match r {
+            Ok(m) => {
+                v.msg(m);
+                v.inspect = Inspect::Village;
+            }
+            Err(e) => v.msg(format!("Not taken away: {e}")),
+        }
+        return;
+    }
     let Inspect::Building(b) = v.inspect else {
         v.msg("Click a building first, then Ctrl+Backspace to demolish it");
         return;
@@ -3375,6 +3418,11 @@ fn pick(v: &mut Village, c: PosMm) {
         .min_by_key(|(_, d)| *d);
     if let Some((r, _)) = hit {
         v.inspect = Inspect::Resident(r);
+        return;
+    }
+    // A prop (Section 80): small, so before what lies around it.
+    if let Some(p) = v.w.prop_at(c, 1_000) {
+        v.inspect = Inspect::Prop(p);
         return;
     }
     // Up close each animal is itself (4 m); further up only a drawn marker
@@ -3963,6 +4011,93 @@ fn placing_def(v: &Village, i: usize) -> content::BuildingDef {
 /// could be, End paints it (Ctrl+End: over its protection), Shift+End
 /// protects it or lifts the protection. With the building tool out,
 /// Shift+Insert builds the next ones mirrored (again: as drawn).
+/// A click with the props tool places one, facing `prop_deg`.
+fn prop_click(v: &mut Village, k: usize, c: PosMm) {
+    let (fx, fy) = crate::prop_view::face_of(v.prop_deg);
+    let r = build(
+        v,
+        Command::PlaceProp {
+            kind: k as u32,
+            at: c,
+            face_x: fx,
+            face_y: fy,
+        },
+    );
+    let m = r.unwrap_or_else(|e| format!("Not placed: {e}"));
+    v.msg(m);
+}
+
+/// Props (Section 80): with the props tool, [ ] turn the next one 15
+/// degrees; on a prop's panel, [ ] turn it and Alt+arrows move it 50 cm
+/// (Shift: 10 cm). Ctrl+Backspace takes it away.
+fn prop_keys(keys: &ButtonInput<KeyCode>, v: &mut Village) {
+    if v.typing() {
+        return;
+    }
+    let turn = if keys.just_pressed(KeyCode::BracketRight) {
+        15
+    } else if keys.just_pressed(KeyCode::BracketLeft) {
+        -15
+    } else {
+        0
+    };
+    if let Tool::Prop(_) = v.tool {
+        if turn != 0 {
+            v.prop_deg = (v.prop_deg + turn).rem_euclid(360);
+        }
+        return;
+    }
+    // Only with no tool taken up (review: [ ] and Alt+arrows belong to
+    // the flood wall, castle and building tools while they are in use).
+    if v.tool != Tool::None {
+        return;
+    }
+    let Inspect::Prop(p) = v.inspect else {
+        return;
+    };
+    let Some(x) = v.w.props.list.get(p as usize).cloned() else {
+        return;
+    };
+    let alt = keys.pressed(KeyCode::AltLeft) || keys.pressed(KeyCode::AltRight);
+    let shift = keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight);
+    let step = if shift { 100 } else { 500 };
+    let mut d = (0, 0);
+    if alt {
+        for (k, dx, dy) in [
+            (KeyCode::ArrowUp, 0, 1),
+            (KeyCode::ArrowDown, 0, -1),
+            (KeyCode::ArrowLeft, -1, 0),
+            (KeyCode::ArrowRight, 1, 0),
+        ] {
+            if keys.just_pressed(k) {
+                d = (d.0 + dx * step, d.1 + dy * step);
+            }
+        }
+    }
+    if d == (0, 0) && turn == 0 {
+        return;
+    }
+    let (fx, fy) = if turn != 0 {
+        let deg = crate::prop_view::deg_of(x.face_x, x.face_y) + turn;
+        crate::prop_view::face_of(deg)
+    } else {
+        (x.face_x, x.face_y)
+    };
+    let r = build(
+        v,
+        Command::MoveProp {
+            prop: p,
+            at: PosMm::new(x.at.x + d.0, x.at.y + d.1, 0),
+            face_x: fx,
+            face_y: fy,
+        },
+    );
+    match r {
+        Ok(m) => v.msg(m),
+        Err(e) => v.msg(format!("Not moved: {e}")),
+    }
+}
+
 /// The street a way is part of, if it is a street's.
 fn street_of_way(w: &SimWorld, e: u32) -> Option<RoadId> {
     let ed = w.graph.edges.get(e as usize).filter(|x| !x.removed)?;
@@ -6373,6 +6508,18 @@ fn draw(
     water_view::draw(&v.w, &mut gizmos);
     winter_view::draw(&v.w, &mut gizmos);
     crate::road_view::draw(&v.w, &mut gizmos);
+    crate::prop_view::draw(
+        &v.w,
+        match v.tool {
+            Tool::Prop(k) => v.cursor.map(|c| (k, c, v.prop_deg)),
+            _ => None,
+        },
+        match v.inspect {
+            Inspect::Prop(p) => Some(p),
+            _ => None,
+        },
+        &mut gizmos,
+    );
     region_view::draw(&v.w, &mut gizmos);
     field_view::draw(&v.w, &mut gizmos);
     let looked_at = match v.inspect {
@@ -6810,7 +6957,7 @@ fn draw(
                 gizmos.line(mm3(a, 0.4), mm3(c, 0.4), colour.with_alpha(0.5));
             }
         }
-        Tool::None => {}
+        Tool::None | Tool::Prop(_) => {}
     }
 }
 
@@ -8961,6 +9108,11 @@ fn ui(
         };
         let tool = match v.tool {
             Tool::None => "TOOL: none (click to inspect)".to_string(),
+            Tool::Prop(k) => format!(
+                "TOOL: {} facing {} degrees ([ ] turn 15; Ctrl+B next kind; click to place)",
+                ec_sim::props::KINDS[k].name.to_lowercase(),
+                v.prop_deg
+            ),
             Tool::Road(k) => format!(
                 "TOOL: {}{}{} ({})",
                 if v.curve { "curved " } else { "" },
@@ -9188,6 +9340,7 @@ fn ui(
             }
             Inspect::Animal(a) => animal_text(w, a, v.naming.as_ref()),
             Inspect::Journal => journal_text(w, v.journal_at),
+            Inspect::Prop(p) => crate::prop_view::prop_text(w, p),
             Inspect::Way(e) => {
                 let mut t = way_text(w, e);
                 if let Some(r) = street_of_way(w, e) {
@@ -9232,7 +9385,7 @@ fn ui(
         t.0 = s;
     }
     if let Ok(mut t) = help.single_mut() {
-        t.0 = crate::settings::help_head(&settings.prefs.keys) + "BUILD A VILLAGE\nR road tool (again: street,\n  footpath, service lane)\nC curved road on/off\nV bridge on/off\nShift+R railway: click where the\n  line goes next (C curve, V bridge)\nB building tool (again: next type)\nShift+B use the content packs in\n  the packs folder (their buildings\n  join the B list)\nX turn building a quarter; , . a\n  degree (Shift: 15); / face the\n  street, ; ' its setback\nAlt+arrows nudge 10 cm (Shift: 1 m);\n  just placed: nudges and turns\n  move it; Backslash 1 m grid\nShift+Backslash freedom mode: walls\n  may tuck 1 m into a neighbour's\n  (doors and streets still checked)\nCtrl+Z undo, Ctrl+Shift+Z redo\n  (while paused: time moving on\n  ends the undo history)\nEsc/right-click stop\nBackspace bulldozer (remove a road;\n  again: clear an area of buildings,\n  roads, or both: click two corners)\nCtrl+Backspace on a building: demolish\n  it (empty homes, for now)\nH field: click its corners near a\n  farmyard, Enter to finish\nField: G grass/arable, K buy ewes,\n  M move the flock there\nJ flood wall (again: bank): click\n  its line, Enter; [ ] lower/raise\nU flood guards on the building\nShift+U the council buys its\n  empty homes for social rent\nCtrl+U its council: Affordable\n  Rent or social rent on new lets\n  (Ctrl+Shift+U: homelessness\n  prevention service on/off)\nN newcomers welcome / closed\nShift+N shut the county road for\n  a day (again: open it)\nClick (no tool) inspect a building,\n  person, animal, handcart,\n  junction or street\nP people in a building / family\nF follow the person, animal or\n  handcart\n  (a person is watched: panning\n  away keeps them on the watch list)\nShift+F watch the person only\n  (again: stop watching)\nI the delivery for a shop or yard\nJunction: Tab arm, G sign,\n  Z crossing, T automatic,\n  L lights, K plan, M turn,\n  Y ban/allow turn: a draft;\n  Enter applies it, Shift+Enter\n  estimates it, Esc drops it;\n  Ctrl+Z undoes a junction edit\nO sky preview (look only)\nShift+O hold the weather / let go\nF6 grit the road you point at\n  (again: take it off the route)\nCtrl+F6 collisions shown: standard\n  or gentle (no falls; anyone lying\n  under a blanket)\nF7 found a new village here, with\n  its own council (Shift: looked\n  after by the first village's)\nF8 on a school: share 10 places\n  with the other village; again:\n  propose 30 more (Shift+F8 its\n  council agrees, Ctrl+F8 declines)\nF8 on a fire station: cover the\n  other village (it pays 40%);\n  again: stop\nF11 first responders for the\n  village you point at (again:\n  wind up); Shift+F11 they cover\n  the other village (it pays 40%)\nF12 on a metro station or tram\n  stop: add it to a new line;\n  Ctrl+F12 opens the line;\n  Shift+F12 stops it 30 min\n  (again: restarts it)\nF3 on a building: what a delegate\n  would do for its council (again:\n  hand it over, or take it back);\n  Shift+F3 approve the oldest\n  request, Ctrl+F3 decline it\nAnimal (out at night): Enter name\n  it, T follow in the journal,\n  Shift+T forget it\nF4 wildlife journal (PageUp/\n  PageDown choose, Enter open)\n  Shift+F4 journal notes on/off\n  (each note shown as it comes)\nCtrl+F4 text size: normal,\n  larger, largest\nCtrl+Shift+F4 reduced motion: the\n  camera following holds still and\n  moves in one cut\nWild animals: drawn as themselves\n  close up, as markers further up,\n  as counts from far up; named ones\n  always with their name, and a\n  pin where each followed one was\n  last seen; at street level the\n  clock says where they are\nF1 who pays for public works:\n  Creative or Management (a preview\n  first; F1 again to switch)\n5 castle tool (again: keep, tower,\n  wall, gatehouse, hall,\n  battlements); [ ] height, Shift+\n  [ ] width; Enter builds (joined\n  to a castle: adds to it)\nCastle: 5 draft a restoration plan\n  (again: the next), Shift+5 begin\n  it (Ctrl: at once, Creative)\nShift+Z zone a street's frontage\n  (again: terraced, Georgian, semi-\n  detached, detached): click beside\n  the street, then where it ends\nPlot: Enter build its house,\n  Shift+Enter every free plot, Tab\n  build as homes are wanted, F2\n  name the street, Shift+Backspace\n  unzone\nHouse on a plot: 6 draft a rear\n  extension (again: deeper), 7 a\n  shop below (again: move them out\n  instead), 8 begin the works\n  (Ctrl+8: the delegate decides;\n  Alt+8 gives it that power),\n  9 pause/resume, Shift+9 cancel\n0 divide a plot in half, Shift+0\n  join it with one beside it\nPageUp/PageDown raise or lower a\n  building's ground floor 15 cm\nBuilding's look: Insert the part\n  (door, windows, walls, roof),\n  Home/Shift+Home its colour, End\n  paint it (Ctrl+End: though it is\n  protected), Shift+End protect it\n  (again: lift the protection)\nShift+Insert (building tool): build\n  it mirrored (again: as drawn)\nCtrl+Insert on a building: rebuild\n  it as another like it inside (again:\n  the next); Ctrl+Shift+Insert this\n  one, Alt+Insert every one like it\n  within 100 m (its people stay)\nStreet (click beside it): Tab the\n  part of its cross-section (lanes,\n  pavements, verges, cycle lanes,\n  parking, trees, median, surface,\n  lines); PageUp/PageDown change it\nShift+F10 (a region started with\n  --region SEED): the next seed's\n  region, until you change this one\nSpace pause   1-4 speed\nWASD pan  Q/E rotate  wheel zoom\n` street level: walk at eye height\n  (again: back up)\nShift+` ride the nearest train or\n  bus from a window seat\nF5 save   F9 load (a damaged save\n  is recovered)   Shift+F9 the\n  newest autosave (one a day, 03:00)\n\nHow it works: the white ball in the\neast is the road to the region. New\nhouseholds arrive there on their\nown, on foot or in their own cars,\nfor an empty home they can reach.\nFront doors need a street within\n25 m. A shop's goods-in (orange)\nneeds a cart way behind it. A\nparish church holds the funerals;\nclick it to see its churchyard.";
+        t.0 = crate::settings::help_head(&settings.prefs.keys) + "BUILD A VILLAGE\nR road tool (again: street,\n  footpath, service lane)\nC curved road on/off\nV bridge on/off\nShift+R railway: click where the\n  line goes next (C curve, V bridge)\nB building tool (again: next type)\nShift+B use the content packs in\n  the packs folder (their buildings\n  join the B list)\nX turn building a quarter; , . a\n  degree (Shift: 15); / face the\n  street, ; ' its setback\nAlt+arrows nudge 10 cm (Shift: 1 m);\n  just placed: nudges and turns\n  move it; Backslash 1 m grid\nShift+Backslash freedom mode: walls\n  may tuck 1 m into a neighbour's\n  (doors and streets still checked)\nCtrl+Z undo, Ctrl+Shift+Z redo\n  (while paused: time moving on\n  ends the undo history)\nEsc/right-click stop\nBackspace bulldozer (remove a road;\n  again: clear an area of buildings,\n  roads, both, props or everything:\n  click two corners)\nCtrl+Backspace on a building: demolish\n  it (empty homes, for now)\nH field: click its corners near a\n  farmyard, Enter to finish\nField: G grass/arable, K buy ewes,\n  M move the flock there\nJ flood wall (again: bank): click\n  its line, Enter; [ ] lower/raise\nU flood guards on the building\nShift+U the council buys its\n  empty homes for social rent\nCtrl+U its council: Affordable\n  Rent or social rent on new lets\n  (Ctrl+Shift+U: homelessness\n  prevention service on/off)\nN newcomers welcome / closed\nShift+N shut the county road for\n  a day (again: open it)\nClick (no tool) inspect a building,\n  person, animal, handcart,\n  junction or street\nP people in a building / family\nF follow the person, animal or\n  handcart\n  (a person is watched: panning\n  away keeps them on the watch list)\nShift+F watch the person only\n  (again: stop watching)\nI the delivery for a shop or yard\nJunction: Tab arm, G sign,\n  Z crossing, T automatic,\n  L lights, K plan, M turn,\n  Y ban/allow turn: a draft;\n  Enter applies it, Shift+Enter\n  estimates it, Esc drops it;\n  Ctrl+Z undoes a junction edit\nO sky preview (look only)\nShift+O hold the weather / let go\nF6 grit the road you point at\n  (again: take it off the route)\nCtrl+F6 collisions shown: standard\n  or gentle (no falls; anyone lying\n  under a blanket)\nF7 found a new village here, with\n  its own council (Shift: looked\n  after by the first village's)\nF8 on a school: share 10 places\n  with the other village; again:\n  propose 30 more (Shift+F8 its\n  council agrees, Ctrl+F8 declines)\nF8 on a fire station: cover the\n  other village (it pays 40%);\n  again: stop\nF11 first responders for the\n  village you point at (again:\n  wind up); Shift+F11 they cover\n  the other village (it pays 40%)\nF12 on a metro station or tram\n  stop: add it to a new line;\n  Ctrl+F12 opens the line;\n  Shift+F12 stops it 30 min\n  (again: restarts it)\nF3 on a building: what a delegate\n  would do for its council (again:\n  hand it over, or take it back);\n  Shift+F3 approve the oldest\n  request, Ctrl+F3 decline it\nAnimal (out at night): Enter name\n  it, T follow in the journal,\n  Shift+T forget it\nF4 wildlife journal (PageUp/\n  PageDown choose, Enter open)\n  Shift+F4 journal notes on/off\n  (each note shown as it comes)\nCtrl+F4 text size: normal,\n  larger, largest\nCtrl+Shift+F4 reduced motion: the\n  camera following holds still and\n  moves in one cut\nWild animals: drawn as themselves\n  close up, as markers further up,\n  as counts from far up; named ones\n  always with their name, and a\n  pin where each followed one was\n  last seen; at street level the\n  clock says where they are\nF1 who pays for public works:\n  Creative or Management (a preview\n  first; F1 again to switch)\n5 castle tool (again: keep, tower,\n  wall, gatehouse, hall,\n  battlements); [ ] height, Shift+\n  [ ] width; Enter builds (joined\n  to a castle: adds to it)\nCastle: 5 draft a restoration plan\n  (again: the next), Shift+5 begin\n  it (Ctrl: at once, Creative)\nShift+Z zone a street's frontage\n  (again: terraced, Georgian, semi-\n  detached, detached): click beside\n  the street, then where it ends\nPlot: Enter build its house,\n  Shift+Enter every free plot, Tab\n  build as homes are wanted, F2\n  name the street, Shift+Backspace\n  unzone\nHouse on a plot: 6 draft a rear\n  extension (again: deeper), 7 a\n  shop below (again: move them out\n  instead), 8 begin the works\n  (Ctrl+8: the delegate decides;\n  Alt+8 gives it that power),\n  9 pause/resume, Shift+9 cancel\n0 divide a plot in half, Shift+0\n  join it with one beside it\nPageUp/PageDown raise or lower a\n  building's ground floor 15 cm\nBuilding's look: Insert the part\n  (door, windows, walls, roof),\n  Home/Shift+Home its colour, End\n  paint it (Ctrl+End: though it is\n  protected), Shift+End protect it\n  (again: lift the protection)\nShift+Insert (building tool): build\n  it mirrored (again: as drawn)\nCtrl+Insert on a building: rebuild\n  it as another like it inside (again:\n  the next); Ctrl+Shift+Insert this\n  one, Alt+Insert every one like it\n  within 100 m (its people stay)\nCtrl+B props tool (again: bench,\n  bin, planter, fingerpost, fence,\n  lamp, bollard, picnic table, tree,\n  hedge); [ ] turn it 15 degrees\nProp (click it): Alt+arrows move\n  50 cm (Shift: 10 cm), [ ] turn,\n  Ctrl+Backspace take it away\nStreet (click beside it): Tab the\n  part of its cross-section (lanes,\n  pavements, verges, cycle lanes,\n  parking, trees, median, surface,\n  lines); PageUp/PageDown change it\nShift+F10 (a region started with\n  --region SEED): the next seed's\n  region, until you change this one\nSpace pause   1-4 speed\nWASD pan  Q/E rotate  wheel zoom\n` street level: walk at eye height\n  (again: back up)\nShift+` ride the nearest train or\n  bus from a window seat\nF5 save   F9 load (a damaged save\n  is recovered)   Shift+F9 the\n  newest autosave (one a day, 03:00)\n\nHow it works: the white ball in the\neast is the road to the region. New\nhouseholds arrive there on their\nown, on foot or in their own cars,\nfor an empty home they can reach.\nFront doors need a street within\n25 m. A shop's goods-in (orange)\nneeds a cart way behind it. A\nparish church holds the funerals;\nclick it to see its churchyard.";
     }
 }
 
@@ -10101,7 +10254,7 @@ mod placing_tests {
             .front()
             .is_some_and(|m| m.ends_with("Not demolished: 4 people live at 2 Market Street")));
         // Round the filters and back.
-        for want in [Some(2), Some(3), None, Some(1)] {
+        for want in [Some(2), Some(3), Some(4), Some(7), None, Some(1)] {
             bulldozer_key(&mut v);
             assert_eq!(v.clear, want);
         }
@@ -12984,5 +13137,82 @@ mod road_design_ui_tests {
         // Undo takes the last step back.
         assert!(v.hist.undo(&mut v.w).is_ok());
         assert_eq!(v.w.road_section(r).verge_r, 1_500);
+    }
+}
+
+/// Section 80: props placed, turned, moved and taken away from the keys.
+#[cfg(test)]
+mod prop_ui_tests {
+    use super::*;
+
+    fn keys(held: &[KeyCode], key: KeyCode) -> ButtonInput<KeyCode> {
+        let mut k = ButtonInput::<KeyCode>::default();
+        for h in held {
+            k.press(*h);
+        }
+        k.press(key);
+        k
+    }
+
+    #[test]
+    fn a_bench_is_placed_turned_moved_and_taken_away() {
+        let mut v = Village::fresh(ec_sim::replace_report::lane(), std::env::temp_dir());
+        v.paused = true;
+        v.tool = Tool::Prop(0);
+        // Facing north: turn it a quarter with ] six times.
+        v.prop_deg = 0;
+        for _ in 0..6 {
+            prop_keys(&keys(&[], KeyCode::BracketRight), &mut v);
+        }
+        assert_eq!(v.prop_deg, 90);
+        let at = PosMm::new(220_000, -9_000, 0);
+        prop_click(&mut v, 0, at);
+        assert!(v.messages.front().unwrap().contains("placed Bench 1"));
+        assert_eq!(v.w.props.list[0].face_x, 1000);
+        // In the road: refused, saying so.
+        prop_click(&mut v, 0, PosMm::new(220_000, -1_000, 0));
+        assert!(v.messages.front().unwrap().contains("Not placed"));
+        // Click it with no tool: its panel.
+        v.tool = Tool::None;
+        pick(&mut v, at);
+        assert_eq!(v.inspect, Inspect::Prop(0));
+        assert!(crate::prop_view::prop_text(&v.w, 0).contains("Bench 1"));
+        prop_keys(&keys(&[KeyCode::AltLeft], KeyCode::ArrowRight), &mut v);
+        assert_eq!(v.w.props.list[0].at.x, 220_500);
+        prop_keys(&keys(&[], KeyCode::BracketLeft), &mut v);
+        assert_eq!(
+            crate::prop_view::deg_of(v.w.props.list[0].face_x, v.w.props.list[0].face_y),
+            75
+        );
+        // Review: with another tool taken up, [ ] are that tool's.
+        let face = (v.w.props.list[0].face_x, v.w.props.list[0].face_y);
+        v.tool = Tool::Defence(ec_sim::defences::DefenceKind::Wall);
+        prop_keys(&keys(&[], KeyCode::BracketRight), &mut v);
+        assert_eq!((v.w.props.list[0].face_x, v.w.props.list[0].face_y), face);
+        v.tool = Tool::None;
+        // Undo the turn, then take it away.
+        assert!(v.hist.undo(&mut v.w).is_ok());
+        assert_eq!(v.w.props.list[0].face_x, 1000);
+        demolish_inspected(&mut v);
+        assert!(v.w.props.list[0].removed, "{:?}", v.messages.front());
+        // Ctrl+B again: the next kind.
+        v.tool = Tool::Prop(0);
+        assert!(matches!(v.tool, Tool::Prop(0)));
+    }
+
+    #[test]
+    fn the_bulldozer_reaches_props_and_everything() {
+        let mut v = Village::fresh(ec_sim::replace_report::lane(), std::env::temp_dir());
+        let mut seen = Vec::new();
+        for _ in 0..7 {
+            bulldozer_key(&mut v);
+            seen.push(v.clear);
+        }
+        assert!(seen.contains(&Some(ec_sim::demolition::PICK_PROPS)));
+        assert!(seen.contains(&Some(7)));
+        assert_eq!(
+            ec_sim::demolition::pick_label(7),
+            "buildings, roads and props"
+        );
     }
 }

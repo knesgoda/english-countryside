@@ -991,6 +991,26 @@ pub enum Command {
         road: RoadId,
         section: crate::road_design::Section,
     },
+    /// Place a prop (bench, bin, fence ...: [`crate::props::KINDS`]) with
+    /// its middle at `at`, its front facing (face_x, face_y) (GP-003,
+    /// Section 80).
+    PlaceProp {
+        kind: u32,
+        at: PosMm,
+        face_x: i64,
+        face_y: i64,
+    },
+    /// Move prop `prop` (by number) to `at`, facing (face_x, face_y).
+    MoveProp {
+        prop: u32,
+        at: PosMm,
+        face_x: i64,
+        face_y: i64,
+    },
+    /// Take prop `prop` away.
+    RemoveProp {
+        prop: u32,
+    },
     /// Divide a zoned plot `at_mm` along its front (Section 54).
     SplitPlot {
         zone: u32,
@@ -1693,6 +1713,34 @@ impl Persist for Command {
                 e.put(b);
                 e.u32(*pick)
             }
+            Command::PlaceProp {
+                kind,
+                at,
+                face_x,
+                face_y,
+            } => {
+                e.tag("prop");
+                e.u32(*kind);
+                e.put(at);
+                e.put(face_x);
+                e.put(face_y)
+            }
+            Command::MoveProp {
+                prop,
+                at,
+                face_x,
+                face_y,
+            } => {
+                e.tag("moveprop");
+                e.u32(*prop);
+                e.put(at);
+                e.put(face_x);
+                e.put(face_y)
+            }
+            Command::RemoveProp { prop } => {
+                e.tag("unprop");
+                e.u32(*prop)
+            }
             Command::DesignRoad { road, section } => {
                 e.tag("roaddesign");
                 e.put(road);
@@ -2324,6 +2372,19 @@ impl Persist for Command {
                 b: d.get()?,
                 pick: d.u32()?,
             },
+            "prop" => Command::PlaceProp {
+                kind: d.u32()?,
+                at: d.get()?,
+                face_x: d.get()?,
+                face_y: d.get()?,
+            },
+            "moveprop" => Command::MoveProp {
+                prop: d.u32()?,
+                at: d.get()?,
+                face_x: d.get()?,
+                face_y: d.get()?,
+            },
+            "unprop" => Command::RemoveProp { prop: d.u32()? },
             "roaddesign" => Command::DesignRoad {
                 road: d.get()?,
                 section: d.get()?,
@@ -2804,6 +2865,8 @@ pub struct World {
     pub ponds: crate::ponds::Ponds,
     /// Streets with a designed cross-section (GP-002, Section 79).
     pub road_design: crate::road_design::RoadDesign,
+    /// Props placed one at a time (GP-003, Section 80).
+    pub props: crate::props::Props,
     /// How the water sees the land (derived from the ground; never saved).
     pub lie: crate::ponds::Lie,
     /// Transient human-readable trace. Not part of saved state or the hash.
@@ -3265,6 +3328,19 @@ impl World {
             Command::ClearArea { a, b, pick } => self.cmd_clear_area(*a, *b, *pick),
             Command::ReplaceBuildings { from, to, a, b } => self.cmd_replace(from, to, *a, *b),
             Command::DesignRoad { road, section } => self.cmd_design_road(*road, *section),
+            Command::PlaceProp {
+                kind,
+                at,
+                face_x,
+                face_y,
+            } => self.cmd_place_prop(*kind, *at, *face_x, *face_y),
+            Command::MoveProp {
+                prop,
+                at,
+                face_x,
+                face_y,
+            } => self.cmd_move_prop(*prop, *at, *face_x, *face_y),
+            Command::RemoveProp { prop } => self.cmd_remove_prop(*prop),
             Command::PlaceBuilding { .. }
             | Command::PlaceBuildingAt { .. }
             | Command::PlaceBuildingFree { .. } => self.cmd_place_building(command),
@@ -3664,6 +3740,7 @@ impl World {
             demolition: Default::default(),
             ponds: Default::default(),
             road_design: Default::default(),
+            props: Default::default(),
             lie: Default::default(),
             trace: Vec::new(),
             trace_enabled: false,
@@ -3868,6 +3945,21 @@ pub fn command_label(c: &Command) -> String {
         Command::DesignRoad { road, section } => {
             format!("design road {road}: {}", section.describe())
         }
+        Command::PlaceProp { kind, at, .. } => format!(
+            "place a {} at ({:.1}, {:.1})",
+            crate::props::KINDS
+                .get(*kind as usize)
+                .map_or("prop", |k| k.id),
+            at.x as f64 / 1000.0,
+            at.y as f64 / 1000.0
+        ),
+        Command::MoveProp { prop, at, .. } => format!(
+            "move prop {} to ({:.1}, {:.1})",
+            prop + 1,
+            at.x as f64 / 1000.0,
+            at.y as f64 / 1000.0
+        ),
+        Command::RemoveProp { prop } => format!("take away prop {}", prop + 1),
         Command::ReplaceBuildings { from, to, a, b } => format!(
             "replace {from} with {to} from ({:.1}, {:.1}) to ({:.1}, {:.1})",
             a.x as f64 / 1000.0,

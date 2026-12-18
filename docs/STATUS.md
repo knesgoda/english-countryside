@@ -15,6 +15,17 @@ is `docs/decisions/G4_review.md`, also sent to Kevin as a Claude Doc. G4's engin
 performance (one run on the reference Mac) and usability (fresh players). Building carries on
 into G5 on the recommended answers.
 
+## Section 80: props placed one at a time (register L1: GP-003): merged
+
+Benches, bins, planters, fingerposts, fence panels, street lamps, bollards, picnic tables, trees and
+hedges can be placed one at a time, at any angle, then moved, turned and taken away. Each is
+undoable, in the journal and saved. A prop keeps out of buildings, the carriageway, paths and other
+props (fences and hedges meet end to end); buildings, roads, castles, walls, fields and the railway
+keep off props in turn, naming the one in the way. The bulldozer can clear props in an area. In Management the council pays. In the
+game: Ctrl+B props tool, [ ] turn, click a prop for its panel (Alt+arrows move it, Ctrl+Backspace
+takes it away). `ec_headless props` passes 8 of 8. Evidence: `evidence/s80_props/`; design:
+`docs/sections/s80_props.md`.
+
 ## Section 79: designing a street's cross-section (register L1: GP-002): merged
 
 Every street now has a cross-section: lanes, a median, cycle lanes, parking, verges with trees and
