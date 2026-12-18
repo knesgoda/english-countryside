@@ -10,3 +10,4 @@ bevy = { version = "=0.20.1", default-features = false, features = ["default_app
 ec_sim = { path = "../sim" }
 ec_sim_core = { path = "../sim_core" }
 ec_placeholder_view = { path = "../placeholder_view" }
+image = { version = "0.25", default-features = false, features = ["png"] }

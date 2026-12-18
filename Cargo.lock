@@ -2233,6 +2233,7 @@ dependencies = [
  "ec_placeholder_view",
  "ec_sim",
  "ec_sim_core",
+ "image",
 ]
 
 [[package]]

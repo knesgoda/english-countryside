@@ -15,6 +15,14 @@ is `docs/decisions/G4_review.md`, also sent to Kevin as a Claude Doc. G4's engin
 performance (one run on the reference Mac) and usability (fresh players). Building carries on
 into G5 on the recommended answers.
 
+## Section 89: Street View photography (register L1: GP-089): merged
+
+At street level, Alt+P takes a panorama: four quarter turns of the walker's eye joined into one wide
+picture, saved with where the eye stood (metres east and north, height), which way it faced and the
+game's date. Going back to its place puts the walker there and shows the old panorama along the
+bottom beside the street now; Ctrl+Alt+P takes another from the spot. Evidence:
+`evidence/s89_street_photos/`; design: `docs/sections/s89_street_photos.md`.
+
 ## Section 88: before-and-after photos (register L1: GP-088): merged
 
 Alt+P takes a dated photo of the view (panels hidden), kept with where the camera stood. Alt+Shift+P
