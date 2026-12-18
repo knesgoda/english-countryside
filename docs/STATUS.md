@@ -15,6 +15,14 @@ is `docs/decisions/G4_review.md`, also sent to Kevin as a Claude Doc. G4's engin
 performance (one run on the reference Mac) and usability (fresh players). Building carries on
 into G5 on the recommended answers.
 
+## Section 86: favourites and asset collections (register L1: GP-086): merged
+
+Buildings, props and ground paints can be kept in named favourites groups: Alt+F keeps the tool in
+hand, Alt+Shift+F takes up the next, Ctrl+Alt+F changes group, Ctrl+Alt+Shift+F names it. Groups
+are kept beside the settings, so they last between games and villages. A favourite whose pack is
+not installed is kept, shown as missing and passed over, and comes back with its pack. Evidence:
+`evidence/s86_favourites/`; design: `docs/sections/s86_favourites.md`.
+
 ## Section 85: hedgehog highways (register L1: GP-010A): merged
 
 Garden fences are now a barrier to hedgehogs (hedges are not), and a 13 cm hedgehog gap can be cut

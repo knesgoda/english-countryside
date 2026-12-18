@@ -19,6 +19,7 @@ mod calendar_view;
 mod captions;
 mod castle_view;
 mod damage_view;
+mod favourites;
 mod field_view;
 mod folk_ui;
 mod looks_view;
