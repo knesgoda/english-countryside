@@ -200,7 +200,7 @@ pub(crate) fn clash(
 }
 
 /// Distance from `p` to the segment a-b, mm.
-fn pt_seg(p: PosMm, a: PosMm, b: PosMm) -> i64 {
+pub(crate) fn pt_seg(p: PosMm, a: PosMm, b: PosMm) -> i64 {
     let (dx, dy) = ((b.x - a.x) as i128, (b.y - a.y) as i128);
     let (px, py) = ((p.x - a.x) as i128, (p.y - a.y) as i128);
     let len2 = dx * dx + dy * dy;

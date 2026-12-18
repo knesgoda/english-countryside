@@ -173,6 +173,7 @@ pub fn undoable(c: &Command) -> bool {
             | Command::MoveProp { .. }
             | Command::RemoveProp { .. }
             | Command::PropLine { .. }
+            | Command::PaintGround { .. }
     )
 }
 

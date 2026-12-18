@@ -1020,6 +1020,16 @@ pub enum Command {
         bend: Option<PosMm>,
         spacing_mm: i64,
     },
+    /// Paint the ground with material `mat` (0 lifts it): a band
+    /// `width_mm` wide from `a` to `b`, or the box with corners `a` and `b`
+    /// (GP-008, Section 82).
+    PaintGround {
+        mat: u32,
+        a: PosMm,
+        b: PosMm,
+        width_mm: i64,
+        boxed: bool,
+    },
     /// Divide a zoned plot `at_mm` along its front (Section 54).
     SplitPlot {
         zone: u32,
@@ -1764,6 +1774,20 @@ impl Persist for Command {
                 e.put(bend);
                 e.put(spacing_mm)
             }
+            Command::PaintGround {
+                mat,
+                a,
+                b,
+                width_mm,
+                boxed,
+            } => {
+                e.tag("groundpaint");
+                e.u32(*mat);
+                e.put(a);
+                e.put(b);
+                e.put(width_mm);
+                e.put(boxed)
+            }
             Command::DesignRoad { road, section } => {
                 e.tag("roaddesign");
                 e.put(road);
@@ -2415,6 +2439,13 @@ impl Persist for Command {
                 bend: d.get()?,
                 spacing_mm: d.get()?,
             },
+            "groundpaint" => Command::PaintGround {
+                mat: d.u32()?,
+                a: d.get()?,
+                b: d.get()?,
+                width_mm: d.get()?,
+                boxed: d.get()?,
+            },
             "roaddesign" => Command::DesignRoad {
                 road: d.get()?,
                 section: d.get()?,
@@ -2897,6 +2928,8 @@ pub struct World {
     pub road_design: crate::road_design::RoadDesign,
     /// Props placed one at a time (GP-003, Section 80).
     pub props: crate::props::Props,
+    /// Painted ground (Section 82).
+    pub ground_paint: crate::ground_paint::GroundPaint,
     /// How the water sees the land (derived from the ground; never saved).
     pub lie: crate::ponds::Lie,
     /// Transient human-readable trace. Not part of saved state or the hash.
@@ -3378,6 +3411,13 @@ impl World {
                 bend,
                 spacing_mm,
             } => self.cmd_prop_line(*kind, *a, *b, *bend, *spacing_mm),
+            Command::PaintGround {
+                mat,
+                a,
+                b,
+                width_mm,
+                boxed,
+            } => self.cmd_paint_ground(*mat, *a, *b, *width_mm, *boxed),
             Command::PlaceBuilding { .. }
             | Command::PlaceBuildingAt { .. }
             | Command::PlaceBuildingFree { .. } => self.cmd_place_building(command),
@@ -3778,6 +3818,7 @@ impl World {
             ponds: Default::default(),
             road_design: Default::default(),
             props: Default::default(),
+            ground_paint: Default::default(),
             lie: Default::default(),
             trace: Vec::new(),
             trace_enabled: false,
@@ -4013,6 +4054,28 @@ pub fn command_label(c: &Command) -> String {
             a.y as f64 / 1000.0,
             b.x as f64 / 1000.0,
             b.y as f64 / 1000.0
+        ),
+        Command::PaintGround {
+            mat,
+            a,
+            b,
+            width_mm,
+            boxed,
+        } => format!(
+            "paint {} {} ({:.1}, {:.1}) to ({:.1}, {:.1}){}",
+            crate::ground_paint::MATERIALS
+                .get(*mat as usize)
+                .map_or("ground", |m| m.id),
+            if *boxed { "a box from" } else { "from" },
+            a.x as f64 / 1000.0,
+            a.y as f64 / 1000.0,
+            b.x as f64 / 1000.0,
+            b.y as f64 / 1000.0,
+            if *boxed {
+                String::new()
+            } else {
+                format!(", {:.1} m wide", *width_mm as f64 / 1000.0)
+            }
         ),
         Command::ReplaceBuildings { from, to, a, b } => format!(
             "replace {from} with {to} from ({:.1}, {:.1}) to ({:.1}, {:.1})",

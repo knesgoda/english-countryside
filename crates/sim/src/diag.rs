@@ -403,6 +403,11 @@ impl World {
                 .map(|x| format!("ponds: {x}")),
         );
         v.extend(
+            self.ground_paint_violations()
+                .into_iter()
+                .map(|x| format!("ground paint: {x}")),
+        );
+        v.extend(
             self.prop_violations()
                 .into_iter()
                 .map(|x| format!("props: {x}")),
