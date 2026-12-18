@@ -929,6 +929,8 @@ pub enum Goal {
 struct Planner<'a> {
     g: &'a Ground,
     fps: &'a [Footprint],
+    /// A hedgehog's garden fences (Section 85).
+    hog: Option<&'a crate::hog_ways::Barriers>,
 }
 
 fn move_ticks(a: PosMm, b: PosMm, speed: i64) -> Tick {
@@ -941,7 +943,23 @@ fn hash_draw(seed: u64, what: &str, key: u64, n: u64) -> u64 {
 
 impl Planner<'_> {
     fn clear(&self, p: PosMm, q: PosMm) -> bool {
-        clear_of(self.fps, p, q)
+        if !clear_of(self.fps, p, q) {
+            return false;
+        }
+        let Some(b) = self.hog else { return true };
+        if !b.clear(p, q) {
+            return false;
+        }
+        // Bent through its gaps, the way must still be clear.
+        let via = b.via(p, q);
+        if via.is_empty() {
+            return true;
+        }
+        let mut pts = vec![p];
+        pts.extend(via);
+        pts.push(q);
+        pts.windows(2)
+            .all(|x| clear_of(self.fps, x[0], x[1]) && b.clear(x[0], x[1]))
     }
 
     /// A next place from `cur`: within `range` of `home`, or (with a
@@ -959,6 +977,26 @@ impl Planner<'_> {
     ) -> Option<PosMm> {
         let mut best: Option<(i64, PosMm)> = None;
         let mut found = 0;
+        // A hedgehog knows the gaps in the garden fences near it (Section
+        // 85): either side of each is a place to make for.
+        if let Some(b) = self.hog {
+            for p in b.gap_sides(cur, leg.1) {
+                if p == cur || (target.is_none() && dist(p, home) > range) {
+                    continue;
+                }
+                if in_building(self.fps, p) || !self.clear(cur, p) {
+                    continue;
+                }
+                let like = likes[self.g.hab(p) as usize];
+                let score = match target {
+                    None => like * 1_000 + rng.below(1_000) as i64,
+                    Some(t) => (dist(cur, t) - dist(p, t)) / 250 + like * 10 + rng.below(10) as i64,
+                };
+                if best.is_none_or(|(s, _)| score > s) {
+                    best = Some((score, p));
+                }
+            }
+        }
         for _ in 0..48 {
             let dx = rng.range(-leg.1, leg.1);
             let dy = rng.range(-leg.1, leg.1);
@@ -1115,6 +1153,7 @@ impl Planner<'_> {
             for e in exits {
                 if !in_building(self.fps, e)
                     && clear_of(&others, cur, e)
+                    && self.hog.is_none_or(|b| b.clear(cur, e))
                     && best.is_none_or(|b| dist(cur, e) < dist(cur, b))
                 {
                     best = Some(e);
@@ -1267,6 +1306,44 @@ impl World {
         goal: Option<Goal>,
         salt: u64,
     ) -> Vec<Stop> {
+        let stops = self.plan_wild_day_raw(i, ad, from, goal, salt);
+        if self.wildlife.animals[i].species != Species::Hedgehog {
+            return stops;
+        }
+        let bar = self.hog_barriers();
+        if bar.is_empty() {
+            return stops;
+        }
+        // Through the gaps in garden fences (Section 85): each leg that
+        // crosses a hedgehog highway bends through its gap.
+        let mut out: Vec<Stop> = Vec::with_capacity(stops.len());
+        for (k, s) in stops.iter().enumerate() {
+            out.push(*s);
+            let Some(n) = stops.get(k + 1) else { continue };
+            let via = bar.via(s.pos, n.pos);
+            let span = n.arrive.saturating_sub(s.leave);
+            let parts = via.len() as u64 + 1;
+            for (j, g) in via.into_iter().enumerate() {
+                let t = s.leave + span * (j as u64 + 1) / parts;
+                out.push(Stop {
+                    kind: StopKind::Out,
+                    pos: g,
+                    arrive: t,
+                    leave: t,
+                });
+            }
+        }
+        out
+    }
+
+    fn plan_wild_day_raw(
+        &self,
+        i: usize,
+        ad: u64,
+        from: Tick,
+        goal: Option<Goal>,
+        salt: u64,
+    ) -> Vec<Stop> {
         let a = &self.wildlife.animals[i];
         let s = a.species;
         let w = s.ways();
@@ -1276,7 +1353,16 @@ impl World {
         let den = self.den_pos(a);
         let g = self.wild_ground();
         let fps = &self.graph.footprints;
-        let p = Planner { g: &g, fps };
+        let bar = if s == Species::Hedgehog {
+            self.hog_barriers()
+        } else {
+            Default::default()
+        };
+        let p = Planner {
+            g: &g,
+            fps,
+            hog: (!bar.is_empty()).then_some(&bar),
+        };
         let mut rng = SimRng::stream(
             self.seed,
             "wild_round",

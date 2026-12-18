@@ -15,6 +15,14 @@ is `docs/decisions/G4_review.md`, also sent to Kevin as a Claude Doc. G4's engin
 performance (one run on the reference Mac) and usability (fresh players). Building carries on
 into G5 on the recommended answers.
 
+## Section 85: hedgehog highways (register L1: GP-010A): merged
+
+Garden fences are now a barrier to hedgehogs (hedges are not), and a 13 cm hedgehog gap can be cut
+in any fence panel (Alt+H). Alt+Shift+H on a house fences its street's back gardens with a gap in
+each boundary. Hedgehogs cross a fence only through a gap, seek the gaps out, and their rounds pass
+through them. Gaps are saved, undoable and paid for in Management. `ec_headless hogs` passes 7 of 7.
+Evidence: `evidence/s85_hogs/`; design: `docs/sections/s85_hogs.md`.
+
 ## Section 84: watching building works (register L1: GP-010): merged
 
 Staged works now have a site you can watch: an extension's walls rise day by day inside

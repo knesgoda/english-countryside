@@ -175,6 +175,8 @@ pub fn undoable(c: &Command) -> bool {
             | Command::PropLine { .. }
             | Command::PaintGround { .. }
             | Command::AddModule { .. }
+            | Command::HedgehogGap { .. }
+            | Command::FenceGardens { .. }
             | Command::RemoveModule { .. }
             | Command::FinishProject { .. }
     )

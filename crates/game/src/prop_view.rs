@@ -122,6 +122,28 @@ pub fn draw(
             }
         }
     }
+    // Hedgehog gaps: a dark arch at the foot of the panel, both sides.
+    for g in w.hog_barriers().gaps {
+        let (ax, ay) = (g.across.0 as f32 / 1500.0, g.across.1 as f32 / 1500.0);
+        for side in [1.0f32, -1.0] {
+            let c = v3(g.at, 0.0) + Vec3::new(ax, 0.0, -ay) * 0.06 * side;
+            let x = Vec3::new(-ay, 0.0, -ax).normalize_or_zero() * 0.13 * 0.5;
+            let up = Vec3::Y * 0.13;
+            let dark = Color::srgb(0.08, 0.06, 0.04);
+            gizmos.line(c - x, c - x + up, dark);
+            gizmos.line(c + x, c + x + up, dark);
+            gizmos.line(c - x + up, c + x + up, dark);
+        }
+        // A marker post so it can be seen from above.
+        gizmos.circle(
+            Isometry3d::new(
+                v3(g.at, 0.05),
+                Quat::from_rotation_x(std::f32::consts::FRAC_PI_2),
+            ),
+            0.6,
+            Color::srgb(0.55, 0.85, 0.35),
+        );
+    }
     if let Some((k, at, deg)) = ghost {
         let (fx, fy) = face_of(deg);
         let ok = w.prop_refusal(k as u32, at, fx, fy, None).is_none();
@@ -178,5 +200,9 @@ pub fn prop_text(w: &SimWorld, p: u32) -> String {
         ec_sim_core::time::fmt_clock(x.placed),
         ec_sim::economy::money(k.price_p),
         REMOVE_PER_CENT
-    )
+    ) + &w
+        .hog_lines(p)
+        .into_iter()
+        .map(|l| l + "\n")
+        .collect::<String>()
 }
