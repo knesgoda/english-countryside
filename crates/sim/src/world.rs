@@ -960,6 +960,20 @@ pub enum Command {
         building: BuildingId,
         on: bool,
     },
+    /// Demolish a building (GP-094, Section 76): an empty home for now;
+    /// refused with the reason otherwise.
+    Demolish {
+        building: BuildingId,
+    },
+    /// Clear what `pick` names inside the box with corners `a` and `b`
+    /// (GP-094 selective demolition): [`crate::demolition::PICK_BUILDINGS`],
+    /// [`crate::demolition::PICK_ROADS`], or both. What cannot go is left
+    /// standing and said why.
+    ClearArea {
+        a: PosMm,
+        b: PosMm,
+        pick: u32,
+    },
     /// Divide a zoned plot `at_mm` along its front (Section 54).
     SplitPlot {
         zone: u32,
@@ -1652,6 +1666,16 @@ impl Persist for Command {
                 e.put(building);
                 e.bool(*on)
             }
+            Command::Demolish { building } => {
+                e.tag("demolish");
+                e.put(building)
+            }
+            Command::ClearArea { a, b, pick } => {
+                e.tag("clear");
+                e.put(a);
+                e.put(b);
+                e.u32(*pick)
+            }
             Command::RemoveRoad { road } => {
                 e.tag("unroad");
                 e.put(road)
@@ -2265,6 +2289,12 @@ impl Persist for Command {
                 on: d.bool()?,
             },
             "unroad" => Command::RemoveRoad { road: d.get()? },
+            "demolish" => Command::Demolish { building: d.get()? },
+            "clear" => Command::ClearArea {
+                a: d.get()?,
+                b: d.get()?,
+                pick: d.u32()?,
+            },
             "sign" => Command::SetApproachSign {
                 approach: d.get()?,
                 sign: d.get()?,
@@ -2729,6 +2759,8 @@ pub struct World {
     pub terrain: crate::terrain::Terrain,
     /// Buildings painted, protected or built mirrored (Section 74).
     pub looks: crate::looks::Looks,
+    /// Buildings demolished (Section 76).
+    pub demolition: crate::demolition::Demolition,
     /// Transient human-readable trace. Not part of saved state or the hash.
     pub trace: Vec<String>,
     pub trace_enabled: bool,
@@ -3081,6 +3113,19 @@ impl World {
         ) {
             return self.run_command(command);
         }
+        // Nothing more is done to a demolished building (Section 76).
+        let on_building = match command {
+            Command::PaintBuilding { building, .. }
+            | Command::ProtectBuilding { building, .. }
+            | Command::FitFloodGuards { building }
+            | Command::SetFloorRaise { building, .. }
+            | Command::BuyCouncilHomes { building } => Some(*building),
+            Command::StartProject { ask } => Some(ask.building),
+            _ => None,
+        };
+        if let Some(b) = on_building.filter(|b| self.demolished(*b)) {
+            return Err(format!("{} was demolished", self.buildings[b.index()].name));
+        }
         // Any command may change roads or junctions.
         self.walk_kerb_cache.clear();
         // Public works are priced first and refused whole if the parish
@@ -3171,6 +3216,8 @@ impl World {
                 force,
             } => self.cmd_paint_building(*building, *part, *colour, *force),
             Command::ProtectBuilding { building, on } => self.cmd_protect(*building, *on),
+            Command::Demolish { building } => self.cmd_demolish(*building),
+            Command::ClearArea { a, b, pick } => self.cmd_clear_area(*a, *b, *pick),
             Command::PlaceBuilding { .. }
             | Command::PlaceBuildingAt { .. }
             | Command::PlaceBuildingFree { .. } => self.cmd_place_building(command),
@@ -3567,6 +3614,7 @@ impl World {
             safety: Default::default(),
             terrain: Default::default(),
             looks: Default::default(),
+            demolition: Default::default(),
             trace: Vec::new(),
             trace_enabled: false,
             rejected_motion: 0,
@@ -3766,6 +3814,15 @@ pub fn command_label(c: &Command) -> String {
             format!("lift the protection of {building}")
         }
         Command::RemoveRoad { road } => format!("remove road {road}"),
+        Command::Demolish { building } => format!("demolish {building}"),
+        Command::ClearArea { a, b, pick } => format!(
+            "clear {} from ({:.1}, {:.1}) to ({:.1}, {:.1})",
+            crate::demolition::pick_label(*pick),
+            a.x as f64 / 1000.0,
+            a.y as f64 / 1000.0,
+            b.x as f64 / 1000.0,
+            b.y as f64 / 1000.0
+        ),
         Command::SetApproachSign { approach, sign } => {
             format!("set {approach} to {}", sign.label())
         }

@@ -304,6 +304,8 @@ pub fn scenery(w: &World) -> (Vec<EdgeVisual>, Vec<BuildingVisual>, Vec<AccessVi
     let accesses = w
         .accesses
         .iter()
+        // A demolished building's doors are gone with it (Section 76).
+        .filter(|a| !w.demolished(a.building))
         .map(|a| AccessVisual {
             id: a.id,
             pos: p3(w.graph.node(a.node).pos),

@@ -10,7 +10,7 @@ landscapes, not a forced grid."
 
 Systems: SYS-03 (placement), SYS-16 (works), SYS-22 (persistence).
 
-Status: in review. Checks: `ec_headless freedom` (10). Evidence: `evidence/s75_freedom/`
+Status: merged (PR #83, 7046474). Checks: `ec_headless freedom` (10). Evidence: `evidence/s75_freedom/`
 (`report.md`, pictures from the real game, `shots.sh` that took them). Tests:
 `crates/sim/src/freedom_tests.rs` (5) and the game's `placing_tests` (1 new).
 

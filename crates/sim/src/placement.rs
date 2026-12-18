@@ -165,6 +165,8 @@ pub fn undoable(c: &Command) -> bool {
             | Command::ReopenCastle { .. }
             | Command::PaintBuilding { .. }
             | Command::ProtectBuilding { .. }
+            | Command::Demolish { .. }
+            | Command::ClearArea { .. }
     )
 }
 

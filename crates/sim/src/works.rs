@@ -429,6 +429,7 @@ impl World {
             Command::BuildCastle { .. } | Command::AddCastlePiece { .. } => self.castle_quote(c),
             Command::ShapeGround { .. } => self.ground_quote(c),
             Command::PaintBuilding { .. } => self.paint_quote(c),
+            Command::Demolish { .. } | Command::ClearArea { .. } => self.demolition_quote(c),
             Command::PlaceBuilding { .. }
             | Command::PlaceBuildingAt { .. }
             | Command::PlaceBuildingFree { .. } => {

@@ -708,7 +708,7 @@ impl World {
             let mut found = 0;
             for i in 0..self.buildings.len() {
                 let b = BuildingId(i as u32);
-                if self.record_index(b).is_none() && !self.edge_of_map(b) {
+                if self.record_index(b).is_none() && !self.edge_of_map(b) && !self.demolished(b) {
                     self.new_record(b, None, t);
                     found += 1;
                 }
@@ -976,6 +976,10 @@ impl World {
         // Everything due, key parts first, then the longest waiting.
         let mut due: Vec<(bool, Tick, usize, usize)> = Vec::new();
         for (i, r) in self.condition.records.iter().enumerate() {
+            // A demolished building has no fabric left to keep (Section 76).
+            if self.demolished(r.building) {
+                continue;
+            }
             for (j, f) in r.parts.iter().enumerate() {
                 if f.due(now) {
                     due.push((!f.part.key(), f.waiting.unwrap_or(now), i, j));
@@ -1369,7 +1373,11 @@ impl World {
             .count();
         let mut v = vec![format!(
             "Buildings: {} on record; {homes} homes, {bad} not decent, {damp} damp, {cold} cold; {waiting} jobs waiting for money",
-            self.condition.records.len()
+            self.condition
+                .records
+                .iter()
+                .filter(|r| !self.demolished(r.building))
+                .count()
         )];
         let y = &self.condition.year;
         v.push(format!(
