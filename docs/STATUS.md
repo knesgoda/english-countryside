@@ -15,7 +15,17 @@ is `docs/decisions/G4_review.md`, also sent to Kevin as a Claude Doc. G4's engin
 performance (one run on the reference Mac) and usability (fresh players). Building carries on
 into G5 on the recommended answers.
 
-## Section 76: demolition and selective clearing (register L1: GP-094): in review
+## Section 77: water on ground with height (ADR-0003 phase 2): merged
+
+Water now reads the land's heights (Kevin approved, 18 December). Rain gathers in hollows people
+dig or dam: it runs in from all the land draining to them, stands level, soaks away 10 mm a day and
+spills over the rim when full; the water held is saved (chunk `ponds`). A brook that rises over the
+top of its valley spreads onto lower land beyond that is joined to it, and leaves water in any
+hollow it reached. Ways under that water close and floors flood like any other. Untouched land
+floods exactly as before. `ec_headless ponds` passes 11 of 11. Evidence: `evidence/s77_ponds/`;
+design: `docs/sections/s77_ponds.md`.
+
+## Section 76: demolition and selective clearing (register L1: GP-094): merged (PR #84)
 
 Buildings can now be taken down. A demolished building keeps its id and record; its footprint, door
 paths and places go, its plot is free to build on again, and nobody moves in. For now only empty

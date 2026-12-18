@@ -398,6 +398,11 @@ impl World {
                 .map(|x| format!("demolition: {x}")),
         );
         v.extend(
+            self.pond_violations()
+                .into_iter()
+                .map(|x| format!("ponds: {x}")),
+        );
+        v.extend(
             self.castle_violations()
                 .into_iter()
                 .map(|x| format!("castles: {x}")),

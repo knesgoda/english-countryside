@@ -606,6 +606,24 @@ impl World {
         total
     }
 
+    /// The half-hourly water steps, if they have not started (the first
+    /// brook, or land shaped with none).
+    pub(crate) fn water_start_steps(&mut self) {
+        let t = self.tick;
+        self.water.last = t;
+        let (d, um) = self.runoff_seen_now();
+        self.water.seen_day = d;
+        self.water.seen_um = um;
+        self.schedule_water_step((t / STEP + 1) * STEP);
+    }
+
+    /// Is a water step waiting?
+    pub(crate) fn water_step_queued(&self) -> bool {
+        self.events
+            .values()
+            .any(|e| matches!(e, Event::WaterStep { .. }))
+    }
+
     fn schedule_water_step(&mut self, next: Tick) {
         let scheduled = self
             .events
@@ -619,7 +637,7 @@ impl World {
     /// The half-hourly water step.
     pub(crate) fn on_water_step(&mut self, step: u64) {
         let t = self.tick;
-        if self.water.brooks.is_empty() || step * STEP != t {
+        if (self.water.brooks.is_empty() && !self.shaped()) || step * STEP != t {
             return;
         }
         if self.weather.on {
@@ -642,6 +660,9 @@ impl World {
             b.pass(in_ml, dt);
         }
         self.water.last = t;
+        // Water on the shaped land (Section 77).
+        self.ponds_step(um, dt);
+        self.brim_update();
         self.note_water_day();
         self.defences_step(t);
         self.water_closures();
@@ -686,6 +707,7 @@ impl World {
 
     /// The ways near each brook (after any change to the map).
     pub(crate) fn water_exposures(&mut self) {
+        self.pond_ways();
         self.water_ways.clear();
         if self.water.brooks.is_empty() {
             return;
@@ -773,6 +795,7 @@ impl World {
             .map(|i| self.water_from(i, p))
             .max()
             .unwrap_or(0)
+            .max(self.pond_at(p))
     }
 
     /// Water from brook `bi` standing on the ground at `p` now, mm (0: dry,
@@ -780,7 +803,9 @@ impl World {
     pub fn water_from(&self, bi: usize, p: PosMm) -> i64 {
         let b = &self.water.brooks[bi];
         let Some(g) = b.ground_at(to_line(b, p)) else {
-            return 0;
+            // Beyond the top of the valley: on shaped land the water can
+            // spread there (Section 77).
+            return self.brim_from(bi, p);
         };
         let over = b.depth_mm - g;
         if over <= 0 || self.held_back(bi, p, b.depth_mm) {
@@ -796,6 +821,12 @@ impl World {
             .iter()
             .filter(|x| x.edge == e)
             .map(|x| x.over(self.water.brooks[x.brook as usize].depth_mm))
+            .chain(
+                self.ground_water_ways()
+                    .into_iter()
+                    .filter(|x| x.0 == e)
+                    .map(|x| x.2),
+            )
             .max()
             .unwrap_or(0)
             .max(0)
@@ -807,8 +838,14 @@ impl World {
         if !self.water.harm {
             return v;
         }
-        for x in &self.water_ways {
-            let over = x.over(self.water.brooks[x.brook as usize].depth_mm);
+        let brooks = self.water_ways.iter().map(|x| {
+            (
+                x.edge,
+                x.brook,
+                x.over(self.water.brooks[x.brook as usize].depth_mm),
+            )
+        });
+        for (edge, brook, over) in brooks.chain(self.ground_water_ways()) {
             let mut bits = 0u8;
             if over >= WADE_MM {
                 bits |= crate::geo::WATER_WALK;
@@ -819,15 +856,15 @@ impl World {
             if bits == 0 {
                 continue;
             }
-            match v.iter_mut().find(|y| y.0 == x.edge) {
+            match v.iter_mut().find(|y| y.0 == edge) {
                 Some(y) => {
                     y.1 |= bits;
                     if over > y.3 {
-                        y.2 = x.brook;
+                        y.2 = brook;
                         y.3 = over;
                     }
                 }
-                None => v.push((x.edge, bits, x.brook, over)),
+                None => v.push((edge, bits, brook, over)),
             }
         }
         v.sort();
@@ -1059,6 +1096,7 @@ impl World {
         if !self.water.brooks.is_empty() && !self.water.harm {
             v.push("Flood harm is off: nobody is stopped by the water".into());
         }
+        v.extend(self.pond_lines());
         let mut seen = Vec::new();
         for &(e, bits) in &self.water.closed {
             let label = &self.graph.edge(e).label;

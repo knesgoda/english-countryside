@@ -268,6 +268,102 @@ pub fn meadow_mesh(w: &SimWorld, bi: usize) -> Mesh {
         .unwrap_or_else(|| ribbon(&b.points, reach_mm(b) as f32 / 1000.0, MEADOW_Y))
 }
 
+/// Standing water on shaped land (Section 77): rain in the hollows, and a
+/// brook's water beyond the top of its valley. The land is still drawn
+/// flat, so the water is drawn as flat squares (2 m) wherever it stands.
+pub const STANDING_Y: f32 = 0.01;
+const SQ: i64 = 2_000;
+
+fn square(pos: &mut Vec<[f32; 3]>, idx: &mut Vec<u32>, p: PosMm) {
+    let c = flat(p, STANDING_Y);
+    let h = SQ as f32 / 2000.0;
+    let (u, n) = (Vec3::new(h, 0.0, 0.0), Vec3::new(0.0, 0.0, h));
+    let n0 = pos.len() as u32;
+    pos.extend([c - u - n, c - u + n, c + u + n, c + u - n].map(|p| p.to_array()));
+    idx.extend([n0, n0 + 1, n0 + 2, n0, n0 + 2, n0 + 3]);
+}
+
+/// The standing water's mesh (None: none stands).
+pub fn standing_mesh(w: &SimWorld) -> Option<Mesh> {
+    let mut pos: Vec<[f32; 3]> = Vec::new();
+    let mut idx: Vec<u32> = Vec::new();
+    let g = &w.terrain.grid;
+    let cell = ec_sim::terrain::CELL_MM;
+    for (i, h) in w.lie.hollows.iter().enumerate() {
+        if w.lie.level[i].is_none() {
+            continue;
+        }
+        let mut y = h.lo.y - cell;
+        while y <= h.hi.y + cell {
+            let mut x = h.lo.x - cell;
+            while x <= h.hi.x + cell {
+                let p = PosMm::new(x + SQ / 2, y + SQ / 2, 0);
+                if w.pond_at(p) > 0 {
+                    square(&mut pos, &mut idx, p);
+                }
+                x += SQ;
+            }
+            y += SQ;
+        }
+    }
+    if !w.lie.brim.is_empty() && g.nx > 1 && g.ny > 1 {
+        for iy in 0..g.ny - 1 {
+            for ix in 0..g.nx - 1 {
+                let corners = [
+                    g.idx(ix, iy),
+                    g.idx(ix + 1, iy),
+                    g.idx(ix, iy + 1),
+                    g.idx(ix + 1, iy + 1),
+                ];
+                if corners.iter().all(|c| w.lie.brim[*c] == 0) {
+                    continue;
+                }
+                let o = g.pos(ix, iy);
+                for k in 0..(cell / SQ) * (cell / SQ) {
+                    let p = PosMm::new(
+                        o.x + (k % (cell / SQ)) * SQ + SQ / 2,
+                        o.y + (k / (cell / SQ)) * SQ + SQ / 2,
+                        0,
+                    );
+                    if w.water_at(p) > 0 {
+                        square(&mut pos, &mut idx, p);
+                    }
+                }
+            }
+        }
+    }
+    if pos.is_empty() {
+        return None;
+    }
+    let normals = vec![[0.0, 1.0, 0.0]; pos.len()];
+    Some(
+        Mesh::new(
+            PrimitiveTopology::TriangleList,
+            RenderAssetUsages::default(),
+        )
+        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, pos)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, normals)
+        .with_inserted_indices(Indices::U32(idx)),
+    )
+}
+
+/// What the standing water shows depends on: each hollow's level (5 cm
+/// steps) and each brook over its valley top (its depth in 5 cm steps).
+pub fn standing_sig(w: &SimWorld) -> i64 {
+    let mut sig: i64 = w.lie.hollows.len() as i64;
+    for l in &w.lie.level {
+        sig = sig
+            .wrapping_mul(31)
+            .wrapping_add(l.map_or(-1, |l| l.div_euclid(50)));
+    }
+    for &b in &w.lie.brim_brooks {
+        sig = sig
+            .wrapping_mul(37)
+            .wrapping_add(w.water.brooks[b as usize].depth_mm / 50 + 7);
+    }
+    sig
+}
+
 /// Banks, water over the ways that cross the valley, and a post where the
 /// water has closed a way (amber: closed to people on foot; red: to
 /// vehicles too).

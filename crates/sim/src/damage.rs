@@ -339,6 +339,8 @@ impl World {
             .brooks
             .iter()
             .any(|b| b.depth_mm > b.bank_mm + FLOOR_MM);
+        // Water standing on shaped land counts too (Section 77).
+        let over_banks = over_banks || self.ground_water_standing();
         if !water_in && !(self.water.harm && over_banks) {
             return;
         }

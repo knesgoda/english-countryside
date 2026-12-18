@@ -1098,7 +1098,9 @@ impl World {
     fn farm_grow(&mut self, t: Tick) {
         let doy = day_of_year(day_of(t));
         let (temp, soil, sky) = self.field_weather(t);
-        let floods = self.water.harm && self.water.brooks.iter().any(|b| b.depth_mm > b.bank_mm);
+        let floods = self.water.harm
+            && (self.water.brooks.iter().any(|b| b.depth_mm > b.bank_mm)
+                || self.ground_water_standing());
         for i in 0..self.farm.fields.len() {
             if self.sheep.is_pasture(i) {
                 // Grass, not wheat (the sheep step grows it); flood water
