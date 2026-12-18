@@ -104,6 +104,7 @@ fn main() -> ExitCode {
         Some("utilities") => utilities_cmd(&out),
         Some("wildlife") => wildlife_cmd(&out),
         Some("housing") => housing_cmd(&out),
+        Some("stats") => stats_cmd(&out),
         Some("delegation") => delegation_cmd(&out),
         Some("placement") => placement_cmd(&out),
         Some("junctions") => junctions_cmd(&out),
@@ -913,6 +914,31 @@ fn watch_cmd(out: &Path) -> ExitCode {
     let p = out.join("watch_mid.ecsave");
     fs::write(&p, &rep.save).expect("write Section 42 save");
     println!("Wrote {}", p.display());
+    for c in &rep.checks {
+        println!("{} {}", if c.pass { "PASS" } else { "FAIL" }, c.name);
+    }
+    if rep.all_pass() {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
+}
+
+fn stats_cmd(out: &Path) -> ExitCode {
+    use ec_sim::stats_export_report as sr;
+    let t0 = Instant::now();
+    let rep = sr::run();
+    let wall = format!("{:.2?}", t0.elapsed());
+    let md = sr::markdown(&rep, &build_id(), &wall);
+    let dir = out.join("stats");
+    fs::create_dir_all(&dir).expect("make the stats folder");
+    let path = dir.join("stats_report.md");
+    fs::write(&path, &md).expect("write Section 91 report");
+    println!("Wrote {}", path.display());
+    let csv = dir.join("region_stats.csv");
+    fs::write(&csv, &rep.csv).expect("write Section 91 CSV");
+    println!("Wrote {}", csv.display());
+    fs::write(dir.join("METRICS.md"), &rep.doc).expect("write Section 91 metrics");
     for c in &rep.checks {
         println!("{} {}", if c.pass { "PASS" } else { "FAIL" }, c.name);
     }

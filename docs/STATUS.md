@@ -15,6 +15,14 @@ is `docs/decisions/G4_review.md`, also sent to Kevin as a Claude Doc. G4's engin
 performance (one run on the reference Mac) and usability (fresh players). Building carries on
 into G5 on the recommended answers.
 
+## Section 91: world statistics export (register L1: GP-091): merged
+
+Alt+F5 exports 19 population, economy and transport metrics (or one group: Alt+Shift+F5) to a dated
+CSV per game beside the saves, each row with its unit, whether it is a reading or a running total,
+and its fidelity (exact or modelled); `METRICS.md` beside it says what each means. `ec_headless stats`
+checks it on a real region (8/8). Evidence: `evidence/s91_stats/`; design:
+`docs/sections/s91_stats_export.md`.
+
 ## Section 90: cinematic camera routes (register L1: GP-090): merged
 
 Alt+V adds the view from above as a key of a camera route, timed by the pause since the last;

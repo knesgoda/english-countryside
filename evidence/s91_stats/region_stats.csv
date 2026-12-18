@@ -1,0 +1,58 @@
+date,day,time,tick,group,metric,name,value,unit,kind,fidelity
+"Spring, year 1",3,08:00,201600,population,residents,Residents,185,people,now,exact
+"Spring, year 1",3,08:00,201600,population,households,Households,73,households,now,exact
+"Spring, year 1",3,08:00,201600,population,homes,Homes,74,homes,now,exact
+"Spring, year 1",3,08:00,201600,population,homes_empty,Empty homes,1,homes,now,exact
+"Spring, year 1",3,08:00,201600,population,village_jobs,Village jobs,17,posts,now,exact
+"Spring, year 1",3,08:00,201600,population,village_jobs_filled,Village jobs filled,13,posts,now,exact
+"Spring, year 1",3,08:00,201600,population,regional_jobs_held,Jobs held in the towns,50,posts,now,modelled
+"Spring, year 1",3,08:00,201600,economy,council_cash,Council account,447481.92,GBP,now,exact
+"Spring, year 1",3,08:00,201600,economy,household_cash,Households' money,515898.97,GBP,now,modelled
+"Spring, year 1",3,08:00,201600,economy,shop_sales,Shop sales,227,units,total,modelled
+"Spring, year 1",3,08:00,201600,economy,shop_unmet,Shop visits left empty-handed,147,visits,total,exact
+"Spring, year 1",3,08:00,201600,transport,roads,Roads,34,roads,now,exact
+"Spring, year 1",3,08:00,201600,transport,road_length,Road length,5297.620,m,now,exact
+"Spring, year 1",3,08:00,201600,transport,junctions,Junctions,6,junctions,now,exact
+"Spring, year 1",3,08:00,201600,transport,cars,Cars,51,cars,now,exact
+"Spring, year 1",3,08:00,201600,transport,car_distance,Distance driven,1171.515,km,total,modelled
+"Spring, year 1",3,08:00,201600,transport,bus_boardings,Bus boardings,4,boardings,total,exact
+"Spring, year 1",3,08:00,201600,transport,bus_left_behind,Left behind by a full bus,0,times,total,exact
+"Spring, year 1",3,08:00,201600,transport,failed_drives,Drives that could not set off,0,drives,total,exact
+"Spring, year 1",4,08:00,288000,population,residents,Residents,184,people,now,exact
+"Spring, year 1",4,08:00,288000,population,households,Households,73,households,now,exact
+"Spring, year 1",4,08:00,288000,population,homes,Homes,74,homes,now,exact
+"Spring, year 1",4,08:00,288000,population,homes_empty,Empty homes,1,homes,now,exact
+"Spring, year 1",4,08:00,288000,population,village_jobs,Village jobs,17,posts,now,exact
+"Spring, year 1",4,08:00,288000,population,village_jobs_filled,Village jobs filled,13,posts,now,exact
+"Spring, year 1",4,08:00,288000,population,regional_jobs_held,Jobs held in the towns,52,posts,now,modelled
+"Spring, year 1",4,08:00,288000,economy,council_cash,Council account,447481.92,GBP,now,exact
+"Spring, year 1",4,08:00,288000,economy,household_cash,Households' money,513478.59,GBP,now,modelled
+"Spring, year 1",4,08:00,288000,economy,shop_sales,Shop sales,403,units,total,modelled
+"Spring, year 1",4,08:00,288000,economy,shop_unmet,Shop visits left empty-handed,200,visits,total,exact
+"Spring, year 1",4,08:00,288000,transport,roads,Roads,34,roads,now,exact
+"Spring, year 1",4,08:00,288000,transport,road_length,Road length,5297.620,m,now,exact
+"Spring, year 1",4,08:00,288000,transport,junctions,Junctions,6,junctions,now,exact
+"Spring, year 1",4,08:00,288000,transport,cars,Cars,51,cars,now,exact
+"Spring, year 1",4,08:00,288000,transport,car_distance,Distance driven,2735.825,km,total,modelled
+"Spring, year 1",4,08:00,288000,transport,bus_boardings,Bus boardings,11,boardings,total,exact
+"Spring, year 1",4,08:00,288000,transport,bus_left_behind,Left behind by a full bus,0,times,total,exact
+"Spring, year 1",4,08:00,288000,transport,failed_drives,Drives that could not set off,0,drives,total,exact
+"Spring, year 1",5,08:00,374400,population,residents,Residents,185,people,now,exact
+"Spring, year 1",5,08:00,374400,population,households,Households,73,households,now,exact
+"Spring, year 1",5,08:00,374400,population,homes,Homes,74,homes,now,exact
+"Spring, year 1",5,08:00,374400,population,homes_empty,Empty homes,1,homes,now,exact
+"Spring, year 1",5,08:00,374400,population,village_jobs,Village jobs,17,posts,now,exact
+"Spring, year 1",5,08:00,374400,population,village_jobs_filled,Village jobs filled,13,posts,now,exact
+"Spring, year 1",5,08:00,374400,population,regional_jobs_held,Jobs held in the towns,53,posts,now,modelled
+"Spring, year 1",5,08:00,374400,economy,council_cash,Council account,447481.92,GBP,now,exact
+"Spring, year 1",5,08:00,374400,economy,household_cash,Households' money,532879.62,GBP,now,modelled
+"Spring, year 1",5,08:00,374400,economy,shop_sales,Shop sales,569,units,total,modelled
+"Spring, year 1",5,08:00,374400,economy,shop_unmet,Shop visits left empty-handed,217,visits,total,exact
+"Spring, year 1",5,08:00,374400,transport,roads,Roads,34,roads,now,exact
+"Spring, year 1",5,08:00,374400,transport,road_length,Road length,5297.620,m,now,exact
+"Spring, year 1",5,08:00,374400,transport,junctions,Junctions,6,junctions,now,exact
+"Spring, year 1",5,08:00,374400,transport,cars,Cars,52,cars,now,exact
+"Spring, year 1",5,08:00,374400,transport,car_distance,Distance driven,4317.818,km,total,modelled
+"Spring, year 1",5,08:00,374400,transport,bus_boardings,Bus boardings,20,boardings,total,exact
+"Spring, year 1",5,08:00,374400,transport,bus_left_behind,Left behind by a full bus,0,times,total,exact
+"Spring, year 1",5,08:00,374400,transport,failed_drives,Drives that could not set off,0,drives,total,exact
