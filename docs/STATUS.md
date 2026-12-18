@@ -15,6 +15,13 @@ is `docs/decisions/G4_review.md`, also sent to Kevin as a Claude Doc. G4's engin
 performance (one run on the reference Mac) and usability (fresh players). Building carries on
 into G5 on the recommended answers.
 
+## Section 88: before-and-after photos (register L1: GP-088): merged
+
+Alt+P takes a dated photo of the view (panels hidden), kept with where the camera stood. Alt+Shift+P
+goes back to a place photographed in this village, puts the camera exactly there and shows the old
+photo in the corner, dated, beside the view now; Ctrl+Alt+P takes another from the same spot.
+Evidence: `evidence/s88_photos/`; design: `docs/sections/s88_photos.md`.
+
 ## Section 87: eyedropper (register L1: GP-087): merged
 
 Alt+I on a building or prop that is clicked, or on painted ground under the pointer, takes up
