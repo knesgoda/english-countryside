@@ -9,7 +9,7 @@ Also SYS-03 masterplanning: "selective demolition with preview and undo".
 
 Systems: SYS-03 (placement), SYS-16 (works), SYS-22 (persistence).
 
-Status: in review. Checks: `ec_headless demolition` (10). Evidence: `evidence/s76_demolition/`
+Status: merged (PR #84). Checks: `ec_headless demolition` (10). Evidence: `evidence/s76_demolition/`
 (`report.md`, pictures from the real game, `shots.sh` that took them). Tests:
 `crates/sim/src/demolition_tests.rs` (4) and the game's `placing_tests` (1 new).
 

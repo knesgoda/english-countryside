@@ -15,7 +15,7 @@ is `docs/decisions/G4_review.md`, also sent to Kevin as a Claude Doc. G4's engin
 performance (one run on the reference Mac) and usability (fresh players). Building carries on
 into G5 on the recommended answers.
 
-## Section 76: demolition and selective clearing (register L1: GP-094): in review
+## Section 76: demolition and selective clearing (register L1: GP-094): merged (PR #84)
 
 Buildings can now be taken down. A demolished building keeps its id and record; its footprint, door
 paths and places go, its plot is free to build on again, and nobody moves in. For now only empty
