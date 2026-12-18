@@ -1915,7 +1915,9 @@ fn input(
         pose: v.ghost.map(|p| (p.front, p.face)),
         journal: v.w.journal.len(),
         road: v.hover_road,
-        tick: if v.tool == Tool::Bulldoze {
+        // Removing one road depends on who is walking where; clearing an
+        // area is judged again only when the box changes (review).
+        tick: if v.tool == Tool::Bulldoze && v.clear.is_none() {
             v.w.tick
         } else {
             0
@@ -3010,8 +3012,14 @@ fn clear_click(v: &mut Village, c: PosMm) {
         Some(a) => {
             v.road_start = None;
             let r = build(v, Command::ClearArea { a, b: c, pick });
-            // What came down is drawn afresh, as after an undo.
+            // What came down is drawn afresh, as after an undo, and its
+            // panel closes (review).
             v.reload |= r.is_ok();
+            if let Inspect::Building(b) = v.inspect {
+                if v.w.demolished(ec_sim_core::ids::BuildingId(b)) {
+                    v.inspect = Inspect::Village;
+                }
+            }
             let m = r.unwrap_or_else(|e| format!("Not cleared: {e}"));
             v.msg(m);
         }
@@ -9850,6 +9858,7 @@ mod placing_tests {
         assert_eq!((v.tool, v.clear), (Tool::Bulldoze, None));
         bulldozer_key(&mut v);
         assert_eq!(v.clear, Some(ec_sim::demolition::PICK_BUILDINGS));
+        v.inspect = Inspect::Building(house(&v.w, TERRACE, 9).0);
         clear_click(&mut v, a);
         assert_eq!(v.road_start, Some(a));
         clear_click(&mut v, b);
@@ -9861,6 +9870,7 @@ mod placing_tests {
             })
             .count();
         assert_eq!(down, 5, "{:?}", v.messages.front());
+        assert_eq!(v.inspect, Inspect::Village, "its panel closed");
         press(&mut v, &[KeyCode::ControlLeft], KeyCode::KeyZ);
         assert_eq!(v.w.state_hash(), before);
         // One house from its panel.

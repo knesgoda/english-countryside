@@ -76,6 +76,23 @@ works.
 - Both go through the undo history while paused (Ctrl+Z puts everything back exactly), and the
   scenery is redrawn afterwards. The village panel counts only buildings still standing.
 
+## Independent review
+
+`/code-review medium` on the pull request found five things; each was reproduced by a failing test,
+then fixed:
+
+1. A footpath the player joined to a house's door lost its last stretch when the house came down.
+   Now the house is refused until that road is removed ("Footpath 2 joins its door").
+2. A clear whose road removal failed halfway left the buildings down, unpaid and not undoable. Now a
+   clear is done on a copy and kept only whole.
+3. The area preview was redone every tick and copied the whole world each time. Now it is redone
+   only when the box changes, and the world is copied only when a road in the box needs judging.
+4. In Management a box over two councils' villages billed one council for both. Now the first
+   council's homes are cleared and the other's are left ("in another council's village: clear it on
+   its own").
+5. A demolished building's panel could stay open and still be painted or protected. Now the panel
+   closes, and any work on a demolished building is refused ("20 Market Street was demolished").
+
 ## Limits
 
 - Empty homes only (see above).

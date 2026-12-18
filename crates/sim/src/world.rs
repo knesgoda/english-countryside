@@ -3113,6 +3113,19 @@ impl World {
         ) {
             return self.run_command(command);
         }
+        // Nothing more is done to a demolished building (Section 76).
+        let on_building = match command {
+            Command::PaintBuilding { building, .. }
+            | Command::ProtectBuilding { building, .. }
+            | Command::FitFloodGuards { building }
+            | Command::SetFloorRaise { building, .. }
+            | Command::BuyCouncilHomes { building } => Some(*building),
+            Command::StartProject { ask } => Some(ask.building),
+            _ => None,
+        };
+        if let Some(b) = on_building.filter(|b| self.demolished(*b)) {
+            return Err(format!("{} was demolished", self.buildings[b.index()].name));
+        }
         // Any command may change roads or junctions.
         self.walk_kerb_cache.clear();
         // Public works are priced first and refused whole if the parish

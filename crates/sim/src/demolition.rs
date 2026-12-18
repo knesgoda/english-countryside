@@ -222,6 +222,24 @@ impl World {
                 "{name} is protected: lift its protection first (Shift+End)"
             ));
         }
+        // A road the player joined to one of its doors would be broken
+        // (review): that road goes first.
+        for a in &bld.accesses {
+            let n = self.accesses[a.index()].node;
+            if let Some(r) = self.graph.adjacency[n.index()].iter().find_map(|e| {
+                let e = self.graph.edge(*e);
+                if e.removed {
+                    None
+                } else {
+                    e.road
+                }
+            }) {
+                return Some(format!(
+                    "{} joins its door: remove that road first",
+                    self.roads[r.index()].name
+                ));
+            }
+        }
         if self.project_on(b).is_some_and(|p| p.active()) {
             return Some(format!("works are under way at {name}"));
         }
@@ -372,8 +390,27 @@ impl World {
                 .filter(|f| f.corners().iter().all(|c| in_box(*c, lo, hi)))
                 .collect();
             inside.sort_by_key(|f| f.building);
+            // In Management one council pays for a clear: what stands in
+            // another council's villages is left (review).
+            let mut payer = None;
             for f in inside {
-                match self.demolish_refusal(f.building) {
+                let refusal = self.demolish_refusal(f.building).or_else(|| {
+                    if self.works.mode != WorksMode::Management {
+                        return None;
+                    }
+                    let c = self.council_of_building(f.building);
+                    match payer {
+                        None => {
+                            payer = Some(c);
+                            None
+                        }
+                        Some(p) if p == c => None,
+                        Some(_) => {
+                            Some("in another council's village: clear it on its own".to_string())
+                        }
+                    }
+                });
+                match refusal {
                     None => {
                         out.buildings.push(f.building);
                         out.cost_p += self.demolish_p(f.building);
@@ -392,11 +429,10 @@ impl World {
         }
         if pick & PICK_ROADS != 0 {
             // Roads are judged on a copy with the buildings already gone,
-            // each after the ones before it.
-            let mut w = self.clone();
-            for b in &out.buildings {
-                w.knock_down(*b);
-            }
+            // each after the ones before it; copied only once a road in the
+            // box needs judging (review: the preview runs as the cursor
+            // moves).
+            let mut copy: Option<World> = None;
             let ids: Vec<RoadId> = self
                 .roads
                 .iter()
@@ -415,6 +451,14 @@ impl World {
                     continue;
                 }
                 let name = self.roads[r.index()].name.clone();
+                let w = copy.get_or_insert_with(|| {
+                    let mut w = self.clone();
+                    for b in &out.buildings {
+                        w.knock_down(*b);
+                    }
+                    w.network_changed();
+                    w
+                });
                 // Doors that open onto it, of what still stands.
                 let on_it: std::collections::BTreeSet<NodeId> = edges
                     .iter()
@@ -492,16 +536,32 @@ impl World {
             });
         }
         let line = pv.line(self).replacen("would ", "", 1);
+        self.apply_clear(&pv, pick)?;
+        Ok(format!("cleared {}: {line}", pick_label(pick)))
+    }
+
+    /// Carries out a clearing preview whole, or changes nothing (review):
+    /// the work is done on a copy, kept only if every part of it went.
+    pub(crate) fn apply_clear(&mut self, pv: &ClearPreview, pick: u32) -> Result<(), String> {
+        let _ = pick;
+        let mut c = self.clone();
         for bld in &pv.buildings {
-            self.knock_down(*bld);
+            if let Some(why) = c.demolish_refusal(*bld) {
+                return Err(why);
+            }
+            c.knock_down(*bld);
         }
         if !pv.buildings.is_empty() {
-            self.network_changed();
+            c.network_changed();
         }
         for r in &pv.roads {
-            self.cmd_remove_road(*r)?;
+            if c.roads.get(r.index()).is_none() {
+                return Err(format!("there is no road {r}"));
+            }
+            c.cmd_remove_road(*r)?;
         }
-        Ok(format!("cleared {}: {line}", pick_label(pick)))
+        *self = c;
+        Ok(())
     }
 
     /// The works quote for demolishing (SYS-16).

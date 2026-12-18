@@ -1,6 +1,6 @@
 # Section 76: demolition and selective clearing (GP-094)
 
-Build ec_headless 0.1.0 (5a6c431, release, linux x86_64), 12.33ms. 10/10 checks pass.
+Build ec_headless 0.1.0 (24e39b4, release, linux x86_64), 12.47ms. 10/10 checks pass.
 
 - [x] Management: the council takes down one of its empty homes, at £80 a m² of floor: "demolished 18 Market Street; public works £8,000 from the parish (parish now £3,184,982.32)"; £8,000 paid by the council (100 m² at £80); its plot is free and the council has one home fewer
 - [x] Refused with the reason: lived in, someone else's, protected, not only homes, the road to the region: "4 people live at 2 Market Street"; "the owners of its homes keep 28 Market Street: in Management only they could pull it down"; "20 Market Street is protected: lift its protection first (Shift+End)"; "Village shop 1 is not only homes: for now only empty homes can be demolished"; "the road to the wider region stays"
