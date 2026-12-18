@@ -134,6 +134,31 @@ pub fn draw(
     }
 }
 
+/// A line being drawn: each spot as a ghost, green where it may stand and
+/// red where it will be left out (the preview the line is built from).
+pub fn draw_line(
+    w: &SimWorld,
+    k: usize,
+    a: PosMm,
+    b: PosMm,
+    bend: Option<PosMm>,
+    spacing: i64,
+    gizmos: &mut Gizmos,
+) {
+    let Ok(spots) = w.preview_prop_line(k as u32, a, b, bend, spacing) else {
+        gizmos.line(v3(a, 0.3), v3(b, 0.3), Color::srgb(0.95, 0.2, 0.2));
+        return;
+    };
+    for s in spots {
+        let c = if s.refused.is_none() {
+            Color::srgba(0.3, 0.9, 0.3, 0.8)
+        } else {
+            Color::srgba(0.95, 0.2, 0.2, 0.8)
+        };
+        draw_one(k, s.at, s.face.0, s.face.1, c, gizmos);
+    }
+}
+
 /// A prop's panel.
 pub fn prop_text(w: &SimWorld, p: u32) -> String {
     let Some(x) = w.props.list.get(p as usize).filter(|x| !x.removed) else {

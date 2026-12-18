@@ -15,6 +15,16 @@ is `docs/decisions/G4_review.md`, also sent to Kevin as a Claude Doc. G4's engin
 performance (one run on the reference Mac) and usability (fresh players). Building carries on
 into G5 on the recommended answers.
 
+## Section 81: lines of props (register L1: GP-004): merged
+
+Trees, hedges, fences, lamps or any other prop can be drawn as a line, straight or curved, with a
+spacing (hedges and fences end to end, lamps every 30 m, trees every 10 m by default) and a green or
+red preview of every spot. The whole line is one build: one journal entry, one undo, one quote in
+Management. Spots that cannot take a prop are left out and named, so a hedge leaves a gap for a
+footpath. In the game: Ctrl+B, Shift+click to start and end, Alt+click to bend, , . spacing.
+`ec_headless proplines` passes 7 of 7. Evidence: `evidence/s81_proplines/`; design:
+`docs/sections/s81_proplines.md`.
+
 ## Section 80: props placed one at a time (register L1: GP-003): merged
 
 Benches, bins, planters, fingerposts, fence panels, street lamps, bollards, picnic tables, trees and

@@ -435,6 +435,7 @@ impl World {
             Command::PlaceProp { .. } | Command::MoveProp { .. } | Command::RemoveProp { .. } => {
                 self.props_quote(c)
             }
+            Command::PropLine { .. } => self.prop_line_quote(c),
             Command::PlaceBuilding { .. }
             | Command::PlaceBuildingAt { .. }
             | Command::PlaceBuildingFree { .. } => {
