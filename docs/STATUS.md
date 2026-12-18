@@ -15,7 +15,18 @@ is `docs/decisions/G4_review.md`, also sent to Kevin as a Claude Doc. G4's engin
 performance (one run on the reference Mac) and usability (fresh players). Building carries on
 into G5 on the recommended answers.
 
-## Section 74: each building its own (register L1: GP-005 colours, GP-006 mirroring, GP-007 protection): in review
+## Section 75: construction freedom mode (register L1: GP-001): in review
+
+Shift+Backslash with the building tool turns freedom mode on: a building's walls may run up to
+1.0 m into a neighbour's (eaves, a porch, a bay tucked under the next roof), and the grid goes off.
+Structure and ways in are still checked: no deeper than 1.0 m, no neighbour's door covered, no door
+opening into a neighbour, nothing on a road, brook, field, railway, defence, castle or plot, and a
+street within 25 m of every front door. Freedom is part of the build (`PlaceBuildingFree`), so the
+journal, replay, undo, redo, nudging and the masterplan all carry it. Panels say how far walls run
+in. `ec_headless freedom` passes 10 of 10. Limits: overlapping roofs are not trimmed; roads keep
+their 3 m snapping. Evidence: `evidence/s75_freedom/`; design: `docs/sections/s75_freedom.md`.
+
+## Section 74: each building its own (register L1: GP-005 colours, GP-006 mirroring, GP-007 protection): merged (PR #82, 3bd1f7d)
 
 Every building has a look: front door, window frames, walls and roof, each from a palette that
 suits what it is made of (31 colours). Until someone chooses, it shows the colours it was built in,

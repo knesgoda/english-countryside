@@ -897,6 +897,18 @@ pub enum Command {
         face_x: i64,
         face_y: i64,
     },
+    /// `PlaceBuildingAt` in freedom mode (GP-001, Section 75): its walls
+    /// may run into a neighbour's by up to
+    /// [`crate::construction::FREE_OVERLAP_MM`] (eaves, a porch, a bay
+    /// tucked under the next roof). Everything structural and every way in
+    /// is still checked: no closer than that, no door blocked, nothing on a
+    /// road, brook, field, rail, defence, castle or someone's plot.
+    PlaceBuildingFree {
+        def: String,
+        front: PosMm,
+        face_x: i64,
+        face_y: i64,
+    },
     /// Zone plots of `kind` along the street from `a` to `b`, on the
     /// left of that way or its right (Section 51).
     ZoneFrontage {
@@ -1545,6 +1557,18 @@ impl Persist for Command {
                 e.i64(*face_x);
                 e.i64(*face_y)
             }
+            Command::PlaceBuildingFree {
+                def,
+                front,
+                face_x,
+                face_y,
+            } => {
+                e.tag("buildingfree");
+                e.str(def);
+                e.put(front);
+                e.i64(*face_x);
+                e.i64(*face_y)
+            }
             Command::ZoneFrontage { a, b, left, kind } => {
                 e.tag("zone");
                 e.put(a);
@@ -2175,6 +2199,12 @@ impl Persist for Command {
                 rot: d.u32()?,
             },
             "buildingat" => Command::PlaceBuildingAt {
+                def: d.str()?,
+                front: d.get()?,
+                face_x: d.i64()?,
+                face_y: d.i64()?,
+            },
+            "buildingfree" => Command::PlaceBuildingFree {
                 def: d.str()?,
                 front: d.get()?,
                 face_x: d.i64()?,
@@ -3141,9 +3171,9 @@ impl World {
                 force,
             } => self.cmd_paint_building(*building, *part, *colour, *force),
             Command::ProtectBuilding { building, on } => self.cmd_protect(*building, *on),
-            Command::PlaceBuilding { .. } | Command::PlaceBuildingAt { .. } => {
-                self.cmd_place_building(command)
-            }
+            Command::PlaceBuilding { .. }
+            | Command::PlaceBuildingAt { .. }
+            | Command::PlaceBuildingFree { .. } => self.cmd_place_building(command),
             Command::RemoveRoad { road } => self.cmd_remove_road(*road),
             Command::SetApproachSign { approach, sign } => {
                 let r = self.junctions.set_sign(*approach, *sign);
@@ -3650,6 +3680,16 @@ pub fn command_label(c: &Command) -> String {
             face_y,
         } => format!(
             "place {def} at ({:.1}, {:.1}) facing ({face_x}, {face_y})",
+            front.x as f64 / 1000.0,
+            front.y as f64 / 1000.0
+        ),
+        Command::PlaceBuildingFree {
+            def,
+            front,
+            face_x,
+            face_y,
+        } => format!(
+            "place {def} freely at ({:.1}, {:.1}) facing ({face_x}, {face_y})",
             front.x as f64 / 1000.0,
             front.y as f64 / 1000.0
         ),

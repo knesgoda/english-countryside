@@ -502,9 +502,9 @@ pub fn command_definition(c: &Command) -> Option<String> {
         }
         .to_string(),
         Command::PlaceTemporaryAccess { .. } => "road.temporary_access".into(),
-        Command::PlaceBuilding { def, .. } | Command::PlaceBuildingAt { def, .. } => {
-            crate::looks::base_def(def).to_string()
-        }
+        Command::PlaceBuilding { def, .. }
+        | Command::PlaceBuildingAt { def, .. }
+        | Command::PlaceBuildingFree { def, .. } => crate::looks::base_def(def).to_string(),
         Command::ZoneFrontage { kind, .. } => crate::zoning::spec(*kind).def.to_string(),
         Command::SetApproachSign { sign, .. } => match sign {
             Sign::None => "sign.none",

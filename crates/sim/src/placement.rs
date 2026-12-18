@@ -140,6 +140,7 @@ pub fn undoable(c: &Command) -> bool {
         c,
         Command::PlaceBuilding { .. }
             | Command::PlaceBuildingAt { .. }
+            | Command::PlaceBuildingFree { .. }
             | Command::BuildRoad { .. }
             | Command::RemoveRoad { .. }
             | Command::BuildRailway { .. }
@@ -331,7 +332,9 @@ fn stale() -> String {
 pub fn nudged(c: &Command, dx: i64, dy: i64) -> Option<Command> {
     let mut c = c.clone();
     match &mut c {
-        Command::PlaceBuilding { front, .. } | Command::PlaceBuildingAt { front, .. } => {
+        Command::PlaceBuilding { front, .. }
+        | Command::PlaceBuildingAt { front, .. }
+        | Command::PlaceBuildingFree { front, .. } => {
             front.x += dx;
             front.y += dy;
             Some(c)

@@ -537,6 +537,7 @@ impl Session {
                 Command::BuildRoad { .. }
                     | Command::PlaceBuilding { .. }
                     | Command::PlaceBuildingAt { .. }
+                    | Command::PlaceBuildingFree { .. }
             ) {
                 Self::mark(&mut self.first_placement, w, wall, label.clone());
             }

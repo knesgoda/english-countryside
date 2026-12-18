@@ -532,6 +532,7 @@ pub fn plannable(c: &Command) -> bool {
         Command::BuildRoad { .. }
             | Command::PlaceBuilding { .. }
             | Command::PlaceBuildingAt { .. }
+            | Command::PlaceBuildingFree { .. }
             | Command::ZoneFrontage { .. }
     )
 }
@@ -544,7 +545,9 @@ pub fn points(c: &Command) -> Vec<PosMm> {
             v.extend(bend.iter().copied());
             v
         }
-        Command::PlaceBuilding { front, .. } | Command::PlaceBuildingAt { front, .. } => {
+        Command::PlaceBuilding { front, .. }
+        | Command::PlaceBuildingAt { front, .. }
+        | Command::PlaceBuildingFree { front, .. } => {
             vec![*front]
         }
         Command::ZoneFrontage { a, b, .. } => vec![*a, *b],
@@ -582,7 +585,7 @@ fn turned(p: PosMm, c: PosMm, q: u32) -> PosMm {
 
 /// A draft with every point mapped by `f` and its facing turned `q`
 /// quarters.
-fn remap(c: &Command, f: &dyn Fn(PosMm) -> PosMm, q: u32) -> Command {
+pub(crate) fn remap(c: &Command, f: &dyn Fn(PosMm) -> PosMm, q: u32) -> Command {
     match c {
         Command::BuildRoad {
             a,
@@ -610,6 +613,20 @@ fn remap(c: &Command, f: &dyn Fn(PosMm) -> PosMm, q: u32) -> Command {
         } => {
             let (x, y) = rotate(*face_x, *face_y, q);
             Command::PlaceBuildingAt {
+                def: def.clone(),
+                front: f(*front),
+                face_x: x,
+                face_y: y,
+            }
+        }
+        Command::PlaceBuildingFree {
+            def,
+            front,
+            face_x,
+            face_y,
+        } => {
+            let (x, y) = rotate(*face_x, *face_y, q);
+            Command::PlaceBuildingFree {
                 def: def.clone(),
                 front: f(*front),
                 face_x: x,
@@ -683,7 +700,8 @@ impl World {
                 ) + if *raised { " on a bridge" } else { "" }
             }
             Command::PlaceBuilding { def, front, .. }
-            | Command::PlaceBuildingAt { def, front, .. } => {
+            | Command::PlaceBuildingAt { def, front, .. }
+            | Command::PlaceBuildingFree { def, front, .. } => {
                 let name = self
                     .find_def(def)
                     .map_or(def.clone(), |d| d.name.to_string());
@@ -780,7 +798,9 @@ impl World {
             {
                 return Err("its two ends are the same point".into());
             }
-            Command::PlaceBuilding { .. } | Command::PlaceBuildingAt { .. } => {
+            Command::PlaceBuilding { .. }
+            | Command::PlaceBuildingAt { .. }
+            | Command::PlaceBuildingFree { .. } => {
                 let (def, pose) = placing(work).expect("a placing command");
                 pose?;
                 if self.find_def(def).is_none() {
@@ -1389,7 +1409,9 @@ impl World {
             return None;
         }
         let (def, quad) = match c {
-            Command::PlaceBuilding { .. } | Command::PlaceBuildingAt { .. } => {
+            Command::PlaceBuilding { .. }
+            | Command::PlaceBuildingAt { .. }
+            | Command::PlaceBuildingFree { .. } => {
                 let (def, q) = self.draft_quad(c)?;
                 (def, q.to_vec())
             }
@@ -1567,9 +1589,11 @@ impl World {
                 let price_p = if ok { q.as_ref().map_or(0, |q| q.p) } else { 0 };
                 let levy = match (&work, ok) {
                     (Command::PlaceBuilding { def, .. }, true)
-                    | (Command::PlaceBuildingAt { def, .. }, true)
-                        if c.buildings.len() > built_before =>
-                    {
+                    | (
+                        Command::PlaceBuildingAt { def, .. }
+                        | Command::PlaceBuildingFree { def, .. },
+                        true,
+                    ) if c.buildings.len() > built_before => {
                         let b = c.buildings[c.buildings.len() - 1].id;
                         let p = self
                             .find_def(def)
