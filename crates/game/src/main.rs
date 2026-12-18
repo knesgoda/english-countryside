@@ -31,6 +31,7 @@ mod prop_view;
 mod region_view;
 mod review_run;
 mod road_view;
+mod routes;
 mod saves;
 mod scene_view;
 mod settings;
