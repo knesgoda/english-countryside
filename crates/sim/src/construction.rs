@@ -959,6 +959,9 @@ impl World {
                 return Err(format!("would sit on {}", e.label));
             }
         }
+        if let Some(why) = self.designed_street_under(&fp) {
+            return Err(why);
+        }
         if let Some(b) = self.brook_under(&fp) {
             return Err(format!("would stand in {b}"));
         }

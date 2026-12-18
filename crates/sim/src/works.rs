@@ -431,6 +431,7 @@ impl World {
             Command::PaintBuilding { .. } => self.paint_quote(c),
             Command::Demolish { .. } | Command::ClearArea { .. } => self.demolition_quote(c),
             Command::ReplaceBuildings { .. } => self.replace_quote(c),
+            Command::DesignRoad { .. } => self.design_quote(c),
             Command::PlaceBuilding { .. }
             | Command::PlaceBuildingAt { .. }
             | Command::PlaceBuildingFree { .. } => {

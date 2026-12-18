@@ -403,6 +403,11 @@ impl World {
                 .map(|x| format!("ponds: {x}")),
         );
         v.extend(
+            self.road_design_violations()
+                .into_iter()
+                .map(|x| format!("road design: {x}")),
+        );
+        v.extend(
             self.castle_violations()
                 .into_iter()
                 .map(|x| format!("castles: {x}")),

@@ -101,6 +101,8 @@ pub mod replace_report;
 pub mod responders;
 pub mod review;
 pub mod review_report;
+pub mod road_design;
+pub mod road_design_report;
 pub mod safety;
 pub mod savefile;
 pub mod scale;

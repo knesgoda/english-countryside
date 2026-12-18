@@ -168,6 +168,7 @@ pub fn undoable(c: &Command) -> bool {
             | Command::Demolish { .. }
             | Command::ClearArea { .. }
             | Command::ReplaceBuildings { .. }
+            | Command::DesignRoad { .. }
     )
 }
 

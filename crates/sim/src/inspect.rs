@@ -132,6 +132,10 @@ impl World {
             }
             None => format!("{e}: {length} m long"),
         });
+        // Its cross-section (streets, Section 79).
+        if let Some(l) = ed.road.and_then(|r| self.design_line(r)) {
+            v.push(l);
+        }
         // How it lies on the land (shaped maps only, Section 73).
         if let Some((steepest, rise)) = self.way_gradient(e) {
             v.push(if steepest < crate::terrain::LEVEL_PM {

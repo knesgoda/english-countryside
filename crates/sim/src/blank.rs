@@ -101,6 +101,7 @@ impl World {
             looks: Default::default(),
             demolition: Default::default(),
             ponds: Default::default(),
+            road_design: Default::default(),
             lie: Default::default(),
             trace: vec![],
             trace_enabled: false,

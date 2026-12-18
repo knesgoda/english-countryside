@@ -984,6 +984,13 @@ pub enum Command {
         a: PosMm,
         b: PosMm,
     },
+    /// Give a street a new cross-section: lanes, pavements, verges, cycle
+    /// lanes, parking, trees, median, surface and markings (GP-002,
+    /// Section 79). Refused if it would reach something it did not.
+    DesignRoad {
+        road: RoadId,
+        section: crate::road_design::Section,
+    },
     /// Divide a zoned plot `at_mm` along its front (Section 54).
     SplitPlot {
         zone: u32,
@@ -1686,6 +1693,11 @@ impl Persist for Command {
                 e.put(b);
                 e.u32(*pick)
             }
+            Command::DesignRoad { road, section } => {
+                e.tag("roaddesign");
+                e.put(road);
+                e.put(section)
+            }
             Command::ReplaceBuildings { from, to, a, b } => {
                 e.tag("replace");
                 e.str(from);
@@ -2312,6 +2324,10 @@ impl Persist for Command {
                 b: d.get()?,
                 pick: d.u32()?,
             },
+            "roaddesign" => Command::DesignRoad {
+                road: d.get()?,
+                section: d.get()?,
+            },
             "replace" => Command::ReplaceBuildings {
                 from: d.str()?,
                 to: d.str()?,
@@ -2786,6 +2802,8 @@ pub struct World {
     pub demolition: crate::demolition::Demolition,
     /// Water standing in hollows (Section 77).
     pub ponds: crate::ponds::Ponds,
+    /// Streets with a designed cross-section (GP-002, Section 79).
+    pub road_design: crate::road_design::RoadDesign,
     /// How the water sees the land (derived from the ground; never saved).
     pub lie: crate::ponds::Lie,
     /// Transient human-readable trace. Not part of saved state or the hash.
@@ -3246,6 +3264,7 @@ impl World {
             Command::Demolish { building } => self.cmd_demolish(*building),
             Command::ClearArea { a, b, pick } => self.cmd_clear_area(*a, *b, *pick),
             Command::ReplaceBuildings { from, to, a, b } => self.cmd_replace(from, to, *a, *b),
+            Command::DesignRoad { road, section } => self.cmd_design_road(*road, *section),
             Command::PlaceBuilding { .. }
             | Command::PlaceBuildingAt { .. }
             | Command::PlaceBuildingFree { .. } => self.cmd_place_building(command),
@@ -3644,6 +3663,7 @@ impl World {
             looks: Default::default(),
             demolition: Default::default(),
             ponds: Default::default(),
+            road_design: Default::default(),
             lie: Default::default(),
             trace: Vec::new(),
             trace_enabled: false,
@@ -3845,6 +3865,9 @@ pub fn command_label(c: &Command) -> String {
         }
         Command::RemoveRoad { road } => format!("remove road {road}"),
         Command::Demolish { building } => format!("demolish {building}"),
+        Command::DesignRoad { road, section } => {
+            format!("design road {road}: {}", section.describe())
+        }
         Command::ReplaceBuildings { from, to, a, b } => format!(
             "replace {from} with {to} from ({:.1}, {:.1}) to ({:.1}, {:.1})",
             a.x as f64 / 1000.0,
