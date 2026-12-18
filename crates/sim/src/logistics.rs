@@ -956,6 +956,14 @@ impl World {
             return Err("No such shipment.".into());
         }
         let sh = self.shipments[sid.index()].clone();
+        // Its shop came down (Section 95): nowhere to take it.
+        let shop_place = self.shops[sh.shop.index()].place;
+        if self.place(shop_place).kind == PlaceKind::Gone {
+            return Err(format!(
+                "{} came down: the crate has nowhere to go",
+                self.shops[sh.shop.index()].name
+            ));
+        }
         match sh.phase {
             Phase::Scheduled if sh.on_hold => {
                 self.shipments[sid.index()].on_hold = false;

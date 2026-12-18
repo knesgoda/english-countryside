@@ -54,13 +54,19 @@ pub const PICK_PROPS: u32 = 4;
 /// Demolition, pence a square metre of floor (2026).
 pub const DEMOLISH_P_PER_M2: i64 = 8_000;
 
-/// Premises that may come down (Section 94: shops, pubs and workshops,
-/// their business wound down as they go; carriers' yards, post offices
-/// and public buildings not yet).
+/// Premises that may come down: homes; shops, pubs and workshops, their
+/// business wound down as they go (Section 94); carriers' yards, post
+/// offices and churches (Section 95). Other public buildings not yet.
 pub fn may_come_down(k: PlaceKind) -> bool {
     matches!(
         k,
-        PlaceKind::Home | PlaceKind::Shop | PlaceKind::Pub | PlaceKind::Workshop
+        PlaceKind::Home
+            | PlaceKind::Shop
+            | PlaceKind::Pub
+            | PlaceKind::Workshop
+            | PlaceKind::Depot
+            | PlaceKind::PostOffice
+            | PlaceKind::Church
     )
 }
 
@@ -305,7 +311,7 @@ impl World {
         }
         if places.is_empty() || places.iter().any(|p| !may_come_down(self.place(*p).kind)) {
             return Some(format!(
-                "{name} is not only homes, shops, pubs and workshops: for now only those can be demolished"
+                "{name} is a public building: for now only homes, shops, pubs, workshops, carriers' yards, post offices and churches can be demolished"
             ));
         }
         if let Some(why) = self.business_refusal(&places, name) {
@@ -387,6 +393,45 @@ impl World {
                 return Some(format!(
                     "{name} is shut for flood repairs: wait until they are done"
                 ));
+            }
+            // A carrier's yard: its handcart must be home with nothing to
+            // fetch (Section 95).
+            if let Some(cart) = self.business_at(*p).and_then(|b| self.business(b).cart) {
+                if self
+                    .shipments
+                    .iter()
+                    .any(|x| x.cart == cart && delivery_coming(x))
+                {
+                    return Some(format!(
+                        "{name}'s handcart has a delivery on: let it finish"
+                    ));
+                }
+                if self
+                    .finance
+                    .orders
+                    .iter()
+                    .any(|o| o.cart == Some(cart) && o.reserved())
+                {
+                    return Some(format!(
+                        "crates are ordered for {name}'s handcart to fetch: wait until they are in"
+                    ));
+                }
+            }
+            // A church: not with graves in its churchyard, nor a funeral
+            // arranged there.
+            if kind == PlaceKind::Church {
+                let graves = self.graves_in(*p);
+                if graves > 0 {
+                    return Some(format!(
+                        "{name} has {graves} {} in its churchyard: a churchyard is not cleared",
+                        if graves == 1 { "grave" } else { "graves" }
+                    ));
+                }
+                if self.funerals.open.iter().any(|f| {
+                    f.place == *p && matches!(f.state, crate::funerals::FuneralState::Arranged)
+                }) {
+                    return Some(format!("a funeral is arranged at {name}"));
+                }
             }
             if let Some(si) = self.shops.iter().position(|s| s.place == *p) {
                 let sid = self.shops[si].id;
