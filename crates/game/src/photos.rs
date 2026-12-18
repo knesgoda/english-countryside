@@ -12,21 +12,98 @@
 //! photo taken there in a corner, dated, beside the village as it is now;
 //! Ctrl+Alt+P then takes another from exactly there. Nothing old is
 //! rebuilt: the "before" is the picture.
+//!
+//! Street View photography (register L1: GP-089; Section 89). PRD:
+//! "Capture and save street-level panoramic views with position
+//! metadata." Alt+P at street level takes a panorama: the walker's eye
+//! turns right through four quarter turns, each frame a quarter of a full
+//! circle wide, and the four are joined side by side into one picture
+//! (`pano_NNNN_dayD.png`). Its line says where the eye stood (metres east
+//! and north, and how high), which way the first quarter faced and when.
+//! Places, retakes and comparing work as for photos from above; going back
+//! to a street place puts the walker where it stood.
 
 use std::path::{Path, PathBuf};
 
 pub const DIR: &str = "photos";
 pub const INDEX: &str = "photos.ecphotos";
-pub const HEADER: &str = "ec-photos 1";
+/// Written by this game; "ec-photos 1" (Section 88, no panoramas) is read
+/// too.
+pub const HEADER: &str = "ec-photos 2";
+pub const READS: [&str; 2] = ["ec-photos 1", HEADER];
 
-/// Where the camera stood (the aerial camera's own terms).
+/// Quarter turns in a panorama.
+pub const PANO_FRAMES: u32 = 4;
+
+/// The camera's vertical field of view (radians) that makes one frame of
+/// a window `aspect` wide (width / height) exactly 1 / PANO_FRAMES of a
+/// full turn across, so the frames meet edge to edge.
+pub fn pano_vfov(aspect: f32) -> f32 {
+    let half = std::f32::consts::PI / PANO_FRAMES as f32;
+    2.0 * (half.tan() / aspect.max(0.1)).atan()
+}
+
+/// Which way frame `k` faces (the game's yaw turns left as it grows, so
+/// turning right through the panorama takes a quarter off each time).
+pub fn pano_yaw(base: f32, k: u32) -> f32 {
+    (base - k as f32 * std::f32::consts::TAU / PANO_FRAMES as f32).rem_euclid(std::f32::consts::TAU)
+}
+
+/// The frames joined left to right into one picture (all the same height;
+/// otherwise none).
+pub fn stitch(frames: &[image::RgbaImage]) -> Option<image::RgbaImage> {
+    let h = frames.first()?.height();
+    if frames.iter().any(|f| f.height() != h || f.width() == 0) {
+        return None;
+    }
+    let w: u32 = frames.iter().map(|f| f.width()).sum();
+    let mut out = image::RgbaImage::new(w, h);
+    let mut x = 0;
+    for f in frames {
+        image::imageops::replace(&mut out, f, x as i64, 0);
+        x += f.width();
+    }
+    Some(out)
+}
+
+/// A street-level eye: how high it stood and how far up it looked.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Street {
+    pub y: f32,
+    pub pitch: f32,
+}
+
+/// Where the camera stood (the aerial camera's own terms), or, for a
+/// panorama, where the eye stood.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct View {
-    /// What it looked at, metres (x east, z south, as the game draws).
+    /// What it looked at (a panorama: where the eye stood), metres (x
+    /// east, z south, as the game draws).
     pub focus: (f32, f32),
+    /// How far out (a panorama: 0).
     pub dist: f32,
-    /// Radians (0 looks north).
+    /// Radians (0 looks north); a panorama: the first quarter's facing.
     pub yaw: f32,
+    /// A street-level panorama.
+    pub street: Option<Street>,
+}
+
+impl View {
+    /// Where, in the sim's terms: millimetres east and north.
+    pub fn at_mm(&self) -> (i64, i64) {
+        (
+            (self.focus.0 * 1000.0).round() as i64,
+            (-self.focus.1 * 1000.0).round() as i64,
+        )
+    }
+}
+
+fn file_name(id: u32, tick: u64, street: bool) -> String {
+    format!(
+        "{}_{id:04}_day{}.png",
+        if street { "pano" } else { "photo" },
+        tick / ec_sim_core::TICKS_PER_DAY + 1
+    )
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -45,6 +122,22 @@ pub struct Photo {
 
 impl Photo {
     fn line(&self) -> String {
+        if let Some(st) = self.view.street {
+            return format!(
+                "pano {} {} {} {} {} {} {} {} {} {} {}",
+                self.id,
+                self.place,
+                self.seed,
+                self.tick,
+                self.view.focus.0,
+                self.view.focus.1,
+                st.y,
+                self.view.yaw,
+                st.pitch,
+                self.file,
+                self.date.replace('\n', " ")
+            );
+        }
         format!(
             "photo {} {} {} {} {} {} {} {} {} {}",
             self.id,
@@ -61,8 +154,10 @@ impl Photo {
     }
 
     fn parse(l: &str) -> Option<Photo> {
-        let mut it = l.splitn(11, ' ');
-        if it.next()? != "photo" {
+        let pano = l.starts_with("pano ");
+        let mut it = l.splitn(if pano { 12 } else { 11 }, ' ');
+        let kind = it.next()?;
+        if kind != "photo" && kind != "pano" {
             return None;
         }
         let mut num = || it.next();
@@ -72,8 +167,19 @@ impl Photo {
         let tick = num()?.parse().ok()?;
         let fx: f32 = num()?.parse().ok()?;
         let fz: f32 = num()?.parse().ok()?;
+        // From above: how far out; a panorama: the eye's height.
         let dist: f32 = num()?.parse().ok()?;
         let yaw: f32 = num()?.parse().ok()?;
+        let street = if pano {
+            let pitch: f32 = num()?.parse().ok()?;
+            if !pitch.is_finite() {
+                return None;
+            }
+            Some(Street { y: dist, pitch })
+        } else {
+            None
+        };
+        let dist = if pano { 0.0 } else { dist };
         let file = num()?.to_string();
         let date = num().unwrap_or("").to_string();
         if !(fx.is_finite() && fz.is_finite() && dist.is_finite() && yaw.is_finite()) {
@@ -93,6 +199,7 @@ impl Photo {
                 focus: (fx, fz),
                 dist,
                 yaw,
+                street,
             },
             file,
         })
@@ -111,7 +218,7 @@ pub fn dir(out_dir: &Path) -> PathBuf {
 impl Album {
     pub fn parse(text: &str) -> Album {
         let mut lines = text.lines();
-        if lines.next().map(str::trim) != Some(HEADER) {
+        if !lines.next().is_some_and(|h| READS.contains(&h.trim())) {
             return Album::default();
         }
         Album {
@@ -128,6 +235,7 @@ impl Album {
         s
     }
 
+    #[cfg(test)]
     pub fn load(out_dir: &Path) -> Album {
         Album::open(out_dir).0
     }
@@ -145,7 +253,7 @@ impl Album {
                 )),
                 false,
             ),
-            Ok(t) if t.lines().next().map(str::trim) == Some(HEADER) => {
+            Ok(t) if t.lines().next().is_some_and(|h| READS.contains(&h.trim())) => {
                 (Album::parse(&t), None, true)
             }
             Ok(_) => (
@@ -174,11 +282,7 @@ impl Album {
             if place_was_own {
                 e.place = e.id;
             }
-            e.file = format!(
-                "photo_{:04}_day{}.png",
-                e.id,
-                tick / ec_sim_core::TICKS_PER_DAY + 1
-            );
+            e.file = file_name(e.id, tick, view.street.is_some());
         }
         e
     }
@@ -220,10 +324,7 @@ impl Album {
             tick,
             date,
             view,
-            file: format!(
-                "photo_{id:04}_day{}.png",
-                tick / ec_sim_core::TICKS_PER_DAY + 1
-            ),
+            file: file_name(id, tick, view.street.is_some()),
         }
     }
 
@@ -270,7 +371,63 @@ mod tests {
             focus: (x, -5.0),
             dist: 60.0,
             yaw: 0.5,
+            street: None,
         }
+    }
+
+    fn pano(x: f32) -> View {
+        View {
+            focus: (x, -5.0),
+            dist: 0.0,
+            yaw: 1.25,
+            street: Some(Street { y: 0.5, pitch: 0.0 }),
+        }
+    }
+
+    #[test]
+    fn a_panorama_keeps_where_the_eye_stood_and_reads_back() {
+        let mut a = Album::default();
+        let p = a.entry(None, 7, 0, "Day 1 08:00 Spring".into(), view(1.0));
+        a.photos.push(p);
+        let q = a.entry(None, 7, 2_000_000, "Day 24".into(), pano(12.5));
+        assert!(q.file.starts_with("pano_0001_day"), "{}", q.file);
+        a.photos.push(q);
+        let back = Album::parse(&a.text());
+        assert_eq!(back, a);
+        assert_eq!(back.photos[1].view.at_mm(), (12_500, 5_000));
+        assert!(a
+            .text()
+            .contains("\npano 1 1 7 2000000 12.5 -5 0.5 1.25 0 pano_"));
+        // Section 88's albums still read.
+        let old = "ec-photos 1\nphoto 0 0 7 5 1 -5 60 0.5 photo_0000_day1.png Day 1\n";
+        assert_eq!(Album::parse(old).photos[0].view, view(1.0));
+        // A retake of a street place stands where its eye stood.
+        assert_eq!(a.view_for(Some(1), view(0.0)), pano(12.5));
+    }
+
+    #[test]
+    fn four_quarter_turns_meet_edge_to_edge() {
+        // A 16:9 window: 90 degrees across needs about 58.7 degrees up.
+        let v = pano_vfov(16.0 / 9.0);
+        assert!((v.to_degrees() - 58.72).abs() < 0.05, "{}", v.to_degrees());
+        let across = 2.0 * ((v / 2.0).tan() * 16.0 / 9.0).atan();
+        assert!((across.to_degrees() - 90.0).abs() < 0.01);
+        // Turning right: each quarter a quarter less, round the circle.
+        assert!(
+            (pano_yaw(0.5, 1)
+                - (0.5 - std::f32::consts::FRAC_PI_2).rem_euclid(std::f32::consts::TAU))
+            .abs()
+                < 1e-5
+        );
+        assert!((pano_yaw(0.5, 4) - 0.5).abs() < 1e-5);
+        let f = |c: u8| image::RgbaImage::from_pixel(3, 2, image::Rgba([c, 0, 0, 255]));
+        let s = stitch(&[f(1), f(2), f(3), f(4)]).unwrap();
+        assert_eq!((s.width(), s.height()), (12, 2));
+        assert_eq!(s.get_pixel(0, 0)[0], 1);
+        assert_eq!(s.get_pixel(5, 1)[0], 2);
+        assert_eq!(s.get_pixel(11, 0)[0], 4);
+        assert!(stitch(&[f(1), image::RgbaImage::new(3, 3)]).is_none());
+        assert!(stitch(&[]).is_none());
     }
 
     #[test]
@@ -312,7 +469,7 @@ mod tests {
         let out = std::env::temp_dir().join(format!("ec_photos_bad_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&out);
         std::fs::create_dir_all(dir(&out)).unwrap();
-        std::fs::write(dir(&out).join(INDEX), "ec-photos 2\nphoto future\n").unwrap();
+        std::fs::write(dir(&out).join(INDEX), "ec-photos 3\nphoto future\n").unwrap();
         let (a, note, writable) = Album::open(&out);
         assert!(a.photos.is_empty() && note.is_some() && !writable);
         let (_, note, writable) = Album::open(&out.join("nothing_here"));

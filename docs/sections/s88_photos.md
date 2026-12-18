@@ -14,7 +14,7 @@ real game, `shots.sh`). Tests: `crates/game/src/photos.rs` (6), `photo_tests` (2
 
 | Key | Does |
 | --- | --- |
-| Alt+P | take a photo of the view, panels hidden while it is taken (the clock line stays: the date is in the picture) |
+| Alt+P | take a photo of the view, panels hidden while it is taken (Section 89: the clock too; the date is in the album) |
 | Alt+Shift+P | go to the next place photographed in this village: the camera goes back exactly where it stood and the first photo from there is shown in the corner, dated, beside the village as it is now; past the last place, comparing ends |
 | Ctrl+Alt+P | while comparing, take another photo from exactly that spot (it joins the place) |
 
@@ -26,7 +26,7 @@ the picture, as the PRD allows.
 
 ## Limits
 
-- Photos are taken from the aerial camera; street-level panoramas are GP-089.
+- Street-level panoramas: Section 89 (GP-089).
 - The comparison shows the first photo from a place; the caption gives the latest one's date too.
   Stepping through every photo of a place is for later.
 - Two games writing the same photos folder at once would each write their own index.
