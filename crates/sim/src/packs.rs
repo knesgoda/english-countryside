@@ -1585,6 +1585,20 @@ impl World {
         self.def_ref(id).cloned()
     }
 
+    /// A copy of building definition `id`, or why there is none (a
+    /// mirrored id whose definition is the same both ways round says so).
+    pub fn def_or_reason(&self, id: &str) -> Result<BuildingDef, String> {
+        if let Some(base) = id.strip_suffix(crate::looks::MIRRORED) {
+            let d = self
+                .def_ref(base)
+                .ok_or_else(|| format!("unknown building `{base}`"))?;
+            return crate::looks::mirrored(d);
+        }
+        self.def_ref(id)
+            .cloned()
+            .ok_or_else(|| format!("unknown building `{id}`"))
+    }
+
     /// Every building that can be built: the catalogue, then each pack's.
     pub fn all_defs(&self) -> Vec<BuildingDef> {
         let mut v = content::catalogue();

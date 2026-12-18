@@ -69,7 +69,7 @@ use crate::model::*;
 use crate::works::{Quote, WorksMode};
 use crate::world::World;
 use ec_sim_core::ids::*;
-use ec_sim_core::{persist_struct, persist_unit_enum, Dec, DecodeError, Enc, Tick};
+use ec_sim_core::{persist_struct, persist_unit_enum, Dec, DecodeError, Enc, PosMm, Tick};
 
 /// A definition id with this after it is that definition mirrored.
 pub const MIRRORED: &str = "~mirrored";
@@ -636,9 +636,10 @@ impl World {
         })
     }
 
-    /// Ground doors that would be painted.
-    pub(crate) fn front_doors(&self, b: BuildingId) -> i64 {
-        let mut spots: Vec<(i64, i64)> = self.buildings[b.index()]
+    /// Where `b`'s ground doors that would be painted stand (each spot
+    /// once, in order): the view draws a door at each.
+    pub fn door_spots(&self, b: BuildingId) -> Vec<PosMm> {
+        let mut spots: Vec<PosMm> = self.buildings[b.index()]
             .accesses
             .iter()
             .map(|a| self.access(*a))
@@ -647,14 +648,16 @@ impl World {
                     && self.graph.node(a.node).pos.z == 0
                     && (a.label.contains("door") || a.label.contains("front"))
             })
-            .map(|a| {
-                let p = self.graph.node(a.node).pos;
-                (p.x, p.y)
-            })
+            .map(|a| self.graph.node(a.node).pos)
             .collect();
-        spots.sort();
-        spots.dedup();
-        spots.len() as i64
+        spots.sort_by_key(|p| (p.x, p.y));
+        spots.dedup_by_key(|p| (p.x, p.y));
+        spots
+    }
+
+    /// Ground doors that would be painted.
+    pub(crate) fn front_doors(&self, b: BuildingId) -> i64 {
+        self.door_spots(b).len() as i64
     }
 
     /// The colour `b` was built with, for a part.

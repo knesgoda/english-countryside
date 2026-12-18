@@ -830,8 +830,9 @@ impl World {
             levy_p: 0,
             grant: None,
         };
-        let Some(def) = self.find_def(def_id) else {
-            return refused(format!("unknown building `{def_id}`"));
+        let def = match self.def_or_reason(def_id) {
+            Ok(d) => d,
+            Err(e) => return refused(e),
         };
         let pose = match pose {
             Ok(p) => p,
@@ -1035,16 +1036,7 @@ impl World {
         // Built mirrored (Section 74): a definition the same both ways
         // round is refused with the reason.
         let mirror = def_id.ends_with(crate::looks::MIRRORED);
-        if mirror {
-            let base = crate::looks::base_def(&def_id);
-            let d = self
-                .def_ref(base)
-                .ok_or_else(|| format!("unknown building `{base}`"))?;
-            crate::looks::mirrored(d)?;
-        }
-        let def = self
-            .find_def(&def_id)
-            .ok_or_else(|| format!("unknown building `{def_id}`"))?;
+        let def = self.def_or_reason(&def_id)?;
         let pose = pose?;
         let turned = matches!(c, Command::PlaceBuildingAt { .. });
         let (b, m) = self.build_on(&def, Site::Pose(pose), None, turned)?;
