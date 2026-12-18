@@ -502,7 +502,9 @@ pub fn command_definition(c: &Command) -> Option<String> {
         }
         .to_string(),
         Command::PlaceTemporaryAccess { .. } => "road.temporary_access".into(),
-        Command::PlaceBuilding { def, .. } | Command::PlaceBuildingAt { def, .. } => def.clone(),
+        Command::PlaceBuilding { def, .. } | Command::PlaceBuildingAt { def, .. } => {
+            crate::looks::base_def(def).to_string()
+        }
         Command::ZoneFrontage { kind, .. } => crate::zoning::spec(*kind).def.to_string(),
         Command::SetApproachSign { sign, .. } => match sign {
             Sign::None => "sign.none",
@@ -708,8 +710,10 @@ impl World {
         ))
     }
 
-    /// Whether `id` can be built now (always, with no calendar).
+    /// Whether `id` can be built now (always, with no calendar). A
+    /// definition built mirrored (Section 74) is asked as itself.
     pub fn available_now(&self, id: &str) -> Result<(), String> {
+        let id = crate::looks::base_def(id);
         match self.era_year() {
             Some(y) => self.available_in_year(id, y),
             None => Ok(()),

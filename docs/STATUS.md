@@ -15,7 +15,22 @@ is `docs/decisions/G4_review.md`, also sent to Kevin as a Claude Doc. G4's engin
 performance (one run on the reference Mac) and usability (fresh players). Building carries on
 into G5 on the recommended answers.
 
-## Section 73: ground with height (ADR-0003 phase 1, terrain first): in review
+## Section 74: each building its own (register L1: GP-005 colours, GP-006 mirroring, GP-007 protection): in review
+
+Every building has a look: front door, window frames, walls and roof, each from a palette that
+suits what it is made of (31 colours). Until someone chooses, it shows the colours it was built in,
+picked from the seed. Painting is priced from 2026 figures (£225 a door, £150 a window, render £30
+a m², brick tinted at £16 a m², a roof at its record's price). In Management a council paints only
+the buildings it keeps. A protected building gets upkeep like for like, no works without the player,
+and paint only with an explicit override written into its history. Asymmetrical buildings (shop with
+a flat, pub, shop with flats) can be built mirrored, doors and all. The game draws walls in their
+colour, pitched roofs, doors where they stand and windows every storey; keys on the building panel
+(Insert, Home, End) paint and protect, Shift+Insert builds mirrored. `ec_headless looks` passes 10 of
+10; six pictures from the real game. Limits: standing buildings are not mirrored; stone, timber and
+thatch keep their colour; no conservation-area paint rules. Evidence: `evidence/s74_looks/`; design:
+`docs/sections/s74_looks.md`.
+
+## Section 73: ground with height (ADR-0003 phase 1, terrain first): merged (PR #81, bba365a)
 
 The land has height. `ShapeLand` gives a map rolling ground on a 10 m grid. It is seeded, uses whole
 numbers only and is the same on every machine, with each brook's valley cut into it exactly as the

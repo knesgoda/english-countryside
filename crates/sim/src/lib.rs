@@ -63,6 +63,8 @@ pub mod lights;
 pub mod lines;
 pub mod lines_report;
 pub mod logistics;
+pub mod looks;
+pub mod looks_report;
 pub mod masterplan;
 pub mod masterplan_report;
 pub mod medical;

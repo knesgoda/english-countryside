@@ -934,6 +934,20 @@ pub enum Command {
         building: BuildingId,
         mm: i64,
     },
+    /// Paint a part of a building (GP-005, Section 74): `colour` is a
+    /// place in `looks::COLOURS`; `force` overrides its protection.
+    PaintBuilding {
+        building: BuildingId,
+        part: crate::looks::Part,
+        colour: u32,
+        force: bool,
+    },
+    /// Protect a building against changes made without the player, or
+    /// lift the protection (GP-007, Section 74).
+    ProtectBuilding {
+        building: BuildingId,
+        on: bool,
+    },
     /// Divide a zoned plot `at_mm` along its front (Section 54).
     SplitPlot {
         zone: u32,
@@ -1597,6 +1611,23 @@ impl Persist for Command {
                 e.put(building);
                 e.i64(*mm)
             }
+            Command::PaintBuilding {
+                building,
+                part,
+                colour,
+                force,
+            } => {
+                e.tag("paint");
+                e.put(building);
+                e.put(part);
+                e.u32(*colour);
+                e.bool(*force)
+            }
+            Command::ProtectBuilding { building, on } => {
+                e.tag("protect");
+                e.put(building);
+                e.bool(*on)
+            }
             Command::RemoveRoad { road } => {
                 e.tag("unroad");
                 e.put(road)
@@ -2193,6 +2224,16 @@ impl Persist for Command {
                 building: d.get()?,
                 mm: d.i64()?,
             },
+            "paint" => Command::PaintBuilding {
+                building: d.get()?,
+                part: d.get()?,
+                colour: d.u32()?,
+                force: d.bool()?,
+            },
+            "protect" => Command::ProtectBuilding {
+                building: d.get()?,
+                on: d.bool()?,
+            },
             "unroad" => Command::RemoveRoad { road: d.get()? },
             "sign" => Command::SetApproachSign {
                 approach: d.get()?,
@@ -2656,6 +2697,8 @@ pub struct World {
     pub safety: crate::safety::Safety,
     /// The land's height (Section 73).
     pub terrain: crate::terrain::Terrain,
+    /// Buildings painted, protected or built mirrored (Section 74).
+    pub looks: crate::looks::Looks,
     /// Transient human-readable trace. Not part of saved state or the hash.
     pub trace: Vec<String>,
     pub trace_enabled: bool,
@@ -3091,6 +3134,13 @@ impl World {
             Command::Unzone { zone } => self.cmd_unzone(*zone),
             Command::NameStreet { road, name } => self.cmd_name_street(*road, name),
             Command::SetFloorRaise { building, mm } => self.cmd_floor_raise(*building, *mm),
+            Command::PaintBuilding {
+                building,
+                part,
+                colour,
+                force,
+            } => self.cmd_paint_building(*building, *part, *colour, *force),
+            Command::ProtectBuilding { building, on } => self.cmd_protect(*building, *on),
             Command::PlaceBuilding { .. } | Command::PlaceBuildingAt { .. } => {
                 self.cmd_place_building(command)
             }
@@ -3486,6 +3536,7 @@ impl World {
             community: Default::default(),
             safety: Default::default(),
             terrain: Default::default(),
+            looks: Default::default(),
             trace: Vec::new(),
             trace_enabled: false,
             rejected_motion: 0,
@@ -3649,6 +3700,30 @@ pub fn command_label(c: &Command) -> String {
         Command::NameStreet { road, name } => format!("name street {road} {name}"),
         Command::SetFloorRaise { building, mm } => {
             format!("raise {building}'s ground floor to {mm} mm")
+        }
+        Command::PaintBuilding {
+            building,
+            part,
+            colour,
+            force,
+        } => format!(
+            "paint {building}'s {} {}{}",
+            part.label(),
+            crate::looks::COLOURS
+                .get(*colour as usize)
+                .map_or("?", |c| c.name),
+            if *force {
+                " (overriding its protection)"
+            } else {
+                ""
+            }
+        ),
+        Command::ProtectBuilding { building, on: true } => format!("protect {building}"),
+        Command::ProtectBuilding {
+            building,
+            on: false,
+        } => {
+            format!("lift the protection of {building}")
         }
         Command::RemoveRoad { road } => format!("remove road {road}"),
         Command::SetApproachSign { approach, sign } => {

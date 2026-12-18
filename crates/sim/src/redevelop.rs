@@ -1053,6 +1053,16 @@ impl World {
     ) -> Result<(Account, Account, Vec<String>), String> {
         let b = ask.building;
         let name = self.buildings[b.index()].name.clone();
+        // A protected building (Section 74): no delegate starts works on
+        // it, and the player lifts the protection first.
+        if ask.delegate {
+            self.automation_may_change(b)
+                .map_err(|e| format!("{e}, not a delegate"))?;
+        } else if self.protected(b) {
+            return Err(format!(
+                "{name} is protected: lift its protection to start works there"
+            ));
+        }
         let council = self.council_of_building(b);
         let who = self.council_label(council);
         let mut notes = Vec::new();

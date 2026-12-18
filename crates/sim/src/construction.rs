@@ -830,8 +830,9 @@ impl World {
             levy_p: 0,
             grant: None,
         };
-        let Some(def) = self.find_def(def_id) else {
-            return refused(format!("unknown building `{def_id}`"));
+        let def = match self.def_or_reason(def_id) {
+            Ok(d) => d,
+            Err(e) => return refused(e),
         };
         let pose = match pose {
             Ok(p) => p,
@@ -1032,13 +1033,18 @@ impl World {
             unreachable!("only placing commands are placed here")
         };
         let def_id = def_id.to_string();
-        let def = self
-            .find_def(&def_id)
-            .ok_or_else(|| format!("unknown building `{def_id}`"))?;
+        // Built mirrored (Section 74): a definition the same both ways
+        // round is refused with the reason.
+        let mirror = def_id.ends_with(crate::looks::MIRRORED);
+        let def = self.def_or_reason(&def_id)?;
         let pose = pose?;
         let turned = matches!(c, Command::PlaceBuildingAt { .. });
-        self.build_on(&def, Site::Pose(pose), None, turned)
-            .map(|(_, m)| m)
+        let (b, m) = self.build_on(&def, Site::Pose(pose), None, turned)?;
+        if mirror {
+            self.looks_built_mirrored(b);
+            return Ok(format!("{m} (mirrored)"));
+        }
+        Ok(m)
     }
 
     /// Builds `def` on `site`: named `name` (or as usual), fitted to a plot

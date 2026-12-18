@@ -388,6 +388,11 @@ impl World {
                 .map(|x| format!("redevelop: {x}")),
         );
         v.extend(
+            self.looks_violations()
+                .into_iter()
+                .map(|x| format!("looks: {x}")),
+        );
+        v.extend(
             self.castle_violations()
                 .into_iter()
                 .map(|x| format!("castles: {x}")),

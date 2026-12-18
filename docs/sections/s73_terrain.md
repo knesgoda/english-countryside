@@ -7,7 +7,7 @@ rivers, floodplains"; "Editor can raise/lower/smooth terrain ... MVP can begin w
 editor operations"; "Map generator requires reproducibility, playable access, drainage, gradients".
 SYS-13: "Flood risk: terrain elevation, water stage and drainage capacity".
 
-Status: merged (PR #81). Checks: `ec_headless terrain` (10). Evidence: `evidence/s73_terrain/`.
+Status: merged (PR #81, bba365a). Checks: `ec_headless terrain` (10). Evidence: `evidence/s73_terrain/`.
 Tests: `crates/sim/src/terrain_tests.rs` (13).
 
 ## Why now, and why this small

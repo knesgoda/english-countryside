@@ -661,7 +661,7 @@ impl World {
         Some(&self.condition.records[i])
     }
 
-    fn record_index(&self, b: BuildingId) -> Option<usize> {
+    pub(crate) fn record_index(&self, b: BuildingId) -> Option<usize> {
         self.condition
             .records
             .binary_search_by_key(&b, |r| r.building)
@@ -835,6 +835,38 @@ impl World {
         }
     }
 
+    /// A part renewed by the player's own works (a new roof in another
+    /// shade, Section 74): it starts a new life, and the history says so.
+    pub(crate) fn condition_renew(&mut self, b: BuildingId, part: Part, text: String) {
+        if !self.condition.on {
+            return;
+        }
+        let Some(i) = self.record_index(b) else {
+            return;
+        };
+        let t = self.tick;
+        let seed = self.seed;
+        let flats = self.shape(b).flats;
+        let mut job = 0;
+        for f in self.condition.records[i].parts.iter_mut() {
+            if f.part == part {
+                f.replaced += 1;
+                f.installed = t as i64;
+                f.life = life_of(seed, b, f.part, f.replaced, flats);
+                f.original = false;
+                f.waiting = None;
+                job = f.price_p;
+            }
+        }
+        self.condition.records[i].note(Entry {
+            at: t,
+            text,
+            job_p: job,
+            paid_p: 0,
+            by: String::new(),
+        });
+    }
+
     /// Flood repairs are finished: the insurer's builders leave a new
     /// kitchen (where a home flooded) and new wiring.
     pub(crate) fn condition_flood_repaired(&mut self, b: BuildingId, home: bool) {
@@ -996,6 +1028,9 @@ impl World {
             r.spent_p += paid_p;
         }
         let mut text = f.part.job().to_string();
+        // New windows and doors, or a new roof: in the usual colours, or
+        // like for like on a protected building (Section 74).
+        text.push_str(&self.looks_after_renewal(b, f.part));
         if let Some(w) = waited.filter(|w| *w > 0) {
             let years = (w as i64 + YEAR / 2) / YEAR;
             text.push_str(&match years {
