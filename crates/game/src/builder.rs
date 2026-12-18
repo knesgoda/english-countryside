@@ -14,8 +14,8 @@ use crate::calendar_view;
 use crate::castle_view;
 use crate::damage_view;
 use crate::field_view;
-use crate::looks_view;
 use crate::folk_ui;
+use crate::looks_view;
 use crate::placing;
 use crate::region_view;
 use crate::sheep_view;
@@ -3821,7 +3821,10 @@ fn looks_keys(keys: &ButtonInput<KeyCode>, v: &mut Village) {
                     ..d
                 });
                 let name = ec_sim::looks::COLOURS[c as usize].name;
-                v.msg(format!("Look: its {} in {name} (End paints it)", d.part.label()));
+                v.msg(format!(
+                    "Look: its {} in {name} (End paints it)",
+                    d.part.label()
+                ));
             }
             Err(e) => {
                 v.look_draft = Some(d);
@@ -5538,10 +5541,12 @@ fn spawn_new(
             AccessKind::Residential => Color::srgb(0.2, 0.8, 0.3),
             AccessKind::Service => Color::srgb(1.0, 0.55, 0.1),
         };
+        // A low marker on the step (Section 74: the door itself is drawn
+        // in its colour above it).
         commands.spawn((
-            Mesh3d(meshes.add(Cylinder::new(0.4, 2.0))),
+            Mesh3d(meshes.add(Cylinder::new(0.5, 0.25))),
             MeshMaterial3d(mat(c)),
-            Transform::from_translation(to_bevy(a.pos) + Vec3::Y * 1.0),
+            Transform::from_translation(to_bevy(a.pos) + Vec3::Y * 0.125),
             SceneryVis,
         ));
     }
@@ -8696,7 +8701,10 @@ fn ui(
                     v.defs[i].width_mm / 1000,
                     v.defs[i].depth_mm / 1000,
                     if v.grid { "" } else { ", grid off" },
-                    match (v.mirror, placing_id(v, i).ends_with(ec_sim::looks::MIRRORED)) {
+                    match (
+                        v.mirror,
+                        placing_id(v, i).ends_with(ec_sim::looks::MIRRORED)
+                    ) {
                         (true, true) => ", mirrored",
                         (true, false) => ", the same both ways round",
                         _ => "",
@@ -12243,11 +12251,18 @@ mod looks_tests {
         let text = building_text(&v.w, b.0);
         assert!(text.contains("Look: "), "{text}");
         looks_keys(&keys(&[], KeyCode::End), &mut v);
-        assert!(v.messages[0].contains("Choose a colour first"), "{:?}", v.messages);
+        assert!(
+            v.messages[0].contains("Choose a colour first"),
+            "{:?}",
+            v.messages
+        );
         looks_keys(&keys(&[], KeyCode::Insert), &mut v);
         assert_eq!(v.look_draft.map(|d| d.part), Some(Part::Door));
         looks_keys(&keys(&[], KeyCode::Home), &mut v);
-        let c = v.look_draft.and_then(|d| d.colour).expect("a colour chosen");
+        let c = v
+            .look_draft
+            .and_then(|d| d.colour)
+            .expect("a colour chosen");
         let panel = looks_view::draft_text(&v.w, b, v.look_draft.as_ref());
         assert!(panel.contains("End paints it"), "{panel}");
         assert!(panel.contains('£'), "{panel}");

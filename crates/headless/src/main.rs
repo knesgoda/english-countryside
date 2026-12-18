@@ -1304,9 +1304,18 @@ fn looks_cmd(out: &Path) -> ExitCode {
     let wall = format!("{:.2?}", t0.elapsed());
     let dir = out.join("looks");
     fs::create_dir_all(&dir).expect("make out/looks");
-    fs::write(dir.join("report.md"), lr::markdown(&rep, &build_id(), &wall))
-        .expect("write Section 74 report");
+    fs::write(
+        dir.join("report.md"),
+        lr::markdown(&rep, &build_id(), &wall),
+    )
+    .expect("write Section 74 report");
     println!("Wrote {}", dir.join("report.md").display());
+    // The street for the game's pictures (EC_LOAD).
+    let street = dir.join("looks_street.ecsave");
+    lr::show_street()
+        .save_to_path(&street)
+        .expect("write the looks street");
+    println!("Wrote {}", street.display());
     for c in &rep.checks {
         println!("{} {}", if c.pass { "PASS" } else { "FAIL" }, c.name);
     }

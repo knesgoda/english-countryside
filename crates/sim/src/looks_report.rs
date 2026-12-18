@@ -129,7 +129,11 @@ pub fn run() -> LooksReport {
             }
         }
         *made
-            .entry(format!("walls {}; roof {}", s.made.0.label(), s.made.1.label()))
+            .entry(format!(
+                "walls {}; roof {}",
+                s.made.0.label(),
+                s.made.1.label()
+            ))
             .or_insert(0) += 1;
         let home = w
             .places
@@ -646,6 +650,55 @@ pub fn small_world(seed: u64) -> World {
         })
         .unwrap_or_else(|e| panic!("{def}: {e}"));
     }
+    w
+}
+
+/// The street for the game's pictures: `small_world`, a terrace of
+/// three pairs with their doors painted, a mirrored shop beside the
+/// plain one's twin, a pub re-roofed, and the cottage protected.
+pub fn show_street() -> World {
+    let mut w = small_world(52);
+    let put = |w: &mut World, def: String, x: i64| -> BuildingId {
+        w.submit(Command::PlaceBuilding {
+            def,
+            front: m(x, 6),
+            rot: 0,
+        })
+        .unwrap_or_else(|e| panic!("{x}: {e}"));
+        BuildingId(w.buildings.len() as u32 - 1)
+    };
+    let plain = put(&mut w, "ec.shop_with_flat".into(), 175);
+    let mirrored = put(&mut w, format!("ec.shop_with_flat{MIRRORED}"), 195);
+    let pub_ = put(&mut w, "ec.pub".into(), 230);
+    let paint = |w: &mut World, b: BuildingId, part: Part, colour: &str| {
+        let colour = colour_named(colour).expect("a colour");
+        // Already that colour as built is fine.
+        if let Err(e) = w.submit(Command::PaintBuilding {
+            building: b,
+            part,
+            colour,
+            force: false,
+        }) {
+            assert!(e.contains("already"), "{e}");
+        }
+    };
+    let pair = by_def(&w, "ec.terrace_pair");
+    paint(&mut w, pair, Part::Door, "Oxford blue");
+    paint(&mut w, pair, Part::Walls, "buff brick");
+    paint(&mut w, plain, Part::Door, "deep green");
+    paint(&mut w, mirrored, Part::Door, "pillar-box red");
+    paint(&mut w, mirrored, Part::Windows, "black");
+    paint(&mut w, pub_, Part::Door, "burgundy");
+    paint(&mut w, pub_, Part::Roof, "grey stone slate");
+    let semi = by_def(&w, "ec.semi_house");
+    paint(&mut w, semi, Part::Door, "sage");
+    paint(&mut w, semi, Part::Windows, "anthracite grey");
+    let cottage = by_def(&w, "ec.cottage");
+    w.submit(Command::ProtectBuilding {
+        building: cottage,
+        on: true,
+    })
+    .expect("protected");
     w
 }
 

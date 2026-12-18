@@ -106,6 +106,7 @@ impl Batch {
     }
 
     /// How many faces it holds.
+    #[cfg(test)]
     pub fn faces(&self) -> usize {
         self.idx.len() / 3
     }
@@ -138,6 +139,7 @@ impl Batches {
     }
 
     /// Faces drawn in `rgb`.
+    #[cfg(test)]
     pub fn faces_in(&self, rgb: [u8; 3]) -> usize {
         self.0
             .iter()
@@ -292,7 +294,10 @@ pub fn batches(w: &SimWorld, buildings: &[BuildingVisual]) -> Batches {
             let top = h + (depth / 2.0 * PITCH).min(RISE_MAX_M);
             let front = out.of(roof.rgb);
             let up_front = Vec3::new(ws[0].out.0, 1.0, -ws[0].out.1);
-            front.face(&[at(c[0], h), at(c[1], h), at(r, top), at(l, top)], up_front);
+            front.face(
+                &[at(c[0], h), at(c[1], h), at(r, top), at(l, top)],
+                up_front,
+            );
             let up_back = Vec3::new(ws[2].out.0, 1.0, -ws[2].out.1);
             front.face(&[at(c[2], h), at(c[3], h), at(l, top), at(r, top)], up_back);
             // The gable ends, in the walls' colour.
@@ -344,11 +349,9 @@ pub fn next_part(p: Part) -> Part {
 /// among those it could be (Home, Shift+Home).
 pub fn step_colour(w: &SimWorld, d: &Draft, back: bool) -> Result<u32, String> {
     let choices = w.paint_choices(d.building, d.part)?;
-    let now = d.colour.or_else(|| {
-        w.look_of(d.building)
-            .part(d.part)
-            .and_then(|s| s.paint)
-    });
+    let now = d
+        .colour
+        .or_else(|| w.look_of(d.building).part(d.part).and_then(|s| s.paint));
     let n = choices.len();
     let i = match now.and_then(|c| choices.iter().position(|x| *x == c)) {
         Some(i) if back => (i + n - 1) % n,
@@ -413,7 +416,11 @@ mod tests {
             let m = b.centre();
             for x in walls(b) {
                 let c = mid(x.a, x.b);
-                assert!((c.x - m.x) * x.out.0 + (c.y - m.y) * x.out.1 > 0.0, "{}", b.name);
+                assert!(
+                    (c.x - m.x) * x.out.0 + (c.y - m.y) * x.out.1 > 0.0,
+                    "{}",
+                    b.name
+                );
             }
         }
     }
@@ -426,12 +433,13 @@ mod tests {
         let plain = by_def(&w, "ec.shop_with_flat");
         let ds = doors(&w, &visual(&w, plain));
         assert!(!ds.is_empty());
-        assert!(ds.iter().all(|(k, _)| *k == 0), "front doors on the front: {ds:?}");
-        let mut m = w.clone();
-        let pose = ec_sim::construction::Pose::quarter(
-            ec_sim_core::PosMm::new(180_000, 6_000, 0),
-            0,
+        assert!(
+            ds.iter().all(|(k, _)| *k == 0),
+            "front doors on the front: {ds:?}"
         );
+        let mut m = w.clone();
+        let pose =
+            ec_sim::construction::Pose::quarter(ec_sim_core::PosMm::new(180_000, 6_000, 0), 0);
         let cmd = crate::placing::place_command(
             &format!("ec.shop_with_flat{}", ec_sim::looks::MIRRORED),
             pose,
@@ -455,7 +463,10 @@ mod tests {
         let ds = doors(&w, &v);
         let win = windows(&v, &ds);
         for s in 0..v.storeys {
-            assert!(win.iter().any(|x| x.2 == s && x.0 == 0), "front, storey {s}");
+            assert!(
+                win.iter().any(|x| x.2 == s && x.0 == 0),
+                "front, storey {s}"
+            );
             assert!(win.iter().any(|x| x.2 == s && x.0 == 2), "back, storey {s}");
         }
         let len = walls(&v)[0].len();
@@ -541,7 +552,15 @@ mod tests {
             ..d
         };
         let back = step_colour(&w, &d2, true).expect("back");
-        let fwd = step_colour(&w, &Draft { colour: Some(back), ..d }, false).expect("on");
+        let fwd = step_colour(
+            &w,
+            &Draft {
+                colour: Some(back),
+                ..d
+            },
+            false,
+        )
+        .expect("on");
         assert_eq!(fwd, first);
         let text = draft_text(&w, b, Some(&d2));
         assert!(text.contains("End paints it"), "{text}");
