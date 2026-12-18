@@ -12,7 +12,7 @@ Source: PRD v0.18 SYS-28 launch register, workstream L1 (building and design too
 Systems: SYS-03 (placement), SYS-04 (buildings), SYS-09 (economy), SYS-14 (heritage records),
 SYS-16 (who pays for works), SYS-20 (UI).
 
-Status: built, in review. Checks: `ec_headless looks` (10). Evidence: `evidence/s74_looks/`
+Status: merged (PR #82, 3bd1f7d). Checks: `ec_headless looks` (10). Evidence: `evidence/s74_looks/`
 (`report.md`, six pictures from the real game, `shots.sh` that took them). Tests:
 `crates/sim/src/looks_tests.rs` (11), `crates/game/src/looks_view.rs` (7) and the game's
 `looks_tests` (5).

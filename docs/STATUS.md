@@ -15,7 +15,7 @@ is `docs/decisions/G4_review.md`, also sent to Kevin as a Claude Doc. G4's engin
 performance (one run on the reference Mac) and usability (fresh players). Building carries on
 into G5 on the recommended answers.
 
-## Section 74: each building its own (register L1: GP-005 colours, GP-006 mirroring, GP-007 protection): in review
+## Section 74: each building its own (register L1: GP-005 colours, GP-006 mirroring, GP-007 protection): merged (PR #82, 3bd1f7d)
 
 Every building has a look: front door, window frames, walls and roof, each from a palette that
 suits what it is made of (31 colours). Until someone chooses, it shows the colours it was built in,
