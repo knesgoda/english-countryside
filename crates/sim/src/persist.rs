@@ -297,6 +297,9 @@ pub(crate) fn chunks(w: &World) -> Vec<(&'static str, String)> {
     if crate::looks::wanted(w) {
         out.push(("looks", crate::looks::save_chunk(w)));
     }
+    if crate::demolition::wanted(w) {
+        out.push(("demolition", crate::demolition::save_chunk(w)));
+    }
     // Optional: only worlds split into districts (T-28).
     if w.partitions.cell_mm != 0 {
         out.push(("districts", crate::partition::save_chunk(w)));
@@ -306,7 +309,7 @@ pub(crate) fn chunks(w: &World) -> Vec<(&'static str, String)> {
 
 /// Every chunk this build reads. A save with any other came from a newer
 /// build: it is refused rather than opened without that part.
-pub const KNOWN_CHUNKS: [&str; 67] = [
+pub const KNOWN_CHUNKS: [&str; 68] = [
     "meta",
     "geography",
     "built",
@@ -374,6 +377,7 @@ pub const KNOWN_CHUNKS: [&str; 67] = [
     "safety",
     "terrain",
     "looks",
+    "demolition",
 ];
 
 pub const CHUNK_ORDER: [&str; 8] = [
@@ -754,6 +758,10 @@ impl World {
             Some(body) => crate::looks::load_chunk(body)?,
             None => Default::default(),
         };
+        let demolition = match bodies.get("demolition") {
+            Some(body) => crate::demolition::load_chunk(body)?,
+            None => Default::default(),
+        };
         let (partitions, district_checks) = match bodies.get("districts") {
             Some(body) => crate::partition::load_chunk(body)?,
             None => (Default::default(), vec![]),
@@ -842,6 +850,7 @@ impl World {
             safety,
             terrain,
             looks,
+            demolition,
             trace: Vec::new(),
             trace_enabled: false,
             rejected_motion: 0,

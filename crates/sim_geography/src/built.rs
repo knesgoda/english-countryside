@@ -119,12 +119,15 @@ pub enum PlaceKind {
     /// A castle reopened to visitors (T-10): a museum, heritage attraction,
     /// community venue or open ruin, entered by its way in.
     Landmark,
+    /// What was there before its building was demolished (GP-094,
+    /// Section 76): kept so ids never move, but nobody goes there.
+    Gone,
 }
-persist_unit_enum!(PlaceKind { Home = 0, Shop = 1, Depot = 2, Pub = 3, PostOffice = 4, School = 5, Farm = 6, Church = 7, Gateway = 8, Workshop = 9, Region = 10, BusStop = 11, Surgery = 12, Field = 13, FireStation = 14, Station = 15, MetroStation = 16, TramStop = 17, Landmark = 18 });
+persist_unit_enum!(PlaceKind { Home = 0, Shop = 1, Depot = 2, Pub = 3, PostOffice = 4, School = 5, Farm = 6, Church = 7, Gateway = 8, Workshop = 9, Region = 10, BusStop = 11, Surgery = 12, Field = 13, FireStation = 14, Station = 15, MetroStation = 16, TramStop = 17, Landmark = 18, Gone = 19 });
 
 impl PlaceKind {
     /// How many kinds there are (for tables indexed by kind).
-    pub const COUNT: usize = PlaceKind::Landmark as usize + 1;
+    pub const COUNT: usize = PlaceKind::Gone as usize + 1;
 }
 
 /// A destination residents can travel to: one unit entered through one access.

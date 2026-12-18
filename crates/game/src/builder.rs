@@ -174,6 +174,8 @@ struct PreviewKey {
     crest_mm: u32,
     /// Building tool: the next one built mirrored (Section 74).
     mirror: bool,
+    /// Bulldozer clearing an area (Section 76): what it picks.
+    clear: Option<u32>,
 }
 
 #[derive(Resource)]
@@ -254,6 +256,10 @@ struct Village {
     /// Construction freedom mode (GP-001, Section 75; Shift+Backslash):
     /// buildings may tuck up to 1 m into a neighbour; the grid is off.
     free: bool,
+    /// The bulldozer clears an area of these (Section 76, GP-094):
+    /// buildings, roads or both; None removes one road. Its first corner
+    /// is `road_start`.
+    clear: Option<u32>,
     /// Naming a zoned street (F2 on a plot): its zone and the name so far.
     street_naming: Option<(u32, String)>,
     /// Naming villages grown together (Ctrl+F2 on the village panel): the
@@ -365,6 +371,7 @@ impl Village {
             look_draft: None,
             mirror: false,
             free: false,
+            clear: None,
             street_naming: None,
             metro_naming: None,
             zone_layout: None,
@@ -1579,13 +1586,19 @@ fn input(
         && (keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight));
     // Delete on the plan panel takes a group off the plan (plan_keys).
     let on_plan = v.inspect == Inspect::Plan;
+    let ctrl_del = keys.pressed(KeyCode::ControlLeft)
+        || keys.pressed(KeyCode::ControlRight)
+        || keys.pressed(KeyCode::SuperLeft)
+        || keys.pressed(KeyCode::SuperRight);
     if !unzoning
         && !on_plan
         && (keys.just_pressed(KeyCode::Backspace) || keys.just_pressed(KeyCode::Delete))
     {
-        v.tool = Tool::Bulldoze;
-        v.road_start = None;
-        v.road_bend = None;
+        if ctrl_del {
+            demolish_inspected(&mut v);
+        } else {
+            bulldozer_key(&mut v);
+        }
     }
     escape_keys(
         keys.just_pressed(KeyCode::Escape),
@@ -1887,7 +1900,7 @@ fn input(
         v.msg(m);
     }
     v.hover_road = match (v.tool, v.cursor) {
-        (Tool::Bulldoze, Some(c)) => nearest_road(&v.w, c),
+        (Tool::Bulldoze, Some(c)) if v.clear.is_none() => nearest_road(&v.w, c),
         _ => None,
     };
     refresh_ghost(&mut v);
@@ -1910,6 +1923,7 @@ fn input(
         field_gen: v.field_gen,
         crest_mm: v.crest_mm,
         mirror: v.mirror,
+        clear: v.clear,
     });
     if key != v.preview_key {
         v.preview_key = key;
@@ -1922,7 +1936,11 @@ fn input(
                 ),
                 _ => None,
             },
-            (Tool::Bulldoze, Some(_)) => v.hover_road.map(|r| removal_text(&v.w, r)),
+            (Tool::Bulldoze, Some(c)) => match (v.clear, v.road_start) {
+                (Some(pick), Some(s)) => Some(Ok(v.w.preview_clear(s, c, pick).line(&v.w))),
+                (Some(_), None) => None,
+                (None, _) => v.hover_road.map(|r| removal_text(&v.w, r)),
+            },
             (Tool::Rail, Some(c)) => match (v.curve, v.road_bend) {
                 (true, None) => None,
                 _ => Some(v.w.preview_railway(c, v.road_bend, v.raised)),
@@ -2021,6 +2039,7 @@ fn input(
                 }
             }
         },
+        Tool::Bulldoze if v.clear.is_some() => clear_click(&mut v, c),
         Tool::Bulldoze => match v.hover_road {
             Some(road) => {
                 let r = build(&mut v, Command::RemoveRoad { road });
@@ -2957,6 +2976,67 @@ fn last_placed_words(v: &Village) -> String {
             placing::heading_words(placing::heading_of(p.face))
         ),
         None => String::new(),
+    }
+}
+
+/// Backspace or Delete: the bulldozer; again, it clears an area of
+/// buildings, then roads, then both, then removes one road again
+/// (Section 76).
+fn bulldozer_key(v: &mut Village) {
+    if v.tool == Tool::Bulldoze {
+        v.clear = match v.clear {
+            None => Some(ec_sim::demolition::PICK_BUILDINGS),
+            Some(1) => Some(ec_sim::demolition::PICK_ROADS),
+            Some(2) => Some(ec_sim::demolition::PICK_BUILDINGS | ec_sim::demolition::PICK_ROADS),
+            _ => None,
+        };
+    } else {
+        v.tool = Tool::Bulldoze;
+        v.clear = None;
+    }
+    v.road_start = None;
+    v.road_bend = None;
+}
+
+/// A click while clearing an area: the first corner, then the second
+/// clears it (through the undo history while paused).
+fn clear_click(v: &mut Village, c: PosMm) {
+    let Some(pick) = v.clear else { return };
+    match v.road_start {
+        None => {
+            v.road_start = Some(c);
+            v.msg("First corner set: click the other corner to clear the area");
+        }
+        Some(a) => {
+            v.road_start = None;
+            let r = build(v, Command::ClearArea { a, b: c, pick });
+            // What came down is drawn afresh, as after an undo.
+            v.reload |= r.is_ok();
+            let m = r.unwrap_or_else(|e| format!("Not cleared: {e}"));
+            v.msg(m);
+        }
+    }
+}
+
+/// Ctrl+Backspace (Ctrl+Delete) on a building's panel: demolish it.
+fn demolish_inspected(v: &mut Village) {
+    let Inspect::Building(b) = v.inspect else {
+        v.msg("Click a building first, then Ctrl+Backspace to demolish it");
+        return;
+    };
+    let r = build(
+        v,
+        Command::Demolish {
+            building: ec_sim_core::ids::BuildingId(b),
+        },
+    );
+    match r {
+        Ok(m) => {
+            v.msg(m);
+            v.inspect = Inspect::Village;
+            v.reload = true;
+        }
+        Err(e) => v.msg(format!("Not demolished: {e}")),
     }
 }
 
@@ -6484,6 +6564,22 @@ fn draw(
                 1.0,
                 Color::srgb(1.0, 0.4, 0.1),
             );
+            // The area being cleared (Section 76).
+            if let (Some(_), Some(s)) = (v.clear, v.road_start) {
+                let k = [
+                    PosMm::new(s.x, s.y, 0),
+                    PosMm::new(c.x, s.y, 0),
+                    PosMm::new(c.x, c.y, 0),
+                    PosMm::new(s.x, c.y, 0),
+                ];
+                for i in 0..4 {
+                    gizmos.line(
+                        mmz(k[i], 0.6),
+                        mmz(k[(i + 1) % 4], 0.6),
+                        Color::srgb(1.0, 0.3, 0.1),
+                    );
+                }
+            }
             if let Some(r) = v.hover_road {
                 for e in
                     v.w.graph
@@ -7986,7 +8082,9 @@ fn village_text(w: &SimWorld) -> String {
         "VILLAGE\nHouseholds {}   residents {}\nHomes {homes} ({vacant} empty)   village jobs {filled}/{jobs} filled\nBuildings {}   roads {}   junctions {}\n",
         w.live_households(),
         w.population(),
-        w.buildings.len().saturating_sub(1),
+        w.buildings
+            .len()
+            .saturating_sub(1 + w.demolition.gone.len()),
         w.roads.iter().filter(|r| !r.removed).count(),
         w.junctions.junctions.iter().filter(|j| !j.removed).count(),
     );
@@ -8660,7 +8758,22 @@ fn ui(
                     _ => "click to finish this section, right-click to stop",
                 }
             ),
-            Tool::Bulldoze => "TOOL: bulldozer (click a road you built to remove it)".to_string(),
+            Tool::Bulldoze => match (v.clear, v.road_start) {
+                (None, _) => "TOOL: bulldozer (click a road you built to remove it; Backspace again: clear an area)".to_string(),
+                (Some(pick), None) => format!(
+                    "TOOL: clear an area of {} (click one corner, then the other; Backspace again: {})",
+                    ec_sim::demolition::pick_label(pick),
+                    match pick {
+                        1 => "roads",
+                        2 => "buildings and roads",
+                        _ => "the road bulldozer",
+                    }
+                ),
+                (Some(pick), Some(_)) => format!(
+                    "TOOL: clear an area of {} (click the other corner; Esc starts again)",
+                    ec_sim::demolition::pick_label(pick)
+                ),
+            },
             Tool::Castle(k) => format!(
                 "TOOL: castle, a {} next ({} laid out; 5 next kind, Enter builds)",
                 ec_sim::castle::Kind::ALL[k].label(),
@@ -8898,7 +9011,7 @@ fn ui(
         t.0 = s;
     }
     if let Ok(mut t) = help.single_mut() {
-        t.0 = crate::settings::help_head(&settings.prefs.keys) + "BUILD A VILLAGE\nR road tool (again: street,\n  footpath, service lane)\nC curved road on/off\nV bridge on/off\nShift+R railway: click where the\n  line goes next (C curve, V bridge)\nB building tool (again: next type)\nShift+B use the content packs in\n  the packs folder (their buildings\n  join the B list)\nX turn building a quarter; , . a\n  degree (Shift: 15); / face the\n  street, ; ' its setback\nAlt+arrows nudge 10 cm (Shift: 1 m);\n  just placed: nudges and turns\n  move it; Backslash 1 m grid\nShift+Backslash freedom mode: walls\n  may tuck 1 m into a neighbour's\n  (doors and streets still checked)\nCtrl+Z undo, Ctrl+Shift+Z redo\n  (while paused: time moving on\n  ends the undo history)\nEsc/right-click stop\nBackspace bulldozer (remove a road)\nH field: click its corners near a\n  farmyard, Enter to finish\nField: G grass/arable, K buy ewes,\n  M move the flock there\nJ flood wall (again: bank): click\n  its line, Enter; [ ] lower/raise\nU flood guards on the building\nShift+U the council buys its\n  empty homes for social rent\nCtrl+U its council: Affordable\n  Rent or social rent on new lets\n  (Ctrl+Shift+U: homelessness\n  prevention service on/off)\nN newcomers welcome / closed\nShift+N shut the county road for\n  a day (again: open it)\nClick (no tool) inspect a building,\n  person, animal, handcart,\n  junction or street\nP people in a building / family\nF follow the person, animal or\n  handcart\n  (a person is watched: panning\n  away keeps them on the watch list)\nShift+F watch the person only\n  (again: stop watching)\nI the delivery for a shop or yard\nJunction: Tab arm, G sign,\n  Z crossing, T automatic,\n  L lights, K plan, M turn,\n  Y ban/allow turn: a draft;\n  Enter applies it, Shift+Enter\n  estimates it, Esc drops it;\n  Ctrl+Z undoes a junction edit\nO sky preview (look only)\nShift+O hold the weather / let go\nF6 grit the road you point at\n  (again: take it off the route)\nCtrl+F6 collisions shown: standard\n  or gentle (no falls; anyone lying\n  under a blanket)\nF7 found a new village here, with\n  its own council (Shift: looked\n  after by the first village's)\nF8 on a school: share 10 places\n  with the other village; again:\n  propose 30 more (Shift+F8 its\n  council agrees, Ctrl+F8 declines)\nF8 on a fire station: cover the\n  other village (it pays 40%);\n  again: stop\nF11 first responders for the\n  village you point at (again:\n  wind up); Shift+F11 they cover\n  the other village (it pays 40%)\nF12 on a metro station or tram\n  stop: add it to a new line;\n  Ctrl+F12 opens the line;\n  Shift+F12 stops it 30 min\n  (again: restarts it)\nF3 on a building: what a delegate\n  would do for its council (again:\n  hand it over, or take it back);\n  Shift+F3 approve the oldest\n  request, Ctrl+F3 decline it\nAnimal (out at night): Enter name\n  it, T follow in the journal,\n  Shift+T forget it\nF4 wildlife journal (PageUp/\n  PageDown choose, Enter open)\n  Shift+F4 journal notes on/off\n  (each note shown as it comes)\nCtrl+F4 text size: normal,\n  larger, largest\nCtrl+Shift+F4 reduced motion: the\n  camera following holds still and\n  moves in one cut\nWild animals: drawn as themselves\n  close up, as markers further up,\n  as counts from far up; named ones\n  always with their name, and a\n  pin where each followed one was\n  last seen; at street level the\n  clock says where they are\nF1 who pays for public works:\n  Creative or Management (a preview\n  first; F1 again to switch)\n5 castle tool (again: keep, tower,\n  wall, gatehouse, hall,\n  battlements); [ ] height, Shift+\n  [ ] width; Enter builds (joined\n  to a castle: adds to it)\nCastle: 5 draft a restoration plan\n  (again: the next), Shift+5 begin\n  it (Ctrl: at once, Creative)\nShift+Z zone a street's frontage\n  (again: terraced, Georgian, semi-\n  detached, detached): click beside\n  the street, then where it ends\nPlot: Enter build its house,\n  Shift+Enter every free plot, Tab\n  build as homes are wanted, F2\n  name the street, Shift+Backspace\n  unzone\nHouse on a plot: 6 draft a rear\n  extension (again: deeper), 7 a\n  shop below (again: move them out\n  instead), 8 begin the works\n  (Ctrl+8: the delegate decides;\n  Alt+8 gives it that power),\n  9 pause/resume, Shift+9 cancel\n0 divide a plot in half, Shift+0\n  join it with one beside it\nPageUp/PageDown raise or lower a\n  building's ground floor 15 cm\nBuilding's look: Insert the part\n  (door, windows, walls, roof),\n  Home/Shift+Home its colour, End\n  paint it (Ctrl+End: though it is\n  protected), Shift+End protect it\n  (again: lift the protection)\nShift+Insert (building tool): build\n  it mirrored (again: as drawn)\nShift+F10 (a region started with\n  --region SEED): the next seed's\n  region, until you change this one\nSpace pause   1-4 speed\nWASD pan  Q/E rotate  wheel zoom\n` street level: walk at eye height\n  (again: back up)\nShift+` ride the nearest train or\n  bus from a window seat\nF5 save   F9 load (a damaged save\n  is recovered)   Shift+F9 the\n  newest autosave (one a day, 03:00)\n\nHow it works: the white ball in the\neast is the road to the region. New\nhouseholds arrive there on their\nown, on foot or in their own cars,\nfor an empty home they can reach.\nFront doors need a street within\n25 m. A shop's goods-in (orange)\nneeds a cart way behind it. A\nparish church holds the funerals;\nclick it to see its churchyard.";
+        t.0 = crate::settings::help_head(&settings.prefs.keys) + "BUILD A VILLAGE\nR road tool (again: street,\n  footpath, service lane)\nC curved road on/off\nV bridge on/off\nShift+R railway: click where the\n  line goes next (C curve, V bridge)\nB building tool (again: next type)\nShift+B use the content packs in\n  the packs folder (their buildings\n  join the B list)\nX turn building a quarter; , . a\n  degree (Shift: 15); / face the\n  street, ; ' its setback\nAlt+arrows nudge 10 cm (Shift: 1 m);\n  just placed: nudges and turns\n  move it; Backslash 1 m grid\nShift+Backslash freedom mode: walls\n  may tuck 1 m into a neighbour's\n  (doors and streets still checked)\nCtrl+Z undo, Ctrl+Shift+Z redo\n  (while paused: time moving on\n  ends the undo history)\nEsc/right-click stop\nBackspace bulldozer (remove a road;\n  again: clear an area of buildings,\n  roads, or both: click two corners)\nCtrl+Backspace on a building: demolish\n  it (empty homes, for now)\nH field: click its corners near a\n  farmyard, Enter to finish\nField: G grass/arable, K buy ewes,\n  M move the flock there\nJ flood wall (again: bank): click\n  its line, Enter; [ ] lower/raise\nU flood guards on the building\nShift+U the council buys its\n  empty homes for social rent\nCtrl+U its council: Affordable\n  Rent or social rent on new lets\n  (Ctrl+Shift+U: homelessness\n  prevention service on/off)\nN newcomers welcome / closed\nShift+N shut the county road for\n  a day (again: open it)\nClick (no tool) inspect a building,\n  person, animal, handcart,\n  junction or street\nP people in a building / family\nF follow the person, animal or\n  handcart\n  (a person is watched: panning\n  away keeps them on the watch list)\nShift+F watch the person only\n  (again: stop watching)\nI the delivery for a shop or yard\nJunction: Tab arm, G sign,\n  Z crossing, T automatic,\n  L lights, K plan, M turn,\n  Y ban/allow turn: a draft;\n  Enter applies it, Shift+Enter\n  estimates it, Esc drops it;\n  Ctrl+Z undoes a junction edit\nO sky preview (look only)\nShift+O hold the weather / let go\nF6 grit the road you point at\n  (again: take it off the route)\nCtrl+F6 collisions shown: standard\n  or gentle (no falls; anyone lying\n  under a blanket)\nF7 found a new village here, with\n  its own council (Shift: looked\n  after by the first village's)\nF8 on a school: share 10 places\n  with the other village; again:\n  propose 30 more (Shift+F8 its\n  council agrees, Ctrl+F8 declines)\nF8 on a fire station: cover the\n  other village (it pays 40%);\n  again: stop\nF11 first responders for the\n  village you point at (again:\n  wind up); Shift+F11 they cover\n  the other village (it pays 40%)\nF12 on a metro station or tram\n  stop: add it to a new line;\n  Ctrl+F12 opens the line;\n  Shift+F12 stops it 30 min\n  (again: restarts it)\nF3 on a building: what a delegate\n  would do for its council (again:\n  hand it over, or take it back);\n  Shift+F3 approve the oldest\n  request, Ctrl+F3 decline it\nAnimal (out at night): Enter name\n  it, T follow in the journal,\n  Shift+T forget it\nF4 wildlife journal (PageUp/\n  PageDown choose, Enter open)\n  Shift+F4 journal notes on/off\n  (each note shown as it comes)\nCtrl+F4 text size: normal,\n  larger, largest\nCtrl+Shift+F4 reduced motion: the\n  camera following holds still and\n  moves in one cut\nWild animals: drawn as themselves\n  close up, as markers further up,\n  as counts from far up; named ones\n  always with their name, and a\n  pin where each followed one was\n  last seen; at street level the\n  clock says where they are\nF1 who pays for public works:\n  Creative or Management (a preview\n  first; F1 again to switch)\n5 castle tool (again: keep, tower,\n  wall, gatehouse, hall,\n  battlements); [ ] height, Shift+\n  [ ] width; Enter builds (joined\n  to a castle: adds to it)\nCastle: 5 draft a restoration plan\n  (again: the next), Shift+5 begin\n  it (Ctrl: at once, Creative)\nShift+Z zone a street's frontage\n  (again: terraced, Georgian, semi-\n  detached, detached): click beside\n  the street, then where it ends\nPlot: Enter build its house,\n  Shift+Enter every free plot, Tab\n  build as homes are wanted, F2\n  name the street, Shift+Backspace\n  unzone\nHouse on a plot: 6 draft a rear\n  extension (again: deeper), 7 a\n  shop below (again: move them out\n  instead), 8 begin the works\n  (Ctrl+8: the delegate decides;\n  Alt+8 gives it that power),\n  9 pause/resume, Shift+9 cancel\n0 divide a plot in half, Shift+0\n  join it with one beside it\nPageUp/PageDown raise or lower a\n  building's ground floor 15 cm\nBuilding's look: Insert the part\n  (door, windows, walls, roof),\n  Home/Shift+Home its colour, End\n  paint it (Ctrl+End: though it is\n  protected), Shift+End protect it\n  (again: lift the protection)\nShift+Insert (building tool): build\n  it mirrored (again: as drawn)\nShift+F10 (a region started with\n  --region SEED): the next seed's\n  region, until you change this one\nSpace pause   1-4 speed\nWASD pan  Q/E rotate  wheel zoom\n` street level: walk at eye height\n  (again: back up)\nShift+` ride the nearest train or\n  bus from a window seat\nF5 save   F9 load (a damaged save\n  is recovered)   Shift+F9 the\n  newest autosave (one a day, 03:00)\n\nHow it works: the white ball in the\neast is the road to the region. New\nhouseholds arrive there on their\nown, on foot or in their own cars,\nfor an empty home they can reach.\nFront doors need a street within\n25 m. A shop's goods-in (orange)\nneeds a cart way behind it. A\nparish church holds the funerals;\nclick it to see its churchyard.";
     }
 }
 
@@ -9720,6 +9833,55 @@ mod placing_tests {
             "{:?}",
             v.messages.front()
         );
+    }
+
+    /// Section 76 (GP-094): Backspace twice clears an area of buildings
+    /// with two clicks; the lived-in houses stay; Ctrl+Z puts them back.
+    /// Ctrl+Backspace on a building's panel demolishes it.
+    #[test]
+    fn the_bulldozer_clears_an_area_and_undo_puts_it_back() {
+        use ec_sim::demolition_report as dr;
+        use ec_sim::redevelop_report::{house, TERRACE};
+        let mut v = Village::fresh(dr::creative_street(), PathBuf::from("/tmp"));
+        v.paused = true;
+        let (a, b) = dr::plots_box(&v.w, TERRACE, 5, 11);
+        let before = v.w.state_hash();
+        bulldozer_key(&mut v);
+        assert_eq!((v.tool, v.clear), (Tool::Bulldoze, None));
+        bulldozer_key(&mut v);
+        assert_eq!(v.clear, Some(ec_sim::demolition::PICK_BUILDINGS));
+        clear_click(&mut v, a);
+        assert_eq!(v.road_start, Some(a));
+        clear_click(&mut v, b);
+        let down = (5..=11)
+            .filter(|p| {
+                v.w.zoning.zones[TERRACE as usize].plots[*p]
+                    .building
+                    .is_none()
+            })
+            .count();
+        assert_eq!(down, 5, "{:?}", v.messages.front());
+        press(&mut v, &[KeyCode::ControlLeft], KeyCode::KeyZ);
+        assert_eq!(v.w.state_hash(), before);
+        // One house from its panel.
+        let h = house(&v.w, TERRACE, 9);
+        v.inspect = Inspect::Building(h.0);
+        demolish_inspected(&mut v);
+        assert!(v.w.demolished(h), "{:?}", v.messages.front());
+        assert_eq!(v.inspect, Inspect::Village);
+        assert!(v.reload, "drawn afresh");
+        // A lived-in one is refused with the reason.
+        v.inspect = Inspect::Building(house(&v.w, TERRACE, 0).0);
+        demolish_inspected(&mut v);
+        assert!(v
+            .messages
+            .front()
+            .is_some_and(|m| m.ends_with("Not demolished: 4 people live at 2 Market Street")));
+        // Round the filters and back.
+        for want in [Some(2), Some(3), None, Some(1)] {
+            bulldozer_key(&mut v);
+            assert_eq!(v.clear, want);
+        }
     }
 
     fn last_footprint(v: &Village) -> ec_sim::geo::Footprint {

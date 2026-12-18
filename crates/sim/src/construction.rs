@@ -101,7 +101,9 @@ fn resolve(g: &Graph, p: PosMm) -> Anchor {
     for n in &g.nodes {
         // A node with no edges is a door waiting for a road (for example a
         // goods-in placed before its service lane): roads may join it.
+        // A demolished building's door is nothing to join (Section 76).
         let joins = n.pos.z == 0
+            && n.label != crate::demolition::GONE_NODE
             && (!g.is_network_node(n.id)
                 || g.adjacency[n.id.index()].iter().any(|e| {
                     let e = g.edge(*e);

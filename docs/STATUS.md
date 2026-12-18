@@ -15,6 +15,17 @@ is `docs/decisions/G4_review.md`, also sent to Kevin as a Claude Doc. G4's engin
 performance (one run on the reference Mac) and usability (fresh players). Building carries on
 into G5 on the recommended answers.
 
+## Section 76: demolition and selective clearing (register L1: GP-094): in review
+
+Buildings can now be taken down. A demolished building keeps its id and record; its footprint, door
+paths and places go, its plot is free to build on again, and nobody moves in. For now only empty
+homes: lived in, protected, works under way, someone else's (in Management) and anything that is not
+only homes are refused with the reason. `ClearArea` clears a box of buildings, roads or both in one
+undoable step, leaving what may not go and saying why; a road stays while any standing door opens
+onto it. £80 a m² of floor (Checkatrade, September 2026). In the game: Backspace again clears an
+area, Ctrl+Backspace demolishes the building on the panel. `ec_headless demolition` passes 10 of
+10. Evidence: `evidence/s76_demolition/`; design: `docs/sections/s76_demolition.md`.
+
 ## Section 75: construction freedom mode (register L1: GP-001): merged (PR #83, 7046474)
 
 Shift+Backslash with the building tool turns freedom mode on: a building's walls may run up to
