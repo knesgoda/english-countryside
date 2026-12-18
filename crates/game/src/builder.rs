@@ -341,6 +341,14 @@ struct Village {
     /// P key: the building whose people are being stepped through.
     people_of: Option<BuildingId>,
     messages: VecDeque<String>,
+    /// Favourite asset groups, kept beside the settings (Section 86).
+    fav: crate::favourites::Favourites,
+    fav_path: PathBuf,
+    /// False when the file there could not be read: left as it is.
+    fav_writable: bool,
+    fav_group: usize,
+    fav_at: Option<usize>,
+    fav_naming: Option<String>,
     out_dir: PathBuf,
     spawned_buildings: usize,
     spawned_accesses: usize,
@@ -359,6 +367,8 @@ impl Village {
     /// A village view of `w` with nothing chosen yet.
     fn fresh(w: SimWorld, out_dir: PathBuf) -> Village {
         let defs = w.all_defs();
+        let fav_path = crate::favourites::path(&crate::settings::path(&out_dir));
+        let (fav, fav_note, fav_writable) = crate::favourites::Favourites::load(&fav_path);
         let w_tick = w.tick;
         Village {
             w,
@@ -437,7 +447,13 @@ impl Village {
             notes_told: None,
             wild_hits: None,
             people_of: None,
-            messages: VecDeque::new(),
+            messages: fav_note.into_iter().collect(),
+            fav,
+            fav_path,
+            fav_writable,
+            fav_group: 0,
+            fav_at: None,
+            fav_naming: None,
             out_dir,
             spawned_buildings: 0,
             spawned_accesses: 0,
@@ -463,7 +479,10 @@ impl Village {
 
     /// A name box is open: the keys are its letters.
     fn typing(&self) -> bool {
-        self.naming.is_some() || self.street_naming.is_some() || self.metro_naming.is_some()
+        self.naming.is_some()
+            || self.street_naming.is_some()
+            || self.metro_naming.is_some()
+            || self.fav_naming.is_some()
     }
 
     fn msg(&mut self, m: impl Into<String>) {
@@ -1692,6 +1711,7 @@ fn input(
     paint_keys(&keys, &mut v);
     module_keys(&keys, &mut v);
     hog_keys(&keys, &mut v);
+    fav_keys(&keys, &mut v);
     calendar_keys(&keys, &mut v);
     let ctrl_p = keys.pressed(KeyCode::ControlLeft)
         || keys.pressed(KeyCode::ControlRight)
@@ -1701,7 +1721,10 @@ fn input(
         next_person(&mut v);
     }
     let shift_f = keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight);
-    if keys.just_pressed(KeyCode::KeyF) && shift_f {
+    let alt_f = keys.pressed(KeyCode::AltLeft) || keys.pressed(KeyCode::AltRight);
+    if alt_f {
+        // Alt+F: favourites (Section 86).
+    } else if keys.just_pressed(KeyCode::KeyF) && shift_f {
         // Watch (or stop watching) the person in the panel without the
         // camera following them (T-16): they stay in full detail on the
         // watch list, however far away they are.
@@ -2950,6 +2973,7 @@ fn next_region(v: &mut Village) -> String {
     v.naming = None;
     v.street_naming = None;
     v.metro_naming = None;
+    v.fav_naming = None;
     v.planning = None;
     if matches!(v.tool, Tool::Reserve(_)) {
         v.tool = Tool::None;
@@ -4222,6 +4246,180 @@ fn hog_keys(keys: &ButtonInput<KeyCode>, v: &mut Village) {
             None => "Only houses on a zoned street have back gardens to fence".to_string(),
         },
         _ => "Alt+H on a fence panel cuts a hedgehog gap; Alt+Shift+H on a house fences its street's back gardens with gaps".to_string(),
+    };
+    v.msg(m);
+}
+
+/// The tool in hand as a favourite.
+fn fav_item(v: &Village) -> Option<crate::favourites::Item> {
+    use crate::favourites::Item;
+    match v.tool {
+        Tool::Building(i) => v.defs.get(i).map(|d| Item::Building(d.id.to_string())),
+        Tool::Prop(k) => ec_sim::props::KINDS
+            .get(k)
+            .map(|x| Item::Prop(x.id.to_string())),
+        Tool::Paint(k) => ec_sim::ground_paint::MATERIALS
+            .get(k)
+            .map(|x| Item::Paint(x.id.to_string())),
+        _ => None,
+    }
+}
+
+/// The tool a favourite takes up, if it is installed now.
+fn fav_tool(v: &Village, it: &crate::favourites::Item) -> Option<Tool> {
+    use crate::favourites::Item;
+    match it {
+        Item::Building(id) => v.defs.iter().position(|d| d.id == *id).map(Tool::Building),
+        Item::Prop(id) => ec_sim::props::kind_named(id).map(|k| Tool::Prop(k as usize)),
+        Item::Paint(id) => ec_sim::ground_paint::MATERIALS
+            .iter()
+            .position(|m| m.id == id)
+            .map(Tool::Paint),
+        Item::Other(_) => None,
+    }
+}
+
+fn fav_label(v: &Village, it: &crate::favourites::Item) -> String {
+    use crate::favourites::Item;
+    let name = match (it, fav_tool(v, it)) {
+        (_, Some(Tool::Building(i))) => v.defs[i].name.to_string(),
+        (_, Some(Tool::Prop(k))) => ec_sim::props::KINDS[k].name.to_string(),
+        (_, Some(Tool::Paint(k))) => ec_sim::ground_paint::MATERIALS[k].name.to_string(),
+        (Item::Building(id) | Item::Prop(id) | Item::Paint(id), _) => {
+            return format!("{id} (missing: not installed now)")
+        }
+        (Item::Other(l), _) => return format!("{l} (not known to this game)"),
+    };
+    name
+}
+
+/// One line on the group in use: its name and what is in it.
+fn fav_line(v: &Village) -> String {
+    match v.fav.groups.get(v.fav_group) {
+        None => format!("Favourites {} (empty)", v.fav_group + 1),
+        Some(g) => format!(
+            "{} ({}): {}",
+            g.name,
+            g.items.len(),
+            if g.items.is_empty() {
+                "empty".to_string()
+            } else {
+                g.items
+                    .iter()
+                    .map(|i| fav_label(v, i))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            }
+        ),
+    }
+}
+
+fn fav_save(v: &mut Village) -> String {
+    if !v.fav_writable {
+        return " (not kept: the favourites file could not be read, so it is left as it is)".into();
+    }
+    match v.fav.save(&v.fav_path) {
+        Ok(()) => String::new(),
+        Err(e) => format!(" (not kept: {e})"),
+    }
+}
+
+fn name_fav_group(v: &mut Village, text: &str) -> String {
+    let name = crate::favourites::clean_name(text);
+    if name.is_empty() {
+        return "A group needs a name".into();
+    }
+    let g = v.fav_group;
+    match v.fav.group_mut(g) {
+        None => "No room for another group".into(),
+        Some(grp) => {
+            grp.name = name.clone();
+            let kept = fav_save(v);
+            format!("Favourites group named {name}{kept}")
+        }
+    }
+}
+
+/// Favourites (Section 86): Alt+F adds the tool in hand to the group in
+/// use (again: takes it out); Alt+Shift+F takes up the group's next
+/// favourite (missing ones passed over); Ctrl+Alt+F the next group;
+/// Ctrl+Alt+Shift+F names the group.
+fn fav_keys(keys: &ButtonInput<KeyCode>, v: &mut Village) {
+    let alt = keys.pressed(KeyCode::AltLeft) || keys.pressed(KeyCode::AltRight);
+    if !alt || !keys.just_pressed(KeyCode::KeyF) || v.typing() {
+        return;
+    }
+    let shift = keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight);
+    let ctrl = keys.pressed(KeyCode::ControlLeft) || keys.pressed(KeyCode::ControlRight);
+    let m = match (ctrl, shift) {
+        (false, false) => match fav_item(v) {
+            None => "Take up a building, prop or ground paint first, then Alt+F keeps it in your favourites".to_string(),
+            Some(it) => {
+                let label = fav_label(v, &it);
+                let g = v.fav_group;
+                match v.fav.toggle(g, it) {
+                    Ok(added) => {
+                        let kept = fav_save(v);
+                        let name = v.fav.groups[g].name.clone();
+                        if added {
+                            format!("{label} added to {name}{kept}")
+                        } else {
+                            format!("{label} taken out of {name}{kept}")
+                        }
+                    }
+                    Err(e) => format!("Not added: {e}"),
+                }
+            }
+        },
+        (false, true) => {
+            let g = v.fav_group;
+            let found = v.fav.next_usable(g, v.fav_at, |it| fav_tool(v, it).is_some());
+            match found {
+                None => format!(
+                    "Nothing in {} to take up (Alt+F adds the tool in hand)",
+                    fav_line(v)
+                ),
+                Some((i, passed)) => {
+                    let it = v.fav.groups[g].items[i].clone();
+                    v.fav_at = Some(i);
+                    v.tool = fav_tool(v, &it).expect("usable");
+                    v.road_start = None;
+                    v.road_bend = None;
+                    v.prop_line = None;
+                    v.prop_bend = None;
+                    v.prop_spacing = None;
+                    v.paint_start = None;
+                    let mut m = format!("Favourite: {}", fav_label(v, &it));
+                    if passed > 0 {
+                        m.push_str(&format!(
+                            " ({passed} passed over: not installed now; kept for when they are)"
+                        ));
+                    }
+                    m
+                }
+            }
+        }
+        (true, false) => {
+            let n = v.fav.groups.len();
+            let empty_last = v.fav_group + 1 >= n
+                && v.fav.groups.get(v.fav_group).is_none_or(|g| g.items.is_empty());
+            v.fav_group = if empty_last || v.fav_group + 1 >= crate::favourites::MAX_GROUPS {
+                0
+            } else {
+                v.fav_group + 1
+            };
+            v.fav_at = None;
+            format!("Favourites group: {}", fav_line(v))
+        }
+        (true, true) => {
+            let now = v
+                .fav
+                .groups
+                .get(v.fav_group)
+                .map_or(String::new(), |g| g.name.clone());
+            v.fav_naming = Some(now);
+            "Type the group's name, Enter keeps it (Esc lets it go)".to_string()
+        }
     };
     v.msg(m);
 }
@@ -7258,6 +7456,7 @@ enum Naming {
     Animal,
     Street,
     Metro,
+    Favourites,
 }
 
 /// The name box: letters typed while naming an animal. Enter keeps the
@@ -7277,11 +7476,13 @@ fn name_entry(
         v.naming.clone(),
         v.street_naming.clone(),
         v.metro_naming.clone(),
+        v.fav_naming.clone(),
     ) {
-        (Some((id, t)), _, _) => (Naming::Animal, id, t),
-        (None, Some((z, t)), _) => (Naming::Street, z, t),
-        (None, None, Some((c, t))) => (Naming::Metro, c, t),
-        (None, None, None) => {
+        (Some((id, t)), _, _, _) => (Naming::Animal, id, t),
+        (None, Some((z, t)), _, _) => (Naming::Street, z, t),
+        (None, None, Some((c, t)), _) => (Naming::Metro, c, t),
+        (None, None, None, Some(t)) => (Naming::Favourites, 0, t),
+        (None, None, None, None) => {
             typed.clear();
             return;
         }
@@ -7316,10 +7517,12 @@ fn name_entry(
             v.naming = None;
             v.street_naming = None;
             v.metro_naming = None;
+            v.fav_naming = None;
             let m = match what {
                 Naming::Street => name_street(&mut v, id, &text),
                 Naming::Animal => name_animal(&mut v.w, id, &text),
                 Naming::Metro => name_metro(&mut v, id, &text),
+                Naming::Favourites => name_fav_group(&mut v, &text),
             };
             v.msg(m);
         }
@@ -7327,12 +7530,14 @@ fn name_entry(
             v.naming = None;
             v.street_naming = None;
             v.metro_naming = None;
+            v.fav_naming = None;
             v.msg("Name let go");
         }
         None => match what {
             Naming::Street => v.street_naming = Some((id, text)),
             Naming::Animal => v.naming = Some((id, text)),
             Naming::Metro => v.metro_naming = Some((id, text)),
+            Naming::Favourites => v.fav_naming = Some(text),
         },
     }
 }
@@ -9637,6 +9842,19 @@ fn ui(
                 )
             }
         };
+        // Favourites (Section 86): the group in use, with a tool in hand
+        // that can be kept in it.
+        let tool = if fav_item(&v).is_some() || v.fav_naming.is_some() {
+            format!(
+                "{tool}\nFAVOURITES: {}{} (Alt+F keep/drop, Alt+Shift+F next, Ctrl+Alt+F group)",
+                fav_line(&v),
+                v.fav_naming
+                    .as_ref()
+                    .map_or(String::new(), |t| format!("; naming: {t}_"))
+            )
+        } else {
+            tool
+        };
         let pv = match &v.preview {
             Some(Ok(m)) => format!("\nOK: {m}"),
             Some(Err(e)) => format!("\nCannot build: {e}"),
@@ -9791,7 +10009,7 @@ fn ui(
         t.0 = s;
     }
     if let Ok(mut t) = help.single_mut() {
-        t.0 = crate::settings::help_head(&settings.prefs.keys) + "BUILD A VILLAGE\nR road tool (again: street,\n  footpath, service lane)\nC curved road on/off\nV bridge on/off\nShift+R railway: click where the\n  line goes next (C curve, V bridge)\nB building tool (again: next type)\nShift+B use the content packs in\n  the packs folder (their buildings\n  join the B list)\nX turn building a quarter; , . a\n  degree (Shift: 15); / face the\n  street, ; ' its setback\nAlt+arrows nudge 10 cm (Shift: 1 m);\n  just placed: nudges and turns\n  move it; Backslash 1 m grid\nShift+Backslash freedom mode: walls\n  may tuck 1 m into a neighbour's\n  (doors and streets still checked)\nCtrl+Z undo, Ctrl+Shift+Z redo\n  (while paused: time moving on\n  ends the undo history)\nEsc/right-click stop\nBackspace bulldozer (remove a road;\n  again: clear an area of buildings,\n  roads, both, props or everything:\n  click two corners)\nCtrl+Backspace on a building: demolish\n  it (empty homes, for now)\nH field: click its corners near a\n  farmyard, Enter to finish\nField: G grass/arable, K buy ewes,\n  M move the flock there\nJ flood wall (again: bank): click\n  its line, Enter; [ ] lower/raise\nU flood guards on the building\nShift+U the council buys its\n  empty homes for social rent\nCtrl+U its council: Affordable\n  Rent or social rent on new lets\n  (Ctrl+Shift+U: homelessness\n  prevention service on/off)\nN newcomers welcome / closed\nShift+N shut the county road for\n  a day (again: open it)\nClick (no tool) inspect a building,\n  person, animal, handcart,\n  junction or street\nP people in a building / family\nF follow the person, animal or\n  handcart\n  (a person is watched: panning\n  away keeps them on the watch list)\nShift+F watch the person only\n  (again: stop watching)\nI the delivery for a shop or yard\nJunction: Tab arm, G sign,\n  Z crossing, T automatic,\n  L lights, K plan, M turn,\n  Y ban/allow turn: a draft;\n  Enter applies it, Shift+Enter\n  estimates it, Esc drops it;\n  Ctrl+Z undoes a junction edit\nO sky preview (look only)\nShift+O hold the weather / let go\nF6 grit the road you point at\n  (again: take it off the route)\nCtrl+F6 collisions shown: standard\n  or gentle (no falls; anyone lying\n  under a blanket)\nF7 found a new village here, with\n  its own council (Shift: looked\n  after by the first village's)\nF8 on a school: share 10 places\n  with the other village; again:\n  propose 30 more (Shift+F8 its\n  council agrees, Ctrl+F8 declines)\nF8 on a fire station: cover the\n  other village (it pays 40%);\n  again: stop\nF11 first responders for the\n  village you point at (again:\n  wind up); Shift+F11 they cover\n  the other village (it pays 40%)\nF12 on a metro station or tram\n  stop: add it to a new line;\n  Ctrl+F12 opens the line;\n  Shift+F12 stops it 30 min\n  (again: restarts it)\nF3 on a building: what a delegate\n  would do for its council (again:\n  hand it over, or take it back);\n  Shift+F3 approve the oldest\n  request, Ctrl+F3 decline it\nAnimal (out at night): Enter name\n  it, T follow in the journal,\n  Shift+T forget it\nF4 wildlife journal (PageUp/\n  PageDown choose, Enter open)\n  Shift+F4 journal notes on/off\n  (each note shown as it comes)\nCtrl+F4 text size: normal,\n  larger, largest\nCtrl+Shift+F4 reduced motion: the\n  camera following holds still and\n  moves in one cut\nWild animals: drawn as themselves\n  close up, as markers further up,\n  as counts from far up; named ones\n  always with their name, and a\n  pin where each followed one was\n  last seen; at street level the\n  clock says where they are\nF1 who pays for public works:\n  Creative or Management (a preview\n  first; F1 again to switch)\n5 castle tool (again: keep, tower,\n  wall, gatehouse, hall,\n  battlements); [ ] height, Shift+\n  [ ] width; Enter builds (joined\n  to a castle: adds to it)\nCastle: 5 draft a restoration plan\n  (again: the next), Shift+5 begin\n  it (Ctrl: at once, Creative)\nShift+Z zone a street's frontage\n  (again: terraced, Georgian, semi-\n  detached, detached): click beside\n  the street, then where it ends\nPlot: Enter build its house,\n  Shift+Enter every free plot, Tab\n  build as homes are wanted, F2\n  name the street, Shift+Backspace\n  unzone\nHouse on a plot: 6 draft a rear\n  extension (again: deeper), 7 a\n  shop below (again: move them out\n  instead), 8 begin the works\n  (Ctrl+8: the delegate decides;\n  Alt+8 gives it that power),\n  9 pause/resume, Shift+9 cancel,\n  Shift+8 finish it at once\n  (Creative); a site shows its\n  scaffold, kit and builders\n0 divide a plot in half, Shift+0\n  join it with one beside it\nPageUp/PageDown raise or lower a\n  building's ground floor 15 cm\nBuilding's look: Insert the part\n  (door, windows, walls, roof),\n  Home/Shift+Home its colour, End\n  paint it (Ctrl+End: though it is\n  protected), Shift+End protect it\n  (again: lift the protection)\nShift+Insert (building tool): build\n  it mirrored (again: as drawn)\nCtrl+Insert on a building: rebuild\n  it as another like it inside (again:\n  the next); Ctrl+Shift+Insert this\n  one, Alt+Insert every one like it\n  within 100 m (its people stay)\nCtrl+B props tool (again: bench,\n  bin, planter, fingerpost, fence,\n  lamp, bollard, picnic table, tree,\n  hedge); [ ] turn it 15 degrees;\n  Shift+click a line's ends (Alt+\n  click bends it), , . its spacing\nProp (click it): Alt+arrows move\n  50 cm (Shift: 10 cm), [ ] turn,\n  Ctrl+Backspace take it away\nFence panel: Alt+H cut a 13 cm\n  hedgehog gap (again: fill it);\n  house: Alt+Shift+H fence its\n  street's back gardens, a gap in\n  each (hedgehogs pass only by\n  gaps; hedges let them through)\nSchool, surgery or fire station:\n  Alt+M build a module behind it\n  (classroom block, consulting\n  room, crew room; up to 3), Alt+\n  Shift+M take the last one off\nCtrl+G paint the ground (again:\n  grass, mud, gravel, paving, brick,\n  cobbles, natural ground to lift\n  it): click, then click where the\n  band ends (Shift: a box); Alt+\n  click a dab; , . its width\nStreet (click beside it): Tab the\n  part of its cross-section (lanes,\n  pavements, verges, cycle lanes,\n  parking, trees, median, surface,\n  lines); PageUp/PageDown change it\nShift+F10 (a region started with\n  --region SEED): the next seed's\n  region, until you change this one\nSpace pause   1-4 speed\nWASD pan  Q/E rotate  wheel zoom\n` street level: walk at eye height\n  (again: back up)\nShift+` ride the nearest train or\n  bus from a window seat\nF5 save   F9 load (a damaged save\n  is recovered)   Shift+F9 the\n  newest autosave (one a day, 03:00)\n\nHow it works: the white ball in the\neast is the road to the region. New\nhouseholds arrive there on their\nown, on foot or in their own cars,\nfor an empty home they can reach.\nFront doors need a street within\n25 m. A shop's goods-in (orange)\nneeds a cart way behind it. A\nparish church holds the funerals;\nclick it to see its churchyard.";
+        t.0 = crate::settings::help_head(&settings.prefs.keys) + "BUILD A VILLAGE\nR road tool (again: street,\n  footpath, service lane)\nC curved road on/off\nV bridge on/off\nShift+R railway: click where the\n  line goes next (C curve, V bridge)\nB building tool (again: next type)\nShift+B use the content packs in\n  the packs folder (their buildings\n  join the B list)\nX turn building a quarter; , . a\n  degree (Shift: 15); / face the\n  street, ; ' its setback\nAlt+arrows nudge 10 cm (Shift: 1 m);\n  just placed: nudges and turns\n  move it; Backslash 1 m grid\nShift+Backslash freedom mode: walls\n  may tuck 1 m into a neighbour's\n  (doors and streets still checked)\nCtrl+Z undo, Ctrl+Shift+Z redo\n  (while paused: time moving on\n  ends the undo history)\nEsc/right-click stop\nBackspace bulldozer (remove a road;\n  again: clear an area of buildings,\n  roads, both, props or everything:\n  click two corners)\nCtrl+Backspace on a building: demolish\n  it (empty homes, for now)\nH field: click its corners near a\n  farmyard, Enter to finish\nField: G grass/arable, K buy ewes,\n  M move the flock there\nJ flood wall (again: bank): click\n  its line, Enter; [ ] lower/raise\nU flood guards on the building\nShift+U the council buys its\n  empty homes for social rent\nCtrl+U its council: Affordable\n  Rent or social rent on new lets\n  (Ctrl+Shift+U: homelessness\n  prevention service on/off)\nN newcomers welcome / closed\nShift+N shut the county road for\n  a day (again: open it)\nClick (no tool) inspect a building,\n  person, animal, handcart,\n  junction or street\nP people in a building / family\nF follow the person, animal or\n  handcart\n  (a person is watched: panning\n  away keeps them on the watch list)\nShift+F watch the person only\n  (again: stop watching)\nI the delivery for a shop or yard\nJunction: Tab arm, G sign,\n  Z crossing, T automatic,\n  L lights, K plan, M turn,\n  Y ban/allow turn: a draft;\n  Enter applies it, Shift+Enter\n  estimates it, Esc drops it;\n  Ctrl+Z undoes a junction edit\nO sky preview (look only)\nShift+O hold the weather / let go\nF6 grit the road you point at\n  (again: take it off the route)\nCtrl+F6 collisions shown: standard\n  or gentle (no falls; anyone lying\n  under a blanket)\nF7 found a new village here, with\n  its own council (Shift: looked\n  after by the first village's)\nF8 on a school: share 10 places\n  with the other village; again:\n  propose 30 more (Shift+F8 its\n  council agrees, Ctrl+F8 declines)\nF8 on a fire station: cover the\n  other village (it pays 40%);\n  again: stop\nF11 first responders for the\n  village you point at (again:\n  wind up); Shift+F11 they cover\n  the other village (it pays 40%)\nF12 on a metro station or tram\n  stop: add it to a new line;\n  Ctrl+F12 opens the line;\n  Shift+F12 stops it 30 min\n  (again: restarts it)\nF3 on a building: what a delegate\n  would do for its council (again:\n  hand it over, or take it back);\n  Shift+F3 approve the oldest\n  request, Ctrl+F3 decline it\nAnimal (out at night): Enter name\n  it, T follow in the journal,\n  Shift+T forget it\nF4 wildlife journal (PageUp/\n  PageDown choose, Enter open)\n  Shift+F4 journal notes on/off\n  (each note shown as it comes)\nCtrl+F4 text size: normal,\n  larger, largest\nCtrl+Shift+F4 reduced motion: the\n  camera following holds still and\n  moves in one cut\nWild animals: drawn as themselves\n  close up, as markers further up,\n  as counts from far up; named ones\n  always with their name, and a\n  pin where each followed one was\n  last seen; at street level the\n  clock says where they are\nF1 who pays for public works:\n  Creative or Management (a preview\n  first; F1 again to switch)\n5 castle tool (again: keep, tower,\n  wall, gatehouse, hall,\n  battlements); [ ] height, Shift+\n  [ ] width; Enter builds (joined\n  to a castle: adds to it)\nCastle: 5 draft a restoration plan\n  (again: the next), Shift+5 begin\n  it (Ctrl: at once, Creative)\nShift+Z zone a street's frontage\n  (again: terraced, Georgian, semi-\n  detached, detached): click beside\n  the street, then where it ends\nPlot: Enter build its house,\n  Shift+Enter every free plot, Tab\n  build as homes are wanted, F2\n  name the street, Shift+Backspace\n  unzone\nHouse on a plot: 6 draft a rear\n  extension (again: deeper), 7 a\n  shop below (again: move them out\n  instead), 8 begin the works\n  (Ctrl+8: the delegate decides;\n  Alt+8 gives it that power),\n  9 pause/resume, Shift+9 cancel,\n  Shift+8 finish it at once\n  (Creative); a site shows its\n  scaffold, kit and builders\n0 divide a plot in half, Shift+0\n  join it with one beside it\nPageUp/PageDown raise or lower a\n  building's ground floor 15 cm\nBuilding's look: Insert the part\n  (door, windows, walls, roof),\n  Home/Shift+Home its colour, End\n  paint it (Ctrl+End: though it is\n  protected), Shift+End protect it\n  (again: lift the protection)\nShift+Insert (building tool): build\n  it mirrored (again: as drawn)\nCtrl+Insert on a building: rebuild\n  it as another like it inside (again:\n  the next); Ctrl+Shift+Insert this\n  one, Alt+Insert every one like it\n  within 100 m (its people stay)\nCtrl+B props tool (again: bench,\n  bin, planter, fingerpost, fence,\n  lamp, bollard, picnic table, tree,\n  hedge); [ ] turn it 15 degrees;\n  Shift+click a line's ends (Alt+\n  click bends it), , . its spacing\nProp (click it): Alt+arrows move\n  50 cm (Shift: 10 cm), [ ] turn,\n  Ctrl+Backspace take it away\nFence panel: Alt+H cut a 13 cm\n  hedgehog gap (again: fill it);\n  house: Alt+Shift+H fence its\n  street's back gardens, a gap in\n  each (hedgehogs pass only by\n  gaps; hedges let them through)\nSchool, surgery or fire station:\n  Alt+M build a module behind it\n  (classroom block, consulting\n  room, crew room; up to 3), Alt+\n  Shift+M take the last one off\nAlt+F keep the building, prop or\n  paint in hand in your favourites\n  (again: drop it); Alt+Shift+F\n  take up the next (ones not\n  installed now are passed over);\n  Ctrl+Alt+F next group, Ctrl+Alt+\n  Shift+F name it (kept between\n  games, beside the settings)\nCtrl+G paint the ground (again:\n  grass, mud, gravel, paving, brick,\n  cobbles, natural ground to lift\n  it): click, then click where the\n  band ends (Shift: a box); Alt+\n  click a dab; , . its width\nStreet (click beside it): Tab the\n  part of its cross-section (lanes,\n  pavements, verges, cycle lanes,\n  parking, trees, median, surface,\n  lines); PageUp/PageDown change it\nShift+F10 (a region started with\n  --region SEED): the next seed's\n  region, until you change this one\nSpace pause   1-4 speed\nWASD pan  Q/E rotate  wheel zoom\n` street level: walk at eye height\n  (again: back up)\nShift+` ride the nearest train or\n  bus from a window seat\nF5 save   F9 load (a damaged save\n  is recovered)   Shift+F9 the\n  newest autosave (one a day, 03:00)\n\nHow it works: the white ball in the\neast is the road to the region. New\nhouseholds arrive there on their\nown, on foot or in their own cars,\nfor an empty home they can reach.\nFront doors need a street within\n25 m. A shop's goods-in (orange)\nneeds a cart way behind it. A\nparish church holds the funerals;\nclick it to see its churchyard.";
     }
 }
 
@@ -13801,5 +14019,136 @@ mod prop_line_ui_tests {
         next_prop_kind(&mut v);
         assert_eq!(v.tool, Tool::Prop(6));
         assert_eq!(v.prop_spacing, None);
+    }
+}
+
+#[cfg(test)]
+mod fav_ui_tests {
+    use super::*;
+    use crate::favourites::{Favourites, Item};
+
+    fn keys(held: &[KeyCode], key: KeyCode) -> ButtonInput<KeyCode> {
+        let mut k = ButtonInput::default();
+        for h in held {
+            k.press(*h);
+        }
+        k.press(key);
+        k
+    }
+
+    fn village(tag: &str) -> Village {
+        let w = ec_sim::redevelop_report::street_world();
+        let mut v = Village::fresh(w, std::env::temp_dir());
+        v.paused = true;
+        let dir = std::env::temp_dir().join(format!("ec_fav_ui_{tag}_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        v.fav = Favourites::default();
+        v.fav_path = dir.join(crate::favourites::FILE_NAME);
+        v.fav_writable = true;
+        v
+    }
+
+    #[test]
+    fn alt_f_keeps_tools_and_alt_shift_f_takes_them_up_again_in_a_new_session() {
+        let mut v = village("keep");
+        v.tool = Tool::Prop(0);
+        fav_keys(&keys(&[KeyCode::AltLeft], KeyCode::KeyF), &mut v);
+        assert!(
+            v.messages[0].contains("added to Favourites 1"),
+            "{}",
+            v.messages[0]
+        );
+        v.tool = Tool::Paint(3);
+        fav_keys(&keys(&[KeyCode::AltLeft], KeyCode::KeyF), &mut v);
+        // A building from a pack not installed now.
+        v.fav.toggle(0, Item::Building("pack.gone".into())).unwrap();
+        v.tool = Tool::Building(0);
+        fav_keys(&keys(&[KeyCode::AltLeft], KeyCode::KeyF), &mut v);
+        // Named.
+        fav_keys(
+            &keys(
+                &[KeyCode::ControlLeft, KeyCode::AltLeft, KeyCode::ShiftLeft],
+                KeyCode::KeyF,
+            ),
+            &mut v,
+        );
+        assert!(v.fav_naming.is_some() && v.typing());
+        let m = name_fav_group(&mut v, "Garden bits");
+        v.fav_naming = None;
+        assert!(m.contains("Garden bits"), "{m}");
+        // A new session reads it back.
+        let path = v.fav_path.clone();
+        let mut v2 = village("keep2");
+        let (f, _, _) = Favourites::load(&path);
+        v2.fav = f;
+        assert_eq!(v2.fav.groups[0].name, "Garden bits");
+        assert_eq!(v2.fav.groups[0].items.len(), 4);
+        assert!(
+            fav_line(&v2).contains("pack.gone (missing"),
+            "{}",
+            fav_line(&v2)
+        );
+        let next = |v: &mut Village| {
+            fav_keys(
+                &keys(&[KeyCode::AltLeft, KeyCode::ShiftLeft], KeyCode::KeyF),
+                v,
+            );
+            v.messages[0].clone()
+        };
+        next(&mut v2);
+        assert_eq!(v2.tool, Tool::Prop(0));
+        next(&mut v2);
+        assert_eq!(v2.tool, Tool::Paint(3));
+        let m = next(&mut v2);
+        assert_eq!(v2.tool, Tool::Building(0));
+        assert!(m.contains("1 passed over"), "{m}");
+        // The missing one is kept in the file.
+        assert!(std::fs::read_to_string(&path)
+            .unwrap()
+            .contains("building pack.gone"));
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn taking_up_a_favourite_drops_the_last_props_spacing_and_bend() {
+        // Review: a bench's 0.5 m spacing carried over to a favourite tree.
+        let mut v = village("spacing");
+        v.fav.toggle(0, Item::Prop("tree".into())).unwrap();
+        v.tool = Tool::Prop(0);
+        v.prop_spacing = Some(500);
+        v.prop_bend = Some(PosMm::new(1, 1, 0));
+        fav_keys(
+            &keys(&[KeyCode::AltLeft, KeyCode::ShiftLeft], KeyCode::KeyF),
+            &mut v,
+        );
+        assert_eq!(v.tool, Tool::Prop(8));
+        assert_eq!(v.prop_spacing, None);
+        assert_eq!(v.prop_bend, None);
+    }
+
+    #[test]
+    fn alt_f_again_takes_it_out_and_ctrl_alt_f_moves_between_groups() {
+        let mut v = village("groups");
+        v.tool = Tool::Prop(1);
+        fav_keys(&keys(&[KeyCode::AltLeft], KeyCode::KeyF), &mut v);
+        fav_keys(&keys(&[KeyCode::AltLeft], KeyCode::KeyF), &mut v);
+        assert!(v.messages[0].contains("taken out"), "{}", v.messages[0]);
+        assert!(v.fav.groups[0].items.is_empty());
+        // From an empty last group, back to the first.
+        fav_keys(
+            &keys(&[KeyCode::ControlLeft, KeyCode::AltLeft], KeyCode::KeyF),
+            &mut v,
+        );
+        assert_eq!(v.fav_group, 0);
+        fav_keys(&keys(&[KeyCode::AltLeft], KeyCode::KeyF), &mut v);
+        fav_keys(
+            &keys(&[KeyCode::ControlLeft, KeyCode::AltLeft], KeyCode::KeyF),
+            &mut v,
+        );
+        assert_eq!(v.fav_group, 1);
+        v.tool = Tool::None;
+        fav_keys(&keys(&[KeyCode::AltLeft], KeyCode::KeyF), &mut v);
+        assert!(v.messages[0].contains("Take up"), "{}", v.messages[0]);
+        let _ = std::fs::remove_dir_all(v.fav_path.parent().unwrap());
     }
 }
