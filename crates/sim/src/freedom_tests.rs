@@ -69,3 +69,14 @@ fn a_free_build_overlapping_two_neighbours_names_both() {
         Some("Walls run 0.5 m into Cottage 1, 0.5 m into Cottage 2 (freedom mode)")
     );
 }
+
+/// Review: a neighbour's door exactly on the new building's wall line is
+/// blocked too (not only one strictly inside it).
+#[test]
+fn a_door_on_the_new_wall_line_is_blocked() {
+    let mut w = street();
+    // Walls x 42 to 50 m, y 11.5 to 20.5 m: 0.5 m over Cottage 1's front
+    // corner, its side wall through Cottage 1's door at (50, 20).
+    let r = w.submit(cottage(mm(46_000, 11_500), SOUTH, true));
+    assert_eq!(r, Err("would block Cottage 1's front door".into()));
+}

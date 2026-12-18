@@ -924,7 +924,9 @@ impl World {
                 .iter()
                 .find(|a| {
                     let n = g.node(self.accesses[a.index()].node).pos;
-                    n.z == 0 && fp.inside(n)
+                    // On the new wall line counts: a door opening onto a wall
+                    // is blocked (review).
+                    n.z == 0 && fp.contains(n)
                 })
             {
                 let label = &self.accesses[a.index()].label;
@@ -934,7 +936,7 @@ impl World {
             if let Some(a) = def
                 .accesses
                 .iter()
-                .find(|a| a.floor == 0 && o.inside(site.access(def, a)))
+                .find(|a| a.floor == 0 && o.contains(site.access(def, a)))
             {
                 return Err(format!(
                     "its {} would open into {name}",

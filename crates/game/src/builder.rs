@@ -2965,6 +2965,11 @@ fn last_placed_words(v: &Village) -> String {
 fn toggle_freedom(v: &mut Village) {
     v.free = !v.free;
     v.grid = !v.free;
+    // Facing the street is decorative snapping too (review): off with the
+    // mode; / turns it back on by choice.
+    if v.free {
+        v.face_street = false;
+    }
     v.msg(if v.free {
         format!(
             "Freedom mode on: walls may tuck up to {:.1} m into a neighbour's (eaves, a porch, a bay); doors, streets and land are still checked. Grid off",
@@ -9685,8 +9690,9 @@ mod placing_tests {
             .expect("cottage");
         v.tool = Tool::Building(i);
         v.paused = true;
+        v.face_street = true;
         press(&mut v, &[KeyCode::ShiftLeft], KeyCode::Backslash);
-        assert!(v.free && !v.grid);
+        assert!(v.free && !v.grid && !v.face_street);
         let before = v.w.state_hash();
         let n = v.w.buildings.len();
         v.cursor = Some(fr::mm(57_500, 20_000));

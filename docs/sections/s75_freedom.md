@@ -17,8 +17,9 @@ Status: in review. Checks: `ec_headless freedom` (10). Evidence: `evidence/s75_f
 ## What a player can do
 
 With the building tool out, **Shift+Backslash** turns freedom mode on (again: off). The tool line
-says "freedom mode", and the grid goes off with it (the cursor moves in 10 cm steps); turning the
-mode off brings the grid back.
+says "freedom mode", and the decorative snapping goes off with it: the grid (the cursor moves in
+10 cm steps) and facing the street (`/` turns that back on by choice). Turning the mode off brings
+the grid back.
 
 In freedom mode a building's walls may run **up to 1.0 m into a neighbour's**: the eaves, a porch,
 a bay window tucked under the next roof, the crooked joins of an old street. The preview and the
@@ -36,7 +37,7 @@ Decoration may overlap; structure and ways in may not:
 | Refused | Says |
 |---|---|
 | More than 1.0 m into a neighbour (they would share rooms) | "runs 1.5 m into Cottage 1: even in freedom mode walls may run into a neighbour's by 1.0 m at most" |
-| Over a neighbour's door | "would block Cottage 1's front door" |
+| Over a neighbour's door, or with a wall through it | "would block Cottage 1's front door" |
 | Its own door inside a neighbour | "its front door would open into Cottage 1" |
 | On a road, path, brook, field, railway, flood defence, castle or someone's plot | as usual ("would sit on Road 1", ...) |
 | A door with no street within 25 m | as usual |
@@ -62,6 +63,16 @@ even next to a pair built freely.
   connects, not decoration, so freedom mode does not change it.
 - **Gardens, fields and plots stay refused.** They are someone's land, not decoration. When props
   arrive (GP-003, GP-004), they are the next thing freedom mode lets buildings overlap.
+
+## Independent review
+
+`/code-review medium` on the pull request found two things; each was reproduced by a failing test,
+then fixed:
+
+1. Turning freedom mode on left facing the street on, so the ghost still snapped to the street's
+   line. Now the mode turns it off.
+2. A neighbour's door exactly on the new building's wall line passed the door check (only doors
+   strictly inside were caught). Doors on the wall line now count as blocked.
 
 ## Limits
 

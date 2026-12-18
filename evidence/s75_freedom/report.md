@@ -1,6 +1,6 @@
 # Section 75: construction freedom mode (GP-001)
 
-Build ec_headless 0.1.0 (fb50ce5, release, linux x86_64), 1.40ms. 10/10 checks pass.
+Build ec_headless 0.1.0 (46bdd41, release, linux x86_64), 1.54ms. 10/10 checks pass.
 
 - [x] Half a metre into a neighbour: refused as usual, built in freedom mode: as usual: "overlaps Cottage 1"; freely: "built Cottage 2; warning: walls run 0.5 m into Cottage 1 (freedom mode)"; panels: "Walls run 0.5 m into Cottage 1 (freedom mode)", "Walls run 0.5 m into Cottage 2 (freedom mode)"
 - [x] Up to 1.0 m (eaves, a porch, a bay) and no further: 1.0 m: built; 1.5 m: "runs 1.5 m into Cottage 1: even in freedom mode walls may run into a neighbour's by 1.0 m at most"
