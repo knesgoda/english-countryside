@@ -107,6 +107,7 @@ impl World {
             modules: Default::default(),
             hog_gaps: Default::default(),
             unlocks: Default::default(),
+            speeds: Default::default(),
             lie: Default::default(),
             trace: vec![],
             trace_enabled: false,

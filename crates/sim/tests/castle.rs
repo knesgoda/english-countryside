@@ -413,3 +413,51 @@ fn battlements_need_their_full_run_of_stone() {
     let e = ec_sim::castle::estimate(c, 11, Work::Restore);
     assert_eq!(e.stone_t, 73, "{e:?}");
 }
+
+#[test]
+fn castle_works_follow_the_building_speed_at_the_same_price() {
+    use ec_sim::build_speed::BuildSpeed;
+    let real = ruin_world(Preset::Management);
+    let p = plan(&real);
+    let pv_real = real.restoration_preview(&p);
+    let mut fast = real.clone();
+    fast.submit(Command::SetBuildSpeed {
+        speed: BuildSpeed::Accelerated,
+    })
+    .expect("speed");
+    let pv_fast = fast.restoration_preview(&p);
+    assert_eq!(pv_fast.costs, pv_real.costs);
+    for k in 0..3 {
+        if pv_real.costs[k] > 0 {
+            assert_eq!(
+                pv_fast.days[k],
+                pv_real.days[k].div_ceil(4).max(1),
+                "phase {k}"
+            );
+        }
+    }
+    assert!(pv_fast.days.iter().sum::<u32>() < pv_real.days.iter().sum::<u32>());
+
+    // Instant: done as soon as begun, paid in full, in Management too.
+    let mut now = real.clone();
+    now.submit(Command::SetBuildSpeed {
+        speed: BuildSpeed::Instant,
+    })
+    .expect("speed");
+    let pv_now = now.restoration_preview(&p);
+    assert!(
+        pv_now.lines[0].contains("done at once"),
+        "{:?}",
+        pv_now.lines
+    );
+    let spent = now.castles.list[0].spent_p;
+    let m = now
+        .submit(Command::RestoreCastle { plan: p })
+        .expect("begin");
+    assert!(m.contains("done at once"), "{m}");
+    assert!(now.castles.list[0].works.is_none());
+    assert_eq!(
+        now.castles.list[0].spent_p - spent,
+        pv_real.costs.iter().sum::<i64>()
+    );
+}

@@ -1678,6 +1678,12 @@ impl World {
             return Err("only in Creative can the works be done at once".into());
         }
         total.finish();
+        // Building works speed (Section 93): the same price, fewer days.
+        for k in 0..3 {
+            if total.costs[k] > 0 {
+                total.days[k] = self.phase_days(total.days[k]);
+            }
+        }
         if total.total_p() == 0 {
             return Err("the plan does nothing: choose work for at least one piece".into());
         }
@@ -1749,7 +1755,11 @@ impl World {
             c.founded,
             self.pounds_of_day(total.total_p()),
             days(total.total_days()),
-            if plan.instant { ", done at once" } else { "" }
+            if plan.instant || self.speeds.speed == crate::build_speed::BuildSpeed::Instant {
+                ", done at once"
+            } else {
+                ""
+            }
         ));
         for (k, ph) in PHASES.iter().enumerate() {
             if total.costs[k] == 0 {
@@ -1825,7 +1835,15 @@ impl World {
         jobs.sort_by_key(|j| j.piece);
         let name = self.castles.list[ci].name.clone();
         let when = self.date_label(day_of(self.tick));
-        if plan.instant {
+        // Done at once: the Creative order, or building works set to
+        // instant (paid in full; Management has already checked the purse).
+        let at_once = !plan.instant && self.speeds.speed == crate::build_speed::BuildSpeed::Instant;
+        if plan.instant || at_once {
+            let how = if plan.instant {
+                "all at once, Creative"
+            } else {
+                "all at once, building works instant"
+            };
             for (k, &cost) in total.costs.iter().enumerate() {
                 if cost > 0 {
                     self.castle_pay(ci, k, cost)?;
@@ -1837,7 +1855,7 @@ impl World {
                 if cost > 0 {
                     let text = phase_note(c, &jobs, k);
                     apply_phase(c, &jobs, k, t);
-                    c.note(when.clone(), t, format!("{text} (all at once, Creative)"));
+                    c.note(when.clone(), t, format!("{text} ({how})"));
                 }
             }
             return Ok(format!(
