@@ -55,8 +55,8 @@ Two code reviews (medium) found 14 edge cases, all fixed:
 - waiting forever when children are apart;
 - a carer who died mid-stay.
 
-Eight of these have tests, five written first. The other six are covered by the end-to-end runs
-only.
+Four of these have their own tests, each seen failing before its fix. The other ten are covered
+only by the two end-to-end runs.
 
 ## Limits
 
