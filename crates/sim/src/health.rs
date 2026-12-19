@@ -848,6 +848,13 @@ impl World {
     /// practice), with no missed appointment against the patient.
     pub(crate) fn surgery_flooded(&mut self, surgery: PlaceId) {
         let name = self.place(surgery).name.clone();
+        self.surgery_calls_off(surgery, &format!("{name} has flood water in it"));
+    }
+
+    /// Calls off every appointment booked at `surgery`, `why` (the requests
+    /// wait again, or go to the towns' practice, with no missed appointment
+    /// against the patient). How many.
+    pub(crate) fn surgery_calls_off(&mut self, surgery: PlaceId, why: &str) -> usize {
         let ids: Vec<u32> = self
             .health
             .open
@@ -855,13 +862,12 @@ impl World {
             .filter(|q| matches!(q.state, ReqState::Booked { at, .. } if at == surgery))
             .map(|q| q.id)
             .collect();
+        let n = ids.len();
         for id in ids {
             self.request_mut(id).state = ReqState::Waiting;
-            self.request_note(
-                id,
-                format!("appointment called off: {name} has flood water in it; booking again"),
-            );
+            self.request_note(id, format!("appointment called off: {why}; booking again"));
         }
+        n
     }
 
     /// Where someone is, for a reason (and why they stayed, if they did).

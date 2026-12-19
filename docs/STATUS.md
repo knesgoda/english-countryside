@@ -15,6 +15,12 @@ is `docs/decisions/G4_review.md`, also sent to Kevin as a Claude Doc. G4's engin
 performance (one run on the reference Mac) and usability (fresh players). Building carries on
 into G5 on the recommended answers.
 
+## Section 96: demolishing schools and surgeries (register L1: GP-094 part 4): merged
+
+Schools and surgeries can now be demolished: grants and wages to date are paid, shared-place debts
+settled, pupils look for another school and appointments are booked again elsewhere; modules come
+down too and are charged. Design: `docs/sections/s96_schools_surgeries.md`.
+
 ## Section 95: demolishing carriers' yards, post offices and churches (register L1: GP-094 part 3): merged
 
 Carriers' yards (once the handcart is home with nothing to fetch), post offices and churches (without
