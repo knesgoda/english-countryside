@@ -590,6 +590,11 @@ impl World {
     }
 
     pub(crate) fn on_replan(&mut self, h: HouseholdId) {
+        // Young children whose grown-ups are all in hospital get a real
+        // carer, and go home when one is back (Section 100).
+        if self.carers_review(h) {
+            return;
+        }
         let hh = &self.households[h.index()];
         let day = self.tick / TICKS_PER_DAY + 1;
         if hh.replans >= MAX_REPLANS || hh.planned_day < day {
@@ -605,6 +610,12 @@ impl World {
     /// Once a day per household: fold yesterday into wellbeing, eat, decide
     /// the shopping, look for work and school places.
     fn upkeep(&mut self, h: HouseholdId, day: u64) {
+        if !self.carers.stays.is_empty()
+            || !self.emergency.cases.is_empty()
+            || !self.medical.calls.is_empty()
+        {
+            self.carers_review(h);
+        }
         let home = self.households[h.index()].home;
         let reach = self.walk_reach(self.place(home).node);
         let idx = self.kind_index();

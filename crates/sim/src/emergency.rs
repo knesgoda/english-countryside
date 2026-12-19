@@ -1080,7 +1080,11 @@ impl World {
             .members
             .iter()
             .map(|m| self.resident(*m))
-            .filter(|m| is_adult(m.age) && m.state != ResState::Gone)
+            // Not a foster carer on the way (Section 100): until they come,
+            // the crews and the hospital look after the children.
+            .filter(|m| {
+                is_adult(m.age) && m.state != ResState::Gone && !self.is_foster_leaving(m.id)
+            })
             .collect();
         !adults.is_empty()
             && adults
@@ -2323,7 +2327,7 @@ impl World {
                         )
                     } else {
                         (
-                            "brought home by the crew; others look after them while their family are in hospital",
+                            "brought home by the crew; a relative or a foster carer looks after them while their family are in hospital",
                             "handed to others to look after (their family are in hospital) at",
                         )
                     };

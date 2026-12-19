@@ -436,6 +436,11 @@ impl World {
     /// A household someone has just left for good: wind it up if it is
     /// empty, or find the children an adult if none is left.
     fn after_departure(&mut self, h: HouseholdId) {
+        // A stay for children while their family are in hospital ends, or
+        // is handed on, when one of the family dies (Section 100).
+        if self.carers.stays.iter().any(|s| s.ended.is_none()) {
+            self.carers_review(h);
+        }
         let members = self.present_members(h);
         if self.households[h.index()].members.is_empty() {
             self.settle_estate(h);
@@ -588,10 +593,25 @@ impl World {
     /// the region to live with them.
     pub(crate) fn care_for_children(&mut self, h: HouseholdId) {
         let kids = self.present_members(h);
+        if let Some((kh, g)) = self.relative_with_room(h, &kids) {
+            self.take_in(h, kh, g, &kids);
+            return;
+        }
+        self.relative_arrives(h, &kids);
+    }
+
+    /// The relative in the villages with room and reach who can take in
+    /// the children `kids` of `h` now, closest first: (their household,
+    /// the grown-up who walks over).
+    pub(crate) fn relative_with_room(
+        &self,
+        h: HouseholdId,
+        kids: &[ResidentId],
+    ) -> Option<(HouseholdId, ResidentId)> {
         let home = self.households[h.index()].home;
         let reach = self.walk_reach(self.place(home).node);
         let mut cands: Vec<(u8, HouseholdId, ResidentId)> = Vec::new();
-        for k in &kids {
+        for k in kids {
             for link in &self.resident(*k).kin {
                 let o = self.resident(link.who);
                 let rank = guardian_rank(link.rel.inverse());
@@ -606,14 +626,15 @@ impl World {
                     continue;
                 }
                 // An adult there now who can walk over without leaving a
-                // young child alone.
+                // young child alone (the children themselves may be with
+                // them already: a crew brings a child to family).
                 let mut adults: Vec<ResidentId> = self
                     .present_members(kh)
                     .into_iter()
                     .filter(|a| {
                         let ar = self.resident(*a);
                         is_adult(ar.age)
-                            && matches!(ar.state, ResState::At(p) if self.left_alone_if_leaves(*a, p, &[]).is_none())
+                            && matches!(ar.state, ResState::At(p) if self.left_alone_if_leaves(*a, p, kids).is_none())
                     })
                     .collect();
                 adults.sort();
@@ -623,11 +644,7 @@ impl World {
             }
         }
         cands.sort();
-        if let Some(&(_, kh, g)) = cands.first() {
-            self.take_in(h, kh, g, &kids);
-            return;
-        }
-        self.relative_arrives(h, &kids);
+        cands.first().map(|&(_, kh, g)| (kh, g))
     }
 
     /// `guardian` of household `kh` takes in the children of `h`: they join
@@ -641,6 +658,34 @@ impl World {
     ) {
         let old_home = self.households[h.index()].home;
         let new_home = self.households[kh.index()].home;
+        // Where the children are now (all together), to be fetched from.
+        let at = kids
+            .first()
+            .and_then(|k| match self.resident(*k).state {
+                ResState::At(p)
+                    if !self.is_region(p)
+                        && kids
+                            .iter()
+                            .all(|x| self.resident(*x).state == ResState::At(p)) =>
+                {
+                    Some(p)
+                }
+                _ => None,
+            })
+            .unwrap_or(old_home);
+        // Children staying while their family are in hospital (Section
+        // 100) move on with the stay: their family fetch them from here.
+        for st in self
+            .carers
+            .stays
+            .iter_mut()
+            .filter(|s| s.ended.is_none() && !s.foster && s.with == h)
+        {
+            if st.kids.iter().any(|k| kids.contains(k)) {
+                st.with = kh;
+                st.carer = guardian;
+            }
+        }
         for k in kids {
             self.households[h.index()].members.retain(|m| m != k);
             self.households[kh.index()].members.push(*k);
@@ -659,7 +704,7 @@ impl World {
         let plan = vec![
             Activity {
                 depart_at: now,
-                dest: old_home,
+                dest: at,
                 purpose: Purpose::Collect,
                 carry: vec![],
             },
@@ -674,9 +719,18 @@ impl World {
             .iter()
             .map(|k| self.resident(*k).name.clone())
             .collect();
-        self.set_plan(guardian, plan);
-        self.residents[guardian.index()].last_note =
-            format!("going to fetch {} to live with them", names.join(" and "));
+        if at == new_home && self.resident(guardian).state == ResState::At(new_home) {
+            // With them already (a crew brought them to family).
+            self.residents[guardian.index()].last_note = format!(
+                "looking after {}: they live with them now",
+                names.join(" and ")
+            );
+            self.schedule(now, Event::Replan { household: kh });
+        } else {
+            self.set_plan(guardian, plan);
+            self.residents[guardian.index()].last_note =
+                format!("going to fetch {} to live with them", names.join(" and "));
+        }
         let gname = self.resident(guardian).name.clone();
         for k in kids {
             self.residents[k.index()].last_note = format!("{gname} is coming to take them home");
@@ -988,6 +1042,8 @@ impl World {
                 COURTING_AGES.contains(&r.age)
                     && r.state == ResState::At(r.home)
                     && !self.life.is_leaving(r.id)
+                    // A foster carer is here for the children (Section 100).
+                    && !self.is_foster_leaving(r.id)
             })
             .map(|r| r.id)
             .filter(|r| self.partner_of(*r).is_none())
@@ -1264,6 +1320,9 @@ impl World {
         let mut want: Vec<ResidentId> = Vec::new();
         let mut for_work: Vec<ResidentId> = Vec::new();
         for r in &self.residents {
+            if self.is_foster_leaving(r.id) {
+                continue;
+            }
             let with_parent = || {
                 r.kin.iter().any(|k| {
                     k.rel == Rel::Child && {
@@ -1541,6 +1600,23 @@ impl World {
         if self.place(at).kind == PlaceKind::Gateway && self.boundary_holds(rid) {
             return;
         }
+        if self.place(at).kind != PlaceKind::Gateway && self.is_foster_leaving(rid) {
+            // A foster carer turned back tries again in an hour (they are
+            // not one of the household).
+            let tick = self.tick;
+            if let Some(gw) = self.gateway_place() {
+                self.set_plan(
+                    rid,
+                    vec![Activity {
+                        depart_at: tick + TICKS_PER_HOUR,
+                        dest: gw,
+                        purpose: Purpose::Leaving,
+                        carry: vec![],
+                    }],
+                );
+            }
+            return;
+        }
         self.life.leaving.retain(|x| *x != rid);
         if self.place(at).kind != PlaceKind::Gateway {
             // Turned back (the way out was cut): they stay, go home if they
@@ -1570,7 +1646,10 @@ impl World {
         if self.households[h.index()].members == [rid] {
             self.tenure_release(h);
         }
-        self.share_out(h, Account::External, 1, "moved away with savings");
+        let foster = self.is_foster_leaving(rid);
+        if !foster {
+            self.share_out(h, Account::External, 1, "moved away with savings");
+        }
         self.gateway_left();
         self.households[h.index()].members.retain(|m| *m != rid);
         let reason = self
@@ -1605,9 +1684,11 @@ impl World {
             how: Departure::MovedAway,
             reason,
         });
-        self.life
-            .year_mut(year_of(tick / TICKS_PER_DAY + 1))
-            .moved_away += 1;
+        if !foster {
+            self.life
+                .year_mut(year_of(tick / TICKS_PER_DAY + 1))
+                .moved_away += 1;
+        }
         self.log(format!("{rid} {name} moved away"));
         self.after_departure(h);
     }
