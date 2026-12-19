@@ -677,6 +677,100 @@ impl World {
         }
     }
 
+    /// Why the flock keeps its farmyard standing now, if it does: a
+    /// shepherd out with it, lambing, or no way to market.
+    pub(crate) fn flock_busy(&self, farm: PlaceId, name: &str) -> Option<String> {
+        if self.sheep.errand_of(farm).is_some() {
+            return Some(format!(
+                "{name}'s shepherd is out with the flock: wait until they are back"
+            ));
+        }
+        // No sheep left: nothing to sell.
+        self.sheep.alive_at(farm).next()?;
+        if self.lambing_time(farm, self.tick) {
+            return Some(format!(
+                "it is lambing time at {name}: the flock can be sold once the lambs are a week old"
+            ));
+        }
+        self.road_shut_why()
+            .map(|why| format!("{name}'s flock cannot go to market: {why}"))
+    }
+
+    /// The flock sold up as its farmyard comes down: lambs by weight,
+    /// ewes and rams as culls (a game choice: the market's floor), the hay
+    /// left in store goes with the yard.
+    pub(crate) fn flock_sold_up(&mut self, farm: PlaceId, name: &str) -> Vec<String> {
+        let Some(fl) = self.sheep.flock_of(farm) else {
+            return Vec::new();
+        };
+        let why = "sold as the farm closed";
+        let lambs: Vec<usize> = self
+            .sheep
+            .alive_at(farm)
+            .filter(|s| s.kind == Kind::Lamb)
+            .map(|s| s.id as usize)
+            .collect();
+        let lamb_p_before: i64 = self
+            .sheep
+            .sheep
+            .iter()
+            .filter(|s| s.farm == farm && s.fate == Fate::Sold)
+            .map(|s| s.pence)
+            .sum();
+        self.sell_lambs(farm, &lambs, why);
+        let lamb_p: i64 = self
+            .sheep
+            .sheep
+            .iter()
+            .filter(|s| s.farm == farm && s.fate == Fate::Sold)
+            .map(|s| s.pence)
+            .sum::<i64>()
+            - lamb_p_before;
+        let adults: Vec<usize> = self.sheep.alive_at(farm).map(|s| s.id as usize).collect();
+        let mut got = 0;
+        let kg: i64 = adults.iter().map(|&i| self.sheep.sheep[i].weight_g).sum();
+        for &id in &adults {
+            let p = self.farm_paid(farm, CULL_P, "sheep sold as the farm closed");
+            self.sheep_goes(id, Fate::Sold, why, p);
+            got += p;
+        }
+        if !adults.is_empty() {
+            let what = format!("{} sheep {why}", adults.len());
+            self.gateway_sheep(farm, false, adults.len() as u32, kg, got, &what);
+        }
+        let hay = self.sheep.flocks[fl].hay_kg;
+        if hay > 0 {
+            self.transfer(
+                Ledger::Hay,
+                Account::HayLoft(farm),
+                Account::External,
+                hay,
+                &format!("hay left at {name} as it came down"),
+                None,
+            );
+        }
+        let f = &mut self.sheep.flocks[fl];
+        f.hay_kg = 0;
+        f.rack_g = 0;
+        f.on = None;
+        f.move_to = None;
+        f.ewes_wanted = 0;
+        f.waiting = String::new();
+        let n = adults.len() + lambs.len();
+        let mut said = Vec::new();
+        if n > 0 {
+            let text = format!(
+                "the flock sold up: {} ewes and rams and {} lambs for {}",
+                adults.len(),
+                lambs.len(),
+                self.money_of_day(got + lamb_p)
+            );
+            self.sheep_note(farm, text.clone());
+            said.push(text);
+        }
+        said
+    }
+
     fn sheep_note(&mut self, farm: PlaceId, text: String) {
         let t = self.tick;
         self.log(format!("flock at {}: {text}", self.place(farm).name));
@@ -735,6 +829,12 @@ impl World {
         };
         let name = f.name.clone();
         let farm = f.farm;
+        if !self.field_live(i) {
+            return Err(format!(
+                "{name} went with {} when it came down",
+                self.place(farm).name
+            ));
+        }
         let t = self.tick;
         let doy = day_of_year(day_of(t));
         if pasture {
@@ -991,6 +1091,10 @@ impl World {
         }
         self.grass_grows(t);
         for fl in 0..self.sheep.flocks.len() {
+            // Sold up when its farmyard came down (Section 101).
+            if self.place(self.sheep.flocks[fl].farm).kind == PlaceKind::Gone {
+                continue;
+            }
             self.flock_calendar(fl, t);
             self.flock_lambs(fl, t);
             self.flock_eats(fl, t);
@@ -2060,6 +2164,13 @@ impl World {
         let mut v = Vec::new();
         for f in &self.sheep.flocks {
             let farm = f.farm;
+            if self.place(farm).kind == PlaceKind::Gone {
+                v.push(format!(
+                    "Flock ({}): sold up as the farm came down",
+                    self.place(farm).name
+                ));
+                continue;
+            }
             let (e, r, l) = (
                 self.sheep.count(farm, Kind::Ewe),
                 self.sheep.count(farm, Kind::Ram),
@@ -2140,7 +2251,9 @@ impl World {
                 Some(_) if self.sheep.driver_of(f.farm).is_some() => {
                     v.push(format!("flock at {} both in and on the road", f.farm))
                 }
-                None if self.sheep.driver_of(f.farm).is_none() => {
+                None if self.sheep.driver_of(f.farm).is_none()
+                    && self.place(f.farm).kind != PlaceKind::Gone =>
+                {
                     v.push(format!("flock at {} nowhere", f.farm))
                 }
                 _ => {}

@@ -9902,12 +9902,17 @@ fn field_vis(
     )>,
 ) {
     let fields = &v.w.farm.fields;
-    if shown.iter().count() != fields.len() * 2 {
-        // A new field or a loaded world: start again.
+    // Fields that went with their farmyard are not drawn (Section 101).
+    let live = (0..fields.len()).filter(|i| v.w.field_live(*i)).count();
+    if shown.iter().count() != live * 2 {
+        // A new field, one gone, or a loaded world: start again.
         for (e, ..) in &shown {
             commands.entity(e).despawn();
         }
         for (i, f) in fields.iter().enumerate() {
+            if !v.w.field_live(i) {
+                continue;
+            }
             let (colour, shade) =
                 sheep_view::pasture_colour(&v.w, i).unwrap_or_else(|| field_view::crop_colour(f));
             commands.spawn((
