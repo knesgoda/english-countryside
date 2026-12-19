@@ -153,11 +153,11 @@ pub fn run() -> DemolitionReport {
     }));
     check(
         &mut rep,
-        "Refused with the reason: lived in, someone else's, protected, the road to the region (an empty new shop now comes down, its business closed: Section 94)",
+        "Refused with the reason: lived in, someone else's, protected, the road to the region (an empty new shop now comes down, its business closing with it: Section 94)",
         lived == "4 people live at 2 Market Street"
             && owned.starts_with("the owners of its homes keep 28 Market Street")
             && locked.starts_with("20 Market Street is protected")
-            && not_home.contains("its business closed")
+            && not_home.contains("closing: ")
             && road_end == "the road to the wider region stays",
         format!("\"{lived}\"; \"{owned}\"; \"{locked}\"; \"{not_home}\"; \"{road_end}\""),
     );

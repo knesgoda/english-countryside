@@ -56,7 +56,8 @@ pub const DEMOLISH_P_PER_M2: i64 = 8_000;
 
 /// Premises that may come down: homes; shops, pubs and workshops, their
 /// business wound down as they go (Section 94); carriers' yards, post
-/// offices and churches (Section 95). Other public buildings not yet.
+/// offices and churches (Section 95); schools and surgeries, their pupils
+/// and patients sent elsewhere (Section 96). Other public buildings not yet.
 pub fn may_come_down(k: PlaceKind) -> bool {
     matches!(
         k,
@@ -67,6 +68,8 @@ pub fn may_come_down(k: PlaceKind) -> bool {
             | PlaceKind::Depot
             | PlaceKind::PostOffice
             | PlaceKind::Church
+            | PlaceKind::School
+            | PlaceKind::Surgery
     )
 }
 
@@ -259,7 +262,14 @@ impl World {
             .get(b.index())
             .and_then(|d| self.find_def(d))
             .map_or(1, |d| crate::works::storeys(&d) as i64);
-        (f.area_mm2() / 1_000_000) as i64 * storeys
+        let annexes: i64 = self
+            .modules
+            .list
+            .iter()
+            .filter(|m| m.building == b)
+            .map(|m| (m.footprint().area_mm2() / 1_000_000) as i64)
+            .sum();
+        (f.area_mm2() / 1_000_000) as i64 * storeys + annexes
     }
 
     /// What demolishing `b` costs (Management), pence.
@@ -311,7 +321,7 @@ impl World {
         }
         if places.is_empty() || places.iter().any(|p| !may_come_down(self.place(*p).kind)) {
             return Some(format!(
-                "{name} is a public building: for now only homes, shops, pubs, workshops, carriers' yards, post offices and churches can be demolished"
+                "{name} is a public building: for now only homes, shops, pubs, workshops, carriers' yards, post offices, churches, schools and surgeries can be demolished"
             ));
         }
         if let Some(why) = self.business_refusal(&places, name) {
@@ -417,6 +427,18 @@ impl World {
                     ));
                 }
             }
+            // A school: not while more places there wait on a vote.
+            if kind == PlaceKind::School
+                && self
+                    .shared
+                    .expansions
+                    .iter()
+                    .any(|x| x.school == *p && x.outcome == crate::shared::Outcome::Waiting)
+            {
+                return Some(format!(
+                    "a proposal for more places at {name} waits on the councils' vote: decline it first"
+                ));
+            }
             // A church: not with graves in its churchyard, nor a funeral
             // arranged there.
             if kind == PlaceKind::Church {
@@ -474,6 +496,120 @@ impl World {
         None
     }
 
+    /// Hours public staff at `p` worked since payday, paid now while the
+    /// place is still a school or surgery: the grant from the county or
+    /// the NHS to the council, and the wages from the council.
+    fn public_hours_now(&mut self, p: PlaceId, grant: &str) {
+        let due: Vec<(usize, ResidentId, JobId, u64)> = self
+            .finance
+            .accruals
+            .iter()
+            .enumerate()
+            .filter(|(_, a)| self.jobs[a.job.index()].place == p)
+            .map(|(i, a)| (i, a.resident, a.job, a.ticks))
+            .collect();
+        let council = self.council_of_place(p);
+        for (_, r, j, ticks) in &due {
+            let rate = crate::content::wage_rate_p(&self.jobs[j.index()].title);
+            let want = *ticks as i64 * rate / ec_sim_core::TICKS_PER_HOUR as i64;
+            if want <= 0 {
+                continue;
+            }
+            let got = self.move_money(Account::External, council, want, grant, None);
+            self.book_mut(council).grant_p += got;
+            let h = self.resident(*r).household;
+            let paid = self.move_money(council, Account::Household(h), want, "wages", None);
+            self.budget_mut(h).week.wages_p += paid;
+            self.book_mut(council).school_wages_p += paid;
+        }
+        for (i, ..) in due.iter().rev() {
+            self.finance.accruals.remove(*i);
+        }
+    }
+
+    /// A school's or surgery's service ends with it (Section 96): places
+    /// shared with another council end, children waiting for a place there
+    /// wait no more (they are offered another school, or none, as any child
+    /// is), and appointments booked there are called off and booked again
+    /// elsewhere. What happened, for the message.
+    fn services_end(&mut self, p: PlaceId, name: &str) -> Vec<String> {
+        let mut said = Vec::new();
+        match self.place(p).kind {
+            PlaceKind::School => {
+                self.public_hours_now(p, "county education grant");
+                let ended: Vec<crate::shared::Agreement> = self
+                    .shared
+                    .agreements
+                    .iter()
+                    .filter(|a| a.school == p)
+                    .cloned()
+                    .collect();
+                self.shared.agreements.retain(|a| a.school != p);
+                // What the partner still owed is settled as far as it can be;
+                // the rest is written off, and said.
+                for a in &ended {
+                    if a.owed_p <= 0 {
+                        continue;
+                    }
+                    let paid = self.move_money(
+                        a.partner,
+                        a.host,
+                        a.owed_p,
+                        &format!("places owed at {name}, settled as it closed"),
+                        None,
+                    );
+                    said.push(format!(
+                        "{} owed for shared places settled{}",
+                        self.money_of_day(paid),
+                        if paid < a.owed_p {
+                            format!(", {} written off", self.money_of_day(a.owed_p - paid))
+                        } else {
+                            String::new()
+                        }
+                    ));
+                }
+                self.shared.waiting.retain(|(s, _)| *s != p);
+                self.shared.extra_seats.retain(|(s, _)| *s != p);
+                for a in &ended {
+                    said.push(format!(
+                        "{} places shared with {} ended",
+                        a.seats,
+                        self.council_label(a.partner)
+                    ));
+                }
+                // Its pupils look again at the household's next upkeep.
+                let mut pupils = 0;
+                for r in self.residents.iter_mut().filter(|r| r.school == Some(p)) {
+                    r.school = None;
+                    pupils += 1;
+                }
+                self.school_roll = None;
+                if pupils > 0 {
+                    said.push(format!(
+                        "{pupils} {} go to another school, or none",
+                        if pupils == 1 { "pupil" } else { "pupils" }
+                    ));
+                }
+            }
+            PlaceKind::Surgery => {
+                self.public_hours_now(p, "NHS practice funding");
+                let n = self.surgery_calls_off(p, &format!("{name} came down"));
+                if n > 0 {
+                    said.push(format!(
+                        "{n} {} called off and booked again elsewhere",
+                        if n == 1 {
+                            "appointment"
+                        } else {
+                            "appointments"
+                        }
+                    ));
+                }
+            }
+            _ => {}
+        }
+        said
+    }
+
     /// Winds down the businesses at `b` (Section 94): wages worked are
     /// paid, orders with the wholesaler called off, the stock on the shelf
     /// sold off, what is left in hand goes to the owner (or the council if
@@ -486,6 +622,7 @@ impl World {
                 continue;
             }
             let place_name = self.place(p).name.clone();
+            said.extend(self.services_end(p, &place_name));
             let jobs: Vec<JobId> = self
                 .jobs
                 .iter()
@@ -644,6 +781,26 @@ impl World {
     fn knock_down(&mut self, b: BuildingId) -> Vec<String> {
         let name = self.buildings[b.index()].name.clone();
         let said = self.wind_down(b);
+        // Anyone still meaning to go there today re-plans the day without
+        // it (as when flood water shuts a place).
+        let gone = self.places_of(b);
+        let mut hs: Vec<HouseholdId> = self
+            .residents
+            .iter()
+            .filter(|r| {
+                r.plan
+                    .iter()
+                    .skip(r.plan_idx as usize)
+                    .any(|a| gone.contains(&a.dest))
+            })
+            .map(|r| r.household)
+            .collect();
+        hs.sort();
+        hs.dedup();
+        let t = self.tick;
+        for h in hs {
+            self.schedule(t, crate::world::Event::Replan { household: h });
+        }
         // Its doors, and the landings above them.
         let mut nodes: Vec<NodeId> = self.buildings[b.index()]
             .accesses
@@ -675,6 +832,8 @@ impl World {
             self.graph.nodes[n.index()].label = GONE_NODE.to_string();
         }
         self.graph.footprints.retain(|f| f.building != b);
+        // Its modules (annexes) come down with it (Section 96).
+        self.modules.list.retain(|m| m.building != b);
         for p in self.places_of(b) {
             self.places[p.index()].kind = PlaceKind::Gone;
             if let Ok(i) = self.tenure.council.binary_search(&p) {
@@ -711,10 +870,7 @@ impl World {
         Ok(if said.is_empty() {
             format!("demolished {name}")
         } else {
-            format!(
-                "demolished {name}; its business closed: {}",
-                said.join(", ")
-            )
+            format!("demolished {name}; closing: {}", said.join(", "))
         })
     }
 

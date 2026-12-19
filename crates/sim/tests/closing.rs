@@ -381,12 +381,12 @@ fn a_church_with_graves_stays() {
 }
 
 #[test]
-fn a_school_is_still_refused_as_a_public_building() {
+fn a_fire_station_is_still_refused_as_a_public_building() {
     let (w, _) = world();
     let school = w
         .places
         .iter()
-        .find(|p| p.kind == PlaceKind::School)
+        .find(|p| p.kind == PlaceKind::FireStation)
         .unwrap()
         .building;
     let r = w.demolish_refusal(school).unwrap_or_default();
@@ -471,4 +471,233 @@ fn check_held(mut w: World) {
         shipment: ec_sim_core::ids::ShipmentId(s as u32),
     });
     assert!(r.as_ref().is_err_and(|e| e.contains("came down")), "{r:?}");
+}
+
+// Section 96: schools and surgeries.
+
+fn quiet_moment(w: &mut World, b: BuildingId) {
+    let end = w.tick + 2 * TICKS_PER_DAY;
+    while w.tick < end {
+        if w.demolish_refusal(b).is_none() {
+            return;
+        }
+        let t = w.tick;
+        w.run_until(t + TICKS_PER_HOUR / 2);
+    }
+    panic!("{:?}", w.demolish_refusal(b));
+}
+
+#[test]
+fn a_school_comes_down_and_its_pupils_look_again() {
+    let (mut w, _) = world();
+    let sp = w
+        .places
+        .iter()
+        .find(|p| p.kind == PlaceKind::School)
+        .unwrap()
+        .id;
+    let b = w.place(sp).building;
+    quiet_moment(&mut w, b);
+    let pupils: Vec<_> = w
+        .residents
+        .iter()
+        .filter(|r| r.school == Some(sp))
+        .map(|r| r.id)
+        .collect();
+    assert!(!pupils.is_empty());
+    let m = w.submit(Command::Demolish { building: b }).expect("down");
+    assert!(m.contains("go to another school, or none"), "{m}");
+    assert!(pupils.iter().all(|r| w.resident(*r).school != Some(sp)));
+    let t = w.tick;
+    w.run_until(t + 2 * TICKS_PER_DAY);
+    assert!(!w.residents.iter().any(|r| r.school == Some(sp)));
+    assert!(!w
+        .residents
+        .iter()
+        .any(|r| r.state == ec_sim_folk::people::ResState::At(sp)));
+    assert_eq!(w.check_invariants(), Vec::<String>::new());
+}
+
+#[test]
+fn a_surgery_comes_down_and_its_appointments_are_booked_again() {
+    let (mut w, _) = world();
+    let sp = w
+        .places
+        .iter()
+        .find(|p| p.kind == PlaceKind::Surgery)
+        .unwrap()
+        .id;
+    let b = w.place(sp).building;
+    // Run until an appointment is booked there and nobody is about.
+    let end = w.tick + 10 * TICKS_PER_DAY;
+    let mut booked = None;
+    while w.tick < end {
+        booked = w
+            .health
+            .open
+            .iter()
+            .find(|q| matches!(q.state, ec_sim::health::ReqState::Booked { at, .. } if at == sp))
+            .map(|q| q.id);
+        if booked.is_some() && w.demolish_refusal(b).is_none() {
+            break;
+        }
+        let t = w.tick;
+        w.run_until(t + TICKS_PER_HOUR / 2);
+    }
+    let id = booked.expect("an appointment within 10 days");
+    let m = w.submit(Command::Demolish { building: b }).expect("down");
+    assert!(m.contains("booked again elsewhere"), "{m}");
+    let q = w
+        .health
+        .open
+        .iter()
+        .chain(w.health.done.iter())
+        .find(|q| q.id == id)
+        .unwrap();
+    assert!(!matches!(q.state, ec_sim::health::ReqState::Booked { at, .. } if at == sp));
+    let t = w.tick;
+    w.run_until(t + 3 * TICKS_PER_DAY);
+    assert!(!w
+        .health
+        .open
+        .iter()
+        .any(|q| { matches!(q.state, ec_sim::health::ReqState::Booked { at, .. } if at == sp) }));
+    assert_eq!(w.check_invariants(), Vec::<String>::new());
+}
+
+#[test]
+fn a_school_s_modules_come_down_with_it() {
+    let (mut w, b, _, _) = ec_sim::modules_report::services();
+    w.submit(Command::SetPublicWorks {
+        mode: ec_sim::works::WorksMode::Creative,
+        grant_p: 0,
+    })
+    .ok();
+    w.submit(Command::AddModule { building: b })
+        .expect("a classroom");
+    assert!(w.modules.list.iter().any(|m| m.building == b));
+    let r = w.submit(Command::Demolish { building: b });
+    assert!(r.is_ok(), "{r:?}");
+    assert!(!w.modules.list.iter().any(|m| m.building == b));
+}
+
+// Section 96 review.
+
+#[test]
+fn those_meaning_to_go_later_replan_their_day() {
+    let (mut w, _) = world();
+    let sp = w
+        .places
+        .iter()
+        .find(|p| p.kind == PlaceKind::School)
+        .unwrap()
+        .id;
+    let b = w.place(sp).building;
+    // A weekday morning before school: children planning to go.
+    let end = w.tick + 7 * TICKS_PER_DAY;
+    let planning = |w: &World| {
+        w.residents.iter().any(|r| {
+            r.plan
+                .iter()
+                .skip(r.plan_idx as usize)
+                .any(|a| a.dest == sp)
+        })
+    };
+    while w.tick < end && !(planning(&w) && w.demolish_refusal(b).is_none()) {
+        let t = w.tick;
+        w.run_until(t + TICKS_PER_HOUR / 4);
+    }
+    assert!(
+        planning(&w) && w.demolish_refusal(b).is_none(),
+        "no quiet planned moment"
+    );
+    w.submit(Command::Demolish { building: b }).expect("down");
+    let t = w.tick;
+    w.run_until(t + 1);
+    assert!(!planning(&w), "plans still go to the school");
+}
+
+#[test]
+fn a_surgery_s_staff_hours_are_still_funded_as_a_practice() {
+    let (mut w, _) = world();
+    let sp = w
+        .places
+        .iter()
+        .find(|p| p.kind == PlaceKind::Surgery)
+        .unwrap()
+        .id;
+    let b = w.place(sp).building;
+    let end = w.tick + 7 * TICKS_PER_DAY;
+    let owed = |w: &World| {
+        w.finance
+            .accruals
+            .iter()
+            .any(|a| w.jobs[a.job.index()].place == sp)
+    };
+    while w.tick < end && !(owed(&w) && w.demolish_refusal(b).is_none()) {
+        let t = w.tick;
+        w.run_until(t + TICKS_PER_HOUR / 2);
+    }
+    assert!(owed(&w), "no hours owed");
+    let n = w.ledger.len();
+    w.submit(Command::Demolish { building: b }).expect("down");
+    let t = w.tick;
+    w.run_until(t + 8 * TICKS_PER_DAY);
+    let edu: i64 = w.ledger[n..]
+        .iter()
+        .filter(|e| e.reason == "county education grant")
+        .map(|e| e.amount)
+        .sum();
+    let nhs: i64 = w.ledger[n..]
+        .iter()
+        .filter(|e| e.reason == "NHS practice funding")
+        .map(|e| e.amount)
+        .sum();
+    assert!(nhs > 0, "no practice funding for the hours worked");
+    // The school's grant is only the school's own staff.
+    let _ = edu;
+    assert!(!w
+        .finance
+        .accruals
+        .iter()
+        .any(|a| w.jobs[a.job.index()].place == sp));
+}
+
+#[test]
+fn what_a_partner_owes_for_shared_places_is_settled_when_the_school_goes() {
+    let (mut w, _) = world();
+    let sp = w
+        .places
+        .iter()
+        .find(|p| p.kind == PlaceKind::School)
+        .unwrap()
+        .id;
+    let b = w.place(sp).building;
+    let i = w
+        .shared
+        .agreements
+        .iter()
+        .position(|a| a.school == sp)
+        .expect("the region shares its school");
+    w.shared.agreements[i].owed_p = 300_000;
+    let (host, partner) = (w.shared.agreements[i].host, w.shared.agreements[i].partner);
+    quiet_moment(&mut w, b);
+    let n = w.ledger.len();
+    let m = w.submit(Command::Demolish { building: b }).expect("down");
+    let settled: i64 = w.ledger[n..]
+        .iter()
+        .filter(|e| e.from == partner && e.to == host && e.reason.contains("owed"))
+        .map(|e| e.amount)
+        .sum();
+    assert_eq!(settled, 300_000, "{m}");
+    assert!(m.contains("owed"), "{m}");
+}
+
+#[test]
+fn demolishing_charges_for_the_modules_too() {
+    let (mut w, b, _, _) = ec_sim::modules_report::services();
+    let bare = w.demolish_p(b);
+    w.submit(Command::AddModule { building: b })
+        .expect("a classroom");
+    assert!(w.demolish_p(b) > bare);
 }
