@@ -60,7 +60,8 @@ pub const DEMOLISH_P_PER_M2: i64 = 8_000;
 /// and patients sent elsewhere (Section 96); fire stations, their crew stood
 /// down (Section 97); railway stations and bus stops, once nobody is
 /// waiting there or on the way and no train or bus is due (Section 98).
-/// Metro stations, tram stops and the rest not yet.
+/// Metro stations and tram stops likewise, their line shortened or closed
+/// (Section 99). Farmyards, landmarks and the rest not yet.
 pub fn may_come_down(k: PlaceKind) -> bool {
     matches!(
         k,
@@ -76,6 +77,8 @@ pub fn may_come_down(k: PlaceKind) -> bool {
             | PlaceKind::FireStation
             | PlaceKind::Station
             | PlaceKind::BusStop
+            | PlaceKind::MetroStation
+            | PlaceKind::TramStop
     )
 }
 
@@ -327,7 +330,7 @@ impl World {
         }
         if places.is_empty() || places.iter().any(|p| !may_come_down(self.place(*p).kind)) {
             return Some(format!(
-                "{name} is a public building: for now only homes, shops, pubs, workshops, carriers' yards, post offices, churches, schools, surgeries, fire stations, railway stations and bus stops can be demolished"
+                "{name} is a public building: for now only homes, shops, pubs, workshops, carriers' yards, post offices, churches, schools, surgeries, fire stations, stations and stops can be demolished"
             ));
         }
         if let Some(why) = self.business_refusal(&places, name) {
@@ -447,8 +450,17 @@ impl World {
             }
             // A railway station or bus stop: not while it is in use
             // (Section 98).
-            if matches!(kind, PlaceKind::Station | PlaceKind::BusStop) {
-                if let Some(why) = self.stop_in_use(*p, name) {
+            if matches!(
+                kind,
+                PlaceKind::Station
+                    | PlaceKind::BusStop
+                    | PlaceKind::MetroStation
+                    | PlaceKind::TramStop
+            ) {
+                if let Some(why) = self
+                    .line_stop_busy(*p, name)
+                    .or_else(|| self.stop_in_use(*p, name))
+                {
                     return Some(why);
                 }
             }
@@ -572,7 +584,13 @@ impl World {
         }
         // Waiting elsewhere (another stop, the towns) for one to here.
         let queued = self.bus.waiting.iter().filter(|x| x.to == p).count()
-            + self.rail.waiting.iter().filter(|x| x.to == p).count();
+            + self.rail.waiting.iter().filter(|x| x.to == p).count()
+            + self
+                .lines
+                .waiting
+                .iter()
+                .filter(|x| x.to == p && x.at != p)
+                .count();
         let using = queued
             + self
                 .residents
@@ -730,6 +748,9 @@ impl World {
                     });
                 }
                 self.replan_travellers();
+            }
+            PlaceKind::MetroStation | PlaceKind::TramStop => {
+                said.extend(self.line_stop_closes(p, name));
             }
             PlaceKind::BusStop => {
                 let times = self.bus_times();

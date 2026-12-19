@@ -1029,3 +1029,90 @@ fn someone_waiting_in_the_towns_for_a_train_there_keeps_the_station() {
     let r = f.w.demolish_refusal(b).unwrap_or_default();
     assert!(r.contains("waiting"), "{r}");
 }
+
+// ------------------------------------------------------------ Section 99
+
+/// The transit city in Creative, at 01:00 on its first weekday (no line
+/// running).
+fn transit() -> ec_sim::lines_report::Transit {
+    let mut t = ec_sim::lines_report::transit_city();
+    t.p.w
+        .submit(Command::SetPublicWorks {
+            mode: ec_sim::works::WorksMode::Creative,
+            grant_p: 0,
+        })
+        .unwrap();
+    t.p.w.run_until(ec_sim_core::time::at(t.day, 1, 0));
+    t
+}
+
+#[test]
+fn a_metro_station_comes_down_and_its_line_no_longer_calls() {
+    let mut t = transit();
+    let b = t.p.w.place(t.market).building;
+    let r = t.p.w.submit(Command::Demolish { building: b }).unwrap();
+    assert!(r.contains("Westworks line no longer calls at"), "{r}");
+    assert_eq!(t.p.w.line(t.metro).stops, vec![t.westworks, t.spine_north]);
+    let gone_at = t.p.w.tick;
+    t.p.w.run_until(ec_sim_core::time::at(t.day, 10, 0));
+    let mut ran = 0;
+    for run in
+        t.p.w
+            .lines
+            .runs
+            .iter()
+            .chain(t.p.w.lines.past.iter())
+            .filter(|r| r.line == t.metro && r.leaves > gone_at && r.ran())
+    {
+        ran += 1;
+        assert!(!run.calls.iter().any(|c| c.stop == t.market));
+    }
+    assert!(ran > 0, "the line still runs");
+    assert!(
+        t.p.w.check_invariants().is_empty(),
+        "{:?}",
+        t.p.w.check_invariants()
+    );
+}
+
+#[test]
+fn a_tram_line_left_with_one_stop_closes() {
+    let mut t = transit();
+    let a = t.p.w.place(t.northfield_stop).building;
+    let b = t.p.w.place(t.market_cross).building;
+    t.p.w.submit(Command::Demolish { building: a }).unwrap();
+    let r = t.p.w.submit(Command::Demolish { building: b }).unwrap();
+    assert!(r.contains("Northfield line closes"), "{r}");
+    assert!(t.p.w.line(t.tram).stops.is_empty());
+    let gone_at = t.p.w.tick;
+    t.p.w.run_until(ec_sim_core::time::at(t.day, 10, 0));
+    assert!(!t
+        .p
+        .w
+        .lines
+        .runs
+        .iter()
+        .chain(t.p.w.lines.past.iter())
+        .any(|r| r.line == t.tram && r.leaves > gone_at && r.ran()));
+    assert!(t
+        .p
+        .w
+        .line_summary_lines()
+        .iter()
+        .any(|l| l.contains("Northfield line (tram): closed")));
+    // The stop left can start a new line.
+    assert!(
+        t.p.w.check_invariants().is_empty(),
+        "{:?}",
+        t.p.w.check_invariants()
+    );
+}
+
+#[test]
+fn a_stop_stays_while_its_line_is_running() {
+    let mut t = transit();
+    t.p.w.run_until(ec_sim_core::time::at(t.day, 8, 3));
+    let b = t.p.w.place(t.market).building;
+    let r = t.p.w.demolish_refusal(b).unwrap_or_default();
+    assert!(r.contains("line is running"), "{r}");
+}

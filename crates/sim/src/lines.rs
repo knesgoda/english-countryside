@@ -841,6 +841,145 @@ impl World {
 
     // ------------------------------------------------------------ building
 
+    /// A line's shape, or why it cannot run: its stops not too close nor
+    /// too far apart, and (metro) its tunnels not crossing another line's
+    /// (`skip`: the line itself, when it is being changed).
+    pub(crate) fn line_shape(&self, line: &Line, skip: Option<u32>) -> Result<LineGeom, String> {
+        let geom = self.line_geom(line)?;
+        let stops = &line.stops;
+        let mode = line.mode;
+        for (k, w) in geom.pts.windows(2).enumerate() {
+            let d = PosMm::new(w[0].x, w[0].y, 0).dist_mm(PosMm::new(w[1].x, w[1].y, 0));
+            if d < MIN_GAP_MM {
+                return Err(format!(
+                    "{} and {} are closer than {} m",
+                    self.place(stops[k]).name,
+                    self.place(stops[k + 1]).name,
+                    MIN_GAP_MM / 1000
+                ));
+            }
+            if geom.sec_mm[k] > MAX_GAP_MM {
+                return Err(format!(
+                    "{} and {} are more than {} km apart",
+                    self.place(stops[k]).name,
+                    self.place(stops[k + 1]).name,
+                    MAX_GAP_MM / 1_000_000
+                ));
+            }
+        }
+        if mode == LineMode::Metro {
+            let cache = self.lines_cache();
+            for (other, og) in self.lines.lines.iter().zip(&cache.geoms) {
+                if other.mode != LineMode::Metro || Some(other.id) == skip {
+                    continue;
+                }
+                for p in geom.pts.windows(2) {
+                    for q in og.pts.windows(2) {
+                        if plan_cross(p[0], p[1], q[0], q[1]) {
+                            return Err(format!(
+                                "the tunnels would cross the {} line's: lines meet only by changing on foot",
+                                other.name
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+        Ok(geom)
+    }
+
+    /// Why the metro station or tram stop at `p` cannot come down now
+    /// (Section 99): a train or tram out on its line, someone's journey
+    /// through it, or the line without it unable to run.
+    pub(crate) fn line_stop_busy(&self, p: PlaceId, name: &str) -> Option<String> {
+        let l = self.lines.lines.iter().find(|l| l.stops.contains(&p))?;
+        if self
+            .lines
+            .runs
+            .iter()
+            .any(|r| r.line == l.id && r.phase != RunPhase::Done)
+        {
+            return Some(format!(
+                "the {} line is running: wait until no {} is out on it",
+                l.name,
+                l.mode.vehicle()
+            ));
+        }
+        let through = self
+            .lines
+            .journeys
+            .iter()
+            .filter(|j| {
+                let r = self.resident(j.who);
+                j.gen == r.plan_gen
+                    && j.idx == r.plan_idx
+                    && j.legs.iter().any(|x| x.board == p || x.alight == p)
+            })
+            .count();
+        if through > 0 {
+            return Some(format!(
+                "{through} {} on a journey through {name}: wait until it is quiet",
+                if through == 1 {
+                    "person is"
+                } else {
+                    "people are"
+                }
+            ));
+        }
+        if l.stops.len() > 2 {
+            let mut shorter = l.clone();
+            shorter.stops.retain(|s| *s != p);
+            if let Err(e) = self.line_shape(&shorter, Some(l.id)) {
+                return Some(format!(
+                    "without {name} the {} line could not run: {e}",
+                    l.name
+                ));
+            }
+        }
+        None
+    }
+
+    /// The metro station or tram stop at `p` closes (Section 99): its line
+    /// no longer calls there, or, with only one stop left, closes (its
+    /// trains or trams stand idle; the stop left may join a new line).
+    /// Everyone plans the rest of the day again. What happened, for the
+    /// message.
+    pub(crate) fn line_stop_closes(&mut self, p: PlaceId, name: &str) -> Vec<String> {
+        let mut said = Vec::new();
+        let Some(li) = self.lines.lines.iter().position(|l| l.stops.contains(&p)) else {
+            return said;
+        };
+        let l = &mut self.lines.lines[li];
+        if l.stops.len() > 2 {
+            l.stops.retain(|s| *s != p);
+            said.push(format!("the {} line no longer calls at {name}", l.name));
+        } else {
+            l.stops.clear();
+            said.push(format!(
+                "the {} line closes: it needs two {}",
+                l.name,
+                match l.mode {
+                    LineMode::Metro => "stations",
+                    LineMode::Tram => "stops",
+                }
+            ));
+        }
+        self.lines.waiting.retain(|w| w.at != p && w.to != p);
+        self.lines_cache = Default::default();
+        let mut hs: Vec<HouseholdId> = self
+            .households
+            .iter()
+            .filter(|h| !h.members.is_empty())
+            .map(|h| h.id)
+            .collect();
+        hs.sort();
+        let t = self.tick;
+        for h in hs {
+            self.schedule(t, Event::Replan { household: h });
+        }
+        said
+    }
+
     pub(crate) fn cmd_build_line(
         &mut self,
         mode: LineMode,
@@ -888,44 +1027,7 @@ impl World {
             suspended_until: 0,
             places_each: 0,
         };
-        let geom = self.line_geom(&line)?;
-        for (k, w) in geom.pts.windows(2).enumerate() {
-            let d = PosMm::new(w[0].x, w[0].y, 0).dist_mm(PosMm::new(w[1].x, w[1].y, 0));
-            if d < MIN_GAP_MM {
-                return Err(format!(
-                    "{} and {} are closer than {} m",
-                    self.place(stops[k]).name,
-                    self.place(stops[k + 1]).name,
-                    MIN_GAP_MM / 1000
-                ));
-            }
-            if geom.sec_mm[k] > MAX_GAP_MM {
-                return Err(format!(
-                    "{} and {} are more than {} km apart",
-                    self.place(stops[k]).name,
-                    self.place(stops[k + 1]).name,
-                    MAX_GAP_MM / 1_000_000
-                ));
-            }
-        }
-        if mode == LineMode::Metro {
-            let cache = self.lines_cache();
-            for (other, og) in self.lines.lines.iter().zip(&cache.geoms) {
-                if other.mode != LineMode::Metro {
-                    continue;
-                }
-                for p in geom.pts.windows(2) {
-                    for q in og.pts.windows(2) {
-                        if plan_cross(p[0], p[1], q[0], q[1]) {
-                            return Err(format!(
-                                "the tunnels would cross the {} line's: lines meet only by changing on foot",
-                                other.name
-                            ));
-                        }
-                    }
-                }
-            }
-        }
+        let geom = self.line_shape(&line, None)?;
         // Enough trains or trams to keep the timetable, at each end.
         let per_end = (geom.run_ticks + LAYOVER).div_ceil(HEADWAY).max(1) as u32;
         let id = line.id;
@@ -2400,6 +2502,10 @@ impl World {
                 .iter()
                 .filter(|r| r.line == l.id && r.phase != RunPhase::Waiting)
                 .count();
+            if l.stops.is_empty() {
+                v.push(format!("{} line ({}): closed", l.name, l.mode.word()));
+                continue;
+            }
             v.push(format!(
                 "{} line ({}): {} stops, {} {}s, {} out now{}",
                 l.name,
