@@ -755,7 +755,7 @@ impl World {
         (
             self.graph.footprints.len(),
             self.graph.edges.len() * 1_000_003 + removed,
-            self.farm.fields.len(),
+            self.standing_fields().count(),
             self.graph.nodes.len(),
         )
     }
@@ -830,9 +830,7 @@ impl World {
                     to_r = to_r.min(dist(p, q));
                 }
                 let in_field = self
-                    .farm
-                    .fields
-                    .iter()
+                    .standing_fields()
                     .any(|f| crate::farm::inside(&f.corners, p));
                 let hab = if to_b == 0 {
                     Habitat::Built

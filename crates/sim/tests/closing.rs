@@ -381,10 +381,12 @@ fn a_church_with_graves_stays() {
 }
 
 #[test]
-fn a_farmyard_is_still_refused() {
-    let (w, _) = world();
-    let farm = building_of(&w, PlaceKind::Farm);
-    let r = w.demolish_refusal(farm).unwrap_or_default();
+fn a_landmark_is_still_refused() {
+    use ec_sim::landmark_report::{museum, restored_world};
+    let mut w = restored_world();
+    w.submit(museum()).expect("open");
+    let b = building_of(&w, PlaceKind::Landmark);
+    let r = w.demolish_refusal(b).unwrap_or_default();
     assert!(r.contains("only homes"), "{r}");
 }
 

@@ -132,20 +132,10 @@ pub fn run() -> ClosingReport {
     let lived = w.clone().submit(Command::Demolish {
         building: lived_shop,
     });
-    let school = w
-        .places
-        .iter()
-        .find(|p| p.kind == PlaceKind::Farm)
-        .map(|p| p.building)
-        .expect("a farmyard");
-    let school_r = w.clone().submit(Command::Demolish { building: school });
     rep.checks.push(check(
-        "Refused with the reason: people living above the shop; a farmyard (not yet)",
-        lived.as_ref().is_err_and(|e| e.contains("live at"))
-            && school_r
-                .as_ref()
-                .is_err_and(|e| e.contains("is a public building")),
-        format!("{lived:?}; {school_r:?}"),
+        "Refused with the reason: people living above the shop",
+        lived.as_ref().is_err_and(|e| e.contains("live at")),
+        format!("{lived:?}"),
     ));
 
     // 2. The pub: what it had goes to its owner, its staff out of work.

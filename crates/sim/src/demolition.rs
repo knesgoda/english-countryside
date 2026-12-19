@@ -62,6 +62,10 @@ pub const DEMOLISH_P_PER_M2: i64 = 8_000;
 /// waiting there or on the way and no train or bus is due (Section 98).
 /// Metro stations and tram stops likewise, their line shortened or closed
 /// (Section 99). Farmyards, landmarks and the rest not yet.
+/// What an owner keeps of their savings when repaying a closing
+/// business's overdraft (a game choice: a month or so to live on).
+pub const OWNER_KEEPS_P: i64 = 150_000;
+
 pub fn may_come_down(k: PlaceKind) -> bool {
     matches!(
         k,
@@ -79,6 +83,8 @@ pub fn may_come_down(k: PlaceKind) -> bool {
             | PlaceKind::BusStop
             | PlaceKind::MetroStation
             | PlaceKind::TramStop
+            | PlaceKind::Farm
+            | PlaceKind::Field
     )
 }
 
@@ -330,7 +336,7 @@ impl World {
         }
         if places.is_empty() || places.iter().any(|p| !may_come_down(self.place(*p).kind)) {
             return Some(format!(
-                "{name} is a public building: for now only homes, shops, pubs, workshops, carriers' yards, post offices, churches, schools, surgeries, fire stations, stations and stops can be demolished"
+                "{name} is a public building: for now only homes, shops, pubs, workshops, carriers' yards, post offices, churches, schools, surgeries, fire stations, stations, stops and farmyards can be demolished"
             ));
         }
         if let Some(why) = self.business_refusal(&places, name) {
@@ -461,6 +467,14 @@ impl World {
                     .line_stop_busy(*p, name)
                     .or_else(|| self.stop_in_use(*p, name))
                 {
+                    return Some(why);
+                }
+            }
+            // A farmyard: not while its hands or shepherd are out, its
+            // harvest is under way, its grain waits for the lorry or its
+            // flock cannot be sold (Section 101).
+            if kind == PlaceKind::Farm {
+                if let Some(why) = self.farm_busy(*p, name) {
                     return Some(why);
                 }
             }
@@ -729,6 +743,9 @@ impl World {
             PlaceKind::FireStation => {
                 said.extend(self.fire_station_closes(p, name));
             }
+            PlaceKind::Farm => {
+                said.extend(self.farm_closes(p, name));
+            }
             // Trains or buses stop calling there (the timetable is worked
             // out again from the stations and stops left); everyone who
             // might have used it plans the rest of the day again.
@@ -904,6 +921,51 @@ impl World {
                                 format!(", {called_off} orders called off")
                             } else {
                                 String::new()
+                            }
+                        ));
+                    }
+                }
+                // An overdraft (a farm's, between harvests) is repaid by
+                // the owner from their savings, keeping back
+                // [`OWNER_KEEPS_P`] to live on; the bank writes off the
+                // rest (Section 101).
+                if let Account::Business(x) = acct {
+                    let owing = -self.business(x).cash_p;
+                    if owing > 0 {
+                        let from_owner = match owner {
+                            Some(h) => self.move_money(
+                                Account::Household(h),
+                                acct,
+                                owing.min(
+                                    (self.households[h.index()].cash_p - OWNER_KEEPS_P).max(0),
+                                ),
+                                "overdraft repaid as the business closed",
+                                None,
+                            ),
+                            None => 0,
+                        };
+                        let rest = owing - from_owner;
+                        if rest > 0 {
+                            self.move_money(
+                                Account::External,
+                                acct,
+                                rest,
+                                "overdraft written off by the bank",
+                                None,
+                            );
+                        }
+                        said.push(format!(
+                            "an overdraft of {} {}",
+                            self.money_of_day(owing),
+                            if rest == 0 {
+                                "repaid by the owner".to_string()
+                            } else if from_owner > 0 {
+                                format!(
+                                    "repaid by the owner as far as they could, {} written off",
+                                    self.money_of_day(rest)
+                                )
+                            } else {
+                                "written off by the bank".to_string()
                             }
                         ));
                     }

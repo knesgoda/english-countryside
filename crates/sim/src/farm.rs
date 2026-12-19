@@ -699,13 +699,134 @@ impl World {
         }
     }
 
+    /// Is field `i` still there: its farmyard standing (Section 101)?
+    pub fn field_live(&self, i: usize) -> bool {
+        self.farm
+            .fields
+            .get(i)
+            .is_some_and(|f| self.place(f.place).kind == PlaceKind::Field)
+    }
+
+    /// The fields whose farmyard stands: only they hold their land.
+    pub(crate) fn standing_fields(&self) -> impl Iterator<Item = &Field> + '_ {
+        self.farm
+            .fields
+            .iter()
+            .filter(|f| self.place(f.place).kind == PlaceKind::Field)
+    }
+
+    /// Why farmyard `farm` cannot come down now, if it cannot.
+    pub(crate) fn farm_busy(&self, farm: PlaceId, name: &str) -> Option<String> {
+        let ours = |i: u32| {
+            self.farm
+                .fields
+                .get(i as usize)
+                .is_some_and(|f| f.farm == farm)
+        };
+        if self.farm.crew.iter().any(|c| ours(c.field)) {
+            return Some(format!(
+                "{name}'s hands are out in its fields: wait until they are back"
+            ));
+        }
+        if let Some(f) = self
+            .farm
+            .fields
+            .iter()
+            .find(|f| f.farm == farm && f.stage == Stage::Ripe && f.done_m2 > 0)
+        {
+            return Some(format!(
+                "the harvest of {} is under way: let it finish",
+                f.name
+            ));
+        }
+        if self.gateway.lots.iter().any(|l| l.farm == farm) {
+            return Some(format!(
+                "{name}'s grain waits in the granary for the merchant's lorry: let it be collected"
+            ));
+        }
+        self.flock_busy(farm, name)
+    }
+
+    /// Farmyard `farm` closes as it comes down: its flock sold, any grain
+    /// in its store sold to the merchant, the crops in its fields lost, and
+    /// the fields go with it (their land is free again).
+    pub(crate) fn farm_closes(&mut self, farm: PlaceId, name: &str) -> Vec<String> {
+        let mut said = self.flock_sold_up(farm, name);
+        let fields: Vec<usize> = (0..self.farm.fields.len())
+            .filter(|i| self.farm.fields[*i].farm == farm && self.field_live(*i))
+            .collect();
+        let mut lost = Vec::new();
+        for &fi in &fields {
+            let f = &self.farm.fields[fi];
+            if f.has_crop() || f.done_m2 > 0 {
+                lost.push(f.name.clone());
+                self.crop_ends(fi, &format!("crop lost: {name} came down"));
+            } else if f.inputs_paid {
+                self.farm.fields[fi].inputs_paid = false;
+                self.farm_note(
+                    fi,
+                    format!("the seed bought for it is lost: {name} came down"),
+                );
+            }
+        }
+        let kg = self.farm.store_of(farm);
+        if kg > 0 {
+            self.store_add(farm, -kg);
+            self.transfer(
+                Ledger::Grain,
+                Account::Granary(farm),
+                Account::External,
+                kg,
+                &format!("sold to the merchant as {name} closed"),
+                None,
+            );
+            let mut pence = 0;
+            if self.finance.enabled {
+                if let Some(b) = self.business_at(farm) {
+                    let to = self.business_account(b);
+                    pence = self.move_money(
+                        Account::External,
+                        to,
+                        kg * PRICE_P_PER_T / 1000,
+                        &format!("grain sold as {name} closed"),
+                        None,
+                    );
+                    self.finance.businesses[b.index()].week.takings_p += pence;
+                }
+            }
+            said.push(format!(
+                "{:.1} t of grain sold for {}",
+                kg as f64 / 1000.0,
+                self.money_of_day(pence)
+            ));
+        }
+        self.sheep
+            .pastures
+            .retain(|p| !fields.contains(&(p.field as usize)));
+        if !fields.is_empty() {
+            let area: i64 = fields.iter().map(|i| self.farm.fields[*i].area_m2).sum();
+            let n = fields.len();
+            said.push(format!(
+                "{n} field{} ({}) go with it{}",
+                if n == 1 { "" } else { "s" },
+                fmt_ha(area),
+                if lost.is_empty() {
+                    String::new()
+                } else {
+                    format!(", the crop lost on {}", lost.join(" and "))
+                }
+            ));
+        }
+        said
+    }
+
     /// The bill for sowing every field this farmyard works, pence.
     pub fn sowing_bill_p(&self, farm: PlaceId) -> i64 {
         self.farm
             .fields
             .iter()
             .enumerate()
-            .filter(|(i, f)| f.farm == farm && !self.sheep.is_pasture(*i))
+            .filter(|(i, f)| f.farm == farm && !self.sheep.is_pasture(*i) && self.field_live(*i))
             .map(|(_, f)| f.area_m2 * INPUTS_P_PER_HA / 10_000)
             .sum()
     }
@@ -730,7 +851,7 @@ impl World {
     /// of (room for its hedge): the refusal, in words. Footpaths may cross
     /// a field, as they may when a field is drawn over one.
     pub(crate) fn field_in_way(&self, p: PosMm, q: PosMm) -> Option<String> {
-        self.farm.fields.iter().find_map(|f| {
+        self.standing_fields().find_map(|f| {
             let gap = seg_to_poly(&f.corners, flat(p), flat(q));
             if gap == 0 {
                 Some(format!("would run through {}", f.name))
@@ -748,9 +869,7 @@ impl World {
     /// The field a building with this footprint would stand in, if any.
     pub(crate) fn field_under(&self, fp: &crate::geo::Footprint) -> Option<String> {
         let r = fp.corners();
-        self.farm
-            .fields
-            .iter()
+        self.standing_fields()
             .find(|f| polys_meet(&r, &f.corners))
             .map(|f| f.name.clone())
     }
@@ -758,9 +877,7 @@ impl World {
     /// The field a line along `points` would run through, or come within
     /// `clear` of, if any.
     pub(crate) fn field_by_line(&self, points: &[PosMm], clear: i64) -> Option<String> {
-        self.farm
-            .fields
-            .iter()
+        self.standing_fields()
             .find(|f| {
                 points.windows(2).any(|s| {
                     let (p, q) = (flat(s[0]), flat(s[1]));
@@ -774,9 +891,7 @@ impl World {
     /// for its banks), if any: the same test a field drawn by a brook meets.
     pub(crate) fn field_by_brook(&self, points: &[PosMm], width_mm: i64) -> Option<String> {
         let clear = width_mm / 2 + 500;
-        self.farm
-            .fields
-            .iter()
+        self.standing_fields()
             .find(|f| {
                 points.windows(2).any(|s| {
                     let (p, q) = (flat(s[0]), flat(s[1]));
@@ -818,7 +933,7 @@ impl World {
         if name.is_empty() {
             return Err("the field needs a name".into());
         }
-        if self.farm.fields.iter().any(|f| f.name == name) {
+        if self.standing_fields().any(|f| f.name == name) {
             return Err(format!("there is already a field called {name}"));
         }
         if !(3..=12).contains(&corners.len()) {
@@ -858,7 +973,7 @@ impl World {
         if farm.index() >= self.places.len() || self.place(farm).kind != PlaceKind::Farm {
             return Err("a field is worked from a farmyard".into());
         }
-        if let Some(f) = self.farm.fields.iter().find(|f| polys_meet(&f.corners, &c)) {
+        if let Some(f) = self.standing_fields().find(|f| polys_meet(&f.corners, &c)) {
             return Err(format!("it overlaps {}", f.name));
         }
         if let Some(why) = self.rail_through_field(&c) {
@@ -1105,6 +1220,9 @@ impl World {
             && (self.water.brooks.iter().any(|b| b.depth_mm > b.bank_mm)
                 || self.ground_water_standing());
         for i in 0..self.farm.fields.len() {
+            if !self.field_live(i) {
+                continue;
+            }
             if self.sheep.is_pasture(i) {
                 // Grass, not wheat (the sheep step grows it); flood water
                 // standing on it is still watched.
@@ -1276,7 +1394,7 @@ impl World {
     fn farm_assign(&mut self, t: Tick) {
         let doy = day_of_year(day_of(t));
         for i in 0..self.farm.fields.len() {
-            if self.sheep.is_pasture(i) {
+            if self.sheep.is_pasture(i) || !self.field_live(i) {
                 continue;
             }
             let task = self.farm.fields[i].task(doy);
@@ -1635,6 +1753,14 @@ impl World {
             return s;
         }
         let f = &self.farm.fields[i];
+        if !self.field_live(i) {
+            return format!(
+                "{} ({}): gone with {} (demolished)",
+                f.name,
+                fmt_ha(f.area_m2),
+                self.place(f.farm).name
+            );
+        }
         let mut s = format!("{} ({}): ", f.name, fmt_ha(f.area_m2));
         let doy = day_of_year(day_of(self.tick));
         match (f.stage, f.task(doy)) {
@@ -1722,8 +1848,19 @@ impl World {
             }
         }
         for (i, f) in self.farm.fields.iter().enumerate() {
-            if self.place(f.place).kind != PlaceKind::Field {
+            let gone = self.place(f.place).kind == PlaceKind::Gone;
+            if self.place(f.place).kind != PlaceKind::Field && !gone {
                 v.push(format!("{} has no gate place", f.name));
+            }
+            if gone
+                && (f.has_crop()
+                    || f.done_m2 > 0
+                    || self.farm.crew.iter().any(|c| c.field == i as u32))
+            {
+                v.push(format!(
+                    "{} is worked though its farmyard came down",
+                    f.name
+                ));
             }
             if f.done_m2 < 0 || f.done_m2 > f.area_m2 {
                 v.push(format!("{} work out of range", f.name));

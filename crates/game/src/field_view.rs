@@ -145,7 +145,11 @@ pub fn worked_colour(f: &Field) -> Color {
 /// (dark) or is standing on now (blue).
 pub fn draw(w: &SimWorld, gizmos: &mut Gizmos) {
     let hedge = Color::srgb(0.16, 0.33, 0.14);
-    for f in &w.farm.fields {
+    for (fi, f) in w.farm.fields.iter().enumerate() {
+        // Gone with its farmyard (Section 101): hedges grubbed out.
+        if !w.field_live(fi) {
+            continue;
+        }
         let n = f.corners.len();
         for i in 0..n {
             let (a, b) = (flat(f.corners[i], 0.6), flat(f.corners[(i + 1) % n], 0.6));

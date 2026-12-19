@@ -1083,7 +1083,7 @@ impl World {
         if !self.castles.list.is_empty() {
             return Err("Shape the land before building: a castle already stands".into());
         }
-        if !self.farm.fields.is_empty() {
+        if self.standing_fields().next().is_some() {
             return Err("Shape the land before building: a field is already laid out".into());
         }
         let seed = mix(self.seed ^ 0x7E44_A1D0_5EED_0001);
