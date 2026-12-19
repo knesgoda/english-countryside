@@ -15,6 +15,12 @@ is `docs/decisions/G4_review.md`, also sent to Kevin as a Claude Doc. G4's engin
 performance (one run on the reference Mac) and usability (fresh players). Building carries on
 into G5 on the recommended answers.
 
+## Section 97: demolishing fire stations (register L1: GP-094 part 5): merged
+
+Fire stations can now be demolished once the engine is in: the crew are paid to date and stand
+down, partner councils settle their share, and calls go to another station or the county's engine.
+Design: `docs/sections/s97_fire_stations.md`.
+
 ## Section 96: demolishing schools and surgeries (register L1: GP-094 part 4): merged
 
 Schools and surgeries can now be demolished: grants and wages to date are paid, shared-place debts

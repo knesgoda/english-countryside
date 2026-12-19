@@ -1589,6 +1589,147 @@ impl World {
         }
     }
 
+    // ------------------------------------------------------------ closing
+
+    /// Why the fire station at `p` cannot come down now (Section 97): not
+    /// while its engine is out or its crew are turning out.
+    pub(crate) fn fire_station_busy(&self, p: PlaceId, name: &str) -> Option<String> {
+        let st = self.fires.stations.iter().find(|s| s.place == p)?;
+        let phase = self.emergency.responders[st.engine.index()].phase;
+        if st.fire.is_some() || phase != Stage::Base || !st.crew.is_empty() {
+            return Some(format!(
+                "{name}'s engine is out on a call: let it come back"
+            ));
+        }
+        // Mustering: paged and the call not yet over (one paged who never
+        // came, gone or turned back by water, does not hold it once the
+        // call ends).
+        if st.paged_at.is_some() || !st.ready.is_empty() {
+            return Some(format!("{name}'s crew are turning out: let the call end"));
+        }
+        None
+    }
+
+    /// The fire station at `p` closes (Section 97): its on-call crew are
+    /// paid what is due (call pay owed, and the retainer since payday),
+    /// partners pay their share of that and what they still owed (the
+    /// rest written off), cover ends and the crew stand down. Its engine
+    /// stays on the books, stood down, and is never sent again. Calls in
+    /// its villages go to another station that covers them, or the county.
+    /// What happened, for the message.
+    pub(crate) fn fire_station_closes(&mut self, p: PlaceId, name: &str) -> Vec<String> {
+        let mut said = Vec::new();
+        let Some(si) = self.fires.stations.iter().position(|s| s.place == p) else {
+            return said;
+        };
+        let st = self.fires.stations[si].clone();
+        let host = self.council_of_place(p);
+        let now = self.tick;
+        // The retainer since the last Friday payday (18:00), or since the
+        // game began before the first, at most a week.
+        let mut last = 0;
+        let mut whole = false;
+        for back in 0..8u64 {
+            let d = ec_sim_core::time::day_of(now).saturating_sub(back);
+            if d == 0 {
+                break;
+            }
+            let t = (d - 1) * TICKS_PER_DAY + 18 * TICKS_PER_HOUR;
+            if crate::daily::weekday(d) == 4 && t <= now {
+                // That payday's event not yet run (it falls on this very
+                // tick): the week before was the last paid.
+                let due = self
+                    .events
+                    .range((t, 0)..=(t, u64::MAX))
+                    .any(|(_, e)| matches!(e, Event::Payday { day } if *day == d));
+                last = if due { 0 } else { t };
+                whole = due;
+                break;
+            }
+        }
+        let since = if whole {
+            7 * TICKS_PER_DAY
+        } else {
+            (now - last).min(7 * TICKS_PER_DAY)
+        };
+        let part = retainer_week_p() * since as i64 / (7 * TICKS_PER_DAY) as i64;
+        let mut pay: Vec<(ResidentId, i64)> = st.roster.iter().map(|r| (*r, part)).collect();
+        for (r, x) in &st.pay_due {
+            match pay.iter_mut().find(|y| y.0 == *r) {
+                Some(y) => y.1 += x,
+                None => pay.push((*r, *x)),
+            }
+        }
+        let (mut paid, mut short) = (0, 0);
+        for (r, want) in &pay {
+            let x = self.resident(*r);
+            if x.state == ResState::Gone || *want <= 0 {
+                continue;
+            }
+            let h = x.household;
+            let got = self.move_money(
+                host,
+                Account::Household(h),
+                *want,
+                "on-call firefighters' pay",
+                None,
+            );
+            paid += got;
+            short += want - got;
+        }
+        if paid > 0 || short > 0 {
+            said.push(format!(
+                "on-call crew paid {}{}",
+                self.money_of_day(paid),
+                if short > 0 {
+                    format!(", {} could not be paid", self.money_of_day(short))
+                } else {
+                    String::new()
+                }
+            ));
+        }
+        for c in &st.cover {
+            let want = paid * c.share_pct as i64 / 100 + c.owed_p;
+            let label = self.council_label(c.partner);
+            if want > 0 {
+                let got = self.move_money(
+                    c.partner,
+                    host,
+                    want,
+                    &format!("fire cover from {name}, settled as it closed"),
+                    None,
+                );
+                said.push(format!(
+                    "{label} paid {} for its cover{}",
+                    self.money_of_day(got),
+                    if got < want {
+                        format!(", {} written off", self.money_of_day(want - got))
+                    } else {
+                        String::new()
+                    }
+                ));
+            }
+            said.push(format!("{label}'s villages no longer covered by {name}"));
+        }
+        let n = st.roster.len();
+        if n > 0 {
+            said.push(format!(
+                "{n} on-call {} stood down",
+                if n == 1 {
+                    "firefighter"
+                } else {
+                    "firefighters"
+                }
+            ));
+        }
+        self.fires.stations.remove(si);
+        let r = &mut self.emergency.responders[st.engine.index()];
+        r.note = format!("stood down: {name} came down");
+        // Any call still waiting for an engine looks again.
+        self.fires_dispatch_waiting();
+        said
+    }
+
     // ------------------------------------------------------------- repairs
 
     /// A home being put right after a fire (its family in a caravan).
@@ -1663,6 +1804,7 @@ impl World {
         let blue = if r.blue { " on blue lights" } else { "" };
         match r.phase {
             Stage::Base if at_station => "in the station".into(),
+            Stage::Base if !r.note.is_empty() && self.fires.county != Some(r.id) => r.note.clone(),
             Stage::Base => "at base in the towns".into(),
             Stage::Mobilising if at_station => "the crew are on their way in".into(),
             Stage::Mobilising => "turning out".into(),
