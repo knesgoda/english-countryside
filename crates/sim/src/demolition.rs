@@ -62,6 +62,10 @@ pub const DEMOLISH_P_PER_M2: i64 = 8_000;
 /// waiting there or on the way and no train or bus is due (Section 98).
 /// Metro stations and tram stops likewise, their line shortened or closed
 /// (Section 99). Farmyards, landmarks and the rest not yet.
+/// What an owner keeps of their savings when repaying a closing
+/// business's overdraft (a game choice: a month or so to live on).
+pub const OWNER_KEEPS_P: i64 = 150_000;
+
 pub fn may_come_down(k: PlaceKind) -> bool {
     matches!(
         k,
@@ -922,7 +926,8 @@ impl World {
                     }
                 }
                 // An overdraft (a farm's, between harvests) is repaid by
-                // the owner as far as they can; the bank writes off the
+                // the owner from their savings, keeping back
+                // [`OWNER_KEEPS_P`] to live on; the bank writes off the
                 // rest (Section 101).
                 if let Account::Business(x) = acct {
                     let owing = -self.business(x).cash_p;
@@ -931,7 +936,9 @@ impl World {
                             Some(h) => self.move_money(
                                 Account::Household(h),
                                 acct,
-                                owing,
+                                owing.min(
+                                    (self.households[h.index()].cash_p - OWNER_KEEPS_P).max(0),
+                                ),
                                 "overdraft repaid as the business closed",
                                 None,
                             ),

@@ -179,3 +179,35 @@ fn an_overdraft_is_repaid_or_written_off() {
     assert_eq!(w.business(biz).cash_p, 0);
     lives_on(&mut w);
 }
+
+#[test]
+fn the_owner_keeps_something_to_live_on() {
+    let (mut w, farm) = quiet_flock();
+    let biz = w.business_at(farm).expect("the farm's business");
+    let owner = w.owner_of(biz).expect("an owner");
+    let keep = ec_sim::demolition::OWNER_KEEPS_P;
+    let cash = w.households[owner.index()].cash_p;
+    assert!(w.business(biz).cash_p < 0);
+    let r = w
+        .submit(Command::Demolish {
+            building: yard(&w, farm),
+        })
+        .expect("down");
+    assert!(w.households[owner.index()].cash_p >= cash.min(keep), "{r}");
+    assert_eq!(w.business(biz).cash_p, 0);
+    lives_on(&mut w);
+}
+
+#[test]
+fn wild_animals_no_longer_find_a_field_there() {
+    use ec_sim::wildlife::Habitat;
+    let fw = farm_world();
+    let mut w = fw.w.clone();
+    let mid = m(-200, -176);
+    assert_eq!(w.wild_ground().hab(mid), Habitat::Field);
+    w.submit(Command::Demolish {
+        building: yard(&w, fw.farm),
+    })
+    .expect("down");
+    assert_ne!(w.wild_ground().hab(mid), Habitat::Field);
+}

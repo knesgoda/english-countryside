@@ -708,7 +708,7 @@ impl World {
     }
 
     /// The fields whose farmyard stands: only they hold their land.
-    fn standing_fields(&self) -> impl Iterator<Item = &Field> + '_ {
+    pub(crate) fn standing_fields(&self) -> impl Iterator<Item = &Field> + '_ {
         self.farm
             .fields
             .iter()

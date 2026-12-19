@@ -22,6 +22,13 @@ is `docs/decisions/G5_review.md`, also sent to Kevin as a Claude Doc. G5's engin
 (Sections 66 to 100); the gate stays open for the 10,000-resident Mac budgets, the big-town frame
 test and fresh players. Building carries on on the recommended answers.
 
+## Section 101: demolishing farmyards (register L1: GP-094 part 8): merged
+
+A farmyard can now come down once nobody is out working its fields or flock, no harvest is under
+way and no grain waits for the lorry: its flock is sold up, its crops are lost and its fields go
+with it, leaving the land free. Only landmarks are still refused. Design:
+`docs/sections/s101_farmyards.md`.
+
 ## Section 100: a real carer for children whose family are in hospital (G4 rec 5): merged
 
 While every grown-up of a household is in hospital, a relative in the villages takes the young

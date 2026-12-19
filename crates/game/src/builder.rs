@@ -3087,7 +3087,7 @@ fn world_swapped(v: &mut Village) {
                 .get(j as usize)
                 .is_none_or(|x| x.removed)
         }
-        Inspect::Field(f) => f as usize >= v.w.farm.fields.len(),
+        Inspect::Field(f) => !v.w.field_live(f as usize),
         Inspect::Way(e) => v.w.graph.edges.get(e as usize).is_none_or(|x| x.removed),
         Inspect::Prop(p) => v.w.prop_footprint(p).is_none(),
         Inspect::Plot(z, p) => {
@@ -3627,7 +3627,8 @@ fn pick(v: &mut Village, c: PosMm) {
         .farm
         .fields
         .iter()
-        .position(|f| ec_sim::farm::inside(&f.corners, c));
+        .enumerate()
+        .position(|(i, f)| w.field_live(i) && ec_sim::farm::inside(&f.corners, c));
     if let Some(i) = field {
         v.inspect = Inspect::Field(i as u32);
         return;
