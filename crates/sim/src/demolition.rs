@@ -58,7 +58,9 @@ pub const DEMOLISH_P_PER_M2: i64 = 8_000;
 /// business wound down as they go (Section 94); carriers' yards, post
 /// offices and churches (Section 95); schools and surgeries, their pupils
 /// and patients sent elsewhere (Section 96); fire stations, their crew stood
-/// down (Section 97). Stations and stops not yet.
+/// down (Section 97); railway stations and bus stops, once nobody is
+/// waiting there or on the way and no train or bus is due (Section 98).
+/// Metro stations, tram stops and the rest not yet.
 pub fn may_come_down(k: PlaceKind) -> bool {
     matches!(
         k,
@@ -72,6 +74,8 @@ pub fn may_come_down(k: PlaceKind) -> bool {
             | PlaceKind::School
             | PlaceKind::Surgery
             | PlaceKind::FireStation
+            | PlaceKind::Station
+            | PlaceKind::BusStop
     )
 }
 
@@ -323,7 +327,7 @@ impl World {
         }
         if places.is_empty() || places.iter().any(|p| !may_come_down(self.place(*p).kind)) {
             return Some(format!(
-                "{name} is a public building: for now only homes, shops, pubs, workshops, carriers' yards, post offices, churches, schools, surgeries and fire stations can be demolished"
+                "{name} is a public building: for now only homes, shops, pubs, workshops, carriers' yards, post offices, churches, schools, surgeries, fire stations, railway stations and bus stops can be demolished"
             ));
         }
         if let Some(why) = self.business_refusal(&places, name) {
@@ -441,6 +445,13 @@ impl World {
                     "a proposal for more places at {name} waits on the councils' vote: decline it first"
                 ));
             }
+            // A railway station or bus stop: not while it is in use
+            // (Section 98).
+            if matches!(kind, PlaceKind::Station | PlaceKind::BusStop) {
+                if let Some(why) = self.stop_in_use(*p, name) {
+                    return Some(why);
+                }
+            }
             // A fire station: not while its engine is out (Section 97).
             if kind == PlaceKind::FireStation {
                 if let Some(why) = self.fire_station_busy(*p, name) {
@@ -500,6 +511,90 @@ impl World {
                     l.name
                 ));
             }
+        }
+        None
+    }
+
+    /// Why the railway station or bus stop at `p` cannot come down now
+    /// (Section 98): a train or bus still due to call, or anyone waiting
+    /// there, on the way there or aboard to get off there.
+    fn stop_in_use(&self, p: PlaceId, name: &str) -> Option<String> {
+        if self.bus.runs.iter().any(|r| {
+            r.calls
+                .iter()
+                .any(|c| c.stop == p && c.departed.is_none() && c.cancelled.is_empty())
+        }) {
+            return Some(format!(
+                "a bus is due to call at {name}: wait until it has been"
+            ));
+        }
+        if self.rail.runs.iter().any(|r| {
+            r.phase != crate::rail::TrainPhase::Done
+                && r.ran()
+                && r.calls
+                    .iter()
+                    .any(|c| c.station == p && c.departed.is_none())
+        }) {
+            return Some(format!(
+                "a train is due to call at {name}: wait until it has been"
+            ));
+        }
+        // Those working in the towns with no car who reach a bus or train
+        // only here would have no way to work (they keep their jobs only
+        // while one stands).
+        let stranded = self
+            .residents
+            .iter()
+            .filter(|r| {
+                r.state != ResState::Gone
+                    && r.job.is_some_and(|j| self.is_regional_job(j))
+                    && self.commuter_car(r.id).is_none()
+            })
+            .filter(|r| {
+                let reach = self.walk_reach_built(self.place(r.home).node);
+                // Not this one, nor one already down in the same clear
+                // (the timetables are worked out again only after it).
+                let near = |q: PlaceId| {
+                    q != p
+                        && self.place(q).kind != PlaceKind::Gone
+                        && (q == r.home || reach[self.place(q).node.index()])
+                };
+                !((self.bus.enabled && self.bus_times().stops.iter().any(|s| near(s.0)))
+                    || (self.rail.running && self.rail_times().stations.iter().any(|s| near(s.0))))
+            })
+            .filter(|r| self.transit_near_built(r.home))
+            .count();
+        if stranded > 0 {
+            return Some(format!(
+                "{stranded} {} in the towns with no car and no other bus or train within walking distance: {name} is their way to work",
+                if stranded == 1 { "person works" } else { "people work" }
+            ));
+        }
+        // Waiting elsewhere (another stop, the towns) for one to here.
+        let queued = self.bus.waiting.iter().filter(|x| x.to == p).count()
+            + self.rail.waiting.iter().filter(|x| x.to == p).count();
+        let using = queued
+            + self
+                .residents
+                .iter()
+                .filter(|r| match &r.state {
+                    ResState::At(q) => *q == p,
+                    ResState::Walking(t) | ResState::Driving(t) => t.to == p,
+                    ResState::Riding { to, .. }
+                    | ResState::Train { to, .. }
+                    | ResState::Line { to, .. } => *to == p,
+                    _ => false,
+                })
+                .count();
+        if using > 0 {
+            return Some(format!(
+                "{using} {} waiting at {name} or on the way there: wait until it is quiet",
+                if using == 1 {
+                    "person is"
+                } else {
+                    "people are"
+                }
+            ));
         }
         None
     }
@@ -616,9 +711,63 @@ impl World {
             PlaceKind::FireStation => {
                 said.extend(self.fire_station_closes(p, name));
             }
+            // Trains or buses stop calling there (the timetable is worked
+            // out again from the stations and stops left); everyone who
+            // might have used it plans the rest of the day again.
+            PlaceKind::Station => {
+                let left = self
+                    .rail_times()
+                    .stations
+                    .iter()
+                    .filter(|s| s.0 != p && self.place(s.0).kind != PlaceKind::Gone)
+                    .count();
+                let served = self.rail_times().stations.iter().any(|s| s.0 == p);
+                if served {
+                    said.push(if left == 0 {
+                        format!("no train calls now that {name} is gone")
+                    } else {
+                        format!("trains no longer call at {name}")
+                    });
+                }
+                self.replan_travellers();
+            }
+            PlaceKind::BusStop => {
+                let times = self.bus_times();
+                let served = times.offset(p).is_some();
+                let left = times
+                    .stops
+                    .iter()
+                    .filter(|s| s.0 != p && self.place(s.0).kind != PlaceKind::Gone)
+                    .count();
+                if served {
+                    said.push(if left == 0 {
+                        format!("no bus calls now that {name} is gone")
+                    } else {
+                        format!("buses no longer call at {name}")
+                    });
+                }
+                self.replan_travellers();
+            }
             _ => {}
         }
         said
+    }
+
+    /// Every household with someone who might go by bus or train plans
+    /// the rest of its day again (a stop or station came down).
+    fn replan_travellers(&mut self) {
+        let mut hs: Vec<HouseholdId> = self
+            .residents
+            .iter()
+            .filter(|r| r.state != ResState::Gone && self.rides_bus(r.id))
+            .map(|r| r.household)
+            .collect();
+        hs.sort();
+        hs.dedup();
+        let t = self.tick;
+        for h in hs {
+            self.schedule(t, crate::world::Event::Replan { household: h });
+        }
     }
 
     /// Winds down the businesses at `b` (Section 94): wages worked are
