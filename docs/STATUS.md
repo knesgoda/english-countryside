@@ -15,6 +15,12 @@ is `docs/decisions/G4_review.md`, also sent to Kevin as a Claude Doc. G4's engin
 performance (one run on the reference Mac) and usability (fresh players). Building carries on
 into G5 on the recommended answers.
 
+## Section 98: demolishing railway stations and bus stops (register L1: GP-094 part 6): merged
+
+Railway stations and bus stops can now be demolished when no train or bus is due, nobody is waiting
+or on the way, and nobody loses their only way to work in the towns; the timetables drop the call
+and travellers plan their day again. Design: `docs/sections/s98_stations_stops.md`.
+
 ## Section 97: demolishing fire stations (register L1: GP-094 part 5): merged
 
 Fire stations can now be demolished once the engine is in: the crew are paid to date and stand

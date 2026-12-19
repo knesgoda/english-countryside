@@ -381,21 +381,11 @@ fn a_church_with_graves_stays() {
 }
 
 #[test]
-fn a_station_or_stop_is_still_refused_as_a_public_building() {
+fn a_farmyard_is_still_refused() {
     let (w, _) = world();
-    let stop = w
-        .places
-        .iter()
-        .find(|p| {
-            matches!(
-                p.kind,
-                PlaceKind::Station | PlaceKind::BusStop | PlaceKind::TramStop
-            ) && w.buildings.iter().any(|b| b.id == p.building)
-        })
-        .unwrap()
-        .building;
-    let r = w.demolish_refusal(stop).unwrap_or_default();
-    assert!(r.contains("is a public building"), "{r}");
+    let farm = building_of(&w, PlaceKind::Farm);
+    let r = w.demolish_refusal(farm).unwrap_or_default();
+    assert!(r.contains("only homes"), "{r}");
 }
 
 /// Brookside with a fire station covering Netherby too (40%), fires on,
@@ -862,4 +852,180 @@ fn one_paged_who_never_came_does_not_keep_the_station_up() {
     let t = w.tick - TICKS_PER_HOUR;
     w.fires.stations[0].paged.push((r, t));
     assert_eq!(w.demolish_refusal(b), None);
+}
+
+// ------------------------------------------------------------ Section 98
+
+fn brookside_station(f: &ec_sim::rail_report::Fixture) -> BuildingId {
+    f.w.place(f.brookside_station).building
+}
+
+/// The railway fixture in Creative (in Management the owners in the towns
+/// keep their stations).
+fn rail() -> ec_sim::rail_report::Fixture {
+    let mut f = ec_sim::rail_report::build();
+    f.w.submit(Command::SetPublicWorks {
+        mode: ec_sim::works::WorksMode::Creative,
+        grant_p: 0,
+    })
+    .unwrap();
+    f
+}
+
+#[test]
+fn a_railway_station_comes_down_and_trains_stop_calling() {
+    let mut f = rail();
+    let b = brookside_station(&f);
+    // Monday 03:00: nobody about, no train out.
+    f.w.run_until(ec_sim_core::time::at(f.day, 3, 0));
+    assert_eq!(f.w.demolish_refusal(b), None);
+    let r = f.w.submit(Command::Demolish { building: b }).unwrap();
+    assert!(r.contains("trains no longer call at"), "{r}");
+    let times = f.w.rail_times();
+    assert!(!times.stations.iter().any(|s| s.0 == f.brookside_station));
+    assert!(times.stations.iter().any(|s| s.0 == f.thornley_station));
+    // The morning: no train calls at the gone station, nobody goes there.
+    let gone_at = f.w.tick;
+    f.w.run_until(ec_sim_core::time::at(f.day, 11, 0));
+    let mut ran = 0;
+    for run in
+        f.w.rail
+            .runs
+            .iter()
+            .chain(f.w.rail.past.iter())
+            .filter(|r| r.leaves > gone_at && r.ran())
+    {
+        ran += 1;
+        assert!(
+            !run.calls.iter().any(|c| c.station == f.brookside_station),
+            "a train called"
+        );
+    }
+    assert!(ran > 0, "trains still ran to Thornley");
+    assert!(!f.w.residents.iter().any(|r| matches!(
+        &r.state,
+        ec_sim_folk::people::ResState::Train { to, .. } if *to == f.brookside_station
+    )));
+    assert!(
+        f.w.check_invariants().is_empty(),
+        "{:?}",
+        f.w.check_invariants()
+    );
+}
+
+#[test]
+fn the_last_station_stays_while_it_is_the_way_to_work() {
+    let mut f = rail();
+    f.w.run_until(ec_sim_core::time::at(f.day, 3, 0));
+    let a = brookside_station(&f);
+    let b = f.w.place(f.thornley_station).building;
+    // Brookside's commuters also reach Thornley's station on foot.
+    f.w.submit(Command::Demolish { building: a }).unwrap();
+    let r = f.w.demolish_refusal(b).unwrap_or_default();
+    assert!(r.contains("is their way to work"), "{r}");
+    assert!(
+        f.w.check_invariants().is_empty(),
+        "{:?}",
+        f.w.check_invariants()
+    );
+}
+
+#[test]
+fn a_station_with_a_train_due_or_people_waiting_stays() {
+    let mut f = rail();
+    let b = brookside_station(&f);
+    let mut seen_train = false;
+    let mut seen_people = false;
+    let end = ec_sim_core::time::at(f.day, 10, 0);
+    f.w.run_until(ec_sim_core::time::at(f.day, 5, 30));
+    while f.w.tick < end && !(seen_train && seen_people) {
+        if let Some(r) = f.w.demolish_refusal(b) {
+            seen_train |= r.contains("a train is due");
+            seen_people |= r.contains("waiting at");
+        }
+        let t = f.w.tick;
+        f.w.run_until(t + TICKS_PER_HOUR / 60);
+    }
+    assert!(seen_train, "refused for a train due");
+    assert!(seen_people, "refused for people waiting");
+}
+
+fn bus_stop(w: &World) -> BuildingId {
+    building_of(w, PlaceKind::BusStop)
+}
+
+#[test]
+fn a_bus_stop_comes_down_and_buses_stop_calling() {
+    let (mut w, _) = world();
+    let b = bus_stop(&w);
+    let stop = w
+        .places
+        .iter()
+        .find(|p| p.kind == PlaceKind::BusStop)
+        .unwrap()
+        .id;
+    quiet_moment(&mut w, b);
+    let r = w.submit(Command::Demolish { building: b }).unwrap();
+    assert!(
+        r.contains("buses no longer call at") || r.contains("no bus calls"),
+        "{r}"
+    );
+    assert!(w.bus_times().offset(stop).is_none());
+    let t = w.tick;
+    w.run_until(t + TICKS_PER_DAY);
+    assert!(!w.bus.runs.iter().any(|r| r
+        .calls
+        .iter()
+        .any(|c| c.stop == stop && c.arrived.is_some())));
+    assert!(!w.residents.iter().any(|r| match &r.state {
+        ec_sim_folk::people::ResState::At(q) => *q == stop,
+        ec_sim_folk::people::ResState::Walking(x) => x.to == stop,
+        ec_sim_folk::people::ResState::Riding { to, .. } => *to == stop,
+        _ => false,
+    }));
+    assert!(
+        w.check_invariants().is_empty(),
+        "{:?}",
+        w.check_invariants()
+    );
+}
+
+#[test]
+fn clearing_both_stations_at_once_keeps_the_way_to_work() {
+    let mut f = rail();
+    f.w.run_until(ec_sim_core::time::at(f.day, 3, 0));
+    let m = |x: i64, y: i64| ec_sim_core::PosMm::new(x * 1000, y * 1000, 0);
+    let r = f.w.submit(Command::ClearArea {
+        a: m(-2440, -250),
+        b: m(100, -190),
+        pick: 1,
+    });
+    let gone = |p| f.w.place(p).kind == PlaceKind::Gone;
+    assert!(
+        !(gone(f.brookside_station) && gone(f.thornley_station)),
+        "both came down: {r:?}"
+    );
+    assert!(
+        f.w.check_invariants().is_empty(),
+        "{:?}",
+        f.w.check_invariants()
+    );
+}
+
+#[test]
+fn someone_waiting_in_the_towns_for_a_train_there_keeps_the_station() {
+    let mut f = rail();
+    f.w.run_until(ec_sim_core::time::at(f.day, 3, 0));
+    let b = brookside_station(&f);
+    let who = f.townsfolk[0];
+    let towns = f.w.transport.region.unwrap();
+    f.w.rail.waiting.push(ec_sim::rail::RailWaiter {
+        who,
+        at: towns,
+        to: f.brookside_station,
+        since: f.w.tick,
+        carry: vec![],
+    });
+    let r = f.w.demolish_refusal(b).unwrap_or_default();
+    assert!(r.contains("waiting"), "{r}");
 }

@@ -135,17 +135,12 @@ pub fn run() -> ClosingReport {
     let school = w
         .places
         .iter()
-        .find(|p| {
-            matches!(
-                p.kind,
-                PlaceKind::Station | PlaceKind::BusStop | PlaceKind::TramStop
-            ) && w.buildings.iter().any(|b| b.id == p.building)
-        })
+        .find(|p| p.kind == PlaceKind::Farm)
         .map(|p| p.building)
-        .expect("a station or stop");
+        .expect("a farmyard");
     let school_r = w.clone().submit(Command::Demolish { building: school });
     rep.checks.push(check(
-        "Refused with the reason: people living above the shop; a station or stop (not yet)",
+        "Refused with the reason: people living above the shop; a farmyard (not yet)",
         lived.as_ref().is_err_and(|e| e.contains("live at"))
             && school_r
                 .as_ref()
