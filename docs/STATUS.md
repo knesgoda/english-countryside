@@ -15,6 +15,13 @@ is `docs/decisions/G4_review.md`, also sent to Kevin as a Claude Doc. G4's engin
 performance (one run on the reference Mac) and usability (fresh players). Building carries on
 into G5 on the recommended answers.
 
+## G5 review (19 December): every G5 test built; questions to Kevin
+
+The review pack (gate row, every G5 test with its evidence, seven questions with recommendations)
+is `docs/decisions/G5_review.md`, also sent to Kevin as a Claude Doc. G5's engineering is built
+(Sections 66 to 100); the gate stays open for the 10,000-resident Mac budgets, the big-town frame
+test and fresh players. Building carries on on the recommended answers.
+
 ## Section 100: a real carer for children whose family are in hospital (G4 rec 5): merged
 
 While every grown-up of a household is in hospital, a relative in the villages takes the young
