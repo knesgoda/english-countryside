@@ -57,7 +57,8 @@ pub const DEMOLISH_P_PER_M2: i64 = 8_000;
 /// Premises that may come down: homes; shops, pubs and workshops, their
 /// business wound down as they go (Section 94); carriers' yards, post
 /// offices and churches (Section 95); schools and surgeries, their pupils
-/// and patients sent elsewhere (Section 96). Other public buildings not yet.
+/// and patients sent elsewhere (Section 96); fire stations, their crew stood
+/// down (Section 97). Stations and stops not yet.
 pub fn may_come_down(k: PlaceKind) -> bool {
     matches!(
         k,
@@ -70,6 +71,7 @@ pub fn may_come_down(k: PlaceKind) -> bool {
             | PlaceKind::Church
             | PlaceKind::School
             | PlaceKind::Surgery
+            | PlaceKind::FireStation
     )
 }
 
@@ -321,7 +323,7 @@ impl World {
         }
         if places.is_empty() || places.iter().any(|p| !may_come_down(self.place(*p).kind)) {
             return Some(format!(
-                "{name} is a public building: for now only homes, shops, pubs, workshops, carriers' yards, post offices, churches, schools and surgeries can be demolished"
+                "{name} is a public building: for now only homes, shops, pubs, workshops, carriers' yards, post offices, churches, schools, surgeries and fire stations can be demolished"
             ));
         }
         if let Some(why) = self.business_refusal(&places, name) {
@@ -438,6 +440,12 @@ impl World {
                 return Some(format!(
                     "a proposal for more places at {name} waits on the councils' vote: decline it first"
                 ));
+            }
+            // A fire station: not while its engine is out (Section 97).
+            if kind == PlaceKind::FireStation {
+                if let Some(why) = self.fire_station_busy(*p, name) {
+                    return Some(why);
+                }
             }
             // A church: not with graves in its churchyard, nor a funeral
             // arranged there.
@@ -604,6 +612,9 @@ impl World {
                         }
                     ));
                 }
+            }
+            PlaceKind::FireStation => {
+                said.extend(self.fire_station_closes(p, name));
             }
             _ => {}
         }

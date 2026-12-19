@@ -381,16 +381,136 @@ fn a_church_with_graves_stays() {
 }
 
 #[test]
-fn a_fire_station_is_still_refused_as_a_public_building() {
+fn a_station_or_stop_is_still_refused_as_a_public_building() {
     let (w, _) = world();
-    let school = w
+    let stop = w
         .places
         .iter()
-        .find(|p| p.kind == PlaceKind::FireStation)
+        .find(|p| {
+            matches!(
+                p.kind,
+                PlaceKind::Station | PlaceKind::BusStop | PlaceKind::TramStop
+            ) && w.buildings.iter().any(|b| b.id == p.building)
+        })
         .unwrap()
         .building;
-    let r = w.demolish_refusal(school).unwrap_or_default();
+    let r = w.demolish_refusal(stop).unwrap_or_default();
     assert!(r.contains("is a public building"), "{r}");
+}
+
+/// Brookside with a fire station covering Netherby too (40%), fires on,
+/// two days on so its crew are recruited.
+fn fire_station_world() -> (World, BuildingId) {
+    use ec_sim::villages_report::{brookside_managed, build_netherby, found_netherby};
+    let (mut w, day) = brookside_managed();
+    found_netherby(&mut w);
+    assert!(build_netherby(&mut w).is_empty());
+    let (x, y) = ec_sim::fire_report::STATION_AT;
+    w.submit(Command::PlaceBuilding {
+        def: "ec.fire_station".into(),
+        front: ec_sim_core::PosMm::new(x * 1000, y * 1000, 0),
+        rot: 0,
+    })
+    .unwrap();
+    w.submit(Command::SetFires { on: true }).unwrap();
+    let station = ec_sim::fire_report::station_place(&w);
+    w.submit(Command::ShareStation {
+        station,
+        partner: ec_sim_core::ids::VillageId(1),
+        share_pct: 40,
+    })
+    .unwrap();
+    w.run_until(ec_sim_core::time::at(day + 2, 11, 0));
+    assert!(!w.fires.stations[0].roster.is_empty(), "a crew");
+    let b = w.place(station).building;
+    (w, b)
+}
+
+fn occupied_home(w: &World) -> ec_sim_core::ids::PlaceId {
+    w.households
+        .iter()
+        .find(|h| !h.members.is_empty() && w.village_of_place(h.home).0 == 0)
+        .map(|h| h.home)
+        .unwrap()
+}
+
+#[test]
+fn a_fire_station_comes_down_and_its_crew_stand_down() {
+    let (mut w, b) = fire_station_world();
+    quiet_moment(&mut w, b);
+    let roster = w.fires.stations[0].roster.len();
+    let engine = w.fires.stations[0].engine;
+    let mark = w.ledger.len();
+    let r = w.submit(Command::Demolish { building: b }).unwrap();
+    assert!(r.contains(&format!("{roster} on-call")), "{r}");
+    assert!(r.contains("stood down"), "{r}");
+    assert!(r.contains("no longer covered"), "{r}");
+    assert!(w.fires.stations.is_empty());
+    // The retainer since payday is paid, and the partner pays its share.
+    let crew: i64 = w.ledger[mark..]
+        .iter()
+        .filter(|e| e.reason == "on-call firefighters' pay")
+        .map(|e| e.amount)
+        .sum();
+    assert!(crew > 0, "retainers to date paid: {r}");
+    assert!(
+        w.ledger[mark..]
+            .iter()
+            .any(|e| e.reason.starts_with("fire cover from") && e.amount == crew * 40 / 100),
+        "the partner's 40%"
+    );
+    assert!(
+        w.check_invariants().is_empty(),
+        "{:?}",
+        w.check_invariants()
+    );
+    // A fire now: the station's engine is never sent; the county's is.
+    let home = occupied_home(&w);
+    w.start_fire_now(home).unwrap();
+    let t = w.tick;
+    w.run_until(t + 2 * TICKS_PER_HOUR);
+    let f = w.fires.fires.last().unwrap();
+    assert_ne!(f.engine, Some(engine));
+    assert_eq!(f.engine, w.fires.county);
+    let doing = w.engine_doing(&w.emergency.responders[engine.index()]);
+    assert!(doing.contains("stood down"), "{doing}");
+    assert!(
+        w.check_invariants().is_empty(),
+        "{:?}",
+        w.check_invariants()
+    );
+}
+
+#[test]
+fn a_fire_station_stays_while_its_engine_is_out() {
+    let (mut w, b) = fire_station_world();
+    // At night, when the crew are at home near the station.
+    let d = day_of(w.tick);
+    w.run_until(ec_sim_core::time::at(d + 1, 2, 0));
+    let home = occupied_home(&w);
+    w.start_fire_now(home).unwrap();
+    // Until the page goes out.
+    for _ in 0..3_600 {
+        let st = &w.fires.stations[0];
+        if st.fire.is_some() || !st.paged.is_empty() {
+            break;
+        }
+        let t = w.tick;
+        w.run_until(t + TICKS_PER_HOUR / 3_600);
+    }
+    let st = &w.fires.stations[0];
+    assert!(
+        st.fire.is_some() || !st.paged.is_empty(),
+        "paged: {:?} {:?}",
+        w.fires.fires.last(),
+        w.tick
+    );
+    let r = w.demolish_refusal(b).unwrap_or_default();
+    assert!(
+        r.contains("engine is out") || r.contains("crew are turning out"),
+        "{r}"
+    );
+    assert!(w.clone().submit(Command::Demolish { building: b }).is_err());
 }
 
 #[test]
@@ -700,4 +820,46 @@ fn demolishing_charges_for_the_modules_too() {
     w.submit(Command::AddModule { building: b })
         .expect("a classroom");
     assert!(w.demolish_p(b) > bare);
+}
+
+#[test]
+fn a_station_closing_at_payday_still_pays_the_week() {
+    let (mut w, b) = fire_station_world();
+    let mut d = day_of(w.tick) + 1;
+    while ec_sim::daily::weekday(d) != 4 {
+        d += 1;
+    }
+    // Up to Friday 18:00 itself, its payday not yet run.
+    w.run_until(ec_sim_core::time::at(d, 18, 0));
+    quiet_moment(&mut w, b);
+    assert_eq!(
+        w.tick,
+        ec_sim_core::time::at(d, 18, 0),
+        "still the payday tick"
+    );
+    let st = w.fires.stations[0].clone();
+    let mark = w.ledger.len();
+    w.submit(Command::Demolish { building: b }).unwrap();
+    let crew: i64 = w.ledger[mark..]
+        .iter()
+        .filter(|e| e.reason == "on-call firefighters' pay")
+        .map(|e| e.amount)
+        .sum();
+    let due: i64 = st.pay_due.iter().map(|x| x.1).sum();
+    assert_eq!(
+        crew,
+        st.roster.len() as i64 * ec_sim::fire::retainer_week_p() + due,
+        "the whole week's retainers"
+    );
+}
+
+#[test]
+fn one_paged_who_never_came_does_not_keep_the_station_up() {
+    let (mut w, b) = fire_station_world();
+    quiet_moment(&mut w, b);
+    // Paged for a call long over (turned back by water, say): still listed.
+    let r = w.fires.stations[0].roster[0];
+    let t = w.tick - TICKS_PER_HOUR;
+    w.fires.stations[0].paged.push((r, t));
+    assert_eq!(w.demolish_refusal(b), None);
 }
