@@ -12,6 +12,7 @@ pub mod build_speed_report;
 pub mod bus;
 pub mod calendar;
 pub mod calendar_report;
+pub mod carers;
 pub mod castle;
 pub mod castle_report;
 pub mod closing_report;

@@ -15,6 +15,12 @@ is `docs/decisions/G4_review.md`, also sent to Kevin as a Claude Doc. G4's engin
 performance (one run on the reference Mac) and usability (fresh players). Building carries on
 into G5 on the recommended answers.
 
+## Section 100: a real carer for children whose family are in hospital (G4 rec 5): merged
+
+While every grown-up of a household is in hospital, a relative in the villages takes the young
+children in for now, or children's services send an emergency foster carer to stay with them at
+home; the stay ends when a parent is home. Design: `docs/sections/s100_carers.md`.
+
 ## Section 99: demolishing metro stations and tram stops (register L1: GP-094 part 7): merged
 
 Metro stations and tram stops can now be demolished between runs: the line is shortened (checked as

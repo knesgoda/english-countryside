@@ -3017,6 +3017,8 @@ pub struct World {
     pub unlocks: crate::unlocks::Unlocks,
     /// Construction speed (Section 93).
     pub speeds: crate::build_speed::Speeds,
+    /// Carers for children whose family are in hospital (Section 100).
+    pub carers: crate::carers::Carers,
     /// How the water sees the land (derived from the ground; never saved).
     pub lie: crate::ponds::Lie,
     /// Transient human-readable trace. Not part of saved state or the hash.
@@ -3922,6 +3924,7 @@ impl World {
             hog_gaps: Default::default(),
             unlocks: Default::default(),
             speeds: Default::default(),
+            carers: Default::default(),
             lie: Default::default(),
             trace: Vec::new(),
             trace_enabled: false,
