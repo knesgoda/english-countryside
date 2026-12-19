@@ -15,6 +15,12 @@ is `docs/decisions/G4_review.md`, also sent to Kevin as a Claude Doc. G4's engin
 performance (one run on the reference Mac) and usability (fresh players). Building carries on
 into G5 on the recommended answers.
 
+## Section 99: demolishing metro stations and tram stops (register L1: GP-094 part 7): merged
+
+Metro stations and tram stops can now be demolished between runs: the line is shortened (checked as
+a new line would be) or closes when one stop is left, and everyone plans their day again. Design:
+`docs/sections/s99_metro_tram.md`.
+
 ## Section 98: demolishing railway stations and bus stops (register L1: GP-094 part 6): merged
 
 Railway stations and bus stops can now be demolished when no train or bus is due, nobody is waiting
